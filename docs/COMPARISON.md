@@ -1,6 +1,6 @@
 # Stick and other open-source agents
 
-Written 2026-12-26 for the Rust version. The version of this page that measured the Python program, with its long notes per row, is `docs/COMPARISON.md` on the `python-final` branch.
+Written 2026-12-26 for the Rust version, memory rows measured again on 27 December. The version of this page that measured the Python program, with its long notes per row, is `docs/COMPARISON.md` on the `python-final` branch.
 
 ## How to read it
 
@@ -12,16 +12,31 @@ Written 2026-12-26 for the Rust version. The version of this page that measured 
 
 ## Where it stands
 
-**118 rows: 96 built, 8 partial, 7 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**118 rows: 95 built, 9 partial, 7 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
-Where others are clearly ahead: reach (channels, plugins, native model protocols), the depth of the browser and skills, offline speech, and published evals on live models.
+Where others are clearly ahead: reach (channels, plugins, native model protocols), the depth of the browser and skills, offline speech, and memory scores, and published evals on live models.
+
+## Memory, measured
+
+Two public long-memory test sets, on 27 December. First, search alone: how often a conversation holding the answer is among the first five found.
+
+| Search | LongMemEval-S (470 questions) | LoCoMo (1536 questions) |
+|---|---|---|
+| Keyword search, as it was on 26 December | 81% | 76% |
+| Now, by words only | 96% | 90% |
+| Now, by words and meaning | 97% | 90% |
+
+Second, what matters more: whether the answer comes out right. On every fourth LongMemEval question (118), the recalled lines were given to a free Nemotron 120B in one call with no tools, and the same model graded the answers: **80 of 118 right, 68%**. Every turn holding the answer had reached the prompt for 73% of them. It was weakest on advice that should follow his tastes (1 of 8) and on questions that need several old conversations at once (15 of 30).
+
+Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are their own figures, on all the questions, with other models and graders, so they are not a like-for-like comparison, but nothing here shows Stick's memory is as good as theirs. The ranking settings were chosen on every second question and checked on the rest. How to run the search part: `rust/crates/stick-store/examples/recall_bench.rs`.
 
 ## Next gaps, most useful first
 
 | Gap | Why it matters | Read first |
 |---|---|---|
+| Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above | Hindsight, MemMachine |
 | One ask sent as several messages or a photo album (row 3) | He gets several replies to one thought | Hermes `gateway` burst handling |
 | A backup off the box (row 100) | Losing the server loses the memory. Sending it anywhere needs his say and encryption | Hermes and OpenClaw backup code |
 | Scored runs on live free models (row 107) | Prompt changes are unproven until a real model is asked | Nod's evals |
@@ -55,16 +70,16 @@ Where others are clearly ahead: reach (channels, plugins, native model protocols
 | 15 | Saying it twice does not store it twice | Built |  | `a_bare_restatement_adds_no_row` `another_wording_of_a_saved_fact_is_the_same` | ZeroClaw token-set dedupe |
 | 16 | A changed fact replaces the old one, which is kept as history | Built | By rules, no model call; a change worded unlike the old fact can still leave both | `a_changed_fact_replaces_the_old_one` `two_things_that_are_both_true_are_both_kept` | ZeroClaw conflict marking; Zep bi-temporal |
 | 17 | Remembering from what he says, without being asked | Built | Questions and passwords are not stored | `test_v36_tag_question_never_writes_via_auto_remember` `a_password_said_in_passing_is_never_kept` | Hermes forks a review after every turn |
-| 18 | Recall | Built | SQLite full-text plus matching on similar spelling, not meaning; with many facts a light model picks the relevant ones | `recall_on_the_fixed_set` `test_v32_recall_fts_safety_respell_bridge_decay_history_and_archive` | IronClaw had full-text plus vector fusion |
+| 18 | Recall | Built | Saved facts by full-text; a light model picks when there are many. Earlier conversation by words and, with a small local model, by meaning, put in front of the model each turn | `something_said_long_ago_reaches_the_chat_prompt` `with_a_model_a_puppy_answers_a_question_about_a_dog` `recall_on_the_fixed_set` | OpenMausBot recalls before every turn; Hindsight fuses four searches |
 | 19 | Relative dates stay right later | Built |  | `a_relative_date_is_pinned_and_a_second_weekday_is_not_a_correction` | Not seen tested elsewhere |
 | 20 | Nightly consolidation that must quote its source | Built |  | `dream_parse_and_apply_evidence_gate_and_fold_and_recovery` `the_night_pass_runs_once_a_day_after_three` | nanobot dream; Hermes curator |
 | 21 | Memory as readable pages with history | Partial | Markdown pages per person and topic. No git history of the pages | `vault_slug_render_parse_write_facts_search_scrub_archive` | nanobot commits every consolidation to git |
 | 22 | Memory files he can read and edit | Built | With earlier versions | `memfiles_write_read_backup_versions_restore_forget_and_prompt` | Hermes MEMORY.md |
-| 23 | Forget that stays forgotten | Built |  | `memfiles_write_read_backup_versions_restore_forget_and_prompt` `group_memory_list_forget_and_forget_all` | Hermes tombstones |
+| 23 | Forget that stays forgotten | Partial | Gone from saved facts and from search of past chat, restarts included. The running summary and the last messages of the chat can still hold it | `a_forgotten_thing_is_not_brought_back` `a_forgotten_thing_stays_forgotten_after_a_restart` | Hermes tombstones |
 | 24 | Secrets are never stored or echoed | Built |  | `a_pasted_key_is_never_stored` `secret_screening_matches_python_rules` | ZeroClaw and IronClaw leak detectors |
 | 25 | A small profile always in front | Built |  | `memory_update_appends_and_respects_the_cap_and_refuses_secrets` | Letta core memory |
 | 26 | Standing rules and promises | Built |  | `commitment_constraint_plan_and_recipes_work` | No direct equivalent found |
-| 27 | Search of old chat | Built |  | `test_v32_recall_fts_safety_respell_bridge_decay_history_and_archive` | Hermes session search |
+| 27 | Search of old chat | Built | Each hit is dated | `something_said_long_ago_is_found_with_its_date_and_the_reply` `an_older_database_is_indexed_when_opened` | Hermes session search |
 | 28 | Memory checks its own recall | Not built |  |  | IronClaw and Agent Zero have probes |
 | 30 | Importing a WhatsApp chat export | Built | Kept unconfirmed until he agrees | `both_export_styles_parse_and_odd_lines_do_not_fail` `a_chat_export_is_read_after_his_tap_and_kept_unconfirmed` | Others import from rival agents |
 
@@ -179,7 +194,7 @@ Where others are clearly ahead: reach (channels, plugins, native model protocols
 | 104 | A broken config is rolled back | Built |  | `snapshots_rolls_back_broken_yaml_and_reads_note_once` `loads_repo_config_example_yaml` | Hermes, OpenClaw |
 | 105 | Setting up from the chat | Built |  | `a_fresh_install_without_a_model_key_asks_for_one` | Hermes setup wizards |
 | 106 | Small always-on server | Built | One process with a memory limit | `test_v06_rust_unit_is_one_bounded_process_for_a_small_vps` | NanoClaw, IronClaw use containers |
-| 107 | Tests and evals | Partial | Tests against fake models and services, and a fixed recall set. No scored runs on live models | `recall_on_the_fixed_set` | Nod publishes evals |
+| 107 | Tests and evals | Partial | Tests against fake models and services, and a fixed recall set. One scored memory run on a live model; none of behaviour | `recall_on_the_fixed_set` | Nod publishes evals |
 | 109 | Several users or profiles | Left out | One owner | `test_v04_one_owner_no_team_profiles_or_plugin_marketplace` | Hermes |
 | 110 | Web app | Built | Off by default | `test_v84_app_is_present_but_off_by_default_and_never_steals_chat` | Hermes, AstrBot dashboards |
 | 141 | An update waits for running jobs | Partial | It restarts anyway; cut jobs are resumed | `jobs_cut_off_by_a_restart_are_resumed_or_said_v63` | Hermes waits |
@@ -203,4 +218,4 @@ Hermes Agent, OpenClaw, nanobot, ZeroClaw, PicoClaw, NullClaw, NanoClaw, IronCla
 
 ## Borrowing
 
-Parts of Stick's Python version were adapted from other projects' code (among them nanobot's transcription and sandbox, and browser-use's page reading), and the Rust port was made from that version. What came from where, under which licence, is in `PROVENANCE.md`, `docs/PROVENANCE.md` and `NOTICE`. The work since 26 December added no third-party code. Anything copied later gets its licence and credit recorded in the same change; a GPL or AGPL source would change what Stick as a whole can be released under.
+Parts of Stick's Python version were adapted from other projects' code (among them nanobot's transcription and sandbox, and browser-use's page reading), and the Rust port was made from that version. What came from where, under which licence, is in `PROVENANCE.md`, `docs/PROVENANCE.md` and `NOTICE`. The work since 26 December added no third-party code. The installer downloads one third-party model, potion-base-8M (MIT, Minish Lab), for search by meaning. Anything copied later gets its licence and credit recorded in the same change; a GPL or AGPL source would change what Stick as a whole can be released under.

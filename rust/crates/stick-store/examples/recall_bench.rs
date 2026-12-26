@@ -5,8 +5,12 @@
 //!       longmemeval longmemeval_s_cleaned.json [every-nth [from]]
 //!   cargo run --release -p stick-store --example recall_bench -- \
 //!       locomo locomo10.json
+//!
+//! RECALL_MODEL=<folder> searches by meaning too. RECALL_DUMP=<file> writes
+//! each question with what the prompt would be given, one JSON object a line.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Write;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -16,6 +20,7 @@ use stick_store::SqliteStore;
 struct Case {
     kind: String,
     question: String,
+    answer: String,
     now: f64,
     /// (session name, turn name, role, text, time) in the order said.
     turns: Vec<(String, String, String, String, f64)>,
@@ -63,6 +68,7 @@ fn longmemeval(data: &Value) -> Vec<Case> {
         out.push(Case {
             kind: text(&q["question_type"]),
             question: text(&q["question"]),
+            answer: q["answer"].as_str().map_or_else(|| q["answer"].to_string(), str::to_string),
             now: lme_time(&text(&q["question_date"])),
             turns,
             want_sessions: q["answer_session_ids"].as_array().unwrap().iter().map(text).collect(),
@@ -100,6 +106,7 @@ fn locomo(data: &Value) -> Vec<Case> {
             out.push(Case {
                 kind: format!("category {}", qa["category"]),
                 question: text(&qa["question"]),
+                answer: qa["answer"].as_str().map_or_else(|| qa["answer"].to_string(), str::to_string),
                 now: 1_700_000_000.0,
                 turns: turns.clone(),
                 want_sessions: want.iter().filter_map(|d| d.split(':').next()).map(str::to_string).collect(),
@@ -110,49 +117,15 @@ fn locomo(data: &Value) -> Vec<Case> {
     out
 }
 
-/// What search hands back, best first, as turn names.
-type Search = fn(&SqliteStore, &str, f64, &HashMap<String, String>, &HashMap<i64, String>) -> Vec<String>;
-
-fn squash(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(2000).collect()
-}
-
-fn passage_search(
-    store: &SqliteStore,
-    question: &str,
-    _now: f64,
-    _by_text: &HashMap<String, String>,
-    by_id: &HashMap<i64, String>,
-) -> Vec<String> {
-    store
-        .passages(question, 20, 0)
-        .expect("search")
-        .iter()
-        .filter_map(|p| by_id.get(&p.message_id).cloned())
-        .collect()
-}
-
-fn keyword_search(
-    store: &SqliteStore,
-    question: &str,
-    _now: f64,
-    by_text: &HashMap<String, String>,
-    _by_id: &HashMap<i64, String>,
-) -> Vec<String> {
-    store
-        .history_search(question, 20)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|h| by_text.get(&h.content).cloned())
-        .collect()
-}
-
 #[derive(Default)]
 struct Score {
     cases: usize,
     any: [usize; 3],
     all: [usize; 3],
     turns: f64,
+    /// Questions whose every evidence turn is in the block the prompt gets.
+    told: usize,
+    block_chars: usize,
 }
 
 const KS: [usize; 3] = [1, 5, 10];
@@ -173,35 +146,47 @@ fn main() {
     };
     drop(data);
     let cases: Vec<Case> = all.into_iter().skip(skip).step_by(every).collect();
-    let how = std::env::var("RECALL").unwrap_or_default();
-    let search: Search = if how == "keywords" { keyword_search } else { passage_search };
     let model = std::env::var("RECALL_MODEL").ok();
 
+    let mut dump = std::env::var("RECALL_DUMP")
+        .ok()
+        .map(|path| std::fs::File::create(path).expect("dump file"));
     let base = PathBuf::from("/dev/shm").join(format!("stick-bench-{}", std::process::id()));
     let mut scores: BTreeMap<String, Score> = BTreeMap::new();
-    let mut loaded: Option<(Vec<(String, String)>, SqliteStore, HashMap<String, String>, HashMap<i64, String>)> = None;
+    let mut loaded: Option<(Vec<(String, String)>, SqliteStore, HashMap<i64, String>)> = None;
     let started = std::time::Instant::now();
     for (n, case) in cases.iter().enumerate() {
         let key: Vec<(String, String)> = case.turns.iter().map(|t| (t.0.clone(), t.1.clone())).collect();
         if loaded.as_ref().map(|l| &l.0) != Some(&key) {
-            loaded = None;
+            loaded.take();
             let _ = std::fs::remove_dir_all(&base);
             let store = SqliteStore::open(&base).expect("store");
             if let Some(dir) = &model {
                 store.load_recall_model(std::path::Path::new(dir)).expect("model");
             }
-            let mut by_text = HashMap::new();
             let mut by_id = HashMap::new();
             for (_, turn, role, said, ts) in &case.turns {
                 if let Ok(Some(id)) = store.add_message("chat", role, said, None, *ts) {
                     by_id.insert(id, turn.clone());
                 }
-                by_text.entry(squash(said)).or_insert_with(|| turn.clone());
             }
-            loaded = Some((key, store, by_text, by_id));
+            loaded = Some((key, store, by_id));
         }
-        let (_, store, by_text, by_id) = loaded.as_ref().unwrap();
-        let found = search(store, &case.question, case.now, by_text, by_id);
+        let (_, store, by_id) = loaded.as_ref().unwrap();
+        let found: Vec<String> = store
+            .passages(&case.question, 20, 0)
+            .expect("search")
+            .iter()
+            .filter_map(|p| by_id.get(&p.message_id).cloned())
+            .collect();
+        // For judging answers from outside: what the prompt would be given.
+        if let Some(out) = dump.as_mut() {
+            let line = serde_json::json!({
+                "kind": case.kind, "question": case.question, "now": case.now,
+                "answer": case.answer, "block": store.past(&case.question, 0).expect("past"),
+            });
+            writeln!(out, "{line}").expect("write");
+        }
 
         // The session a turn belongs to is its name up to '#' or ':'.
         let session = |t: &str| t.split(['#', ':']).next().unwrap_or("").to_string();
@@ -224,6 +209,20 @@ fn main() {
             let got = found.iter().take(10).filter(|t| case.want_turns.contains(*t)).count();
             score.turns += got as f64 / case.want_turns.len() as f64;
         }
+        if !case.want_turns.is_empty() {
+            let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+            let block = store.past(&case.question, 0).expect("past");
+            score.block_chars += block.chars().count();
+            let lines: Vec<String> = block
+                .split("\n- [")
+                .filter_map(|l| l.split_once("] ").map(|p| flat(p.1)))
+                .collect();
+            let all = case.turns.iter().filter(|t| case.want_turns.contains(&t.1)).all(|t| {
+                let said = flat(&t.3);
+                lines.iter().any(|l| !l.is_empty() && said.contains(l.as_str()))
+            });
+            score.told += usize::from(all);
+        }
         if n % 100 == 99 {
             eprintln!("{} of {} ({:.0}s)", n + 1, cases.len(), started.elapsed().as_secs_f64());
         }
@@ -232,11 +231,14 @@ fn main() {
 
     println!("{kind}: {} questions, % with an evidence session in the top k (any / all)", cases.len());
     println!("{:<28}{:>5}{:>13}{:>13}{:>13}{:>12}", "", "n", "k=1", "k=5", "k=10", "turns@10");
+    println!("(last two columns: % with all the evidence in the prompt block, and its size in characters)");
     let mut total = Score::default();
     for (name, s) in &scores {
         row(name, s);
         total.cases += s.cases;
         total.turns += s.turns;
+        total.told += s.told;
+        total.block_chars += s.block_chars;
         for i in 0..3 {
             total.any[i] += s.any[i];
             total.all[i] += s.all[i];
@@ -251,5 +253,5 @@ fn row(name: &str, s: &Score) {
     for i in 0..3 {
         print!("{:>7.1}/{:<5.1}", pct(s.any[i]), pct(s.all[i]));
     }
-    println!("{:>9.1}", 100.0 * s.turns / s.cases.max(1) as f64);
+    println!("{:>9.1}{:>8.1}{:>8}", 100.0 * s.turns / s.cases.max(1) as f64, pct(s.told), s.block_chars / s.cases.max(1));
 }

@@ -1,6 +1,6 @@
 # Stick in Rust: what is done
 
-Last updated: 26 Dec 2026, late. On `main`. The newest work is committed here but
+Last updated: 27 Dec 2026. On `main`. The newest work is committed here but
 not yet pushed to GitHub, so CI and the portable build have not run on it.
 How Stick compares with other agents, row by row: [docs/COMPARISON.md](../docs/COMPARISON.md).
 
@@ -105,6 +105,8 @@ correctly. Nothing is called perfect.
 | ✅ | Old Python chats, memory and reminders carry over |
 | ✅ | A WhatsApp chat export you send is learned from after a card, as unconfirmed memory (tried with a real model) |
 | ✅ | A group you switch on gets answers when you @mention or reply to the bot there, with no tools and none of your memory (tried with a real model) |
+| 🟡 | Earlier talk is searched by words and meaning before every answer, and what bears on it is put in front of the model, dated (measured on two public test sets, see `docs/COMPARISON.md`) |
+| 🟡 | "Forget" also removes it from search of past chat; the running summary and the last messages can still hold it |
 | 🟡 | Search by meaning: every fact is read while they are few; past that a light model picks the ones that answer (tried with 308 made-up facts) |
 | 🟡 | Nightly tidy-up of memory: it could never start until 26 Dec, now fixed; code tests only |
 | ✅ | "Tomorrow" and "next Friday" are stored with the real date beside your words |
@@ -272,7 +274,7 @@ phone control. See `PORT.md`.
 - Pairing for unknown senders (approved from the phone app, which is left out).
 - `Python`'s project score, and page watching's extras.
 - Speaking as your own Telegram account (userbot), agent-to-agent protocols, the
-  shared key gateway for several installs, and on-device search by meaning. All are off by default in `Python`.
+  shared key gateway for several installs. All are off by default in `Python`.
 - The 95 rules in `docs/VISION.md`: 88 are ticked with a test. The other 7
   (V07, V31, V73, V90, V92, V94, V95) are principles no single test can prove.
 - In a group it sees only messages that @mention it or reply to it, so it cannot
@@ -290,8 +292,8 @@ that code, so it builds only from there.
 
 ## Numbers
 
-- Tests: 686 passing, 0 failing.
-- Code: about 163,000 lines of Rust, tests included; the Python it replaced was about 186,000.
+- Tests: 694 passing, 0 failing.
+- Code: about 164,000 lines of Rust, tests included; the Python it replaced was about 186,000.
 
 ## How to deploy
 

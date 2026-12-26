@@ -298,11 +298,13 @@ fn search(
     Ok(out)
 }
 
-/// How much of the prompt the past may take.
-const BLOCK_CHARS: usize = 3_200;
+/// How much of the prompt the past may take, about 1,500 tokens. On
+/// LongMemEval every turn that holds the answer is in it for 76% of questions;
+/// at half the size, 63%.
+const BLOCK_CHARS: usize = 6_000;
 /// The other half of an exchange, shown beside a hit.
 const REPLY_CHARS: usize = 300;
-const HITS: usize = 8;
+const HITS: usize = 16;
 
 /// What was said before or after `hit`: the reply to what he said, or what he
 /// said that got this reply.

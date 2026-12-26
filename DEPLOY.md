@@ -24,6 +24,14 @@ delete `/var/lib/stick/data/owner.json` and restart.
 Logs: `stick-ctl logs`. Health: `stick-ctl health`. Undo the last upgrade:
 `sudo bash deploy/install-rust.sh --rollback`.
 
+## Remembering earlier talk
+
+The installer also downloads a 30 MB model ([potion-base-8M](https://huggingface.co/minishlab/potion-base-8M),
+MIT) into `/var/lib/stick/data/recall-model`, so Stick can find earlier talk by
+meaning as well as by words. It runs inside Stick; nothing is sent anywhere.
+If the download fails, or with `STICK_RECALL_MODEL=off`, search goes by words
+alone.
+
 ## Updating from the chat
 
 Ask Stick to update itself. It shows a card with the exact commands, and after
