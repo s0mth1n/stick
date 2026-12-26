@@ -2523,6 +2523,7 @@ impl Agent {
         };
         sys.push_str(&voice_block(shared));
         sys.push_str(&stick_knowledge::memfiles::prompt_block(shared.store.data_dir()));
+        sys.push_str(&stick_knowledge::people::prompt_block(shared.store.as_ref(), 12, 800));
         sys.push_str(&recollect::recollect(shared.store.as_ref(), &text, now).text);
         sys.push_str(quicklane::NOTE);
         let mut messages = vec![Message::system(sys)];
@@ -4325,6 +4326,7 @@ async fn run_front_loop(
     if !notes_block.is_empty() {
         sys.push_str(&notes_block);
     }
+    sys.push_str(&stick_knowledge::people::prompt_block(shared.store.as_ref(), 12, 800));
     // People and project notes are too big to sit in every prompt, so they
     // come in when the message touches them.
     let matching = stick_knowledge::memfiles::recall_lines(shared.store.data_dir(), plain_text, 6);

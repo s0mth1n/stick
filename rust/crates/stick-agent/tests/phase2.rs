@@ -1850,3 +1850,17 @@ async fn a_long_job_says_it_is_still_going() {
     gate.fire();
     assert!(agent.wait_for_workers(Duration::from_secs(5)).await);
 }
+
+#[tokio::test]
+async fn the_people_in_his_life_reach_the_chat_prompt() {
+    let provider = Arc::new(FakeProvider::scripted(vec![ScriptAction::Reply(text_resp(
+        "Your sister Meera lives in Pune.",
+    ))]));
+    let asked = Arc::clone(&provider);
+    let (_dir, store, _tg, agent) = make_harness("people-prompt", provider).await;
+    let id = stick_knowledge::people::ensure(store.as_ref(), "Meera", Some("sister"), 1.0).unwrap();
+    stick_knowledge::people::add_fact(store.as_ref(), id, "lives in Pune", "about", None, 1.0).unwrap();
+    agent.process_batch(vec![msg(1, "where does my sister live")]).await;
+    let system = asked.requests()[0].messages[0].content.clone();
+    assert!(system.contains("- Meera (sister): lives in Pune"), "{system}");
+}
