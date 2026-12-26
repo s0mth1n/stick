@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**118 rows: 95 built, 10 partial, 6 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**118 rows: 96 built, 11 partial, 4 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -58,7 +58,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 8 | Slash commands | Left out | By design: only /start and /help | `test_v91_slash_words_are_plain_text_not_commands` | Hermes has dozens |
 | 9 | His voice rules | Built | `SOUL.md` | `his_voice_rules_in_soul_md_reach_the_model` | Hermes SOUL.md, AstrBot personas |
 | 10 | Prompt carries the rules, the date and his notes | Built |  | `the_front_prompt_carries_the_rules_the_date_and_his_notes` | Hermes, OpenClaw |
-| 11 | Explicit prompt-cache markers | Not built | OpenAI-style providers cache by prefix on their own |  | Hermes, OpenClaw |
+| 11 | Explicit prompt-cache markers | Built | On Claude: tools, instructions and the conversation. Others cache by prefix on their own | `a_tool_step_goes_back_to_claude_with_its_thinking` | Hermes, OpenClaw |
 | 12 | Streaming replies into the chat | Left out | One whole answer in chat; the app gets the text as it lands | `appapi_message_probe_dedupe_sse_deltas_and_whole_telegram` | Hermes, OpenClaw edit a live message |
 | 13 | Sessions, side chats, rename, resume | Left out | One conversation | `test_v03_one_conversation_no_sessions_profiles_or_modes` | Hermes, Agent Zero |
 
@@ -165,7 +165,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 84 | Racing a slow provider | Built | A second one starts after 5 s of silence | `a_silent_front_provider_is_raced_by_the_second` `a_server_with_no_first_byte_is_dropped_for_the_next_one` | Not found in the others |
 | 85 | A light model for side tasks | Built |  | `a_side_task_goes_to_the_light_model_and_does_not_think` | PicoClaw routing |
 | 86 | Daily caps and usage | Built |  | `quiet_jobs_stop_at_the_daily_cap` `a_daily_budget_he_set_is_kept` `usage_caps_unpriced_notices_digest_and_yesterday_fix_v66` | ZeroClaw, goose |
-| 87 | Native Anthropic, Gemini, Bedrock protocols | Not built | OpenAI-style endpoints only |  | Hermes, ZeroClaw |
+| 87 | Native Anthropic, Gemini, Bedrock protocols | Partial | Claude through its own API with the official SDK, tried against a stand-in server only. Gemini and Bedrock through OpenAI-style endpoints only | `a_tool_step_goes_back_to_claude_with_its_thinking` `thinking_it_will_not_take_back_is_left_out_and_sent_again` `a_busy_or_declining_claude_is_an_error_the_chain_acts_on` | Hermes, ZeroClaw |
 | 88 | Finding out what a model can do | Partial | Prices are fetched; abilities come from the config | `parse_lookup_cache_and_preserve_on_bad_response` | Hermes uses models.dev |
 | 89 | Several keys per provider | Built |  | `groups_key_pool_and_formats_exhaustion_report_with_date` `daily_exhaustion_benches_key_and_emits_single_event_even_as_only_key` | Hermes credential pool |
 

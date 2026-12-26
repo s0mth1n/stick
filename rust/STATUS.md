@@ -143,7 +143,7 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 
 | | What |
 | --- | --- |
-| ✅ | One 17 MB binary that runs on Debian 11 and Ubuntu 24.04 |
+| ✅ | One 19 MB binary that runs on Debian 11 and Ubuntu 24.04 |
 | 🟡 | Install script, systemd unit, rollback, database backup before replacing Python (tried into a temporary folder, not a real server) |
 | 🟡 | Disk guards, config rollback, crash notes, key rotation, folder permissions |
 | 🟡 | Weekly database backup, nightly clean-up, weekly usage summary (none of these ran until 26 Dec) |
@@ -167,6 +167,14 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 | 🟡 | A long job says it is still going; three refused cards in a row stop it |
 | 🟡 | The people in your life are in the chat prompt |
 | 🟡 | A long job is summarised as it nears the model's window (the `context:` setting was never read, so this only happened after a provider refused) |
+
+## Added on 27 Dec (code tests only, fake model)
+
+| | What |
+| --- | --- |
+| 🟡 | Recall grows with the model's window, up to about 12,000 tokens; small on a model with a daily token budget |
+| 🟡 | Albums, forwards, cut pastes and queued lines get one reply; an edited message is read as an edit |
+| 🟡 | Claude through its own API, with prompt caching (never run against the real service: no key here) |
 
 ## Ported but never switched on (found 26 Dec, night)
 
@@ -292,8 +300,8 @@ that code, so it builds only from there.
 
 ## Numbers
 
-- Tests: 694 passing, 0 failing.
-- Code: about 164,000 lines of Rust, tests included; the Python it replaced was about 186,000.
+- Tests: 706 passing, 0 failing.
+- Code: about 165,000 lines of Rust, tests included; the Python it replaced was about 186,000.
 
 ## How to deploy
 

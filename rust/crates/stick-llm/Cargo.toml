@@ -7,6 +7,10 @@ license.workspace = true
 [dependencies]
 async-trait.workspace = true
 reqwest.workspace = true
+# The official Claude SDK. The TLS provider is the one Stick already links, so
+# that no second crypto library has to be compiled.
+anthropic = { version = "0.5", default-features = false, features = ["reqwest", "rt-tokio", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json.workspace = true
 stick-core.workspace = true

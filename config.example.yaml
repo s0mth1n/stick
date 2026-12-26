@@ -88,7 +88,9 @@ public_base_url: ""
 #                 before any call: it takes no capacity and never earns a
 #                 cooldown (the app shows it as "no key").
 #   auth_style    how the key is sent: bearer (default, every OpenAI-
-#                 compatible host), x_api_key, api_key, or none.
+#                 compatible host), x_api_key, api_key, or none. anthropic
+#                 speaks Claude's own protocol, for a gateway that offers it;
+#                 api.anthropic.com is spoken to that way without it.
 # Free tiers:
 #   rpm           calls a minute. 0 = unknown: the pace starts at 20 and is
 #                 learned (a 429 halves it, a run of successes eases it up)
@@ -103,6 +105,21 @@ public_base_url: ""
 # The chain order is the fallback order; free entries are tried before paid
 # ones. OpenRouter's free pool is last: 50 requests a day, account-wide.
 providers:
+  # CLAUDE (paid): uncomment and set ANTHROPIC_API_KEY. Used through Claude's
+  # own API, so the tools and instructions are cached between steps. The window
+  # below is what is sent at most; a larger one costs more on long chats.
+  # - name: claude
+  #   base_url: https://api.anthropic.com
+  #   api_key_env: ANTHROPIC_API_KEY
+  #   model: claude-opus-5-6
+  #   max_tokens: 16000
+  #   vision: true
+  #   context: 200000
+  #   price_in: 4.0
+  #   price_out: 20.0
+  #   reasoning_levels: [low, medium, high]
+  #   timeout: 300
+
   # FRONT + WORKERS + BACKGROUND: NIM two-account pool (~80 RPM combined).
   # 429s move on to the other account and cool down per key, honoring
   # Retry-After.

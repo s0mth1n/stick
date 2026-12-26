@@ -236,6 +236,22 @@ if [ ! -f "$ETC/config.yaml" ]; then
     context: 65536
 "
     fi
+    # A Claude key means he wants Claude: it goes ahead of the free models.
+    CLAUDE=""
+    if [ -n "${ANTHROPIC_API_KEY:-}" ]; then
+      CLAUDE="  - name: claude
+    base_url: https://api.anthropic.com
+    api_key_env: ANTHROPIC_API_KEY
+    model: claude-opus-5-6
+    max_tokens: 16000
+    vision: true
+    context: 200000
+    price_in: 4.0
+    price_out: 20.0
+    reasoning_levels: [low, medium, high]
+    timeout: 300
+"
+    fi
     cat > "$ETC/config.yaml" <<YAML
 deployment: "the owner's VPS (systemd, Rust binary)"
 paths:
@@ -247,7 +263,7 @@ telegram:
 services:
   app_api: false
 providers:
-${NIM}  - name: openrouter-free
+${CLAUDE}${NIM}  - name: openrouter-free
     base_url: https://openrouter.ai/api/v1
     api_key_env: OPENROUTER_API_KEY
     model: nvidia/nemotron-3-nano-30b-a3b:free
@@ -270,7 +286,7 @@ if [ ! -f "$ETC/stick.env" ]; then
       sed -n 's/^[[:space:]]*\(export[[:space:]]\+\)\?\([A-Za-z_][A-Za-z0-9_]*=.*\)$/\2/p' "$SEEN_SECRETS" \
         >> "$ETC/stick.env"
     fi
-    for k in STICK_TG_TOKEN STICK_TG_ALLOWED_USERS OPENROUTER_API_KEY NVIDIA_API_KEY NVIDIA_API_KEY_2 GROQ_API_KEY ZAI_API_KEY; do
+    for k in STICK_TG_TOKEN STICK_TG_ALLOWED_USERS ANTHROPIC_API_KEY OPENROUTER_API_KEY NVIDIA_API_KEY NVIDIA_API_KEY_2 GROQ_API_KEY ZAI_API_KEY; do
       val="$(eval "printf %s \"\${${k}:-}\"")"
       [ -n "$val" ] && ! grep -q "^${k}=" "$ETC/stick.env" && printf '%s=%s\n' "$k" "$val" >> "$ETC/stick.env"
     done

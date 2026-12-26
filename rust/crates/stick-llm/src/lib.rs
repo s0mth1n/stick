@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 pub mod keys;
+mod claude;
 mod pace;
 
 use async_trait::async_trait;
@@ -85,6 +86,7 @@ pub struct ProviderChain {
     store: Option<Arc<dyn Store>>,
     client: reqwest::Client,
     state: Mutex<PoolState>,
+    claude: claude::Claude,
     front_reasoning: String,
     /// The owner's zone: usage is counted per local day.
     timezone: String,
@@ -134,6 +136,7 @@ impl ProviderChain {
             store,
             client,
             state: Mutex::new(PoolState::default()),
+            claude: claude::Claude::default(),
             front_reasoning: "none".to_string(),
             timezone: String::new(),
         };
@@ -610,6 +613,93 @@ impl ProviderChain {
         }
     }
 
+    /// What an error status from a provider means for the chain.
+    fn refused(&self, p: &ProviderConfig, status: u16, text: &str, key: &str, retry_after_hdr: f64) -> ProviderError {
+        if status == 429 {
+            self.pacer().slowed(p, self.clock.now_unix());
+            let dw = daily_cap_wait(text, self.clock.now_unix());
+            return ProviderError::RateLimited {
+                provider: p.name.clone(),
+                retry_after_secs: retry_after_hdr.max(dw),
+                message: err_words(text, key),
+                daily: dw > 0.0,
+            };
+        }
+        if status == 402 {
+            return ProviderError::Billing {
+                provider: p.name.clone(),
+                message: "402 payment/credits".to_string(),
+            };
+        }
+        if status == 401 || status == 403 {
+            let low = text.to_ascii_lowercase();
+            if low.contains("insufficient") || low.contains("billing") || low.contains("quota") {
+                return ProviderError::Billing {
+                    provider: p.name.clone(),
+                    message: format!("{status} quota/billing"),
+                };
+            }
+            return ProviderError::Auth {
+                provider: p.name.clone(),
+            };
+        }
+        if matches!(status, 500 | 502 | 503 | 504 | 529) {
+            return ProviderError::Server {
+                provider: p.name.clone(),
+                status,
+                retry_after_secs: retry_after_hdr,
+                message: err_words(text, key),
+            };
+        }
+        if status == 400 {
+            return classify_400(&p.name, &redact_with_key(text, key));
+        }
+        if matches!(status, 404 | 409 | 413 | 422) {
+            return ProviderError::Request {
+                provider: p.name.clone(),
+                status,
+                body: truncate(&redact_with_key(text, key), 200),
+            };
+        }
+        ProviderError::BadResponse {
+            provider: p.name.clone(),
+            message: format!("HTTP {status}: {}", truncate(&redact_with_key(text, key), 200)),
+        }
+    }
+
+    /// Claude through its own API.
+    async fn call_claude(
+        &self,
+        p: &ProviderConfig,
+        req: &ChatRequest,
+        wire: &[Value],
+        max_tokens: u32,
+        heard: Option<&Notify>,
+    ) -> Result<ChatResponse, ProviderError> {
+        let key = p.api_key(&self.env_overrides, self.env.as_ref());
+        let started = || {
+            if let Some(heard) = heard {
+                heard.notify_one();
+            }
+        };
+        self.claude
+            .call(p, &key, req, wire, max_tokens, started)
+            .await
+            .map_err(|failed| match failed {
+                claude::Failed::Status { status, body, retry_after } => {
+                    self.refused(p, status, &body, &key, retry_after)
+                }
+                claude::Failed::Transport(message) => ProviderError::Transport {
+                    provider: p.name.clone(),
+                    message: redact_with_key(&message, &key),
+                },
+                claude::Failed::Odd(message) => ProviderError::BadResponse {
+                    provider: p.name.clone(),
+                    message: truncate(&redact_with_key(&message, &key), 200),
+                },
+            })
+    }
+
     async fn call_once(
         &self,
         p: &ProviderConfig,
@@ -622,6 +712,9 @@ impl ProviderChain {
             Some(gate) => gate.acquire().await.ok(),
             None => None,
         };
+        if claude::speaks(p) {
+            return self.call_claude(p, req, wire, max_tokens, heard).await;
+        }
         let url = format!("{}/chat/completions", p.base_url.trim_end_matches('/'));
         let key = p.api_key(&self.env_overrides, self.env.as_ref());
         let mut headers = HeaderMap::new();
@@ -705,57 +798,8 @@ impl ProviderChain {
         }
         let text = String::from_utf8_lossy(&raw).into_owned();
 
-        if status == 429 {
-            self.pacer().slowed(p, self.clock.now_unix());
-            let dw = daily_cap_wait(&text, self.clock.now_unix());
-            return Err(ProviderError::RateLimited {
-                provider: p.name.clone(),
-                retry_after_secs: retry_after_hdr.max(dw),
-                message: err_words(&text, &key),
-                daily: dw > 0.0,
-            });
-        }
-        if status == 402 {
-            return Err(ProviderError::Billing {
-                provider: p.name.clone(),
-                message: "402 payment/credits".to_string(),
-            });
-        }
-        if status == 401 || status == 403 {
-            let low = text.to_ascii_lowercase();
-            if low.contains("insufficient") || low.contains("billing") || low.contains("quota") {
-                return Err(ProviderError::Billing {
-                    provider: p.name.clone(),
-                    message: format!("{status} quota/billing"),
-                });
-            }
-            return Err(ProviderError::Auth {
-                provider: p.name.clone(),
-            });
-        }
-        if matches!(status, 500 | 502 | 503 | 504) {
-            return Err(ProviderError::Server {
-                provider: p.name.clone(),
-                status,
-                retry_after_secs: retry_after_hdr,
-                message: err_words(&text, &key),
-            });
-        }
-        if status == 400 {
-            return Err(classify_400(&p.name, &redact_with_key(&text, &key)));
-        }
-        if matches!(status, 404 | 409 | 413 | 422) {
-            return Err(ProviderError::Request {
-                provider: p.name.clone(),
-                status,
-                body: truncate(&redact_with_key(&text, &key), 200),
-            });
-        }
         if status != 200 {
-            return Err(ProviderError::BadResponse {
-                provider: p.name.clone(),
-                message: format!("HTTP {status}: {}", truncate(&redact_with_key(&text, &key), 200)),
-            });
+            return Err(self.refused(p, status, &text, &key, retry_after_hdr));
         }
 
         if ctype.contains("text/event-stream") || text.trim_start().starts_with("data:") {
@@ -955,13 +999,16 @@ impl Provider for ProviderChain {
 
     fn context_window(&self) -> usize {
         let served = self.last_served();
-        self.providers
+        let next = self
+            .providers
             .iter()
             .find(|p| Some(&p.name) == served.as_ref())
-            .or_else(|| self.providers.iter().find(|p| p.enabled))
-            .map(|p| p.context as usize)
-            .filter(|&window| window > 0)
-            .unwrap_or(DEFAULT_CONTEXT)
+            .or_else(|| self.providers.iter().find(|p| p.enabled));
+        match next {
+            Some(p) if p.context > 0 => p.context,
+            Some(p) if claude::speaks(p) => claude::WINDOW,
+            _ => DEFAULT_CONTEXT,
+        }
     }
 
     fn model(&self) -> &str {

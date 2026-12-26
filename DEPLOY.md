@@ -32,6 +32,15 @@ meaning as well as by words. It runs inside Stick; nothing is sent anywhere.
 If the download fails, or with `STICK_RECALL_MODEL=off`, search goes by words
 alone.
 
+## Using Claude
+
+With `ANTHROPIC_API_KEY` among your secrets, the installer puts Claude
+(`claude-opus-5-6`) first and keeps the free models behind it. It is paid; a
+`price_in`/`price_out` pair on the entry lets the daily budget count it. To add
+it to an existing install, copy the `claude` entry from `config.example.yaml`.
+
+Building on the server (for updates from the chat) needs Rust 1.94.1 or newer.
+
 ## Updating from the chat
 
 Ask Stick to update itself. It shows a card with the exact commands, and after
