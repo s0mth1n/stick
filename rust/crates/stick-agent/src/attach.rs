@@ -2,12 +2,13 @@
 //! transcribed before the model sees the turn (Python `_save_inbound`).
 
 use crate::web_tools::wrap_untrusted_web;
-use crate::{send_and_record, AgentShared};
+use crate::{send_and_record, AgentShared, CHAT_SESSION};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use stick_core::types::{Attachment, AttachmentKind};
-use stick_core::InboundEvent;
+use stick_core::{ChatRequest, InboundEvent, Message};
 use stick_media::asr::{self, AsrConfig, ReqwestAsrTransport};
+use stick_media::photo_doc;
 
 /// The Bot API hands a bot nothing larger than this.
 const MAX_BYTES: usize = 20 * 1024 * 1024;
@@ -94,6 +95,64 @@ async fn refuse(shared: &AgentShared, ev: &InboundEvent, line: &str) -> Option<I
     None
 }
 
+/// Read a photographed page into a Word file or PDF and send it.
+async fn type_up(shared: &AgentShared, ev: &InboundEvent, photo: &Path, kind: &str, caption: &str) {
+    let now = shared.clock.now_unix();
+    let _ = shared.store.add_message(CHAT_SESSION, "user", &format!("[photo] {caption}"), ev.message_id, now);
+    let say = |line: String| async move {
+        send_and_record(shared, ev.chat_id, ev.message_id, ev.thread_id, &line, true).await;
+    };
+    let image = match stick_media::vision::read_clean(photo) {
+        Ok((clean, info)) => data_url(info.mime, &clean),
+        Err(why) => return say(format!("I could not open that picture: {why}. Send it again?")).await,
+    };
+    let mut ask = Message::user(photo_doc::PROMPT);
+    ask.images = vec![image];
+    let req = ChatRequest {
+        messages: vec![ask],
+        max_tokens: Some(8192),
+        needs_vision: true,
+        ..Default::default()
+    };
+    let page = match shared.provider.chat(&req).await {
+        Ok(reply) => reply.content.trim().trim_start_matches("```markdown").trim_matches('`').trim().to_string(),
+        Err(e) => return say(format!("I could not read that photo just now ({e}). Send it again in a bit?")).await,
+    };
+    if page.is_empty() || page == "NOTHING" {
+        return say("I couldn't read that page well enough to type it up. Send a sharper photo (flat, straight on, the whole page in frame) and I'll do it.".to_string()).await;
+    }
+    let title = photo_doc::first_heading(&page);
+    // The title is the file's heading, so it is not written twice.
+    let body = match page.split_once('\n') {
+        Some((first, rest)) if first.starts_with('#') => rest.trim_start(),
+        _ => page.as_str(),
+    };
+    let unclear = photo_doc::marks(&page);
+    let body = format!("{}\n\n{body}", photo_doc::provenance("your photo", 1, unclear));
+    let file = photo_doc::doc_filename(&title, kind);
+    let folder = shared.store.data_dir().join("out");
+    let out = folder.join(&file);
+    let built = std::fs::create_dir_all(&folder).map_err(|e| e.to_string()).and_then(|()| {
+        if kind == "pdf" {
+            photo_doc::build_pdf(&title, &body, &out)
+        } else {
+            photo_doc::build_docx(&title, &body, &out)
+        }
+    });
+    if let Err(why) = built {
+        return say(format!("I read the page but could not write the file: {why}.")).await;
+    }
+    if let Err(e) = shared.channel.send_file(ev.chat_id, &out, ev.message_id, ev.thread_id).await {
+        return say(format!("I made {file} but could not send it ({e}).")).await;
+    }
+    let mut line = format!("Made {file} from your photo - {} words read", photo_doc::words(&page));
+    if unclear > 0 {
+        let s = if unclear == 1 { "" } else { "s" };
+        line.push_str(&format!(", {unclear} spot{s} I couldn't read marked [?like this?]"));
+    }
+    say(line + ".").await;
+}
+
 /// The event as the rest of the agent should see it, or `None` when the owner
 /// has already been told why nothing more will happen.
 pub(crate) async fn prepare(shared: &AgentShared, ev: &InboundEvent) -> Option<InboundEvent> {
@@ -175,6 +234,14 @@ pub(crate) async fn prepare(shared: &AgentShared, ev: &InboundEvent) -> Option<I
     };
     let name = safe_name(&att.name);
     let caption = ev.text.trim().to_string();
+    // "Put this in a doc" under a photo is a page to type up: prose about it
+    // gives him nothing he can edit or send on.
+    if att.kind == AttachmentKind::Photo && can_see(shared) && !ev.is_forwarded() {
+        if let Some(kind) = photo_doc::wants_document(&caption) {
+            type_up(shared, ev, &path, kind, &caption).await;
+            return None;
+        }
+    }
     let shown = path.display();
     let mut image = String::new();
     let note = if att.kind == AttachmentKind::Photo {

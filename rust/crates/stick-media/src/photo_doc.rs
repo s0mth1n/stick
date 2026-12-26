@@ -4,14 +4,32 @@
 use crate::docgen::write_pdf;
 use crate::photo_pdf::slug;
 use crate::zip_pure::{build_zip, write_bytes_atomic, xml_escape};
+use regex::Regex;
 use std::path::Path;
+use std::sync::OnceLock;
 
-pub fn wants_document(text: &str) -> bool {
-    let low = text.to_ascii_lowercase();
-    let wants_doc = ["word doc", "docx", "document", "make a doc", "as a doc", "into a doc"]
-        .iter()
-        .any(|p| low.contains(p));
-    wants_doc
+/// What a page read from a photo is asked for.
+pub const PROMPT: &str = "Read the photograph of a document and write out its text as simple Markdown: its own title first as '# Title' (or a short name from its content), headings as '## ', tables as pipe tables with their own columns in their own order. Transcribe what is on the page and nothing else: no commentary, no summary. A word or number you cannot read with confidence is written [?word?]; never guess a digit or a name. If there is no readable page, answer exactly NOTHING.";
+
+/// "docx" for a file he can edit, "pdf" when he named a PDF, else `None`. A
+/// question about a document is not an ask for one.
+pub fn wants_document(text: &str) -> Option<&'static str> {
+    static RULES: OnceLock<[Regex; 4]> = OnceLock::new();
+    let [make, question, about_file, pdf] = RULES.get_or_init(|| {
+        [
+            r"(?i)\b(?:put|type|write|turn|make|save|convert|get|give|create|transcribe|export|need|want)\b[^\n]{0,60}?\b(?:docx|doc|document|word|pdf|file)\b|\btype (?:this|it) up\b|\bwrite (?:this|it) up\b|\b(?:docx|pdf) (?:of|version of|copy of) (?:this|it)\b|\bsomething (?:i can|to) print\b|\bprintable\b|\bon paper\b",
+            r"(?i)\bwhat(?:'s| is| does| do)\b.*\b(?:document|page|photo|say|says|read)\b",
+            r"(?i)\bmake sense of\b|\bsave (?:this|that|the) file\b",
+            r"(?i)\bpdf\b",
+        ]
+        .map(|p| Regex::new(p).expect("fixed pattern"))
+    });
+    let t = text.trim();
+    let asked = t.chars().count() <= 300
+        && make.is_match(t)
+        && !(question.is_match(t) && !make.is_match(t))
+        && !(about_file.is_match(t) && !pdf.is_match(t));
+    asked.then_some(if pdf.is_match(t) { "pdf" } else { "docx" })
 }
 
 pub fn first_heading(text: &str) -> String {
@@ -24,12 +42,14 @@ pub fn first_heading(text: &str) -> String {
     "Document".to_string()
 }
 
+/// Words on the page; table rules and pipes are not words.
 pub fn words(text: &str) -> usize {
-    text.split_whitespace().count()
+    text.split_whitespace().filter(|w| w.chars().any(char::is_alphanumeric)).count()
 }
 
+/// Spots the reader could not make out.
 pub fn marks(text: &str) -> usize {
-    text.matches("[illegible]").count() + text.matches("[unclear]").count()
+    text.matches("[?").count()
 }
 
 pub fn provenance(source_label: &str, pages: usize, unclear_marks: usize) -> String {
@@ -50,6 +70,28 @@ pub fn doc_filename(title: &str, ext: &str) -> String {
     format!("{}.{}", slug(title), if e == "pdf" { "pdf" } else { "docx" })
 }
 
+/// Pipe-table lines as a bordered Word table; the `|---|` rule is left out.
+fn table_xml(rows: &[&str]) -> String {
+    let mut out = String::from(
+        r#"<w:tbl><w:tblPr><w:tblBorders><w:top w:val="single"/><w:left w:val="single"/><w:bottom w:val="single"/><w:right w:val="single"/><w:insideH w:val="single"/><w:insideV w:val="single"/></w:tblBorders></w:tblPr>"#,
+    );
+    for row in rows {
+        if row.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
+            continue;
+        }
+        out.push_str("<w:tr>");
+        for cell in row.trim_matches('|').split('|') {
+            out.push_str(&format!(
+                r#"<w:tc><w:p><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p></w:tc>"#,
+                xml_escape(cell.trim())
+            ));
+        }
+        out.push_str("</w:tr>");
+    }
+    out.push_str("</w:tbl><w:p/>");
+    out
+}
+
 pub fn build_docx(title: &str, body: &str, out_path: &Path) -> Result<usize, String> {
     let mut paras = String::new();
     if !title.trim().is_empty() {
@@ -58,8 +100,17 @@ pub fn build_docx(title: &str, body: &str, out_path: &Path) -> Result<usize, Str
             xml_escape(title.trim())
         ));
     }
-    for raw in body.lines() {
+    let mut lines = body.lines().peekable();
+    while let Some(raw) = lines.next() {
         let line = raw.trim();
+        if line.starts_with('|') {
+            let mut rows = vec![line];
+            while let Some(next) = lines.next_if(|l| l.trim_start().starts_with('|')) {
+                rows.push(next.trim());
+            }
+            paras.push_str(&table_xml(&rows));
+            continue;
+        }
         if line.is_empty() {
             paras.push_str("<w:p/>");
             continue;

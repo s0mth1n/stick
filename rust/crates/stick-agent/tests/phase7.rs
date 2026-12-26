@@ -3702,8 +3702,12 @@ impl Channel for VoiceBox {
     async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> {
         self.inner.poll().await
     }
-    async fn fetch_file(&self, _: &str, _: usize) -> Result<Vec<u8>, ChannelError> {
-        Ok(b"OggS".to_vec())
+    async fn fetch_file(&self, id: &str, _: usize) -> Result<Vec<u8>, ChannelError> {
+        // The smallest thing the picture reader takes as a JPEG.
+        Ok(match id {
+            "p1" => vec![0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9],
+            _ => b"OggS".to_vec(),
+        })
     }
     async fn send_file(
         &self,
@@ -3836,4 +3840,70 @@ async fn a_voice_note_is_shown_back_read_in_latin_and_answered_by_voice() {
     assert!(said[0].starts_with("Heard: आज रात क्या बनाऊँ"), "{said:?}");
     let voices = channel.voices.lock().unwrap();
     assert_eq!(voices.as_slice(), [("voice-5.ogg".to_string(), b"OggSaudi".to_vec())]);
+}
+
+#[tokio::test]
+async fn a_photo_to_put_in_a_doc_comes_back_as_a_word_file() {
+    let dir = TempDir::new("photodoc");
+    let path = dir.path().join("config.yaml");
+    fs::write(
+        &path,
+        format!(
+            "paths:\n  data: {}\nservices:\n  app_api: true\nproviders:\n  - name: local\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: \"\"\n    model: local\n    keyless: true\n    vision: true\n",
+            dir.path().display()
+        ),
+    )
+    .unwrap();
+    let cfg = Config::load_with_env(&path, &MapEnv::default()).unwrap();
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let channel = Arc::new(VoiceBox { inner: FakeChannel::new(42), voices: Mutex::default() });
+    let model = Arc::new(StreamProvider::new(vec![
+        "# Water Bill\n| Month | Amount |\n|---|---|\n| May | 4[?0?]0 |",
+    ]));
+    let agent = Agent::new(
+        10,
+        store as Arc<dyn Store>,
+        model as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_config(cfg);
+    agent
+        .process_batch(vec![InboundEvent {
+            update_id: 1,
+            kind: InboundKind::Message,
+            message_id: Some(5),
+            chat_id: 42,
+            chat_type: "private".to_string(),
+            chat_title: String::new(),
+            from_id: 42,
+            from_name: "owner".to_string(),
+            text: "put this in a doc".to_string(),
+            edited: false,
+            thread_id: None,
+            reply_to_mid: None,
+            reply_to_bot: false,
+            forwarded_from: None,
+            forwarded_kind: None,
+            mentioned: false,
+            ts: None,
+            attachment: Some(stick_core::types::Attachment {
+                kind: stick_core::types::AttachmentKind::Photo,
+                file_id: "p1".to_string(),
+                name: "page.jpg".to_string(),
+                mime: "image/jpeg".to_string(),
+                size: 4,
+                duration_s: 0,
+                note: String::new(),
+                image: String::new(),
+            }),
+        }])
+        .await;
+    let said = channel.inner.sent_texts();
+    assert_eq!(said, ["Made water-bill.docx from your photo - 6 words read, 1 spot I couldn't read marked [?like this?]."]);
+    let sent = channel.voices.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, "water-bill.docx");
 }
