@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**118 rows: 95 built, 9 partial, 7 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**118 rows: 95 built, 10 partial, 6 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -37,10 +37,10 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | Gap | Why it matters | Read first |
 |---|---|---|
 | Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above | Hindsight, MemMachine |
-| One ask sent as several messages or a photo album (row 3) | He gets several replies to one thought | Hermes `gateway` burst handling |
+| Lines typed seconds apart while it is idle (row 3) | He gets two replies to one thought | Hermes `gateway` burst handling |
 | A backup off the box (row 100) | Losing the server loses the memory. Sending it anywhere needs his say and encryption | Hermes and OpenClaw backup code |
 | Scored runs on live free models (row 107) | Prompt changes are unproven until a real model is asked | Nod's evals |
-| Editing a message rewinds from it (row 143) | A correction by edit is read as a second request | nanobot |
+| Editing a message rewinds from it (row 143) | The old answer stays in the history | nanobot |
 
 ## Features
 
@@ -50,7 +50,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 |---|---|---|---|---|---|
 | 1 | One endless chat with a rolling summary | Built | Codes and figures a summary drops are put back by code | `test_v32_compaction_preserves_owner_words_across_passes_and_falls_back` `a_code_the_summary_lost_is_put_back` | Hermes: iterative summary with a protected head and a token-budget tail |
 | 2 | Fitting a long job into a small context window | Built | Long output is cut head and tail; older steps are summarised as the job nears the model's window; a request refused as too long is folded and sent again | `the_configured_window_is_the_one_jobs_are_fitted_to` `elides_head_and_middle_and_detects_marker` `a_request_refused_as_too_long_is_folded_and_sent_again` | Hermes trims harder, with a protected head and tail |
-| 3 | A thought sent as several messages, or a photo album, is one ask | Not built | Each message gets its own turn |  | Hermes merges bursts and albums |
+| 3 | A thought sent as several messages, or a photo album, is one ask | Partial | Albums, forwards, cut pastes and lines that queue up are answered once. Two lines typed seconds apart while it is idle still get two replies | `a_thought_sent_in_pieces_gets_one_reply` `a_handful_of_forwards_gets_one_reply` `the_pictures_of_an_album_go_to_the_model_together` | Hermes merges bursts and albums |
 | 4 | Reactions and a sign the message landed | Built |  | `only_a_bare_ping_or_thanks_is_answered_by_a_reaction` `a_denied_win_is_not_celebrated` | Hermes reaction plus typing keepalive |
 | 5 | Chat keeps answering while work runs | Built |  | `a_short_question_is_answered_while_a_long_turn_runs` `a_second_request_that_needs_a_tool_does_not_wait_for_the_long_one` | Hermes, nanobot, IronClaw have the same |
 | 6 | Steering a running job in plain words | Built |  | `test_v24_v25_steer_overlap_split_and_same_turn_fold` `test_v26_redirect_stops_old_and_starts_new_confirms_both` | Hermes, nanobot (with commands) |
@@ -180,7 +180,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 95 | Replies and files arrive, or he is told | Built |  | `delivery_rules_v59_v60_v61_v62` `telegram_errors_are_plain_and_doubt_is_accurate` | Hermes delivery ledger |
 | 96 | Formatting that survives Telegram | Built |  | `outgoing_text_strips_internal_markers_and_escapes_html` | Iva uses rich messages |
 | 97 | Files too big for chat | Built | One-file link when a public address is set | `a_file_link_serves_one_file_until_it_expires` | Not measured |
-| 143 | Editing a sent message | Partial | Read as a new message; history is not rewound |  | nanobot rewinds from the edit |
+| 143 | Editing a sent message | Partial | An edit replaces one still waiting; after an answer the model is told it is an edit. History is not rewound | `an_edit_of_a_message_still_waiting_takes_its_place` `an_edited_message_is_put_to_the_model_as_an_edit` | nanobot rewinds from the edit |
 
 ### Running it
 
