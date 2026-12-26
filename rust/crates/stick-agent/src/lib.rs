@@ -1932,6 +1932,17 @@ impl Agent {
                                         now,
                                         &mut gate,
                                         "light",
+                                        chat.clone(),
+                                    )
+                                    .await;
+                                    // The layer above the day, from the days now folded.
+                                    let _ = stick_knowledge::periods::fold_week(
+                                        sh.store.as_ref(),
+                                        None,
+                                        &tz,
+                                        now,
+                                        &mut gate,
+                                        "light",
                                         chat,
                                     )
                                     .await;
@@ -3495,6 +3506,14 @@ impl Agent {
             .shared
             .store
             .add_message(CHAT_SESSION, "user", plain_text, ev.message_id, now);
+        // A person he already knows, named again: note when and what about.
+        // Nobody is created, and a forward is someone else's words.
+        if !ev.is_forwarded() {
+            let store = self.shared.store.as_ref();
+            for (id, said) in stick_knowledge::people::mentions_in(store, plain_text) {
+                let _ = stick_knowledge::people::add_fact(store, id, &said, "discussed", None, now);
+            }
+        }
         for (name, what) in stick_knowledge::people::promises_in(plain_text) {
             let _ = stick_knowledge::people::follow_up(
                 self.shared.store.as_ref(),
