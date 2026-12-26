@@ -242,6 +242,46 @@ pub fn narrates_machinery(text: &str) -> String {
     String::new()
 }
 
+/// Take out the sentences that describe our own steps ("the worker is
+/// running"): they are about the work, not about what he asked. Code blocks
+/// are left alone, and a reply that was nothing else stays as it was.
+pub fn drop_narration(text: &str) -> String {
+    static PHRASES: OnceLock<Regex> = OnceLock::new();
+    static ENDS: OnceLock<Regex> = OnceLock::new();
+    let phrases = PHRASES.get_or_init(|| {
+        Regex::new(
+            r"(?i)\bdelegat\w*\b[^.!?\n]{0,60}\b(?:to|for)\b[^.!?\n]{0,40}\b(?:generation|generating|sub-?task|another agent|a worker)\b|\bthe (?:pdf|file|document|report) will (?:appear|show up|be ready|land)\b|\bI(?:'ll| will) (?:let you know|ping you) (?:once|when) (?:it|that)(?:'s| is) (?:done|ready|finished)\b",
+        )
+        .expect("fixed pattern")
+    });
+    let ends = ENDS.get_or_init(|| Regex::new(r"[.!?]\s+").expect("fixed pattern"));
+    let kept = map_outside_fences(text, |line| {
+        let body = line.trim_end_matches('\n');
+        let mut parts = Vec::new();
+        let mut from = 0;
+        for end in ends.find_iter(body) {
+            parts.push(&body[from..end.start() + 1]);
+            from = end.end();
+        }
+        parts.push(&body[from..]);
+        let all = parts.len();
+        parts.retain(|p| !phrases.is_match(p) && narrates_machinery(p).is_empty());
+        if parts.len() == all {
+            return line.to_string();
+        }
+        if parts.is_empty() {
+            return String::new();
+        }
+        format!("{}{}", parts.join(" "), &line[body.len()..])
+    });
+    let kept = kept.trim();
+    if kept == text.trim() || kept.is_empty() {
+        text.to_string()
+    } else {
+        case_lead(kept)
+    }
+}
+
 pub fn clean_reply(reply: &str, user_text: &str) -> String {
     let mut out = reply.to_string();
     for _ in 0..2 {
@@ -310,5 +350,21 @@ mod address_tests {
     fn a_dot_inside_an_address_is_not_the_end_of_a_sentence() {
         let said = "The site example.org is reachable.";
         assert_eq!(clean_reply(said, "look at my site example.org"), said);
+    }
+
+    #[test]
+    fn sentences_about_our_own_machinery_are_dropped() {
+        assert_eq!(
+            drop_narration("The worker is running now. Your flight is at 6."),
+            "Your flight is at 6."
+        );
+        assert_eq!(
+            drop_narration("Here it is.\nI'll let you know once it's done."),
+            "Here it is."
+        );
+        let kept = "The workers at the site are on strike.\n```\nI'll spin up a worker\n```";
+        assert_eq!(drop_narration(kept), kept);
+        let only = "My tool call failed.";
+        assert_eq!(drop_narration(only), only);
     }
 }

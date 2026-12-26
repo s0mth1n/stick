@@ -3672,7 +3672,7 @@ fn voice_block(shared: &AgentShared) -> String {
 
 /// A reply as it may be shown to him.
 fn presentable(shared: &AgentShared, raw: &str, asked: &str) -> String {
-    let styled = stick_knowledge::style::clean_reply(raw, asked);
+    let styled = stick_knowledge::style::drop_narration(&stick_knowledge::style::clean_reply(raw, asked));
     let reply = clean_visible(&styled, shared.store.data_dir(), &|n| {
         shared.store.task_get(n).ok().flatten().is_some()
     });
@@ -6677,7 +6677,7 @@ async fn deliver_task_result(shared: &AgentShared, task_id: i64) {
         let cleaned = clean_visible(raw_text, shared.store.data_dir(), &|n| {
             store_ref.task_get(n).ok().flatten().is_some()
         });
-        let cleaned = delivery::hide_job_folders(&cleaned);
+        let cleaned = stick_knowledge::style::drop_narration(&delivery::hide_job_folders(&cleaned));
         let seen = shared
             .task_evidence
             .lock()
