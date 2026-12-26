@@ -63,6 +63,20 @@ fn a_forgotten_thing_is_not_brought_back() {
     store.memory_forget("landlord", 1_700_000_100.0).unwrap();
     assert!(!store.past("what was the landlord called", 0).unwrap().contains("Verma"));
     assert!(store.past("who is the plumber", 0).unwrap().contains("Iqbal"));
+    assert!(store.history_search("landlord", 5).unwrap().is_empty());
+}
+
+#[test]
+fn a_forgotten_thing_stays_forgotten_after_a_restart() {
+    let dir = folder("forget-restart");
+    {
+        let store = SqliteStore::open(&dir).unwrap();
+        say(&store, "user", "my old landlord is called Verma", 1_700_000_000.0);
+        store.memory_forget("landlord", 1_700_000_100.0).unwrap();
+    }
+    let store = SqliteStore::open(&dir).unwrap();
+    store.index_history().unwrap();
+    assert!(store.passages("landlord Verma", 5, 0).unwrap().is_empty());
 }
 
 #[test]

@@ -1315,73 +1315,20 @@ impl SqliteStore {
         })
     }
 
+    /// The same search recall uses, so what was forgotten is not found here.
     pub(crate) fn history_search_impl(
         &self,
         query: &str,
         limit: usize,
     ) -> Result<Vec<HistoryRow>, StoreError> {
-        let fts_q = ftsquery::query(query, 8, "or");
-        if fts_q.is_empty() {
-            return Ok(Vec::new());
-        }
-        let lim = limit.max(1);
-        self.with_conn(|c| {
-            let mut out = Vec::new();
-            let mut seen = HashSet::new();
-            if let Ok(mut stmt) = c.prepare(
-                "SELECT source, ref, text FROM vault_fts \
-                 WHERE vault_fts MATCH ? AND source IN ('archive', 'message') \
-                 ORDER BY bm25(vault_fts) ASC LIMIT ?",
-            ) {
-                if let Ok(rows) = stmt.query_map(params![fts_q, (lim * 2) as i64], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                    ))
-                }) {
-                    for item in rows.flatten() {
-                        let (src, _ref_id, text) = item;
-                        let redacted = redact_literals(&text);
-                        if seen.insert(redacted.clone()) {
-                            out.push(HistoryRow {
-                                role: src,
-                                content: redacted,
-                            });
-                            if out.len() >= lim {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            if out.is_empty() {
-                let words = ftsquery::terms(query, 6);
-                let mut stmt = c
-                    .prepare("SELECT role, content FROM history_archive ORDER BY id DESC LIMIT 100")
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-                let rows = stmt
-                    .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-                for item in rows.flatten() {
-                    let (role, content) = item;
-                    let low = content.to_ascii_lowercase();
-                    if words.iter().any(|w| low.contains(&w.to_ascii_lowercase())) {
-                        let redacted = redact_literals(&content);
-                        if seen.insert(redacted.clone()) {
-                            out.push(HistoryRow {
-                                role,
-                                content: redacted,
-                            });
-                            if out.len() >= lim {
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-            Ok(out)
-        })
+        let found = self.passages_impl(query, limit.max(1), 0)?;
+        Ok(found
+            .into_iter()
+            .map(|p| HistoryRow {
+                role: p.role,
+                content: redact_literals(&p.text),
+            })
+            .collect())
     }
 
     pub(crate) fn begin_turn_seq_impl(&self) -> Result<i64, StoreError> {

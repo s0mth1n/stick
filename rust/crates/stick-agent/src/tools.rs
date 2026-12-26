@@ -1715,26 +1715,15 @@ impl Tool for HistorySearchTool {
             .store
             .passages(q, limit.clamp(1, 20), 0)
             .map_err(|e| ToolError::Failed(e.to_string()))?;
-        if !found.is_empty() {
-            let lines: Vec<String> = found
-                .iter()
-                .map(|p| {
-                    let day = stick_core::tz::fmt_in("UTC", p.ts, "%Y-%m-%d").unwrap_or_default();
-                    format!("[{day}, {}] {}", p.role, stick_core::redact::redact_literals(&p.text))
-                })
-                .collect();
-            return Ok(ToolOutput::ok(lines.join("\n")));
+        if found.is_empty() {
+            return Ok(ToolOutput::ok("Nothing said in this chat matched."));
         }
-        let hits = self
-            .store
-            .history_search(q, limit.clamp(1, 20))
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
-        if hits.is_empty() {
-            return Ok(ToolOutput::ok("No matching archived messages found."));
-        }
-        let lines: Vec<String> = hits
+        let lines: Vec<String> = found
             .iter()
-            .map(|h| format!("[{}] {}", h.role, h.content))
+            .map(|p| {
+                let day = stick_core::tz::fmt_in("UTC", p.ts, "%Y-%m-%d").unwrap_or_default();
+                format!("[{day}, {}] {}", p.role, stick_core::redact::redact_literals(&p.text))
+            })
             .collect();
         Ok(ToolOutput::ok(lines.join("\n")))
     }

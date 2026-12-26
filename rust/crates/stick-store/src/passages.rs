@@ -111,8 +111,8 @@ fn catch_up(c: &Connection, model: Option<&Embedder>) -> Result<usize, StoreErro
         .prepare(
             "SELECT id, role, content, ts FROM messages WHERE session=?1 AND id NOT IN (SELECT message_id FROM passages)
              UNION ALL
-             SELECT origin_id, role, content, ts FROM history_archive
-             WHERE session=?1 AND origin_id IS NOT NULL AND origin_id NOT IN (SELECT message_id FROM passages)",
+             SELECT COALESCE(origin_id, -id), role, content, ts FROM history_archive
+             WHERE session=?1 AND COALESCE(origin_id, -id) NOT IN (SELECT message_id FROM passages)",
         )
         .map_err(sql)?
         .query_map([OWNER_SESSION], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
@@ -123,10 +123,12 @@ fn catch_up(c: &Connection, model: Option<&Embedder>) -> Result<usize, StoreErro
         index(c, model, *id, role, content, *ts)?;
     }
     if let Some(model) = model {
+        // Also read again what another model, of another size, had read.
+        let size = model.embed("a").map_or(0, |v| v.len() as i64);
         let unread: Vec<(i64, String)> = c
-            .prepare("SELECT id, text FROM passages WHERE v IS NULL")
+            .prepare("SELECT id, text FROM passages WHERE text != '' AND (v IS NULL OR length(v) != ?)")
             .map_err(sql)?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_map([size], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(sql)?
             .filter_map(Result::ok)
             .collect();
@@ -144,7 +146,7 @@ fn catch_up(c: &Connection, model: Option<&Embedder>) -> Result<usize, StoreErro
 pub(crate) fn drop_orphans(c: &Connection) -> Result<(), StoreError> {
     c.execute(
         "DELETE FROM passages WHERE message_id NOT IN (SELECT id FROM messages)
-         AND message_id NOT IN (SELECT origin_id FROM history_archive WHERE origin_id IS NOT NULL)",
+         AND message_id NOT IN (SELECT COALESCE(origin_id, -id) FROM history_archive)",
         [],
     )
     .map(|_| ())
@@ -170,8 +172,14 @@ pub(crate) fn forget(c: &Connection, phrase: &str, words: &[String]) -> Result<(
         })
         .map(|(id, _)| id)
         .collect();
+    // An empty row is left in its place, so that the next start does not read
+    // the message in again.
+    let mut blank = c
+        .prepare("INSERT INTO passages(message_id, role, ts, text) SELECT message_id, role, ts, '' FROM passages WHERE id=?")
+        .map_err(sql)?;
     let mut remove = c.prepare("DELETE FROM passages WHERE id=?").map_err(sql)?;
     for id in gone {
+        blank.execute([id]).map_err(sql)?;
         remove.execute([id]).map_err(sql)?;
     }
     Ok(())
@@ -305,7 +313,7 @@ fn partner(c: &Connection, hit: &Passage) -> Option<Passage> {
         (hit.message_id + 1, "assistant")
     };
     c.query_row(
-        "SELECT message_id, role, ts, text FROM passages WHERE message_id=? AND role=? ORDER BY id LIMIT 1",
+        "SELECT message_id, role, ts, text FROM passages WHERE message_id=? AND role=? AND text != '' ORDER BY id LIMIT 1",
         params![other, role],
         |r| {
             let text: String = r.get(3)?;

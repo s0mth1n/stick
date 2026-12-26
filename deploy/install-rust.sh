@@ -124,11 +124,11 @@ if [ -z "$ROOT" ]; then
   if command -v apt-get >/dev/null 2>&1; then
     export DEBIAN_FRONTEND=noninteractive
     run apt-get update -qq
-    run apt-get install -y -qq git bubblewrap util-linux ca-certificates ffmpeg tzdata apparmor sudo
+    run apt-get install -y -qq git curl bubblewrap util-linux ca-certificates ffmpeg tzdata apparmor sudo
   elif command -v dnf >/dev/null 2>&1; then
-    run dnf install -y -q git bubblewrap util-linux ca-certificates ffmpeg tzdata sudo
+    run dnf install -y -q git curl bubblewrap util-linux ca-certificates ffmpeg tzdata sudo
   elif command -v apk >/dev/null 2>&1; then
-    run apk add --no-cache git bubblewrap util-linux ca-certificates ffmpeg tzdata sudo
+    run apk add --no-cache git curl bubblewrap util-linux ca-certificates ffmpeg tzdata sudo
   else
     echo "no apt-get, dnf or apk: install git and bubblewrap, then re-run" >&2; exit 1
   fi
@@ -175,6 +175,39 @@ if [ ! -x "$BIN_HOME/stick" ] && [ -f "$DATADIR/stick.db" ]; then
   KEEP="$DATADIR/backups/before-rust-$(date +%Y%m%d-%H%M%S)"
   run mkdir -p "$KEEP"
   run cp -a "$DATADIR"/stick.db* "$KEEP"/
+fi
+
+# The small model that lets recall match meaning (30 MB, MIT, minishlab/potion-base-8M),
+# pinned to one revision and checked. Without it recall goes by words alone, so
+# a failed download does not stop the install. STICK_RECALL_MODEL=off skips it.
+RECALL_DIR="$DATADIR/recall-model"
+RECALL_URL="https://huggingface.co/minishlab/potion-base-8M/resolve/bf8b056651a2c21b8d2565580b8569da283cab23"
+fetch_recall_model() {
+  local name sum
+  for pair in \
+    model.safetensors:f65d0f325faadc1e121c319e2faa41170d3fa07d8c89abd48ca5358d9a223de2 \
+    tokenizer.json:e67e803f624fb4d67dea1c730d06e1067e1b14d830e2c2202569e3ef0f70bb50; do
+    name="${pair%%:*}"; sum="${pair#*:}"
+    printf '%s  %s\n' "$sum" "$RECALL_DIR/$name" | sha256sum -c --status 2>/dev/null && continue
+    curl -fsSL --retry 3 --max-time 600 -o "$RECALL_DIR/$name.part" "$RECALL_URL/$name" || return 1
+    printf '%s  %s\n' "$sum" "$RECALL_DIR/$name.part" | sha256sum -c --status || return 1
+    mv -f "$RECALL_DIR/$name.part" "$RECALL_DIR/$name"
+  done
+}
+WANT_RECALL="${STICK_RECALL_MODEL:-on}"
+# An offline check into a test root downloads nothing unless asked to.
+[ -n "$ROOT" ] && WANT_RECALL="${STICK_RECALL_MODEL:-off}"
+if [ "$DRY" = "1" ]; then
+  printf '  would fetch the recall model into %s\n' "$RECALL_DIR"
+elif [ "$WANT_RECALL" != "off" ]; then
+  mkdir -p "$RECALL_DIR"
+  if fetch_recall_model; then
+    record "$RECALL_DIR"
+  else
+    rm -f "$RECALL_DIR"/*.part
+    echo "the recall model did not download: recall goes by words alone until this is run again" >&2
+  fi
+  [ -n "$ROOT" ] || chown -R "$USER_NAME:$USER_NAME" "$RECALL_DIR"
 fi
 
 # Preserve previous binary for atomic rollback.
