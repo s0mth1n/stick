@@ -942,6 +942,17 @@ impl Provider for ProviderChain {
 
     /// The window of whoever answered last, or of the first in line. It is
     /// what a long job is summarised to fit.
+    /// An eighth of the window. A budget of tokens a day or a minute that he
+    /// set on any entry keeps it small.
+    fn recall_room(&self) -> usize {
+        if self.providers.iter().any(|p| p.enabled && (p.tpd > 0 || p.tpm > 0)) {
+            return stick_core::traits::RECALL_ROOM;
+        }
+        // Four characters a token, so an eighth of the window is half as many
+        // characters as it has tokens.
+        (self.context_window() / 2).clamp(stick_core::traits::RECALL_ROOM, stick_core::traits::RECALL_ROOM_MOST)
+    }
+
     fn context_window(&self) -> usize {
         let served = self.last_served();
         self.providers

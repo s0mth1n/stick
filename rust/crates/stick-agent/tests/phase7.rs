@@ -3907,3 +3907,176 @@ async fn a_photo_to_put_in_a_doc_comes_back_as_a_word_file() {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, "water-bill.docx");
 }
+
+/// Hands over one poll of messages, each a few seconds after the last.
+struct Burst {
+    events: std::sync::Mutex<Vec<InboundEvent>>,
+    inner: FakeChannel,
+}
+
+#[async_trait]
+impl Channel for Burst {
+    async fn setup(&self) -> Result<(), ChannelError> {
+        Ok(())
+    }
+    async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> {
+        let events = std::mem::take(&mut *self.events.lock().unwrap());
+        if events.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok(events)
+    }
+    async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
+        self.inner.send(msg).await
+    }
+    async fn react(&self, chat_id: i64, message_id: i64, emoji: &str) -> Result<bool, ChannelError> {
+        self.inner.react(chat_id, message_id, emoji).await
+    }
+    async fn answer_callback(&self, id: &str, text: &str) -> Result<(), ChannelError> {
+        self.inner.answer_callback(id, text).await
+    }
+    async fn edit_message(&self, c: i64, m: i64, t: &str, v: bool) -> Result<bool, ChannelError> {
+        self.inner.edit_message(c, m, t, v).await
+    }
+    fn commit_offset(&self) {}
+    fn rollback_offset(&self) {}
+    fn allowed_users(&self) -> Vec<i64> {
+        vec![42]
+    }
+    fn owner_id(&self) -> Option<i64> {
+        Some(42)
+    }
+}
+
+/// Keeps what he said in each request made for a reply.
+#[derive(Default)]
+struct Heard(std::sync::Mutex<Vec<String>>);
+
+#[async_trait]
+impl Provider for Heard {
+    fn name(&self) -> &str {
+        "heard"
+    }
+    fn model(&self) -> &str {
+        "heard-1"
+    }
+    async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        if !req.tools.is_empty() {
+            let last = req.messages.iter().rev().find(|m| m.role == stick_core::Role::User);
+            self.0.lock().unwrap().push(last.map(|m| m.content.clone()).unwrap_or_default());
+        }
+        Ok(ChatResponse {
+            content: "Here you go.".to_string(),
+            ..ChatResponse::default()
+        })
+    }
+}
+
+async fn answered(label: &str, messages: &[(&str, f64, Option<&str>)]) -> (Vec<String>, usize) {
+    answered_as(label, messages, |_, _| {}).await
+}
+
+async fn answered_as(
+    label: &str,
+    messages: &[(&str, f64, Option<&str>)],
+    change: fn(usize, &mut InboundEvent),
+) -> (Vec<String>, usize) {
+    let dir = TempDir::new(label);
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let events = messages
+        .iter()
+        .enumerate()
+        .map(|(i, (text, ts, from))| InboundEvent {
+            update_id: i as i64 + 1,
+            kind: stick_core::InboundKind::Message,
+            message_id: Some(i as i64 + 1),
+            chat_id: 42,
+            chat_type: "private".to_string(),
+            chat_title: String::new(),
+            from_id: 42,
+            from_name: "owner".to_string(),
+            text: (*text).to_string(),
+            edited: false,
+            thread_id: None,
+            reply_to_mid: None,
+            reply_to_bot: false,
+            forwarded_from: from.map(str::to_string),
+            forwarded_kind: None,
+            mentioned: false,
+            ts: Some(*ts),
+            attachment: None,
+        })
+        .enumerate()
+        .map(|(i, mut ev)| {
+            change(i, &mut ev);
+            ev
+        })
+        .collect();
+    let channel = Arc::new(Burst {
+        events: std::sync::Mutex::new(events),
+        inner: FakeChannel::new(42),
+    });
+    let provider = Arc::new(Heard::default());
+    let agent = Agent::new(
+        10,
+        store as Arc<dyn Store>,
+        Arc::clone(&provider) as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    );
+    let _ = tokio::time::timeout(Duration::from_millis(3500), agent.run_until(InterruptSignal::new())).await;
+    let heard = provider.0.lock().unwrap().clone();
+    let replies = channel.inner.sent_texts().iter().filter(|t| t.contains("Here you go")).count();
+    (heard, replies)
+}
+
+#[tokio::test]
+async fn a_thought_sent_in_pieces_gets_one_reply() {
+    let (heard, replies) = answered(
+        "pieces",
+        &[("plan my Saturday in Pune", 100.0, None), ("somewhere quiet for lunch", 106.0, None)],
+    )
+    .await;
+    assert_eq!(replies, 1, "{heard:?}");
+    assert!(heard[0].contains("plan my Saturday") && heard[0].contains("somewhere quiet"), "{heard:?}");
+}
+
+#[tokio::test]
+async fn a_handful_of_forwards_gets_one_reply() {
+    let (heard, replies) = answered(
+        "forwards",
+        &[("come at five", 100.0, Some("Ravi")), ("no make it six", 101.0, Some("Meera"))],
+    )
+    .await;
+    assert_eq!(replies, 1, "{heard:?}");
+    assert!(heard[0].contains("From Ravi: come at five") && heard[0].contains("From Meera: no make it six"), "{heard:?}");
+}
+
+#[tokio::test]
+async fn messages_sent_apart_are_still_answered_each() {
+    let (_, replies) = answered(
+        "apart",
+        &[("plan my Saturday in Pune", 100.0, None), ("draft a note to the landlord", 900.0, None)],
+    )
+    .await;
+    assert_eq!(replies, 2);
+}
+
+#[tokio::test]
+async fn an_edit_of_a_message_still_waiting_takes_its_place() {
+    let (heard, replies) = answered_as(
+        "edit-waiting",
+        &[("book the 6 pm show,", 100.0, None), ("book the 9 pm show,", 101.0, None)],
+        |i, ev| {
+            if i == 1 {
+                ev.message_id = Some(1);
+                ev.edited = true;
+            }
+        },
+    )
+    .await;
+    assert_eq!(replies, 1, "{heard:?}");
+    assert!(heard[0].contains("9 pm") && !heard[0].contains("6 pm"), "{heard:?}");
+}

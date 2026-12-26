@@ -6,6 +6,7 @@
 //!   cargo run --release -p stick-store --example recall_bench -- \
 //!       locomo locomo10.json
 //!
+//! RECALL_ROOM=<characters> sizes the block the prompt gets (default 6000).
 //! RECALL_MODEL=<folder> searches by meaning too. RECALL_DUMP=<file> writes
 //! each question with what the prompt would be given, one JSON object a line.
 
@@ -151,6 +152,10 @@ fn main() {
     let mut dump = std::env::var("RECALL_DUMP")
         .ok()
         .map(|path| std::fs::File::create(path).expect("dump file"));
+    let room = std::env::var("RECALL_ROOM")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(stick_core::traits::RECALL_ROOM);
     let base = PathBuf::from("/dev/shm").join(format!("stick-bench-{}", std::process::id()));
     let mut scores: BTreeMap<String, Score> = BTreeMap::new();
     let mut loaded: Option<(Vec<(String, String)>, SqliteStore, HashMap<i64, String>)> = None;
@@ -183,7 +188,7 @@ fn main() {
         if let Some(out) = dump.as_mut() {
             let line = serde_json::json!({
                 "kind": case.kind, "question": case.question, "now": case.now,
-                "answer": case.answer, "block": store.past(&case.question, 0).expect("past"),
+                "answer": case.answer, "block": store.past(&case.question, 0, room).expect("past"),
             });
             writeln!(out, "{line}").expect("write");
         }
@@ -211,7 +216,7 @@ fn main() {
         }
         if !case.want_turns.is_empty() {
             let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-            let block = store.past(&case.question, 0).expect("past");
+            let block = store.past(&case.question, 0, room).expect("past");
             score.block_chars += block.chars().count();
             let lines: Vec<String> = block
                 .split("\n- [")

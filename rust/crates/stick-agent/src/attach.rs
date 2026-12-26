@@ -17,7 +17,7 @@ const EXCERPT_CHARS: usize = 12_000;
 /// Of that, how much is taken from the end of a longer one.
 const TAIL_CHARS: usize = 3_000;
 
-const BARE_PHOTO_ASK: &str = "Transcribe the text in this image as it appears, then say in one line what it is. If there is no text, just say what you see.";
+pub(crate) const BARE_PHOTO_ASK: &str = "Transcribe the text in this image as it appears, then say in one line what it is. If there is no text, just say what you see.";
 
 fn can_see(shared: &AgentShared) -> bool {
     let guard = shared.cfg_snapshot.lock().unwrap_or_else(|e| e.into_inner());

@@ -46,13 +46,13 @@ fn something_said_long_ago_is_found_with_its_date_and_the_reply() {
     for i in 0..40 {
         say(&store, "user", &format!("unrelated chatter number {i}"), 1_700_001_000.0 + f64::from(i));
     }
-    let block = store.past("what was my locker code", 30).unwrap();
+    let block = store.past("what was my locker code", 30, 6000).unwrap();
     assert!(block.contains("Tue 14 Nov 2023, him] The locker code"), "{block}");
     assert!(block.contains("you] Noted: gym locker 4471."), "{block}");
     // What is still in front of the model is not repeated.
-    assert_eq!(store.past("unrelated chatter number 39", 42).unwrap(), "");
-    assert_eq!(store.past("ok thanks bro", 30).unwrap(), "");
-    assert_eq!(store.past("haan theek hai", 30).unwrap(), "");
+    assert_eq!(store.past("unrelated chatter number 39", 42, 6000).unwrap(), "");
+    assert_eq!(store.past("ok thanks bro", 30, 6000).unwrap(), "");
+    assert_eq!(store.past("haan theek hai", 30, 6000).unwrap(), "");
 }
 
 #[test]
@@ -61,8 +61,8 @@ fn a_forgotten_thing_is_not_brought_back() {
     say(&store, "user", "my old landlord is called Verma", 1_700_000_000.0);
     say(&store, "user", "the plumber is called Iqbal", 1_700_000_001.0);
     store.memory_forget("landlord", 1_700_000_100.0).unwrap();
-    assert!(!store.past("what was the landlord called", 0).unwrap().contains("Verma"));
-    assert!(store.past("who is the plumber", 0).unwrap().contains("Iqbal"));
+    assert!(!store.past("what was the landlord called", 0, 6000).unwrap().contains("Verma"));
+    assert!(store.past("who is the plumber", 0, 6000).unwrap().contains("Iqbal"));
     assert!(store.history_search("landlord", 5).unwrap().is_empty());
 }
 

@@ -1172,8 +1172,8 @@ impl Store for SqliteStore {
         self.passages_impl(query, limit, recent)
     }
 
-    fn past(&self, query: &str, recent: usize) -> Result<String, StoreError> {
-        self.past_impl(query, recent)
+    fn past(&self, query: &str, recent: usize, room: usize) -> Result<String, StoreError> {
+        self.past_impl(query, recent, room)
     }
 
     fn begin_turn_seq(&self) -> Result<i64, StoreError> {

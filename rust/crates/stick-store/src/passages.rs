@@ -298,13 +298,12 @@ fn search(
     Ok(out)
 }
 
-/// How much of the prompt the past may take, about 1,500 tokens. On
-/// LongMemEval every turn that holds the answer is in it for 76% of questions;
-/// at half the size, 63%.
-const BLOCK_CHARS: usize = 6_000;
 /// The other half of an exchange, shown beside a hit.
 const REPLY_CHARS: usize = 300;
-const HITS: usize = 16;
+/// One search result is looked for, for each so many characters of room. On
+/// LongMemEval every turn holding the answer is in 6,000 characters for 76% of
+/// questions, in 24,000 for 90% and in 40,000 for 92%.
+const CHARS_A_HIT: usize = 400;
 
 /// What was said before or after `hit`: the reply to what he said, or what he
 /// said that got this reply.
@@ -335,14 +334,14 @@ fn partner(c: &Connection, hit: &Passage) -> Option<Passage> {
 
 /// The past that bears on `query`, written out for the prompt: oldest first,
 /// each line dated and marked with who said it. Empty when nothing bears.
-fn block(c: &Connection, hits: Vec<Passage>, timezone: &str) -> String {
+fn block(c: &Connection, hits: Vec<Passage>, timezone: &str, room: usize) -> String {
     let mut chosen: Vec<Passage> = Vec::new();
     let mut used = 0;
     for hit in hits {
         let other = partner(c, &hit);
         for passage in [Some(hit), other].into_iter().flatten() {
             let size = passage.text.chars().count() + 24;
-            if used + size <= BLOCK_CHARS && !chosen.iter().any(|p| p.message_id == passage.message_id) {
+            if used + size <= room && !chosen.iter().any(|p| p.message_id == passage.message_id) {
                 used += size;
                 chosen.push(passage);
             }
@@ -361,11 +360,12 @@ fn block(c: &Connection, hits: Vec<Passage>, timezone: &str) -> String {
 }
 
 impl SqliteStore {
-    pub(crate) fn past_impl(&self, query: &str, recent: usize) -> Result<String, StoreError> {
+    pub(crate) fn past_impl(&self, query: &str, recent: usize, room: usize) -> Result<String, StoreError> {
         let timezone = self.timezone.read().unwrap_or_else(|e| e.into_inner()).clone();
         self.with_conn(|c| {
-            let hits = search(c, self.recall_model.get(), query, HITS, recent)?;
-            Ok(block(c, hits, &timezone))
+            let hits = (room / CHARS_A_HIT).clamp(8, DEPTH);
+            let hits = search(c, self.recall_model.get(), query, hits, recent)?;
+            Ok(block(c, hits, &timezone, room))
         })
     }
 

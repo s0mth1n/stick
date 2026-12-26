@@ -15,6 +15,11 @@ use async_trait::async_trait;
 use serde_json::Value;
 use std::path::Path;
 
+/// The room recall takes on any model, about 1,500 tokens.
+pub const RECALL_ROOM: usize = 6_000;
+/// The most it takes on a large one, about 12,000 tokens.
+pub const RECALL_ROOM_MOST: usize = 48_000;
+
 #[async_trait]
 pub trait Provider: Send + Sync {
     fn name(&self) -> &str;
@@ -27,6 +32,10 @@ pub trait Provider: Send + Sync {
     }
     fn context_window(&self) -> usize {
         0
+    }
+    /// How many characters of earlier conversation a question may be given.
+    fn recall_room(&self) -> usize {
+        RECALL_ROOM
     }
     /// Seconds the prompt cache lives on the route that answered last, or
     /// `None` when the route does not cache (Python `LLM.cache_ttl_s`).
@@ -353,8 +362,8 @@ pub trait Store: Send + Sync {
         Ok(Vec::new())
     }
     /// The earlier conversation that bears on `query`, dated lines ready for
-    /// the prompt; empty when nothing does.
-    fn past(&self, _query: &str, _recent: usize) -> Result<String, StoreError> {
+    /// the prompt, in about `room` characters; empty when nothing does.
+    fn past(&self, _query: &str, _recent: usize, _room: usize) -> Result<String, StoreError> {
         Ok(String::new())
     }
     fn begin_turn_seq(&self) -> Result<i64, StoreError>;

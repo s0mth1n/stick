@@ -1902,3 +1902,15 @@ async fn something_said_long_ago_reaches_the_chat_prompt() {
     assert!(system.contains("From earlier in this chat"), "{system}");
     assert!(system.contains("the gym locker code is 4471"), "{system}");
 }
+
+#[tokio::test]
+async fn an_edited_message_is_put_to_the_model_as_an_edit() {
+    let provider = Arc::new(FakeProvider::scripted(vec![ScriptAction::Reply(text_resp("Moved to 9."))]));
+    let asked = Arc::clone(&provider);
+    let (_dir, _store, _tg, agent) = make_harness("edited", provider).await;
+    let mut ev = msg(1, "make it 9 pm");
+    ev.edited = true;
+    agent.process_batch(vec![ev]).await;
+    let system = asked.requests()[0].messages[0].content.clone();
+    assert!(system.contains("is an edit of one he sent earlier"), "{system}");
+}
