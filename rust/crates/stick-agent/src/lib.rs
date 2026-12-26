@@ -223,6 +223,8 @@ struct AgentShared {
     shell_timeout_s: u64,
     front_timeout_s: u64,
     worker_timeout_s: u64,
+    /// When a job that is still running says so: the first line, then the second.
+    progress_after: [Duration; 2],
     unconfined_refuse: bool,
     public_base_url: String,
     // Phase 5: timezone, quiet hours, memory pressure, heartbeat, brief, schedules, loops.
@@ -494,6 +496,7 @@ impl Agent {
             shell_timeout_s: 120,
             front_timeout_s: 240,
             worker_timeout_s: 1800,
+            progress_after: PROGRESS_AFTER,
             unconfined_refuse: true,
             public_base_url: String::new(),
             timezone: "UTC".to_string(),
@@ -795,6 +798,17 @@ impl Agent {
         inner.reminder_poll_s = reminder_poll_s.max(1);
         inner.daily_fire_cap = daily_fire_cap.max(1);
         inner.heartbeat_minutes = heartbeat_minutes;
+        let shared = Arc::new(inner);
+        rebind_ops(&shared);
+        Self { shared }
+    }
+
+    /// When a long job says it is still going.
+    pub fn with_progress_after(self, first: Duration, second: Duration) -> Self {
+        let mut inner = Arc::try_unwrap(self.shared).unwrap_or_else(|_| {
+            panic!("with_progress_after must be called before cloning or running Agent")
+        });
+        inner.progress_after = [first, second];
         let shared = Arc::new(inner);
         rebind_ops(&shared);
         Self { shared }
@@ -3713,6 +3727,66 @@ fn lang_clause(shared: &AgentShared, text: &str) -> &'static str {
 
 /// The voice rules from SOUL.md, for every prompt that writes to him. The
 /// text is scanned on the way: his own file still loads, with a log line.
+const PROGRESS_AFTER: [Duration; 2] = [Duration::from_secs(900), Duration::from_secs(3600)];
+/// Refusals in a row after which a job is stopped.
+const DENIALS_STOP: u32 = 3;
+
+/// Two lines for a long job, so he never has to ask whether it is still going.
+/// Dropped with the job.
+struct ProgressLines(tokio::task::JoinHandle<()>);
+
+impl ProgressLines {
+    fn start(
+        shared: Arc<AgentShared>,
+        task_id: i64,
+        reply_to: Option<i64>,
+        thread_id: Option<i64>,
+    ) -> Self {
+        Self(tokio::spawn(async move {
+            let started = tokio::time::Instant::now();
+            for at in shared.progress_after {
+                tokio::time::sleep(at.saturating_sub(started.elapsed())).await;
+                // A job waiting on him or for a slot has already said so.
+                let Some(task) = active_tasks(shared.store.as_ref())
+                    .into_iter()
+                    .find(|t| t.id == task_id && t.status == "running")
+                else {
+                    continue;
+                };
+                let minutes = (started.elapsed().as_secs() / 60).max(1);
+                let unit = if minutes == 1 { "minute" } else { "minutes" };
+                let line = format!("Still on it: {}. {minutes} {unit} so far.", task.title);
+                let _ = autonomous_say_inner(&shared, &line, "progress", reply_to, thread_id).await;
+            }
+        }))
+    }
+}
+
+impl Drop for ProgressLines {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Count his refusals of one job's requests; an approval clears the count.
+/// True when the job has now been refused too often to go on.
+fn refused_too_often(store: &dyn Store, task_id: i64, approved: bool) -> bool {
+    let key = format!("denials:{task_id}");
+    let n = if approved {
+        0
+    } else {
+        store
+            .kv_get(&key)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(0)
+            + 1
+    };
+    let _ = store.kv_set(&key, &n.to_string());
+    n >= DENIALS_STOP
+}
+
 const CUT_NOTE: &str =
     "Your last reply was cut off by the length limit. Give the complete answer again, shorter.";
 
@@ -5070,6 +5144,8 @@ async fn run_worker(
         remove_worker_handle(&shared, task_id);
         return;
     }
+
+    let _progress = ProgressLines::start(Arc::clone(&shared), task_id, origin_msg, thread_id);
 
     let work_dir = shared.store.data_dir().join("out").join(format!("w{task_id}"));
     let _ = fs::create_dir_all(&work_dir);
@@ -6621,11 +6697,20 @@ async fn handle_callback(shared: &Arc<AgentShared>, ev: &InboundEvent, callback_
                 .edit_message(item.chat_id, mid, &format!("{lead} {outcome}"), true)
                 .await;
         }
-        let deny_line = if card_thing(&item).is_empty() {
+        let mut deny_line = if card_thing(&item).is_empty() {
             plain_outcome(&item.tool_name, false)
         } else {
             outcome
         };
+        if let Some(tid) = item.task_id {
+            if refused_too_often(shared.store.as_ref(), tid, false)
+                && stop_single_task(shared, tid, "stopped after three refusals", false).is_ok()
+            {
+                deny_line.push_str(
+                    "\nI stopped that task after three refusals in a row. Say retry if you want me to try again.",
+                );
+            }
+        }
         send_and_record(
             shared,
             item.chat_id,
@@ -6638,6 +6723,9 @@ async fn handle_callback(shared: &Arc<AgentShared>, ev: &InboundEvent, callback_
         return;
     }
 
+    if let Some(tid) = item.task_id {
+        refused_too_often(shared.store.as_ref(), tid, true);
+    }
     let mut rule_line = String::new();
     if want_always {
         let can_save = !item.needs_factor

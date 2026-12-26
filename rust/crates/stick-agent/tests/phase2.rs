@@ -1773,3 +1773,80 @@ async fn a_job_can_wait_on_a_slow_command_by_asking_again() {
     assert_eq!(ran.lock().unwrap().len(), 3, "every wait really ran");
     assert_eq!(store.task_get(tid).unwrap().unwrap().status, "done");
 }
+
+#[tokio::test]
+async fn three_refusals_in_a_row_stop_the_job() {
+    let gate = InterruptSignal::new();
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![
+            ("r1", "shell", json!({"command": "sudo -n true one"})),
+            ("r2", "shell", json!({"command": "sudo -n true two"})),
+            ("r3", "shell", json!({"command": "sudo -n true three"})),
+        ])),
+        ScriptAction::Hold {
+            gate: gate.clone(),
+            started: InterruptSignal::new(),
+            then: text_resp("Gave up.\nSTATUS: DONE"),
+        },
+    ]));
+    let (_dir, store, tg, agent) = make_harness("refusals", provider).await;
+    let task = agent
+        .delegate_task_direct("Publish branches", "push them", Some(1), OWNER, None, false)
+        .unwrap();
+    let denies = || -> Vec<String> {
+        tg.lock()
+            .unwrap()
+            .sent_messages
+            .iter()
+            .filter_map(|m| {
+                m.pointer("/reply_markup/inline_keyboard/0")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(|b| b["callback_data"].as_str())
+                    .find(|d| d.starts_with("deny:"))
+                    .map(ToString::to_string)
+            })
+            .collect()
+    };
+    for _ in 0..200 {
+        if denies().len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let cards = denies();
+    assert_eq!(cards.len(), 3, "{:?}", tg.lock().unwrap().sent_messages);
+    for (i, data) in cards.iter().enumerate() {
+        assert_eq!(store.task_get(task).unwrap().unwrap().status, "running", "after {i}");
+        agent.process_batch(vec![cb_event(&format!("d{i}"), data)]).await;
+    }
+    assert_eq!(store.task_get(task).unwrap().unwrap().status, "cancelled");
+    let texts = tg.lock().unwrap().texts();
+    assert!(
+        texts.iter().any(|t| t.contains("three refusals in a row")),
+        "{texts:?}"
+    );
+    gate.fire();
+}
+
+#[tokio::test]
+async fn a_long_job_says_it_is_still_going() {
+    let gate = InterruptSignal::new();
+    let provider = Arc::new(FakeProvider::scripted(vec![ScriptAction::Hold {
+        gate: gate.clone(),
+        started: InterruptSignal::new(),
+        then: text_resp("Found it.\nSTATUS: DONE"),
+    }]));
+    let (_dir, _store, tg, agent) = make_harness("progress", provider).await;
+    let agent = agent.with_progress_after(Duration::from_millis(30), Duration::from_millis(60));
+    agent
+        .delegate_task_direct("Flight hunt", "find flights", Some(1), OWNER, None, false)
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let texts = tg.lock().unwrap().texts();
+    let lines: Vec<&String> = texts.iter().filter(|t| t.starts_with("Still on it")).collect();
+    assert_eq!(lines.len(), 2, "one line each time, then quiet: {texts:?}");
+    assert_eq!(lines[0], "Still on it: Flight hunt. 1 minute so far.");
+    gate.fire();
+    assert!(agent.wait_for_workers(Duration::from_secs(5)).await);
+}
