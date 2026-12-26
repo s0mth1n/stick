@@ -4,10 +4,14 @@
 //!
 //! The conversation arrives in the OpenAI shape every other provider takes and
 //! is rewritten here. Claude's reply to a tool step carries blocks, thinking
-//! among them, that have to go back unchanged with the tool results; they are
-//! kept here, under the first tool call's id, so nothing else has to know.
+//! among them, that go back with the tool results; they are kept here, under
+//! the first tool call's id, so nothing else has to know. Claude refuses such
+//! a block if anything sent before it has changed since, and Stick does trim
+//! and summarise old messages, so each is kept with what preceded it.
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, VecDeque};
+use std::hash::{Hash, Hasher};
 use std::sync::{Mutex, Once};
 use std::time::Duration;
 
@@ -44,7 +48,15 @@ pub(crate) enum Failed {
 #[derive(Default)]
 pub(crate) struct Claude {
     clients: Mutex<HashMap<(String, String), Client>>,
-    kept: Mutex<VecDeque<(String, Value)>>,
+    kept: Mutex<VecDeque<Kept>>,
+}
+
+/// What Claude said in one tool step.
+struct Kept {
+    call_id: String,
+    /// The request it answered, as [`mark`] has it.
+    after: u64,
+    blocks: Value,
 }
 
 impl Claude {
@@ -72,14 +84,17 @@ impl Claude {
         Ok(client)
     }
 
-    fn blocks_for(&self, call_id: &str) -> Option<Value> {
+    fn blocks_for(&self, call_id: &str, after: u64) -> Option<Value> {
         let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        kept.iter().rev().find(|(id, _)| id == call_id).map(|(_, blocks)| blocks.clone())
+        kept.iter()
+            .rev()
+            .find(|k| k.call_id == call_id && k.after == after)
+            .map(|k| k.blocks.clone())
     }
 
-    fn keep(&self, call_id: String, blocks: Value) {
+    fn keep(&self, call_id: String, after: u64, blocks: Value) {
         let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        kept.push_back((call_id, blocks));
+        kept.push_back(Kept { call_id, after, blocks });
         while kept.len() > KEPT {
             kept.pop_front();
         }
@@ -87,6 +102,11 @@ impl Claude {
 
     /// The body of the request. `wire` is the conversation in OpenAI's shape.
     fn body(&self, p: &ProviderConfig, req: &ChatRequest, wire: &[Value], max_tokens: u32, replay: bool) -> Value {
+        let tools: Vec<Value> = req
+            .tools
+            .iter()
+            .map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.parameters }))
+            .collect();
         let mut system: Vec<Value> = Vec::new();
         let mut turns: Vec<(&str, Vec<Value>)> = Vec::new();
         for m in wire {
@@ -114,7 +134,7 @@ impl Claude {
                         .first()
                         .filter(|_| replay)
                         .and_then(|c| c["id"].as_str())
-                        .and_then(|id| self.blocks_for(id));
+                        .and_then(|id| self.blocks_for(id, mark(&system, &tools, &turns)));
                     if let Some(Value::Array(blocks)) = saved {
                         for block in blocks {
                             add(&mut turns, "assistant", Some(block));
@@ -178,12 +198,8 @@ impl Claude {
         if !system.is_empty() {
             body["system"] = Value::Array(system);
         }
-        if !req.tools.is_empty() {
-            let mut tools: Vec<Value> = req
-                .tools
-                .iter()
-                .map(|t| json!({ "name": t.name, "description": t.description, "input_schema": t.parameters }))
-                .collect();
+        if !tools.is_empty() {
+            let mut tools = tools;
             if let Some(last) = tools.last_mut() {
                 last["cache_control"] = cache;
             }
@@ -215,6 +231,7 @@ impl Claude {
         let mut replay = true;
         loop {
             let body = self.body(p, req, wire, max_tokens, replay);
+            let sent = mark_body(&body);
             let params: MessageCreateParams =
                 serde_json::from_value(body).map_err(|e| Failed::Odd(format!("request: {e}")))?;
             let answer = async {
@@ -228,7 +245,7 @@ impl Claude {
             match answer {
                 Ok(message) => {
                     let message = serde_json::to_value(&message).map_err(|e| Failed::Odd(e.to_string()))?;
-                    return self.read(p, &message);
+                    return self.read(p, sent, &message);
                 }
                 Err(e) => {
                     let failed = failed(e);
@@ -246,7 +263,7 @@ impl Claude {
     }
 
     /// A finished message as the chain's kind of reply.
-    fn read(&self, p: &ProviderConfig, message: &Value) -> Result<ChatResponse, Failed> {
+    fn read(&self, p: &ProviderConfig, sent: u64, message: &Value) -> Result<ChatResponse, Failed> {
         let stop = message["stop_reason"].as_str().unwrap_or("");
         if stop == "refusal" {
             return Err(Failed::Odd("the model declined this request".to_string()));
@@ -271,7 +288,7 @@ impl Claude {
             Vec::new()
         };
         if let Some(first) = tool_calls.first() {
-            self.keep(first.id.clone(), Value::Array(blocks.to_vec()));
+            self.keep(first.id.clone(), sent, Value::Array(blocks.to_vec()));
         }
         let count = |name: &str| message["usage"][name].as_u64().unwrap_or(0);
         let prompt = count("input_tokens") + count("cache_creation_input_tokens") + count("cache_read_input_tokens");
@@ -290,6 +307,39 @@ impl Claude {
             model: message["model"].as_str().unwrap_or(&p.model).to_string(),
         })
     }
+}
+
+/// Everything that precedes a turn, reduced to a number. Cache markers are
+/// left out: they move without changing what was said.
+fn mark(system: &[Value], tools: &[Value], turns: &[(&str, Vec<Value>)]) -> u64 {
+    fn feed(hasher: &mut DefaultHasher, value: &Value) {
+        let mut value = value.clone();
+        if let Some(map) = value.as_object_mut() {
+            map.remove("cache_control");
+        }
+        value.to_string().hash(hasher);
+    }
+    let mut hasher = DefaultHasher::new();
+    system.iter().for_each(|v| feed(&mut hasher, v));
+    "tools".hash(&mut hasher);
+    tools.iter().for_each(|v| feed(&mut hasher, v));
+    for (role, content) in turns {
+        role.hash(&mut hasher);
+        content.iter().for_each(|v| feed(&mut hasher, v));
+    }
+    hasher.finish()
+}
+
+/// [`mark`] of a whole request: what a reply to it follows.
+fn mark_body(body: &Value) -> u64 {
+    let list = |name: &str| body[name].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let turns: Vec<(&str, Vec<Value>)> = list("messages")
+        .iter()
+        .map(|m| {
+            (m["role"].as_str().unwrap_or(""), m["content"].as_array().cloned().unwrap_or_default())
+        })
+        .collect();
+    mark(list("system"), list("tools"), &turns)
 }
 
 fn failed(error: anthropic::Error) -> Failed {
@@ -536,6 +586,28 @@ mod tests {
         // The result comes first in its turn, the later note after it.
         assert_eq!(two[2]["content"][0]["type"], "tool_result");
         assert!(two[2]["content"][1]["text"].as_str().unwrap().contains("One more step"));
+    }
+
+    #[tokio::test]
+    async fn thinking_is_not_replayed_after_what_preceded_it_changed() {
+        let blocks = [
+            json!({"type": "thinking", "thinking": "Look.", "signature": "sig-1"}),
+            json!({"type": "tool_use", "id": "toolu_1", "name": "weather", "input": {}}),
+        ];
+        let (url, seen) = claude_like(vec![
+            (200, streamed(&blocks, "tool_use")),
+            (200, streamed(&[json!({"type": "text", "text": "Fine."})], "end_turn")),
+        ])
+        .await;
+        let chain = chain(&url);
+        let first = chain.chat(&ask(vec![Message::user("Weather?")])).await.unwrap();
+        let mut step = Message::assistant("");
+        step.tool_calls = first.tool_calls;
+        // The question has since been folded into a summary.
+        let talk = vec![Message::user("(summary of earlier talk)"), step, Message::tool("toolu_1", "31 C")];
+        chain.chat(&ask(talk)).await.unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen[1].1["messages"][1]["content"][0]["type"], "tool_use");
     }
 
     #[tokio::test]
