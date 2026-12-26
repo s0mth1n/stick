@@ -4425,6 +4425,7 @@ async fn run_front_loop(
             let req = ChatRequest {
                 messages: messages.clone(),
                 tools: front_specs.clone(),
+                front: true,
                 ..Default::default()
             };
             let resp_res = if let Some(ref sink) = shared.app_sink {
@@ -4711,6 +4712,7 @@ async fn run_front_loop(
         let close_req = ChatRequest {
             messages: messages.clone(),
             tools: Vec::new(),
+            front: true,
             ..Default::default()
         };
         let closed = shared
@@ -4798,6 +4800,7 @@ async fn run_front_loop(
         let bounce_req = ChatRequest {
             messages: messages.clone(),
             tools: Vec::new(),
+            front: true,
             ..Default::default()
         };
         let second = shared
@@ -4828,6 +4831,7 @@ async fn run_front_loop(
         let fix_req = ChatRequest {
             messages: messages.clone(),
             tools: Vec::new(),
+            front: true,
             ..Default::default()
         };
         let fixed = shared

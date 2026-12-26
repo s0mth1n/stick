@@ -221,6 +221,9 @@ pub struct ChatRequest {
     pub light: bool,
     pub background: bool,
     pub reasoning_level: Option<String>,
+    /// The owner is waiting on this answer: it streams, a silent server is
+    /// dropped early, and a second provider may race the first.
+    pub front: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

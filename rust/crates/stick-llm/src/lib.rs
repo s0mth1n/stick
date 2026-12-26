@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 pub mod keys;
+mod pace;
 
 use async_trait::async_trait;
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue, CONTENT_TYPE};
@@ -14,6 +15,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::{Notify, Semaphore};
 use stick_core::clock::{Clock, SystemClock};
 use stick_core::env::{EnvSource, OsEnv};
 use stick_core::redact::redact_with_key;
@@ -29,6 +31,11 @@ const CALL_GRACE_SECS: u64 = 30;
 const COOLDOWN_LADDER: [f64; 4] = [60.0, 300.0, 900.0, 3600.0];
 const BILLING_COOLDOWN_SECS: f64 = 4.0 * 3600.0;
 const RETIRED_BENCH_SECS: f64 = 86_400.0;
+/// Silence from the first provider before a second one joins the race.
+const HEDGE_DELAY: Duration = Duration::from_secs(5);
+/// A stream that has started may pause this long between pieces.
+const STREAM_IDLE_FLOOR_SECS: u64 = 10;
+const NO_FIRST_BYTE: &str = "no first byte";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PersistedPoolState {
@@ -77,6 +84,10 @@ pub struct ProviderChain {
     front_reasoning: String,
     /// The owner's zone: usage is counted per local day.
     timezone: String,
+    pacer: Mutex<pace::Pacer>,
+    /// Caps on calls in flight, for providers that set `max_inflight`.
+    inflight: HashMap<String, Semaphore>,
+    hedge_delay: Duration,
 }
 
 /// VISION V06/V71: a free model tier is keyless, a `:free` model id, or
@@ -103,7 +114,15 @@ impl ProviderChain {
                 provider: "client".to_string(),
                 message: e.to_string(),
             })?;
+        let inflight = providers
+            .iter()
+            .filter(|p| p.max_inflight > 0)
+            .map(|p| (p.name.clone(), Semaphore::new(p.max_inflight)))
+            .collect();
         let chain = Self {
+            pacer: Mutex::new(pace::Pacer::default()),
+            inflight,
+            hedge_delay: HEDGE_DELAY,
             providers,
             env_overrides,
             env,
@@ -272,6 +291,122 @@ impl ProviderChain {
 
     /// Count the call. A provider that reports nothing is estimated at four
     /// characters to a token, so a cap still holds.
+    /// How long the first provider may be silent before a second joins.
+    pub fn with_hedge_delay(mut self, delay: Duration) -> Self {
+        self.hedge_delay = delay;
+        self
+    }
+
+    fn pacer(&self) -> std::sync::MutexGuard<'_, pace::Pacer> {
+        self.pacer.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Providers with a token ready go first; when none has one, the soonest.
+    fn paced_order(&self, providers: &mut [ProviderConfig], background: bool) {
+        let now = self.clock.now_unix();
+        let pacer = self.pacer();
+        providers.sort_by(|a, b| {
+            let wa = pacer.wait(a, background, now);
+            let wb = pacer.wait(b, background, now);
+            wa.total_cmp(&wb)
+        });
+    }
+
+    /// Wait for this provider's next token and take it.
+    async fn take_token(&self, p: &ProviderConfig, background: bool) {
+        loop {
+            let wait = self.pacer().take(p, background, self.clock.now_unix());
+            if wait <= 0.0 {
+                return;
+            }
+            self.clock.sleep(Duration::from_secs_f64(wait.min(60.0))).await;
+        }
+    }
+
+    /// Who may race the first provider: another server or model, of the same
+    /// tier, that costs no more and has a token ready now.
+    fn partner<'a>(
+        &self,
+        providers: &'a [ProviderConfig],
+        background: bool,
+    ) -> Option<&'a ProviderConfig> {
+        let first = providers.first()?;
+        let now = self.clock.now_unix();
+        providers.get(1).filter(|q| {
+            q.light == first.light
+                && (q.base_url != first.base_url || q.model != first.model)
+                && (is_free_tier(q) || !is_free_tier(first))
+                && self.pacer().wait(q, background, now) <= 0.0
+        })
+    }
+
+    /// Record a call that lost a race by failing.
+    fn bench(&self, p: &ProviderConfig, error: &ProviderError) {
+        let (kind, wait, daily) = match error {
+            ProviderError::RateLimited {
+                retry_after_secs,
+                daily,
+                ..
+            } => ("429", *retry_after_secs, *daily),
+            ProviderError::Auth { .. } => ("auth", 0.0, false),
+            ProviderError::Billing { .. } => ("billing", 0.0, false),
+            ProviderError::Server {
+                retry_after_secs, ..
+            } => ("5xx", *retry_after_secs, false),
+            ProviderError::Transport { .. } => ("5xx", 0.0, false),
+            _ => return,
+        };
+        self.record_failure(p, kind, wait, daily);
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .down_reason
+            .insert(p.name.clone(), error.to_string());
+    }
+
+    /// Start `a`; if it stays silent, start `b` beside it. Whichever answers
+    /// first is kept and the other is dropped. The flag says `b` was kept.
+    async fn raced(
+        &self,
+        a: &ProviderConfig,
+        b: &ProviderConfig,
+        req: &ChatRequest,
+        wire: &[Value],
+        cap: Option<u32>,
+    ) -> (bool, Result<ChatResponse, ProviderError>) {
+        let (heard_a, heard_b) = (Notify::new(), Notify::new());
+        let max_a = cap.unwrap_or(a.max_tokens);
+        let first = self.call_once(a, req, wire, max_a, Some(&heard_a));
+        tokio::pin!(first);
+        tokio::select! {
+            out = &mut first => return (false, out),
+            () = heard_a.notified() => return (false, first.await),
+            () = tokio::time::sleep(self.hedge_delay) => {}
+        }
+        self.take_token(b, req.background).await;
+        let max_b = cap.unwrap_or(b.max_tokens);
+        let second = self.call_once(b, req, wire, max_b, Some(&heard_b));
+        tokio::pin!(second);
+        tokio::select! {
+            () = heard_a.notified() => (false, first.await),
+            () = heard_b.notified() => (true, second.await),
+            out = &mut first => match out {
+                Ok(out) => (false, Ok(out)),
+                Err(e) => {
+                    self.bench(a, &e);
+                    (true, second.await)
+                }
+            },
+            out = &mut second => match out {
+                Ok(out) => (true, Ok(out)),
+                Err(e) => {
+                    self.bench(b, &e);
+                    (false, first.await)
+                }
+            },
+        }
+    }
+
     fn record_usage(&self, p: &ProviderConfig, req: &ChatRequest, out: &ChatResponse) {
         let Some(store) = &self.store else { return };
         let (mut prompt, mut completion) =
@@ -427,6 +562,7 @@ impl ProviderChain {
     }
 
     fn record_success(&self, p: &ProviderConfig) {
+        self.pacer().served(p);
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.empties_seen = 0;
         let cleared = st.fails.remove(&p.name).is_some()
@@ -447,7 +583,12 @@ impl ProviderChain {
         req: &ChatRequest,
         wire: &[Value],
         max_tokens: u32,
+        heard: Option<&Notify>,
     ) -> Result<ChatResponse, ProviderError> {
+        let _slot = match self.inflight.get(&p.name) {
+            Some(gate) => gate.acquire().await.ok(),
+            None => None,
+        };
         let url = format!("{}/chat/completions", p.base_url.trim_end_matches('/'));
         let key = p.api_key(&self.env_overrides, self.env.as_ref());
         let mut headers = HeaderMap::new();
@@ -474,19 +615,30 @@ impl ProviderChain {
         }
 
         apply_reasoning(p, req, &self.front_reasoning, &mut body);
+        if req.front {
+            body["stream"] = Value::Bool(true);
+            body["stream_options"] = json!({"include_usage": true});
+        }
 
-        let resp = self
+        let transport = |message: String| ProviderError::Transport {
+            provider: p.name.clone(),
+            message,
+        };
+        // Zero turns the early cut-off off.
+        let first_byte = (req.front && p.first_byte_timeout > 0)
+            .then(|| Duration::from_secs(p.first_byte_timeout));
+        let silent = || transport(format!("{NO_FIRST_BYTE} in {}s", p.first_byte_timeout));
+        let sent = self
             .client
             .post(&url)
             .headers(headers)
             .timeout(Duration::from_secs(p.timeout + CALL_GRACE_SECS))
             .json(&body)
-            .send()
+            .send();
+        let mut resp = within(first_byte, sent)
             .await
-            .map_err(|e| ProviderError::Transport {
-                provider: p.name.clone(),
-                message: redact_with_key(&e.to_string(), &key),
-            })?;
+            .ok_or_else(silent)?
+            .map_err(|e| transport(redact_with_key(&e.to_string(), &key)))?;
 
         let status = resp.status().as_u16();
         let ctype = resp
@@ -496,12 +648,32 @@ impl ProviderChain {
             .unwrap_or("")
             .to_ascii_lowercase();
         let retry_after_hdr = parse_retry_after_headers(resp.headers(), self.clock.now_unix());
-        let text = resp.text().await.map_err(|e| ProviderError::Transport {
-            provider: p.name.clone(),
-            message: redact_with_key(&e.to_string(), &key),
-        })?;
+        let idle = first_byte.map(|d| d.max(Duration::from_secs(STREAM_IDLE_FLOOR_SECS)));
+        let mut raw = Vec::new();
+        loop {
+            let limit = if raw.is_empty() { first_byte } else { idle };
+            let piece = within(limit, resp.chunk())
+                .await
+                .ok_or_else(|| {
+                    if raw.is_empty() {
+                        silent()
+                    } else {
+                        transport("the answer stopped part way".to_string())
+                    }
+                })?
+                .map_err(|e| transport(redact_with_key(&e.to_string(), &key)))?;
+            let Some(piece) = piece else { break };
+            if raw.is_empty() && status == 200 {
+                if let Some(heard) = heard {
+                    heard.notify_one();
+                }
+            }
+            raw.extend_from_slice(&piece);
+        }
+        let text = String::from_utf8_lossy(&raw).into_owned();
 
         if status == 429 {
+            self.pacer().slowed(p, self.clock.now_unix());
             let dw = daily_cap_wait(&text, self.clock.now_unix());
             return Err(ProviderError::RateLimited {
                 provider: p.name.clone(),
@@ -554,6 +726,9 @@ impl ProviderChain {
         }
 
         if ctype.contains("text/event-stream") || text.trim_start().starts_with("data:") {
+            if let Some(data) = stream_error(&text) {
+                return Err(classify_200_error(&p.name, &data, &key, self.clock.now_unix()));
+            }
             return parse_sse_completion(p, &text);
         }
         if text.trim().is_empty() {
@@ -820,8 +995,15 @@ impl Provider for ProviderChain {
 
         let mut last_err: Option<ProviderError> = None;
         let single = providers.len() == 1;
+        self.paced_order(&mut providers, req.background);
+        // A provider that already ran in the race is not asked again.
+        let mut raced_out: Option<String> = None;
 
-        for p in &providers {
+        for (turn, entry) in providers.iter().enumerate() {
+            if raced_out.as_deref() == Some(entry.name.as_str()) {
+                continue;
+            }
+            let mut p = entry;
             let mut max_tokens = cap0.unwrap_or(p.max_tokens);
             let mut boosted = false;
             let max_attempts = if req.background { 1 } else { 2 };
@@ -829,8 +1011,24 @@ impl Provider for ProviderChain {
             let mut attempt = 0;
             while attempt < max_attempts {
                 attempt += 1;
+                self.take_token(p, req.background).await;
                 let started = self.clock.now_unix();
-                match self.call_once(p, req, &wire, max_tokens).await {
+                let partner = (req.front && turn == 0 && attempt == 1)
+                    .then(|| self.partner(&providers, req.background))
+                    .flatten();
+                let result = match partner {
+                    Some(q) => {
+                        let (second_won, result) =
+                            self.raced(p, q, req, &wire, cap0).await;
+                        if second_won {
+                            raced_out = Some(q.name.clone());
+                            p = q;
+                        }
+                        result
+                    }
+                    None => self.call_once(p, req, &wire, max_tokens, None).await,
+                };
+                match result {
                     Ok(out) => {
                         self.record_success(p);
                         self.record_usage(p, req, &out);
@@ -985,7 +1183,15 @@ impl Provider for ProviderChain {
                             break;
                         }
                         let elapsed = self.clock.now_unix() - started;
-                        if attempt == 1 && !matches!(e, ProviderError::BadResponse { .. }) && elapsed < 20.0 {
+                        let silent = matches!(
+                            &e,
+                            ProviderError::Transport { message, .. } if message.starts_with(NO_FIRST_BYTE)
+                        );
+                        if attempt == 1
+                            && !silent
+                            && !matches!(e, ProviderError::BadResponse { .. })
+                            && elapsed < 20.0
+                        {
                             self.clock.sleep(Duration::from_secs(2)).await;
                             continue;
                         }
@@ -1014,6 +1220,22 @@ impl Provider for ProviderChain {
 
         Err(self.all_down_error(last_err.as_ref()))
     }
+}
+
+/// `fut` under an optional time limit; `None` when it ran out.
+async fn within<F: std::future::Future>(limit: Option<Duration>, fut: F) -> Option<F::Output> {
+    match limit {
+        Some(limit) => tokio::time::timeout(limit, fut).await.ok(),
+        None => Some(fut.await),
+    }
+}
+
+/// An error event sent inside a stream that began with 200.
+fn stream_error(text: &str) -> Option<Value> {
+    text.lines()
+        .filter_map(|l| l.strip_prefix("data:"))
+        .filter_map(|l| serde_json::from_str::<Value>(l.trim()).ok())
+        .find(|v| v.get("error").is_some_and(|e| !e.is_null()) && v.get("choices").is_none())
 }
 
 fn parse_openai_completion(p: &ProviderConfig, data: &Value) -> Result<ChatResponse, ProviderError> {
@@ -1621,6 +1843,124 @@ mod tests {
             extra_headers: BTreeMap::new(),
             models: vec![],
         }
+    }
+
+    /// A server that waits `before` answering, then sends `body` as given.
+    async fn spawn_timed(
+        before: Duration,
+        ctype: &'static str,
+        body: &'static str,
+    ) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen_c = Arc::clone(&seen);
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                let seen = Arc::clone(&seen_c);
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 65536];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    seen.lock()
+                        .unwrap()
+                        .push(String::from_utf8_lossy(&buf[..n]).into_owned());
+                    tokio::time::sleep(before).await;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        (format!("http://{addr}/v1"), seen)
+    }
+
+    const SLOW_BODY: &str = r#"{"choices":[{"message":{"content":"from the slow one"},"finish_reason":"stop"}]}"#;
+    const STREAM_BODY: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"from the \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"second\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+
+    fn chain_of(providers: Vec<ProviderConfig>) -> ProviderChain {
+        ProviderChain::new(
+            providers,
+            BTreeMap::new(),
+            Arc::new(MapEnv::from_pairs([("K1", "key-one-1234")])),
+            Arc::new(FakeClock::new(1_766_620_800.0)),
+            None,
+        )
+        .unwrap()
+    }
+
+    fn front_ask() -> ChatRequest {
+        ChatRequest {
+            messages: vec![stick_core::types::Message::user("hi")],
+            front: true,
+            ..ChatRequest::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_silent_front_provider_is_raced_by_the_second() {
+        let (u1, _h1) = spawn_timed(Duration::from_secs(8), "application/json", SLOW_BODY).await;
+        let (u2, h2) = spawn_timed(Duration::ZERO, "text/event-stream", STREAM_BODY).await;
+        let chain = chain_of(vec![
+            mk_provider("p1", &u1, "K1", "m1"),
+            mk_provider("p2", &u2, "K1", "m2"),
+        ])
+        .with_hedge_delay(Duration::from_millis(100));
+        let started = std::time::Instant::now();
+        let out = chain.chat(&front_ask()).await.unwrap();
+        assert_eq!(out.content, "from the second");
+        assert_eq!(out.provider, "p2");
+        assert!(started.elapsed() < Duration::from_secs(4));
+        let sent = h2.lock().unwrap()[0].clone();
+        assert!(sent.contains("\"stream\":true"), "{sent}");
+        // Losing a race is not a fault.
+        assert!(chain.available(false).iter().any(|p| p.name == "p1"));
+    }
+
+    #[tokio::test]
+    async fn a_quick_front_provider_keeps_the_second_unused() {
+        let (u1, _h1) = spawn_timed(Duration::ZERO, "application/json", SLOW_BODY).await;
+        let (u2, h2) = spawn_timed(Duration::ZERO, "text/event-stream", STREAM_BODY).await;
+        let chain = chain_of(vec![
+            mk_provider("p1", &u1, "K1", "m1"),
+            mk_provider("p2", &u2, "K1", "m2"),
+        ]);
+        assert_eq!(chain.chat(&front_ask()).await.unwrap().provider, "p1");
+        assert!(h2.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_server_with_no_first_byte_is_dropped_for_the_next_one() {
+        let (u1, h1) = spawn_timed(Duration::from_secs(8), "application/json", SLOW_BODY).await;
+        let (u2, _h2) = spawn_timed(Duration::ZERO, "text/event-stream", STREAM_BODY).await;
+        let mut first = mk_provider("p1", &u1, "K1", "m1");
+        first.first_byte_timeout = 1;
+        let chain = chain_of(vec![first, mk_provider("p2", &u2, "K1", "m2")])
+            .with_hedge_delay(Duration::from_secs(30));
+        let started = std::time::Instant::now();
+        assert_eq!(chain.chat(&front_ask()).await.unwrap().provider, "p2");
+        assert!(started.elapsed() < Duration::from_secs(4));
+        assert_eq!(h1.lock().unwrap().len(), 1, "a silent server is not asked twice");
+    }
+
+    #[tokio::test]
+    async fn a_provider_at_its_rate_is_passed_over() {
+        let (u1, h1) = spawn_timed(Duration::ZERO, "application/json", SLOW_BODY).await;
+        let (u2, _h2) = spawn_timed(Duration::ZERO, "text/event-stream", STREAM_BODY).await;
+        let mut first = mk_provider("p1", &u1, "K1", "m1");
+        first.rpm = 1;
+        let chain = chain_of(vec![first, mk_provider("p2", &u2, "K1", "m2")]);
+        let ask = ChatRequest {
+            front: false,
+            ..front_ask()
+        };
+        assert_eq!(chain.chat(&ask).await.unwrap().provider, "p1");
+        assert_eq!(chain.chat(&ask).await.unwrap().provider, "p2");
+        assert_eq!(h1.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
