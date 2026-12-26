@@ -235,7 +235,7 @@ impl Claude {
             let params: MessageCreateParams =
                 serde_json::from_value(body).map_err(|e| Failed::Odd(format!("request: {e}")))?;
             let answer = async {
-                let mut stream = client.messages().create_stream(params).accumulate().await?;
+                let stream = client.messages().create_stream(params).accumulate().await?;
                 started();
                 Ok::<_, anthropic::Error>(stream.final_message().await?)
             };
