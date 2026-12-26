@@ -82,6 +82,13 @@ services:
 #     - id: light.hall
 #       name: Hall light
 
+# Spoken replies: a voice note is answered by voice once a speech service is
+# named here (any OpenAI-style /audio/speech). The key stays in the env file.
+# voice:
+#   tts_base_url: https://api.example.com/v1
+#   tts_key_env: TTS_API_KEY
+#   tts_model: tts-1
+
 public_base_url: ""
 consent_ttl_minutes: 15         # how long an unanswered link stays open
 

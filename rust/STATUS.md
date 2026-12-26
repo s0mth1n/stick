@@ -47,7 +47,10 @@ correctly. Nothing is called perfect.
 | ✅ | Pictures reach a model marked `vision: true`, with metadata removed |
 | ✅ | PDF, spreadsheet and slides are made and sent to you |
 | 🟡 | Voice notes are transcribed (never tried with a real speech service) |
-| 🟡 | Spoken replies (never tried with a real speech service) |
+| 🟡 | A voice note is answered by voice when `voice.tts_base_url` is set; "voice off" stops it (never tried with a real speech service) |
+| 🟡 | What was heard is shown back when a time, amount or name could be wrong; Hindi script is read as Latin letters |
+| 🟡 | "Put this in a doc" under a photo sends a Word file or PDF, with unread spots marked (fake model only) |
+| 🟡 | A Hindi or Hinglish message is answered in it |
 
 ## Jobs, commands, reminders
 
@@ -168,7 +171,26 @@ About 250 functions were ported and nothing called them. The serious ones:
 | 🟡 | Your settings for switched-off tools, the shell, web search, network rules and speech were ignored | Applied |
 | 🟡 | A job's answer could read out its folder path | Removed; the file name stays |
 | 🟡 | The memory guard watched the whole server's RAM, not the service's own cap (`Python` too) | Fixed in `Rust` |
-| 🟠 | The rest of the list | Being worked through |
+| 🟡 | `SOUL.md`, your voice rules, was never created or sent to the model | Fixed |
+| 🟡 | Hinglish was not recognised, so replies were not asked for in it | Fixed |
+| 🟡 | "The worker is running" sentences reached you | Fixed |
+| 🟡 | Voice notes: no spoken answer, no echo of what was heard, no Latin letters | Fixed |
+| 🟡 | A photo to "put in a doc" was only described | Fixed |
+| 🟡 | Weeks of chat were never folded, and naming a known person again was not noted | Fixed |
+
+Still missing from that list, all small:
+
+- A full disk: the message being written is not held for later.
+- A replaced fact stays on its old notes page.
+- Old files are not indexed by asking; only files you send are.
+- `stick-ctl doctor` does not warn about very short saved secrets or list model keys.
+- After a restart it says how long it was down, not why.
+- Photo to document: no warning when the page runs off the photo, and each
+  photo of an album becomes its own file.
+- Spoken replies use only a speech service; the free local voices were not ported.
+
+The check for uncalled functions goes by name, so one that shares its name with
+another can still hide.
 
 ## Found on 26 Dec while carrying over old fixes, and fixed
 
@@ -251,7 +273,7 @@ that code, so it builds only from there.
 
 ## Numbers
 
-- Tests: 650 passing, 0 failing.
+- Tests: 661 passing, 0 failing.
 - Code: about 138,000 lines of Rust; the Python it replaced was about 186,000.
 
 ## How to deploy
