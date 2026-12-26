@@ -442,13 +442,42 @@ impl ProviderChain {
         !self.available(false).is_empty()
     }
 
+    /// Entries that have used up the daily budget he set for them
+    /// (`rpd` requests, `tpd` tokens).
+    fn spent_today(&self, now: f64) -> Vec<String> {
+        let Some(store) = &self.store else {
+            return Vec::new();
+        };
+        if self.providers.iter().all(|p| p.rpd == 0 && p.tpd == 0) {
+            return Vec::new();
+        }
+        let Ok(day) = stick_core::tz::day_in(&self.timezone, now)
+            .or_else(|_| stick_core::tz::day_in("UTC", now))
+        else {
+            return Vec::new();
+        };
+        let used = store.usage_by_provider(&day).unwrap_or_default();
+        self.providers
+            .iter()
+            .filter(|p| {
+                used.iter().any(|u| {
+                    u.provider == p.name
+                        && ((p.rpd > 0 && u.calls >= i64::from(p.rpd))
+                            || (p.tpd > 0 && u.tokens >= i64::from(p.tpd)))
+                })
+            })
+            .map(|p| p.name.clone())
+            .collect()
+    }
+
     fn available(&self, light: bool) -> Vec<ProviderConfig> {
         let now = self.clock.now_unix();
+        let spent = self.spent_today(now);
         let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let mut out: Vec<ProviderConfig> = self
             .providers
             .iter()
-            .filter(|p| p.enabled)
+            .filter(|p| p.enabled && !spent.contains(&p.name))
             .filter(|p| st.down_until.get(&p.name).copied().unwrap_or(0.0) <= now)
             .filter(|p| st.setaside.get(&p.name).copied().unwrap_or(0.0) <= now)
             .filter(|p| !st.parked.contains_key(&p.name))
@@ -1945,6 +1974,33 @@ mod tests {
         assert_eq!(chain.chat(&front_ask()).await.unwrap().provider, "p2");
         assert!(started.elapsed() < Duration::from_secs(4));
         assert_eq!(h1.lock().unwrap().len(), 1, "a silent server is not asked twice");
+    }
+
+    #[tokio::test]
+    async fn a_daily_budget_he_set_is_kept() {
+        let (u1, h1) = spawn_timed(Duration::ZERO, "application/json", SLOW_BODY).await;
+        let (u2, _h2) = spawn_timed(Duration::ZERO, "text/event-stream", STREAM_BODY).await;
+        let mut first = mk_provider("p1", &u1, "K1", "m1");
+        first.rpd = 1;
+        let dir = std::env::temp_dir().join(format!("stick-llm-rpd-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let chain = ProviderChain::new(
+            vec![first, mk_provider("p2", &u2, "K1", "m2")],
+            BTreeMap::new(),
+            Arc::new(MapEnv::from_pairs([("K1", "key-one-1234")])),
+            Arc::new(FakeClock::new(1_766_620_800.0)),
+            Some(store),
+        )
+        .unwrap();
+        let ask = ChatRequest {
+            front: false,
+            ..front_ask()
+        };
+        assert_eq!(chain.chat(&ask).await.unwrap().provider, "p1");
+        assert_eq!(chain.chat(&ask).await.unwrap().provider, "p2");
+        assert_eq!(h1.lock().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

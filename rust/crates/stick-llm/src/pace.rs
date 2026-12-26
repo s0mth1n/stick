@@ -25,8 +25,17 @@ struct Learned {
 #[derive(Default)]
 pub(crate) struct Pacer {
     learned: HashMap<String, Learned>,
-    /// (provider, background) -> (tokens, last refill)
+    /// (ceiling, background) -> (tokens, last refill)
     buckets: HashMap<(String, bool), (f64, f64)>,
+}
+
+/// Keys under one `account:` share one ceiling; otherwise each entry has its own.
+fn ceiling(p: &ProviderConfig) -> String {
+    if p.account.is_empty() {
+        p.name.clone()
+    } else {
+        p.account.clone()
+    }
 }
 
 /// A server on this machine or the local network has no quota to protect.
@@ -52,7 +61,7 @@ fn is_local(url: &str) -> bool {
 impl Pacer {
     /// Calls a minute allowed now; `None` means no pacing.
     fn rate(&self, p: &ProviderConfig) -> Option<f64> {
-        if let Some(l) = self.learned.get(&p.name) {
+        if let Some(l) = self.learned.get(&ceiling(p)) {
             return Some(l.rate);
         }
         if p.rpm > 0 {
@@ -64,7 +73,7 @@ impl Pacer {
     fn tokens(&self, p: &ProviderConfig, background: bool, rate: f64, now: f64) -> f64 {
         let (tokens, at) = self
             .buckets
-            .get(&(p.name.clone(), background))
+            .get(&(ceiling(p), background))
             .copied()
             .unwrap_or((rate, now));
         rate.min(tokens + (now - at).max(0.0) * rate / 60.0)
@@ -91,7 +100,7 @@ impl Pacer {
         if let Some(rate) = self.rate(p) {
             let tokens = self.tokens(p, background, rate, now);
             self.buckets
-                .insert((p.name.clone(), background), ((tokens - 1.0).max(0.0), now));
+                .insert((ceiling(p), background), ((tokens - 1.0).max(0.0), now));
         }
         0.0
     }
@@ -99,7 +108,7 @@ impl Pacer {
     /// The provider answered 429.
     pub(crate) fn slowed(&mut self, p: &ProviderConfig, now: f64) {
         let rate = self.rate(p).unwrap_or(START_RPM);
-        let learned = self.learned.entry(p.name.clone()).or_insert(Learned {
+        let learned = self.learned.entry(ceiling(p)).or_insert(Learned {
             rate,
             ok: 0,
             cut_at: 0.0,
@@ -112,7 +121,7 @@ impl Pacer {
         learned.rate = (rate * 0.5).max(FLOOR_RPM);
         // One call stays allowed; the ones after it come at the lower rate.
         for background in [false, true] {
-            if let Some(bucket) = self.buckets.get_mut(&(p.name.clone(), background)) {
+            if let Some(bucket) = self.buckets.get_mut(&(ceiling(p), background)) {
                 bucket.0 = bucket.0.min(1.0);
             }
         }
@@ -120,7 +129,7 @@ impl Pacer {
 
     /// The provider answered. Raises a learned rate, never above his `rpm`.
     pub(crate) fn served(&mut self, p: &ProviderConfig) {
-        let Some(learned) = self.learned.get_mut(&p.name) else {
+        let Some(learned) = self.learned.get_mut(&ceiling(p)) else {
             return;
         };
         learned.ok += 1;
@@ -158,6 +167,17 @@ mod tests {
         // background work has its own bucket
         assert_eq!(pacer.take(&p, true, 100.0), 0.0);
         assert_eq!(pacer.take(&p, false, 130.0), 0.0);
+    }
+
+    #[test]
+    fn keys_under_one_account_share_its_rate() {
+        let mut a = provider("https://api.example.com/v1", 1);
+        a.account = "mine".into();
+        let mut b = a.clone();
+        b.name = "q".into();
+        let mut pacer = Pacer::default();
+        assert_eq!(pacer.take(&a, false, 100.0), 0.0);
+        assert!(pacer.wait(&b, false, 100.0) > 0.0);
     }
 
     #[test]

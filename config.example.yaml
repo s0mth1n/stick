@@ -43,7 +43,7 @@ net:
 # {"NAME": {"value": "...", "hosts": ["example.com"]}}. The model writes
 # {{secret:NAME}} in browser_fill or browser_type; the value is filled in code,
 # only on those hosts, and scrubbed from every reply.
-# His own mailbox over IMAP/SMTP (stick/mail.py): any provider, not just
+# His own mailbox over IMAP/SMTP: any provider, not just
 # Gmail. The password is NOT here - `secret` names a vault item, read when mail
 # is used. Gmail, Fastmail, iCloud and most work servers take an app password
 # (2FA on, then a one-time app password in the provider's security settings);
@@ -64,10 +64,7 @@ services:
   # mcp_config: mcp.json        # MCP servers, default <data>/mcp.json.
   #   Copy mcp.example.json there to get the weather tools (open-meteo).
   #   Cost, measured: npx route ~190 MB resident (npm exec wrapper ~104 MB
-  #   + server ~89 MB after a call); node route ~89 MB. The wrapper's own
-  #   children used to survive close() and leak the server; stick/mcp-pgroup
-  #   kills the process group, so the npx number is now a real cost and not
-  #   a leak. Two of five servers we tried (nominatim, rss) never handshake.
+  #   + server ~89 MB after a call); node route ~89 MB.
   #   mcp.json has to be approved before its tools appear (see doctor).
 
 # One-time links the owner can open on his phone (approval + secret entry).
@@ -82,15 +79,7 @@ services:
 #     - id: light.hall
 #       name: Hall light
 
-# Spoken replies: a voice note is answered by voice once a speech service is
-# named here (any OpenAI-style /audio/speech). The key stays in the env file.
-# voice:
-#   tts_base_url: https://api.example.com/v1
-#   tts_key_env: TTS_API_KEY
-#   tts_model: tts-1
-
 public_base_url: ""
-consent_ttl_minutes: 15         # how long an unanswered link stays open
 
 # Provider chain, tried in order. On 429 a provider cools down and the next
 # one takes the turn. Any OpenAI-compatible /chat/completions endpoint works.
@@ -100,30 +89,23 @@ consent_ttl_minutes: 15         # how long an unanswered link stays open
 #                 cooldown (the app shows it as "no key").
 #   auth_style    how the key is sent: bearer (default, every OpenAI-
 #                 compatible host), x_api_key, api_key, or none.
-#   models        other model ids the same entry can serve; `model` stays
-#                 the default one, and the provider's own /models endpoint
-#                 is the source of truth for what it serves today.
-# rpm/tpm/rpd/tpd enforce a budget YOU set locally. rpm 0 means unknown: the
-# pace then starts at limits.pace_start_rpm and is learned at runtime (a 429
-# cuts it, a run of successes eases it up). Nothing here assumes a vendor limit.
+# Free tiers:
+#   rpm           calls a minute. 0 = unknown: the pace starts at 20 and is
+#                 learned (a 429 halves it, a run of successes eases it up)
+#   account       entries that share one account share one rpm
+#   rpd, tpd      a daily budget YOU set: requests and tokens. Past it the
+#                 entry is left alone until tomorrow
+#   max_inflight  calls at once, for servers that allow only one or two
+#   first_byte_timeout  seconds of silence before the chat gives up on this
+#                 server and moves on (0 = off). When the first server says
+#                 nothing for 5 s the second one races it.
 #
-# ROLE TOPOLOGY (pass 13): the chain order below is the fallback order. The
-# role split is set once in the model settings, persisted across restarts:
-#   front chat      -> the NIM lightning pool (measured live 12-09: 0.2s to
-#                      first byte, ~2s for a full simple reply). The hedge
-#                      joins the second entry after hedge_delay_s of silence.
-#   workers         -> sub-agent provider: a NIM entry (the 80 RPM pool).
-#   background jobs -> aux routing: memory/title/heartbeat/steering -> NIM.
-# OpenRouter's free pool is the last resort: 50 requests/day account-wide,
-# so a day-capped 429 (free-models-per-day) benches it until UTC midnight.
-# A withdrawn model (404 "no provider serves...") benches its entry for the
-# day and the chain walks on - stealth/tinsel-alpha was withdrawn 12-09 and
-# is gone from the chain. Gemini stays out by owner choice (2026-12-05).
+# The chain order is the fallback order; free entries are tried before paid
+# ones. OpenRouter's free pool is last: 50 requests a day, account-wide.
 providers:
   # FRONT + WORKERS + BACKGROUND: NIM two-account pool (~80 RPM combined).
-  # 429s rotate to the other account and cool down per key, honoring
-  # Retry-After. 2+ NIM accounts also auto-scale a CAPPED worker count to
-  # total configured rpm // limits.rpm_per_worker (see limits.workers_max).
+  # 429s move on to the other account and cool down per key, honoring
+  # Retry-After.
   - name: nim-main                         # 40 RPM/account
     base_url: https://integrate.api.nvidia.com/v1
     api_key_env: NVIDIA_API_KEY            # his key
@@ -148,35 +130,6 @@ providers:
     cooldown_429: 60
     timeout: 90
     first_byte_timeout: 12
-  # A FOUR-KEY POOL (the shape the gateway is built for): one entry per key,
-  # `account:` names the ceiling each key shares. Keys under one account are
-  # ONE 40 RPM tier, so two keys on one account are not twice the capacity.
-  # With gateway.enabled above, the gateway is what serves these; an instance
-  # points at http://127.0.0.1:8788/v1 instead of holding the keys itself.
-  # - name: nim-pool-a1
-  #   base_url: https://integrate.api.nvidia.com/v1
-  #   api_key_env: NIM_KEY_1
-  #   account: nim-personal                  # same account as nim-pool-a2
-  #   model: nvidia/nemotron-3.5-lightning-30b-a3b
-  #   context: 131072
-  # - name: nim-pool-a2
-  #   base_url: https://integrate.api.nvidia.com/v1
-  #   api_key_env: NIM_KEY_2
-  #   account: nim-personal
-  #   model: nvidia/nemotron-3.5-lightning-30b-a3b
-  #   context: 131072
-  # - name: nim-pool-b1
-  #   base_url: https://integrate.api.nvidia.com/v1
-  #   api_key_env: NIM_KEY_3
-  #   account: nim-second                    # its own ceiling
-  #   model: nvidia/nemotron-3.5-lightning-30b-a3b
-  #   context: 131072
-  # - name: nim-pool-b2
-  #   base_url: https://integrate.api.nvidia.com/v1
-  #   api_key_env: NIM_KEY_4
-  #   account: nim-second
-  #   model: nvidia/nemotron-3.5-lightning-30b-a3b
-  #   context: 131072
   - name: nim-vision                       # photos: proven vision fallback
     base_url: https://integrate.api.nvidia.com/v1
     api_key_env: NVIDIA_API_KEY
@@ -195,7 +148,6 @@ providers:
     api_key_env: GROQ_API_KEY
     auth_style: bearer                     # OpenAI-compatible, bearer key
     model: openai/gpt-oss-120b
-    models: [openai/gpt-oss-120b]
     max_tokens: 4096
     rpm: 28                                # headroom under the tier
     tpd: 190000
@@ -212,7 +164,6 @@ providers:
     api_key_env: AMD_API_KEY
     auth_style: bearer
     model: DeepSeek-V4-Flash
-    models: [DeepSeek-V4-Flash, Qwen3.8-Flash-Next]
     max_tokens: 4096
     cooldown_429: 60
     timeout: 90
@@ -229,8 +180,7 @@ providers:
     base_url: https://openrouter.ai/api/v1 # account-wide; a day-capped 429
     api_key_env: OPENROUTER_API_KEY        # benches it until UTC midnight
     auth_style: bearer
-    model: openrouter/free                 # auto free pool: works while the
-    models: [openrouter/free]              # named :free slugs are day-capped
+    model: openrouter/free                 # auto free pool: works while the              # named :free slugs are day-capped
     context: 131072
     rpm: 16                                # (measured live 12-09)
     rpd: 48
@@ -252,81 +202,38 @@ providers:
     model: kilo-auto/free
     rpm: 3
 
-# Voice notes in (stick/asr.py). Nothing here is required: with a Groq key in
-# the providers list above, voice notes are transcribed by Groq's free
-# whisper-large-v3 with no extra configuration. Set this block to use another
-# OpenAI-compatible /audio/transcriptions endpoint instead.
-# asr:
-#   name: nim-asr
-#   base_url: https://integrate.api.nvidia.com/v1
-#   api_key_env: NVIDIA_API_KEY
-#   model: nvidia/parakeet-ctc-1.1b-asr   # set to an ASR model your key can call
-# asr_language: ""        # leave empty: whisper then detects the language,
-#                         # which is what keeps a Hinglish note readable.
-#                         # Forcing 'en' turns Hindi into mangled English.
-# asr_prompt: ""          # "" = the built-in Hinglish hint, which fixed
-#                         # a mangled Hinglish transcript on a real clip
-# asr_engine: ""          # "" = a Groq/OpenAI key transcribes the note; the
-#                         # offline model is used only when there is no key and
-#                         # the model is installed. "local" reads it on this box
-#                         # always, never uploading it - weaker on his accent
-#                         # (tiny.en heard 'Cal Cham Co. Panch Bahasuresh' for a
-#                         # real Hinglish clip the cloud model got right), so it
-#                         # is the offline fallback, not the default
-# asr_local_dir: ""       # offline model folder; "" = <paths.data>/asr, which
-#                         # backend/scripts/get_asr_model.py fills (103 MB on
-#                         # disk, 260 MB peak RSS, ~0.5 s per 5 s note on half
-#                         # a core)
-# voice_max_mb: 25        # a bigger voice note is refused before it is uploaded
-# voice_max_seconds: 900  # and one longer than this
-
-# Voice notes out (stick/tts.py). The local voice needs no key and no account:
-# backend/scripts/get_voice.py fetches it into <data>/tts, and the host needs
-# the optional sherpa-onnx package plus ffmpeg for the ogg/opus encoder (see
-# docs/HOSTING.md). With no voice model the reply is text, as before.
-# voice_local_dir: /var/lib/stick/data/tts   # default <paths.data>/tts
-# voice_style: 0      # which of the model's speakers (0-9)
-# voice_speed: 1.0    # 1.0 is the model's own pace
-# A long reply is spoken in pieces and sent as they are made, so the first
-# note arrives while the rest is still being synthesized. Both numbers are
-# yours: the piece size, and how many pieces are spoken before the rest of
-# the words go out as text (0 = no limit, every piece is spoken).
-# speech_chunk_chars: 300
-# speech_max_notes: 6
+# Voice. A Groq or OpenAI key in the env file is enough for voice notes to be
+# transcribed. Set tts_* (any OpenAI-style /audio/speech) and a voice note is
+# also answered by voice. The key stays in the env file.
+# voice:
+#   tts_base_url: https://api.example.com/v1
+#   tts_key_env: TTS_API_KEY
+#   tts_model: tts-1
+#   speech_chunk_chars: 300   # a long reply is spoken in pieces this long
+#   speech_max_notes: 6       # after this many, the rest is sent as text; 0 = no limit
+#   asr_engine: ""            # "" = the Groq or OpenAI key
+#   asr_language: ""          # "" = detected, which keeps Hinglish readable
+#   asr_prompt: ""            # "" = a built-in Hinglish hint
+#   max_mb: 25                # a bigger voice note is refused
+#   max_seconds: 1800         # and a longer one
 
 limits:
-  # the sandbox launcher this box uses (bwrap, or a path to another one).
-  # Empty: the built-in choice. STICK_SANDBOX_LAUNCHER in the environment wins
-  sandbox_launcher: ""
+  # STICK_SANDBOX_LAUNCHER in the environment names another sandbox launcher.
   workers: 4            # default cap of 4 background tasks; 0 = no fixed cap. Set 1 or more to cap;
-                        # extras queue behind the cap, never fail. If the phone gets hot or
-                        # RAM-tight, try 2 (or 1).
-  llm_max_concurrent: 0 # simultaneous model calls; 0 = no cap (learned pace guards the rate)
-  workers_max: 8        # ceiling for the NIM-pool auto-scale (only when workers >= 1)
-  rpm_per_worker: 6     # capped pools: auto-scale = total configured rpm // this
-  pace_start_rpm: 20    # calls/min a provider with no rpm starts at
-  pace_floor_rpm: 2     # a 429 never cuts the learned pace below this
-  pace_down: 0.5        # pace x this after a 429
-  pace_down_gap_s: 30   # at most one cut per this many seconds (a burst of 429s counts once)
-  pace_up: 1.25         # pace x this after pace_ok_streak successes in a row
-  pace_ok_streak: 10
+                        # extras queue behind the cap, never fail. On a small box
+                        # short of RAM, try 2 (or 1).
   front_max_steps: 8
   worker_max_steps: 25
   history: 30
   shell_timeout: 120
   shell_mem_mb: 128                          # per-command RAM ceiling: one job's shell can never OOM the Nano (512 MB)
   shell_network_unsandboxed: false          # true: a network command (curl, git pull) may run on a box with NO proven sandbox; false refuses it with a plain line instead of handing it the host's network
-  # shell_sandbox_required is gone: STICK_REQUIRE_SANDBOX is the one switch
+  # STICK_REQUIRE_SANDBOX is the one switch
   # (systemd loads it and the installer writes it, so the env wins). Set
   # STICK_REQUIRE_SANDBOX=1 and a shell command runs ONLY inside a proven
   # bubblewrap sandbox; with no sandbox it is refused instead of run
   # unconfined. Two switches that can disagree is how a box ends up
   # unconfined while looking configured.
-  code_exec_network: false                   # true: execute_code may open sockets without the task being given the web toolset; false keeps every code run's network unshared
-  code_exec_nproc: 64                        # processes one code run may have: a fork bomb hits this limit and stops
-  worker_process_mode: auto                  # on: every job is its own process (cwd its scratch, scrubbed env, pgroup kill on timeout); auto: on from ~1.5 GB RAM, off on the Nano
-  worker_mem_mb: 384                         # per-job resident-memory ceiling in subprocess mode: the worker watches its own RSS and stops the job over it. An address-space cap (RLIMIT_AS) is added only where this interpreter can start under it; on Termux/bionic it cannot, and a cap there stopped every worker existing (issue #300). `stick doctor` prints which ceilings this box has.
-  reminder_poll: 20
 
 # Optional: periodic self-review. Stick wakes, looks at tasks/reminders, and
 # only messages you if something needs attention. 0 = off (default).
@@ -339,58 +246,7 @@ paths:
   # a path; a tool call that names one is refused with the reason.
   deny: []
 
-# Optional, off by default: your own plugins (stick/plugins.py). A plugin is a
-# Python file at <data>/plugins/<name>.py (or <name>/__init__.py) with a
-# register(app) function, and NOTHING is imported unless its name is listed
-# here. A plugin runs with this process's privileges; its tools still go
-# through tools.policy.deny and the toolset switches like every other tool.
-# plugins:
-#   enabled: [my_plugin]
-
 timezone: Asia/Calcutta
-
-# Memory and summary knobs (all optional, defaults shown)
-memory:
-  roll_every: 30        # new messages past the history window before the chat is re-summarised
-  summary_cap: 2500     # chars of running summary kept in every prompt
-  dream_max_add: 5      # nightly pass: new tentative facts per night
-  dream_max_drop: 5     # nightly pass: stale tentative facts retired per night
-  dream_max_fact: 240   # chars per nightly fact
-  constraints_max: 50   # standing rules the owner can keep
-  memfile_versions: 30  # backups kept per memory file
-  recall_limit: 8       # facts pulled into a prompt per recall
-  # semantic recall lane (optional): local all-MiniLM-L6-v2 in ONNX,
-  # vectors in sqlite-vec. Download the model once from HuggingFace
-  # (sentence-transformers/all-MiniLM-L6-v2 -> onnx/model.onnx +
-  # tokenizer.json) into ~/.local/share/stick/models/all-MiniLM-L6-v2,
-  # or set this path / STICK_EMBED_MODEL. Needs the optional
-  # onnxruntime + numpy packages plus sqlite-vec (pip install
-  # sqlite-vec): vec0 is a loadable extension, and the store loads it
-  # into its own connection on the first recall - a build that already
-  # has vec0 compiled in needs nothing extra. FTS recall stays the
-  # fallback while the lane is unavailable.
-  embed_model_path: ""
-  nightly_hour: 3       # local hour for the nightly prune and dream; -1 = never
-  nightly_catch_up: true  # run later the same day if that hour was missed
-  nightly_dream: true   # the memory dream pass inside the nightly run
-  nightly_poll_s: 1800  # legacy, unused; the scheduler loop owns cadence
-
-  probe_enabled: true   # weekly paraphrase recall probe (one model call a week)
-  probe_facts: 8        # facts tested per probe
-  probe_min_rate: 0.6   # below this hit rate the probe flags embeddings as worth revisiting
-
-# one poll loop for every recurring maintenance job (the nightly prune
-# lives here): catch-up after downtime, one coalesced run, overlap-guarded
-# Web research (stick/research.py): one call searches, reads the top pages
-# and returns the passages that answer, each with the URL it came from. The
-# search chain is the keyless one above; nothing here needs an account.
-research:
-  queries_max: 3          # searches one research call may make
-  pages_max: 4            # pages it opens (one per search, round robin)
-  chars_per_page: 3000    # excerpt budget for one page
-  chars_total: 12000      # excerpt budget for the whole call
-  concurrency: 3          # pages read at once
-  timeout_s: 20.0         # per page, whole call
 
 jobs_poll_s: 60
 
