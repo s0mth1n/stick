@@ -2004,6 +2004,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_side_task_goes_to_the_light_model_and_does_not_think() {
+        let (u1, h1) = spawn_timed(Duration::ZERO, "application/json", SLOW_BODY).await;
+        let (u2, h2) = spawn_timed(Duration::ZERO, "application/json", SLOW_BODY).await;
+        let mut small = mk_provider("small", &u2, "K1", "m2");
+        small.light = true;
+        small.reasoning_levels = vec!["none".into(), "high".into()];
+        let chain = chain_of(vec![mk_provider("big", &u1, "K1", "m1"), small]);
+        let side = ChatRequest {
+            front: false,
+            light: true,
+            ..front_ask()
+        };
+        assert_eq!(chain.chat(&side).await.unwrap().provider, "small");
+        assert!(h1.lock().unwrap().is_empty());
+        assert!(h2.lock().unwrap()[0].contains("\"reasoning_effort\":\"none\""));
+    }
+
+    #[tokio::test]
     async fn a_provider_at_its_rate_is_passed_over() {
         let (u1, h1) = spawn_timed(Duration::ZERO, "application/json", SLOW_BODY).await;
         let (u2, _h2) = spawn_timed(Duration::ZERO, "text/event-stream", STREAM_BODY).await;

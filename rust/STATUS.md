@@ -1,6 +1,8 @@
 # Stick in Rust: what is done
 
-Last updated: 26 Dec 2026. On `main`, pushed to GitHub, CI green.
+Last updated: 26 Dec 2026, late. On `main`. The newest work is committed here but
+not yet pushed to GitHub, so CI and the portable build have not run on it.
+How Stick compares with other agents, row by row: [docs/COMPARISON.md](../docs/COMPARISON.md).
 
 **Read this first:** nothing here has run against real Telegram or a real
 server. "Works" below means it passed against a fake Telegram. A real model has
@@ -150,6 +152,19 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 | 🟡 | Traces to an OTLP collector (`telemetry.otlp_endpoint`); off by default, code tests only |
 | 🟡 | Named read-only tools lent to another agent program over MCP, loopback and token only (`STICK_MCP_TOKEN`); off by default, code tests only |
 
+## Added late on 26 Dec (code tests only, fake model)
+
+| | What |
+| --- | --- |
+| 🟡 | Free providers are paced: the rate is learned from "too many requests", keys under one account share it, and daily budgets you set are kept |
+| 🟡 | A silent provider is dropped early, and a second one is raced after 5 seconds |
+| 🟡 | A changed fact replaces the old one, by rules, without a model call |
+| 🟡 | A tool call the model typed out as text is run; a cut-off answer is asked for again |
+| 🟡 | A link you ask about is read before the model answers |
+| 🟡 | A plain "remind me" the model only talked about is set from your own words |
+| 🟡 | A long job says it is still going; three refused cards in a row stop it |
+| 🟡 | The people in your life are in the chat prompt |
+
 ## Ported but never switched on (found 26 Dec, night)
 
 About 250 functions were ported and nothing called them. The serious ones:
@@ -188,6 +203,8 @@ Still missing from that list, all small:
 - Photo to document: no warning when the page runs off the photo, and each
   photo of an album becomes its own file.
 - Spoken replies use only a speech service; the free local voices were not ported.
+
+- Several messages sent for one thought are answered one by one.
 
 The check for uncalled functions goes by name, so one that shares its name with
 another can still hide.
@@ -253,15 +270,14 @@ phone control. See `PORT.md`.
 
 - Pairing for unknown senders (approved from the phone app, which is left out).
 - `Python`'s project score, and page watching's extras.
-- Speaking as your own Telegram account (userbot), lending tools to other agent
-  programs (MCP server, agent-to-agent), the shared key gateway for several
-  installs, and on-device search by meaning. All are off by default in `Python`.
+- Speaking as your own Telegram account (userbot), agent-to-agent protocols, the
+  shared key gateway for several installs, and on-device search by meaning. All are off by default in `Python`.
 - The 95 rules in `docs/VISION.md`: 88 are ticked with a test. The other 7
   (V07, V31, V73, V90, V92, V94, V95) are principles no single test can prove.
 - In a group it sees only messages that @mention it or reply to it, so it cannot
   summarise talk it was not part of.
-- `messaging_admin` (switching channels on by chat), telemetry export and Python
-  plugins. Channels and settings are set on the server.
+- `messaging_admin` (switching channels on by chat) and Python plugins.
+  Channels and settings are set on the server.
 - Old branches from the `Python` days: their fixes are carried over, one by one
   (`rust/WIP_AUDIT.md` on branch `work/rust-agy5` says which were skipped).
 
@@ -273,8 +289,8 @@ that code, so it builds only from there.
 
 ## Numbers
 
-- Tests: 661 passing, 0 failing.
-- Code: about 138,000 lines of Rust; the Python it replaced was about 186,000.
+- Tests: 685 passing, 0 failing.
+- Code: about 163,000 lines of Rust, tests included; the Python it replaced was about 186,000.
 
 ## How to deploy
 
