@@ -218,8 +218,34 @@ pub fn looks_like_noise(text: &str) -> bool {
     )
 }
 
-pub fn words_that_matter(text: &str) -> bool {
-    !looks_like_noise(text) && text.split_whitespace().count() >= 1
+/// The tokens a misheard note gets wrong: a time, an amount, a name. Empty
+/// means nothing in it can be misread into the wrong action.
+pub fn words_that_matter(text: &str) -> Vec<String> {
+    static RULES: std::sync::OnceLock<[regex::Regex; 3]> = std::sync::OnceLock::new();
+    let rules = RULES.get_or_init(|| {
+        [
+            r"(?i)\b\d{1,2}[:.]\d{2}\b|\b\d{1,2}\s?(?:am|pm)\b|\b\d{1,2}\s?(?:baje|bajkar)\b",
+            r"(?i)(?:rs\.?|inr|\x{20b9}|\$)\s?\d[\d,]*|\b\d[\d,]*\s?(?:rupees?|rupaye|crore|lakh|thousand|hundred)\b",
+            r"\b[A-Z][a-z]{2,}\b",
+        ]
+        .map(|p| regex::Regex::new(p).expect("fixed pattern"))
+    });
+    const NOT_NAMES: &str = "the and for with that this from have will your you what when where which remind call send tomorrow today please done yes but not";
+    let mut out: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for (i, rule) in rules.iter().enumerate() {
+        for found in rule.find_iter(text) {
+            let word = found.as_str().trim();
+            let low = word.to_lowercase();
+            if (i < 2 || !NOT_NAMES.split(' ').any(|n| n == low)) && seen.insert(low) {
+                out.push(word.to_string());
+            }
+        }
+    }
+    if text.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c)) {
+        out.push("hindi".to_string());
+    }
+    out
 }
 
 /// Split raw Ogg bytes into individual `OggS` page slices.

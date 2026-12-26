@@ -3687,3 +3687,153 @@ async fn only_named_read_only_tools_are_lent_and_lines_become_spans() {
     stick_core::log::put_back_spans(spans);
     assert!(!stick_core::log::take_spans().is_empty());
 }
+
+/// A channel that hands over a voice note and keeps the voice notes sent back.
+struct VoiceBox {
+    inner: FakeChannel,
+    voices: Mutex<Vec<(String, Vec<u8>)>>,
+}
+
+#[async_trait]
+impl Channel for VoiceBox {
+    async fn setup(&self) -> Result<(), ChannelError> {
+        Ok(())
+    }
+    async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> {
+        self.inner.poll().await
+    }
+    async fn fetch_file(&self, _: &str, _: usize) -> Result<Vec<u8>, ChannelError> {
+        Ok(b"OggS".to_vec())
+    }
+    async fn send_file(
+        &self,
+        _chat_id: i64,
+        path: &Path,
+        _reply_to: Option<i64>,
+        _thread_id: Option<i64>,
+    ) -> Result<SendReceipt, ChannelError> {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        self.voices.lock().unwrap().push((name, fs::read(path).unwrap()));
+        Ok(SendReceipt { message_id: Some(900), ambiguous: false, chunks_sent: 1, queued_tail: false })
+    }
+    async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
+        self.inner.send(msg).await
+    }
+    async fn react(&self, c: i64, m: i64, e: &str) -> Result<bool, ChannelError> {
+        self.inner.react(c, m, e).await
+    }
+    async fn answer_callback(&self, id: &str, text: &str) -> Result<(), ChannelError> {
+        self.inner.answer_callback(id, text).await
+    }
+    async fn edit_message(&self, c: i64, m: i64, t: &str, v: bool) -> Result<bool, ChannelError> {
+        self.inner.edit_message(c, m, t, v).await
+    }
+    fn commit_offset(&self) {}
+    fn rollback_offset(&self) {}
+    fn allowed_users(&self) -> Vec<i64> {
+        vec![42]
+    }
+    fn owner_id(&self) -> Option<i64> {
+        Some(42)
+    }
+}
+
+struct HearsHindi;
+
+#[async_trait]
+impl stick_media::asr::AsrTransport for HearsHindi {
+    async fn post_audio(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: &str,
+        _: Vec<u8>,
+        _: &str,
+        _: &str,
+        _: bool,
+    ) -> Result<stick_media::asr::AsrHttpResponse, String> {
+        Ok(stick_media::asr::AsrHttpResponse {
+            status: 200,
+            body: r#"{"text":"आज रात क्या बनाऊँ"}"#.to_string(),
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_voice_note_is_shown_back_read_in_latin_and_answered_by_voice() {
+    // The speech service: whatever it is asked to say, these are the bytes.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let speech = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (mut sock, _) = listener.accept().await.unwrap();
+        let mut buf = vec![0u8; 8192];
+        let _ = sock.read(&mut buf).await;
+        let _ = sock
+            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 8\r\nconnection: close\r\n\r\nOggSaudi")
+            .await;
+    });
+    let dir = TempDir::new("voicenote");
+    let path = dir.path().join("config.yaml");
+    fs::write(
+        &path,
+        format!(
+            "paths:\n  data: {}\nvoice:\n  tts_base_url: {speech}\n  tts_key_env: SPEECH_KEY\nservices:\n  app_api: true\nproviders:\n  - name: local\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: \"\"\n    model: local\n    keyless: true\n",
+            dir.path().display()
+        ),
+    )
+    .unwrap();
+    let mut cfg = Config::load_with_env(&path, &MapEnv::default()).unwrap();
+    cfg.env_overrides.insert("SPEECH_KEY".to_string(), "k-12345678".to_string());
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let channel = Arc::new(VoiceBox { inner: FakeChannel::new(42), voices: Mutex::default() });
+    let model = Arc::new(StreamProvider::new(vec!["Dal and rice."]));
+    let agent = Agent::new(
+        10,
+        store as Arc<dyn Store>,
+        model as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_config(cfg)
+    .with_ears(Arc::new(HearsHindi) as Arc<dyn stick_media::asr::AsrTransport>);
+    agent
+        .process_batch(vec![InboundEvent {
+            update_id: 1,
+            kind: InboundKind::Message,
+            message_id: Some(5),
+            chat_id: 42,
+            chat_type: "private".to_string(),
+            chat_title: String::new(),
+            from_id: 42,
+            from_name: "owner".to_string(),
+            text: String::new(),
+            edited: false,
+            thread_id: None,
+            reply_to_mid: None,
+            reply_to_bot: false,
+            forwarded_from: None,
+            forwarded_kind: None,
+            mentioned: false,
+            ts: None,
+            attachment: Some(stick_core::types::Attachment {
+                kind: stick_core::types::AttachmentKind::Voice,
+                file_id: "v1".to_string(),
+                name: "note.ogg".to_string(),
+                mime: "audio/ogg".to_string(),
+                size: 4,
+                duration_s: 2,
+                note: String::new(),
+                image: String::new(),
+            }),
+        }])
+        .await;
+    let said = channel.inner.sent_texts();
+    assert_eq!(said.len(), 1, "the echo, and the reply only as voice: {said:?}");
+    assert!(said[0].starts_with("Heard: आज रात क्या बनाऊँ"), "{said:?}");
+    let voices = channel.voices.lock().unwrap();
+    assert_eq!(voices.as_slice(), [("voice-5.ogg".to_string(), b"OggSaudi".to_vec())]);
+}

@@ -253,6 +253,8 @@ struct AgentShared {
     front_cancelled: AtomicBool,
     /// Messages being handled by this process, as (chat, message).
     live_messages: Mutex<HashSet<(i64, i64)>>,
+    /// Messages that arrived as voice notes, so the answer can be spoken too.
+    voice_in: Mutex<HashSet<(i64, i64)>>,
     /// The requests being worked on by a turn right now, in his words.
     in_hand: Mutex<Vec<String>>,
     /// When a held question is next tried, and how long the last wait was.
@@ -520,6 +522,7 @@ impl Agent {
             cfg_snapshot: Mutex::new(None),
             front_cancelled: AtomicBool::new(false),
             live_messages: Mutex::new(HashSet::new()),
+            voice_in: Mutex::default(),
             in_hand: Mutex::new(Vec::new()),
             held_next: Mutex::new((0.0, 0.0)),
         });
@@ -3506,6 +3509,7 @@ impl Agent {
         let typing = Typing::start(Arc::clone(&self.shared.channel), ev.chat_id, ev.thread_id);
         let made: Arc<Mutex<Vec<String>>> = Arc::default();
         let cap = self.shared.front_timeout_s;
+        let cards_before = self.shared.pending_approvals.lock().unwrap_or_else(|e| e.into_inner()).len();
         let turn = run_front_loop(&self.shared, ev, plain_text, reading_hint.as_deref(), &made, None);
         // One hung call must not hold every later message behind it.
         let (raw_reply, stage) = tokio::time::timeout(Duration::from_secs(cap), turn)
@@ -3524,8 +3528,15 @@ impl Agent {
         let reply = presentable(&self.shared, &combined, plain_text);
 
         drop(typing);
-        let sent_ok =
-            send_and_record(&self.shared, ev.chat_id, ev.message_id, ev.thread_id, &reply, stage == "answered").await;
+        // A card is read, not heard: with one waiting, the answer stays written.
+        let card_waits = self.shared.pending_approvals.lock().unwrap_or_else(|e| e.into_inner()).len() > cards_before;
+        let spoken = stage == "answered" && !card_waits && speak_reply(&self.shared, ev, &reply).await;
+        let sent_ok = if spoken {
+            let _ = self.shared.store.add_message(CHAT_SESSION, "assistant", &reply, None, self.shared.clock.now_unix());
+            true
+        } else {
+            send_and_record(&self.shared, ev.chat_id, ev.message_id, ev.thread_id, &reply, stage == "answered").await
+        };
         let made: Vec<String> = made.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let (Some(mid), false) = (ev.message_id, ev.is_forwarded()) {
             // Delegated work marks the message itself, so a fast job's "done"
@@ -3630,6 +3641,36 @@ impl Drop for InHand<'_> {
             list.remove(at);
         }
     }
+}
+
+/// Answer the way he spoke. True when a voice note carried the whole reply;
+/// false means the text still has to be sent, because the reply holds something
+/// a listener would lose or nothing could be spoken.
+async fn speak_reply(shared: &AgentShared, ev: &InboundEvent, reply: &str) -> bool {
+    use stick_media::tts::{self, ReplyMode};
+    let Some(mid) = ev.message_id else { return false };
+    let voice_in = shared.voice_in.lock().unwrap_or_else(|e| e.into_inner()).remove(&(ev.chat_id, mid));
+    let mode = shared.store.kv_get("voice_out").ok().flatten().unwrap_or_default();
+    if mode == "off" || (!voice_in && mode != "always") {
+        return false;
+    }
+    let how = tts::policy(reply, "", true);
+    let cfg = shared.speech_config();
+    if how == ReplyMode::Text || cfg.base_url.is_empty() || cfg.api_key.is_empty() {
+        return false;
+    }
+    let made = tts::synthesize(&cfg, &tts::ReqwestTtsTransport::new(), reply, "alloy").await;
+    let folder = shared.store.data_dir().join("out");
+    // The `voice-` name is what makes the channel send it as a voice note.
+    let path = folder.join(format!("voice-{mid}.ogg"));
+    let sent = match made {
+        Ok(audio) if std::fs::create_dir_all(&folder).is_ok() && std::fs::write(&path, &audio).is_ok() => {
+            shared.channel.send_file(ev.chat_id, &path, ev.message_id, ev.thread_id).await.is_ok()
+        }
+        _ => false,
+    };
+    let _ = std::fs::remove_file(&path);
+    sent && how == ReplyMode::Voice
 }
 
 /// The line that tells the model which language to answer in, or "". The last

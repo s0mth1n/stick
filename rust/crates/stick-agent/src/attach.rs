@@ -140,7 +140,20 @@ pub(crate) async fn prepare(shared: &AgentShared, ev: &InboundEvent) -> Option<I
         .await;
         return match heard {
             Ok(text) if !text.trim().is_empty() => {
-                out.text = text;
+                // He cannot see the transcript, so it is shown when a misheard
+                // word would change what is done.
+                if !asr::words_that_matter(&text).is_empty() {
+                    let mut heard = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if heard.chars().count() > 600 {
+                        heard = heard.chars().take(597).collect::<String>() + "...";
+                    }
+                    let line = format!("Heard: {heard}\n(If that is not what you said, tell me and I will go by your words.)");
+                    send_and_record(shared, ev.chat_id, ev.message_id, ev.thread_id, &line, false).await;
+                }
+                if let Some(mid) = ev.message_id {
+                    shared.voice_in.lock().unwrap_or_else(|e| e.into_inner()).insert((ev.chat_id, mid));
+                }
+                out.text = stick_media::translit::to_latin(&text);
                 out.attachment = None;
                 Some(out)
             }
