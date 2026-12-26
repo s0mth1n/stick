@@ -673,6 +673,23 @@ mod from_user_tests {
     }
 }
 
+fn has_word(text: &str, words: &[&str]) -> bool {
+    text.to_ascii_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| words.contains(&w))
+}
+
+/// Whether the ask is for how something stands at this moment.
+pub fn asks_about_now(text: &str) -> bool {
+    has_word(text, &["now", "today", "tonight", "current", "currently", "latest", "abhi", "aaj"])
+}
+
+/// Whether the ask is about something of his that has already happened.
+pub fn asks_about_his_past(text: &str) -> bool {
+    has_word(text, &["i", "my", "we", "our", "maine", "mera", "meri", "mere", "humne"])
+        && has_word(text, &["did", "was", "were", "had", "spent", "paid", "earned", "bought", "tha", "thi"])
+}
+
 /// True when the ask names a subject a stored answer cannot own.
 pub fn live_ask(text: &str) -> bool {
     let low = text.to_ascii_lowercase();

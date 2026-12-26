@@ -47,6 +47,8 @@ pub struct TurnEvidence {
     pub page_texts: Vec<String>,
     pub source_ledger: SourceLedger,
     pub user_text: String,
+    /// What he said before this message, as far as this turn was shown it.
+    pub his_earlier: String,
     pub reminders_recorded: usize,
     pub schedules_recorded: usize,
     pub counts_available: usize,
@@ -252,7 +254,7 @@ fn apply_guard(name: &str, input: &str, ev: &TurnEvidence, where_: EvidenceWhere
         "unread_pages" => guard_unread_pages(input, ev),
         "unheld_sources" => guard_unheld_sources(input, ev),
         "page_absence" => guard_page_absence(input, ev),
-        "unverified_limits" => lookup::back_claims(input, ev.fetched_ok, ev.searched, &ev.user_text),
+        "unverified_limits" => guard_unverified_limits(input, ev),
         "stripped_aggregates" => input.to_string(),
         "unearned_counts" => guard_unearned_counts(input, ev),
         "expired_offers" => input.to_string(),
@@ -262,6 +264,19 @@ fn apply_guard(name: &str, input: &str, ev: &TurnEvidence, where_: EvidenceWhere
         "sources_footer" => sources::apply(input, &ev.source_ledger),
         _ => input.to_string(),
     }
+}
+
+/// A live figure needs a page behind it. What he said earlier is not a live
+/// figure: asked about his own past, no page could carry it.
+fn guard_unverified_limits(text: &str, ev: &TurnEvidence) -> String {
+    if ev.his_earlier.is_empty() || lookup::asks_about_now(&ev.user_text) {
+        return lookup::back_claims(text, ev.fetched_ok, ev.searched, &ev.user_text);
+    }
+    if lookup::asks_about_his_past(&ev.user_text) {
+        return text.to_string();
+    }
+    let said = format!("{}\n{}", ev.user_text, ev.his_earlier);
+    lookup::back_claims(text, ev.fetched_ok, ev.searched, &said)
 }
 
 fn guard_injected(text: &str) -> String {
@@ -674,15 +689,20 @@ fn guard_page_absence(text: &str, ev: &TurnEvidence) -> String {
     let mut out = Vec::new();
     for (s, sep) in lookup::split_sentences_with_seps(text) {
         let low = s.to_ascii_lowercase();
-        let claims_absence = [
-            "the page doesn't mention",
-            "the page does not mention",
-            "does not list",
-            "doesn't list",
-            "no mention of",
-        ]
-        .iter()
-        .any(|p| low.contains(p));
+        // "no mention of" is also how one speaks of a chat or a file: only a
+        // sentence about a page is a claim about one.
+        let about_a_page = !sources::extract_urls(&s).is_empty()
+            || ["page", "site", "article", "docs", "documentation"].iter().any(|w| low.contains(w));
+        let claims_absence = about_a_page
+            && [
+                "page doesn't mention",
+                "page does not mention",
+                "does not list",
+                "doesn't list",
+                "no mention of",
+            ]
+            .iter()
+            .any(|p| low.contains(p));
         if claims_absence {
             let subject = sources::extract_urls(&s)
                 .into_iter()
@@ -1256,5 +1276,43 @@ mod honesty_tests {
         let fixed = verify_file_and_channel_claims("I've put it in shortlist.pdf. I sent it on WhatsApp.", &ev2);
         assert!(fixed.contains("No file was written"), "{fixed}");
         assert!(fixed.contains("Nothing was sent on that channel"), "{fixed}");
+    }
+}
+
+#[cfg(test)]
+mod own_record_tests {
+    use super::{run_evidence_chain, EvidenceWhere, TurnEvidence};
+
+    fn after(ask: &str, earlier: &str, reply: &str) -> String {
+        let ev = TurnEvidence {
+            user_text: ask.to_string(),
+            his_earlier: earlier.to_string(),
+            ..TurnEvidence::default()
+        };
+        run_evidence_chain(reply, &ev, EvidenceWhere::Front)
+    }
+
+    #[test]
+    fn a_figure_from_his_own_past_is_not_sent_to_a_live_page() {
+        let earlier = "Sold out at the farmers market, made $420.";
+        let reply = "Your market takings came to $420.";
+        assert_eq!(after("How much did I earn at the market?", earlier, reply), reply);
+        // Worked out from what he said.
+        let reply = "The taxi fare cost $6 more.";
+        assert_eq!(after("How much more was my taxi than the train?", "train $6, taxi $12", reply), reply);
+    }
+
+    #[test]
+    fn a_price_as_it_stands_now_still_needs_a_page() {
+        let out = after("What is the gold price today?", "gold was $420 when I looked", "The gold price is $420.");
+        assert!(out.contains("not checked"), "{out}");
+        let out = after("What is the gold price?", "my rent is $900", "The gold price is $420.");
+        assert!(out.contains("not checked"), "{out}");
+    }
+
+    #[test]
+    fn having_no_record_of_something_is_not_a_claim_about_a_page() {
+        let reply = "There is no mention of a camping trip in what you told me.";
+        assert_eq!(after("How long was my trip?", "", reply), reply);
     }
 }
