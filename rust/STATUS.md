@@ -141,7 +141,7 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 
 | | What |
 | --- | --- |
-| ✅ | One 11 MB binary that runs on Debian 11 and Ubuntu 24.04 |
+| ✅ | One 17 MB binary that runs on Debian 11 and Ubuntu 24.04 |
 | 🟡 | Install script, systemd unit, rollback, database backup before replacing Python (tried into a temporary folder, not a real server) |
 | 🟡 | Disk guards, config rollback, crash notes, key rotation, folder permissions |
 | 🟡 | Weekly database backup, nightly clean-up, weekly usage summary (none of these ran until 26 Dec) |
@@ -164,6 +164,7 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 | 🟡 | A plain "remind me" the model only talked about is set from your own words |
 | 🟡 | A long job says it is still going; three refused cards in a row stop it |
 | 🟡 | The people in your life are in the chat prompt |
+| 🟡 | A long job is summarised as it nears the model's window (the `context:` setting was never read, so this only happened after a provider refused) |
 
 ## Ported but never switched on (found 26 Dec, night)
 
@@ -289,7 +290,7 @@ that code, so it builds only from there.
 
 ## Numbers
 
-- Tests: 685 passing, 0 failing.
+- Tests: 686 passing, 0 failing.
 - Code: about 163,000 lines of Rust, tests included; the Python it replaced was about 186,000.
 
 ## How to deploy

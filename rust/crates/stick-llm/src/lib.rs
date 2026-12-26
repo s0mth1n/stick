@@ -73,6 +73,10 @@ pub struct ProviderStatus {
     pub reason: String,
 }
 
+/// A provider with no declared window is still given one: unknown must not
+/// mean unlimited, or a long job ends in "context too long".
+const DEFAULT_CONTEXT: usize = 32_000;
+
 pub struct ProviderChain {
     providers: Vec<ProviderConfig>,
     env_overrides: BTreeMap<String, String>,
@@ -934,6 +938,19 @@ impl ProviderChain {
 impl Provider for ProviderChain {
     fn name(&self) -> &str {
         "chain"
+    }
+
+    /// The window of whoever answered last, or of the first in line. It is
+    /// what a long job is summarised to fit.
+    fn context_window(&self) -> usize {
+        let served = self.last_served();
+        self.providers
+            .iter()
+            .find(|p| Some(&p.name) == served.as_ref())
+            .or_else(|| self.providers.iter().find(|p| p.enabled))
+            .map(|p| p.context as usize)
+            .filter(|&window| window > 0)
+            .unwrap_or(DEFAULT_CONTEXT)
     }
 
     fn model(&self) -> &str {
@@ -2019,6 +2036,15 @@ mod tests {
         assert_eq!(chain.chat(&side).await.unwrap().provider, "small");
         assert!(h1.lock().unwrap().is_empty());
         assert!(h2.lock().unwrap()[0].contains("\"reasoning_effort\":\"none\""));
+    }
+
+    #[test]
+    fn the_configured_window_is_the_one_jobs_are_fitted_to() {
+        let mut set = mk_provider("p1", "http://127.0.0.1:1/v1", "K1", "m1");
+        set.context = 8_000;
+        assert_eq!(chain_of(vec![set]).context_window(), 8_000);
+        let unset = mk_provider("p1", "http://127.0.0.1:1/v1", "K1", "m1");
+        assert_eq!(chain_of(vec![unset]).context_window(), 32_000);
     }
 
     #[tokio::test]
