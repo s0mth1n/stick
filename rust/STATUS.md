@@ -300,7 +300,7 @@ that code, so it builds only from there.
 
 ## Numbers
 
-- Tests: 710 passing, 0 failing.
+- Tests: 712 passing, 0 failing.
 - Code: about 165,000 lines of Rust, tests included; the Python it replaced was about 186,000.
 
 ## How to deploy

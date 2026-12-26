@@ -29,10 +29,18 @@ const LEAST_TOKENS: u32 = 8_000;
 /// The window of a current Claude when the config names none.
 pub(crate) const WINDOW: usize = 200_000;
 
+/// The models Anthropic retries on another when one declines a request.
+const RETRIED: [&str; 5] =
+    ["claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5-1", "claude-fable-5-2"];
+const RETRY_BETA: &str = "server-side-fallback-2026-07-01";
+
+fn anthropic_itself(p: &ProviderConfig) -> bool {
+    p.base_url.split("//").nth(1).unwrap_or("").split(['/', ':']).next() == Some("api.anthropic.com")
+}
+
 /// Whether this entry is spoken to in Claude's own protocol.
 pub(crate) fn speaks(p: &ProviderConfig) -> bool {
-    let host = p.base_url.split("//").nth(1).unwrap_or("").split(['/', ':']).next().unwrap_or("");
-    p.auth_style.trim().eq_ignore_ascii_case("anthropic") || host == "api.anthropic.com"
+    p.auth_style.trim().eq_ignore_ascii_case("anthropic") || anthropic_itself(p)
 }
 
 /// What went wrong, in the terms the chain already acts on.
@@ -76,6 +84,10 @@ impl Claude {
             return Ok(client.clone());
         }
         let mut builder = Client::builder().api_key(key).base_url(base).max_retries(0);
+        // A gateway may not know the beta, so only the service itself gets it.
+        if anthropic_itself(p) {
+            builder = builder.default_header("anthropic-beta", RETRY_BETA);
+        }
         for (name, value) in &p.extra_headers {
             builder = builder.default_header(name.clone(), value.clone());
         }
@@ -198,6 +210,9 @@ impl Claude {
         if !system.is_empty() {
             body["system"] = Value::Array(system);
         }
+        if anthropic_itself(p) && RETRIED.iter().any(|m| p.model.starts_with(m)) {
+            body["fallbacks"] = json!("default");
+        }
         if !tools.is_empty() {
             let mut tools = tools;
             if let Some(last) = tools.last_mut() {
@@ -268,7 +283,16 @@ impl Claude {
         if stop == "refusal" {
             return Err(Failed::Odd("the model declined this request".to_string()));
         }
-        let blocks = message["content"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        // Where another model took over, the thinking and calls ahead of that
+        // point belong to the one that declined, and are dropped.
+        let all = message["content"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let took_over = all.iter().rposition(|b| b["type"] == "fallback").unwrap_or(0);
+        let blocks: Vec<Value> = all
+            .iter()
+            .enumerate()
+            .filter(|(i, b)| *i >= took_over || !matches!(b["type"].as_str(), Some("thinking" | "tool_use")))
+            .map(|(_, b)| b.clone())
+            .collect();
         let of = |kind: &'static str| blocks.iter().filter(move |b| b["type"] == kind);
         let content: String = of("text").filter_map(|b| b["text"].as_str()).collect();
         let thought: String = of("thinking").filter_map(|b| b["thinking"].as_str()).collect();
@@ -288,7 +312,7 @@ impl Claude {
             Vec::new()
         };
         if let Some(first) = tool_calls.first() {
-            self.keep(first.id.clone(), sent, Value::Array(blocks.to_vec()));
+            self.keep(first.id.clone(), sent, Value::Array(blocks));
         }
         let count = |name: &str| message["usage"][name].as_u64().unwrap_or(0);
         let prompt = count("input_tokens") + count("cache_creation_input_tokens") + count("cache_read_input_tokens");
@@ -467,13 +491,16 @@ mod tests {
                     json!({"type": "thinking", "thinking": "", "signature": block["signature"]}),
                     json!({"type": "thinking_delta", "thinking": block["thinking"]}),
                 ),
+                "fallback" => (block.clone(), Value::Null),
                 _ => (
                     json!({"type": "tool_use", "id": block["id"], "name": block["name"], "input": {}}),
                     json!({"type": "input_json_delta", "partial_json": block["input"].to_string()}),
                 ),
             };
             event("content_block_start", json!({"index": index, "content_block": start}));
-            event("content_block_delta", json!({"index": index, "delta": delta}));
+            if !delta.is_null() {
+                event("content_block_delta", json!({"index": index, "delta": delta}));
+            }
             event("content_block_stop", json!({"index": index}));
         }
         event("message_delta", json!({"delta": {"stop_reason": stop, "stop_sequence": null}, "usage": {"output_tokens": 5}}));
@@ -526,6 +553,46 @@ mod tests {
             }],
             ..ChatRequest::default()
         }
+    }
+
+    #[test]
+    fn anthropic_is_asked_to_retry_a_declined_request_on_another_model() {
+        let mut entry = chain("http://127.0.0.1:9").providers[0].clone();
+        let claude = chain("http://127.0.0.1:9");
+        let body = |p: &ProviderConfig| claude.claude.body(p, &ask(Vec::new()), &[], 100, true);
+        assert!(body(&entry).get("fallbacks").is_none(), "a gateway is left alone");
+        entry.base_url = "https://api.anthropic.com".to_string();
+        assert_eq!(body(&entry)["fallbacks"], "default");
+        entry.model = "claude-haiku-5-5".to_string();
+        assert!(body(&entry).get("fallbacks").is_none());
+    }
+
+    #[tokio::test]
+    async fn what_the_declining_model_began_is_not_run() {
+        let blocks = [
+            json!({"type": "tool_use", "id": "toolu_0", "name": "weather", "input": {}}),
+            json!({"type": "fallback", "from": {"model": "claude-opus-5-6"}, "to": {"model": "claude-opus-4-8"}}),
+            json!({"type": "tool_use", "id": "toolu_1", "name": "weather", "input": {}}),
+        ];
+        let (url, seen) = claude_like(vec![
+            (200, streamed(&blocks, "tool_use")),
+            (200, streamed(&[json!({"type": "text", "text": "Fine."})], "end_turn")),
+        ])
+        .await;
+        let chain = chain(&url);
+        let mut talk = vec![Message::user("Weather?")];
+        let first = chain.chat(&ask(talk.clone())).await.unwrap();
+        assert_eq!(first.tool_calls.len(), 1);
+        assert_eq!(first.tool_calls[0].id, "toolu_1");
+        let mut step = Message::assistant("");
+        step.tool_calls = first.tool_calls;
+        talk.push(step);
+        talk.push(Message::tool("toolu_1", "31 C"));
+        chain.chat(&ask(talk)).await.unwrap();
+        let seen = seen.lock().unwrap();
+        let back = &seen[1].1["messages"][1]["content"];
+        assert_eq!(back[0]["type"], "fallback");
+        assert_eq!(back[1]["id"], "toolu_1");
     }
 
     #[test]

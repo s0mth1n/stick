@@ -39,6 +39,10 @@ With `ANTHROPIC_API_KEY` among your secrets, the installer puts Claude
 `price_in`/`price_out` pair on the entry lets the daily budget count it. To add
 it to an existing install, copy the `claude` entry from `config.example.yaml`.
 
+A request Claude declines is retried by Anthropic on another Claude model
+(a beta of theirs). Anthropic keeps requests to these models for 30 days, so
+this does not suit an account set to zero retention.
+
 Building on the server (for updates from the chat) needs Rust 1.94.1 or newer.
 
 ## Updating from the chat
