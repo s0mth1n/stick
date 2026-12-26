@@ -4820,6 +4820,34 @@ async fn run_front_loop(
         }
     };
 
+    // He asked to be reminded and the turn wrote nothing: it is written from
+    // his own words, so that it does not hang on the model choosing the tool.
+    if turn_ev.schedules_recorded == 0
+        && delegated.is_empty()
+        && !ev.is_forwarded()
+        && !reply.trim_end().ends_with('?')
+    {
+        let plain = guard::plain_reminder(plain_text, shared.clock.now_unix(), &shared.timezone);
+        let tool = shared
+            .front_tools
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get("set_reminder");
+        if let (Some((when, what)), Some(tool)) = (plain, tool) {
+            let args = json!({ "text": what, "when": when });
+            if let Ok(out) = checkpoints::call_tracked(tool.as_ref(), args.clone(), &ctx).await {
+                if out.ok {
+                    turn_ev.observe("set_reminder", &args, true, &out.text);
+                    reply = if reply.split_whitespace().count() > 40 {
+                        format!("{reply}\n{}", out.text)
+                    } else {
+                        out.text
+                    };
+                }
+            }
+        }
+    }
+
     // VISION V20: always acknowledge a handoff in words immediately, naming what
     // it is taking on (even if the model returned empty or a generic "on it").
     if !delegated.is_empty() {

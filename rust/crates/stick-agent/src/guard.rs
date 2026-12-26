@@ -50,6 +50,77 @@ pub enum RepeatVerdict {
     Block(String),
 }
 
+/// "remind me <time> to <thing>" with one clear time ahead: the time as he
+/// said it and the thing. Anything less plain is left to the model.
+pub fn plain_reminder(text: &str, now: f64, tz: &str) -> Option<(String, String)> {
+    static REPEATS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static TIMED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static OTHER_DAY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static ASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let repeats = REPEATS.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(every|everyday|daily|each|weekly|monthly|yearly)\b").unwrap()
+    });
+    let timed = TIMED.get_or_init(|| {
+        regex::Regex::new(r"(?i)\d\s*(am|pm)\b|\d:\d\d|^(in|at)\s|\b(noon|midnight)\b").unwrap()
+    });
+    let other_day = OTHER_DAY.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|\d\s*(am|pm)|\d:\d\d)\b",
+        )
+        .unwrap()
+    });
+    let ask = ASK.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)^\s*(?:(?:hey|ok|okay|and|please|pls|plz|can you|could you|will you|stick)[\s,]+)*remind me(?:\s+please)?(?:\s+(?:to|that|about|of))?\s+(.+?)[\s.!?]*$",
+        )
+        .unwrap()
+    });
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.len() > 60 || repeats.is_match(text) {
+        return None;
+    }
+    // The longest stretch that reads as a time, so "tomorrow at 9am" is not "at 9am".
+    for len in (1..=words.len().min(6)).rev() {
+        for start in 0..=words.len() - len {
+            let phrase = words[start..start + len].join(" ");
+            let phrase = phrase.trim_end_matches([',', '.', '!', '?']);
+            if !timed.is_match(phrase) {
+                continue;
+            }
+            let Some(stick_core::dates::ParsedWhen::Once(due)) =
+                stick_core::dates::parse_when_simple(phrase, now, tz)
+            else {
+                continue;
+            };
+            // The parser reads past words it has no use for; a shorter stretch
+            // giving the same time means these were not part of it.
+            let shorter = words[start..start + len - 1].join(" ");
+            let same = matches!(
+                stick_core::dates::parse_when_simple(&shorter, now, tz),
+                Some(stick_core::dates::ParsedWhen::Once(t)) if (t - due).abs() < 1.0
+            );
+            if due <= now || same {
+                continue;
+            }
+            let mut rest = words[..start].to_vec();
+            if rest.last().is_some_and(|w| w.eq_ignore_ascii_case("on")) {
+                rest.pop();
+            }
+            rest.extend_from_slice(&words[start + len..]);
+            let rest = rest.join(" ");
+            let Some(what) = ask.captures(&rest).and_then(|c| c.get(1)) else {
+                continue;
+            };
+            let what = what.as_str().trim();
+            let unclear = what.is_empty()
+                || other_day.is_match(what)
+                || what.to_ascii_lowercase().contains("remind me");
+            return (!unclear).then(|| (phrase.to_string(), what.to_string()));
+        }
+    }
+    None
+}
+
 /// The address in a message that asks for the page behind it to be read.
 pub fn link_to_read(text: &str) -> Option<String> {
     static ASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();

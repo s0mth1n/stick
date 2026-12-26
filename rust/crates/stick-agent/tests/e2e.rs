@@ -806,3 +806,50 @@ async fn a_linked_page_is_read_before_the_model_answers() {
     assert!(page["content"].as_str().unwrap().contains("https://example.com/desk: the desk"));
     assert!(sent[0].starts_with("The desk costs Rs 18500."), "{sent:?}");
 }
+
+#[test]
+fn only_a_plain_reminder_is_read_from_his_words() {
+    use stick_agent::guard::plain_reminder;
+    let now = 1_700_000_000.0; // Tue 2023-11-14 22:13 UTC
+    for (said, when, what) in [
+        ("remind me in 20 minutes to drink water", "in 20 minutes", "drink water"),
+        ("Remind me tomorrow at 9am to pay the rent.", "tomorrow at 9am", "pay the rent"),
+        ("please remind me to call mom at 11:30pm", "at 11:30pm", "call mom"),
+        ("at 11pm remind me about the oven", "at 11pm", "the oven"),
+    ] {
+        assert_eq!(
+            plain_reminder(said, now, "UTC"),
+            Some((when.to_string(), what.to_string())),
+            "{said}"
+        );
+    }
+    for said in [
+        "remind me to call mom",
+        "remind me every day at 9am to stretch",
+        "did you remind me at 5pm to call?",
+        "remind me tomorrow to ring the bank at 5pm",
+        "remind me at 5pm to call and at 6pm to leave",
+        "what did the invoice say, remind me",
+    ] {
+        assert_eq!(plain_reminder(said, now, "UTC"), None, "{said}");
+    }
+}
+
+#[tokio::test]
+async fn a_reminder_the_model_only_talked_about_is_written() {
+    let (_dir, sent, _requests, store) = one_turn(
+        "backstop",
+        "remind me in 20 minutes to drink water",
+        vec![
+            model_says("Sure, I'll remind you to drink water.", "stop"),
+            model_says("Okay, will do.", "stop"),
+            model_says("Okay, will do.", "stop"),
+        ],
+    )
+    .await;
+    let rows = store.reminders_upcoming(10).unwrap();
+    assert_eq!(rows.len(), 1, "{sent:?}");
+    assert_eq!(rows[0].text, "drink water");
+    assert!((rows[0].due - 1_700_001_200.0).abs() < 1.0);
+    assert!(sent.last().unwrap().starts_with("Reminder set for "), "{sent:?}");
+}
