@@ -750,7 +750,7 @@ pub fn value_change(old_text: &str, new_text: &str) -> bool {
 
 pub fn cued_word_change(old_text: &str, new_text: &str) -> bool {
     let low = new_text.to_ascii_lowercase();
-    let cued = ["changed to", "moved to", "now ", "switched to", "updated to"]
+    let cued = ["changed to", "moved to", "shifted to", "now ", "switched to", "updated to"]
         .iter()
         .any(|c| low.contains(c));
     if !cued {
@@ -763,6 +763,123 @@ pub fn cued_word_change(old_text: &str, new_text: &str) -> bool {
     }
     let shared = oa.iter().filter(|w| na.contains(w)).count();
     shared >= 2 && oa != na
+}
+
+/// Words that say a fact has changed now.
+const NOW_CUES: &[&str] = &[
+    "now", "nowadays", "currently", "instead", "switched", "changed", "moved", "shifted",
+];
+/// Words that say the new thing is extra, not a replacement.
+const ADDITIVE: &[&str] = &[
+    "also", "too", "another", "second", "both", "and", "plus", "additionally", "extra",
+];
+/// Words that lead a value: "is X", "at X".
+const SLOT_LEAD: &[&str] = &[
+    "is", "was", "are", "were", "be", "been", "being", "becomes", "became", "equals", "in", "at",
+    "for", "with", "to", "from", "as", "called", "named", "by",
+];
+/// How he opens a correction; no part of the fact.
+const CORRECTION_CUES: &[&str] = &[
+    "no", "nope", "nah", "actually", "sorry", "wait", "correction", "oops", "rather",
+];
+
+/// Whether `word` is said once and led by a copula or preposition, any change
+/// word in between ("is now X") not counting.
+fn in_value_slot(words: &[String], word: &str) -> bool {
+    let mut at = words.iter().enumerate().filter(|(_, w)| *w == word);
+    let (Some((i, _)), None) = (at.next(), at.next()) else {
+        return false;
+    };
+    words[..i]
+        .iter()
+        .rev()
+        .find(|w| !NOW_CUES.contains(&w.as_str()) && !CORRECTION_CUES.contains(&w.as_str()))
+        .is_some_and(|w| SLOT_LEAD.contains(&w.as_str()))
+}
+
+/// "I work at Acme" then "I work at Globex now": he says the value changed, one
+/// subject is kept, and only the last word, the value, differs.
+fn last_word_replaced(old: &[String], new: &[String]) -> bool {
+    let has = |list: &[&str]| new.iter().any(|w| list.contains(&w.as_str()));
+    if !has(NOW_CUES) || has(ADDITIVE) {
+        return false;
+    }
+    let core = |words: &[String]| -> Vec<String> {
+        words
+            .iter()
+            .filter(|w| {
+                !NOW_CUES.contains(&w.as_str()) && !CORRECTION_CUES.contains(&w.as_str())
+            })
+            .cloned()
+            .collect()
+    };
+    let (a, b) = (core(old), core(new));
+    let (Some((last_a, head_a)), Some((last_b, head_b))) = (a.split_last(), b.split_last()) else {
+        return false;
+    };
+    head_a == head_b
+        && last_a != last_b
+        && !format!("{last_a}{last_b}").chars().any(|c| c.is_ascii_digit())
+        && head_a.iter().any(|w| !SUBJECT_STOP.contains(&w.as_str()))
+        && in_value_slot(old, last_a)
+        && in_value_slot(new, last_b)
+}
+
+/// The words with the negation taken out, and whether there was one.
+fn without_negation(words: &[String]) -> (Vec<&str>, bool) {
+    let mut kept = Vec::new();
+    let mut negated = false;
+    for (i, w) in words.iter().enumerate() {
+        let next = words.get(i + 1).map(String::as_str);
+        let prev = i.checked_sub(1).map(|j| words[j].as_str());
+        match w.as_str() {
+            "not" | "never" | "anymore" => negated = true,
+            "no" if next == Some("longer") => negated = true,
+            "longer" if prev == Some("no") => {}
+            "any" if next == Some("more") => negated = true,
+            "more" if prev == Some("any") => {}
+            "do" | "does" => {}
+            "don't" | "doesn't" => negated = true,
+            "isn't" => {
+                negated = true;
+                kept.push("is");
+            }
+            "aren't" => {
+                negated = true;
+                kept.push("are");
+            }
+            "can't" => {
+                negated = true;
+                kept.push("can");
+            }
+            other => kept.push(other),
+        }
+    }
+    kept.sort_unstable();
+    (kept, negated)
+}
+
+fn holds(long: &[String], short: &[String]) -> bool {
+    short.len() >= 3 && long.len() > short.len() && long.windows(short.len()).any(|w| w == short)
+}
+
+/// Whether what he just said replaces a stored fact: the same statement turned
+/// round, the same one with more detail, or a changed value.
+pub fn replaces(old_text: &str, new_text: &str) -> bool {
+    let (old, new) = (normalize_words(old_text), normalize_words(new_text));
+    let (old_kept, old_negated) = without_negation(&old);
+    let (new_kept, new_negated) = without_negation(&new);
+    if old_negated != new_negated {
+        // "I am vegetarian" / "I am not vegetarian anymore"
+        return old_kept.len() >= 2 && old_kept == new_kept || holds(&new, &old);
+    }
+    holds(&new, &old) || last_word_replaced(&old, &new)
+}
+
+/// A shorter way of saying a fact already held, adding nothing.
+pub fn says_less(old_text: &str, new_text: &str) -> bool {
+    let (old, new) = (normalize_words(old_text), normalize_words(new_text));
+    holds(&old, &new) && without_negation(&old).1 == without_negation(&new).1
 }
 
 pub fn event_same(old_text: &str, new_text: &str) -> bool {

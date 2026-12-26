@@ -292,7 +292,10 @@ fn insert_single_fact(
 
     for row in &live {
         let held = mr::fact_norm(&row.text);
-        if held == norm_new || mr::bare_restatement(&norm_new, &held) {
+        if held == norm_new
+            || mr::bare_restatement(&norm_new, &held)
+            || mr::says_less(&row.text, &text)
+        {
             if row.status == "tentative" && req.status == "confirmed" && owner_write {
                 c.execute(
                     "UPDATE memory SET status='confirmed', trust='owner', ts=?, standing=? WHERE id=?",
@@ -312,7 +315,10 @@ fn insert_single_fact(
     let mut to_supersede: Vec<(i64, String)> = Vec::new();
     let mut date_conflict_with: Option<MemoryRow> = None;
     for row in &live {
-        if mr::value_swap(&row.text, &text) || mr::cued_word_change(&row.text, &text) {
+        if mr::value_swap(&row.text, &text)
+            || mr::cued_word_change(&row.text, &text)
+            || (owner_write && mr::replaces(&row.text, &text))
+        {
             if !owner_write
                 && !mr::dates_agree(&row.text, &text)
                 && mr::date_quality(&row.text) >= 2

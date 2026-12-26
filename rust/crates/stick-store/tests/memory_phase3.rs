@@ -510,3 +510,45 @@ fn a_bare_restatement_adds_no_row() {
     assert!(!same("i am", "i am vegetarian"));
     assert!(!same("i am vegetarian and allergic to nuts", "i am vegetarian"));
 }
+
+/// The facts still current after he says `first` and then `second`.
+fn after_saying(first: &str, second: &str) -> Vec<String> {
+    let (_dir, _st, _total, mut live) = write_pair("change", first, second);
+    live.sort();
+    live
+}
+
+#[test]
+fn a_changed_fact_replaces_the_old_one() {
+    for (old, new) in [
+        ("I work at Acme", "I work at Globex now"),
+        ("I am vegetarian", "I am not vegetarian anymore"),
+        ("I do not eat meat", "I eat meat"),
+        ("My manager is Priya", "Priya is no longer my manager"),
+        ("The wedding is in Jaipur", "The wedding is now in Udaipur"),
+        ("The office is on the 3rd floor", "The office shifted to the 5th floor"),
+        ("I live in Pune", "I live in Pune near the station"),
+    ] {
+        assert_eq!(after_saying(old, new), [new], "{old} -> {new}");
+    }
+    // Saying less than is already held adds nothing and loses nothing.
+    assert_eq!(
+        after_saying("I have two kids and a dog", "I have two kids"),
+        ["I have two kids and a dog"]
+    );
+}
+
+#[test]
+fn two_things_that_are_both_true_are_both_kept() {
+    for (first, second) in [
+        ("I like tea", "I like coffee"),
+        ("I park in the basement", "I park on the street"),
+        ("My sister's name is Asha", "My brother's name is Arun"),
+        ("My manager is Priya", "My mentor is now Priya"),
+        ("I paid the electricity bill", "I paid the water bill"),
+        ("I like coffee", "I also like coffee with milk"),
+        ("I owe Ravi 500", "I owe Ravi 5000"),
+    ] {
+        assert_eq!(after_saying(first, second).len(), 2, "{first} + {second}");
+    }
+}
