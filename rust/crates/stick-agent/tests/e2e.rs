@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use stick_agent::Agent;
+use stick_core::{AccessMode, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_core::env::MapEnv;
 use stick_core::signals::new_soft_interrupt_queue;
 use stick_core::{Channel, Config, FakeClock, InterruptSignal, Store};
@@ -610,4 +611,198 @@ async fn something_that_cannot_be_read_is_said_not_dropped() {
     assert_eq!(tg.sent_messages.len(), 1);
     let said = tg.sent_messages[0]["text"].as_str().unwrap();
     assert!(said.contains("a location") && said.contains("cannot read"), "{said}");
+}
+
+/// One message from the owner against a scripted model: what was sent to him,
+/// what the model was asked, and the store afterwards.
+async fn one_turn(
+    label: &str,
+    text: &str,
+    replies: Vec<Value>,
+) -> (TempDir, Vec<String>, Vec<Value>, Arc<dyn Store>) {
+    one_turn_with(label, text, replies, None).await
+}
+
+async fn one_turn_with(
+    label: &str,
+    text: &str,
+    replies: Vec<Value>,
+    tool: Option<Arc<dyn Tool>>,
+) -> (TempDir, Vec<String>, Vec<Value>, Arc<dyn Store>) {
+    let dir = TempDir::new(label);
+    let (tg_url, tg_state) = spawn_fake_telegram(vec![vec![json!({
+        "update_id": 1,
+        "message": {
+            "message_id": 7,
+            "from": {"id": 424242, "first_name": "Owner"},
+            "chat": {"id": 424242, "type": "private"},
+            "text": text
+        }
+    })]])
+    .await;
+    let (model_url, model_state) =
+        spawn_fake_model(replies.into_iter().map(|r| (200, vec![], r)).collect()).await;
+    let yaml = format!(
+        "telegram:\n  enabled: true\n  token_env: STICK_TG_TOKEN\n  allowed_users: [424242]\npaths:\n  data: {}\nproviders:\n  - name: p1\n    base_url: {model_url}\n    api_key_env: KEY_P1\n    model: m\n",
+        dir.path().display()
+    );
+    let cfg_path = dir.path().join("config.yaml");
+    fs::write(&cfg_path, yaml).unwrap();
+    let env = MapEnv::from_pairs([
+        ("STICK_TG_API", tg_url.as_str()),
+        ("STICK_TG_TOKEN", "123456:FAKE_TOKEN"),
+        ("KEY_P1", "sk-fake-p1-123456"),
+    ]);
+    let cfg = Config::load_with_env(&cfg_path, &env).unwrap();
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&cfg.data_dir).unwrap());
+    let clock = Arc::new(FakeClock::new(1_700_000_000.0));
+    let provider = Arc::new(
+        ProviderChain::new(
+            cfg.providers.clone(),
+            cfg.env_overrides.clone(),
+            Arc::new(env.clone()),
+            clock.clone(),
+            Some(Arc::clone(&store)),
+        )
+        .unwrap(),
+    );
+    let channel = Arc::new(
+        TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap(),
+    );
+    let agent = Agent::new(
+        cfg.history_messages,
+        Arc::clone(&store),
+        provider,
+        channel.clone(),
+        clock,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_config(cfg.clone());
+    let agent = match tool {
+        Some(tool) => agent.with_front_tool(tool),
+        None => agent,
+    };
+    let batch = channel.poll().await.unwrap();
+    agent.process_batch(batch).await;
+    let sent = tg_state
+        .lock()
+        .unwrap()
+        .sent_messages
+        .iter()
+        .map(|m| m["text"].as_str().unwrap_or("").to_string())
+        .collect();
+    let requests = model_state.lock().unwrap().requests.clone();
+    (dir, sent, requests, store)
+}
+
+fn model_says(content: &str, finish: &str) -> Value {
+    json!({"choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": finish}]})
+}
+
+#[tokio::test]
+async fn a_cut_off_answer_is_asked_for_again() {
+    let (_dir, sent, requests, _store) = one_turn(
+        "cut",
+        "how do I make dal",
+        vec![
+            model_says("Rinse the lentils, then boil them with turmeric and", "length"),
+            model_says("Boil lentils with turmeric, temper with cumin and garlic.", "stop"),
+        ],
+    )
+    .await;
+    assert_eq!(sent, ["Boil lentils with turmeric, temper with cumin and garlic."]);
+    let last = requests[1]["messages"].as_array().unwrap().last().unwrap()["content"]
+        .as_str()
+        .unwrap();
+    assert!(last.contains("cut off"), "{last}");
+}
+
+#[tokio::test]
+async fn a_tool_call_written_as_text_is_run() {
+    let (_dir, sent, requests, store) = one_turn(
+        "salvage",
+        "remind me in 20 minutes to drink water",
+        vec![
+            model_says(r#"set_reminder({"text": "drink water", "when": "in 20 minutes"})"#, "stop"),
+            model_says("I'll remind you in 20 minutes to drink water.", "stop"),
+        ],
+    )
+    .await;
+    assert!(
+        sent.iter().all(|s| !s.contains("set_reminder")),
+        "{sent:?}"
+    );
+    let result = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool")
+        .expect("the call was run");
+    assert_eq!(result["tool_call_id"], "salvage1", "{result}");
+    assert_eq!(store.reminders_upcoming(10).unwrap().len(), 1, "{result}");
+}
+
+#[test]
+fn only_a_request_to_read_a_link_reads_it() {
+    use stick_agent::guard::link_to_read;
+    assert_eq!(
+        link_to_read("open https://example.com/a?b=1, and tell me the price").as_deref(),
+        Some("https://example.com/a?b=1")
+    );
+    assert_eq!(
+        link_to_read("summarise this for me: https://example.com/read/me.").as_deref(),
+        Some("https://example.com/read/me")
+    );
+    for text in [
+        "save https://example.com/read for later",
+        "remind me to read https://example.com tonight",
+        "open the window",
+    ] {
+        assert_eq!(link_to_read(text), None, "{text}");
+    }
+}
+
+struct FakePage;
+
+#[async_trait::async_trait]
+impl Tool for FakePage {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "web_fetch".to_string(),
+            description: "Read a page.".to_string(),
+            parameters: json!({"type": "object", "properties": {"url": {"type": "string"}}}),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::ReadOnly
+    }
+
+    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        Ok(ToolOutput::ok(format!(
+            "page at {}: the desk costs Rs 18500",
+            args["url"].as_str().unwrap_or("")
+        )))
+    }
+}
+
+#[tokio::test]
+async fn a_linked_page_is_read_before_the_model_answers() {
+    let (_dir, sent, requests, _store) = one_turn_with(
+        "link",
+        "open https://example.com/desk and tell me the price",
+        vec![model_says("The desk costs Rs 18500.", "stop")],
+        Some(Arc::new(FakePage)),
+    )
+    .await;
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    let page = requests[0]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "tool")
+        .expect("the page went to the model");
+    assert!(page["content"].as_str().unwrap().contains("https://example.com/desk: the desk"));
+    assert!(sent[0].starts_with("The desk costs Rs 18500."), "{sent:?}");
 }

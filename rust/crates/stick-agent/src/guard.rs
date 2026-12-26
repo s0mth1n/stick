@@ -50,6 +50,22 @@ pub enum RepeatVerdict {
     Block(String),
 }
 
+/// The address in a message that asks for the page behind it to be read.
+pub fn link_to_read(text: &str) -> Option<String> {
+    static ASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static URL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let ask = ASK.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(open|read|visit|title|check|look at|go to|summari[sz]e|fetch)\b")
+            .unwrap()
+    });
+    let url = URL.get_or_init(|| regex::Regex::new(r#"https?://[^\s<>"')]+"#).unwrap());
+    let found = url.find(text)?.as_str();
+    // The verb has to be in his words, not inside the address.
+    let words = url.replace_all(text, " ");
+    (ask.is_match(&words) && !words.to_ascii_lowercase().contains("remind"))
+        .then(|| found.trim_end_matches(['.', ',', ';', ':', '!', '?']).to_string())
+}
+
 /// Per-run repeat guard matching `backend/stick/plan.py` and
 /// `tests/test_the_same_call_twice_already_ran.py` (VISION V69).
 ///

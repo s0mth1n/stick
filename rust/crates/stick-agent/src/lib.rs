@@ -3713,6 +3713,28 @@ fn lang_clause(shared: &AgentShared, text: &str) -> &'static str {
 
 /// The voice rules from SOUL.md, for every prompt that writes to him. The
 /// text is scanned on the way: his own file still loads, with a log line.
+const CUT_NOTE: &str =
+    "Your last reply was cut off by the length limit. Give the complete answer again, shorter.";
+
+/// Run a tool call the model wrote out as text, at most twice a turn. It goes
+/// through the same gates as any other call.
+fn salvage_call(resp: &mut stick_core::ChatResponse, specs: &[ToolSpec], used: &mut u32) {
+    if !resp.tool_calls.is_empty() || *used >= 2 {
+        return;
+    }
+    let offered: HashSet<&str> = specs.iter().map(|s| s.name.as_str()).collect();
+    let Some((name, arguments)) = leakguard::salvage(&resp.content, &offered) else {
+        return;
+    };
+    *used += 1;
+    resp.content.clear();
+    resp.tool_calls.push(stick_core::ToolCall {
+        id: format!("salvage{used}"),
+        kind: "function".to_string(),
+        function: stick_core::types::ToolCallFunction { name, arguments },
+    });
+}
+
 fn voice_block(shared: &AgentShared) -> String {
     let data_dir = shared.store.data_dir();
     use stick_upkeep::contextfiles::{vet, OWNER};
@@ -4408,6 +4430,41 @@ async fn run_front_loop(
     let mut error_streak = 0usize;
     let mut last_tool_outcome: Option<(String, String)> = None;
     let mut final_reply: Option<String> = None;
+
+    // "open this link and tell me ..." is read here, not left to the model,
+    // which may answer about a page it never opened.
+    let link = (!ev.is_forwarded()).then(|| guard::link_to_read(plain_text)).flatten();
+    if let Some(url) = link {
+        let args = json!({ "url": url });
+        let (tool, denied) = {
+            let reg = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
+            let denied = reg.deny_match("web_fetch").is_some()
+                || deny::check_call("web_fetch", &args, reg.deny_config()).is_some()
+                || egress::inspect("web_fetch", &args, reg.deny_config()).is_some();
+            (reg.get("web_fetch"), denied)
+        };
+        if let Some(tool) = tool.filter(|_| !denied) {
+            if let Ok(out) = checkpoints::call_tracked(tool.as_ref(), args.clone(), &ctx).await {
+                if out.ok {
+                    let call = stick_core::ToolCall {
+                        id: "prefetch1".to_string(),
+                        kind: "function".to_string(),
+                        function: stick_core::types::ToolCallFunction {
+                            name: "web_fetch".to_string(),
+                            arguments: args.to_string(),
+                        },
+                    };
+                    turn_ev.observe("web_fetch", &args, true, &out.text);
+                    repeat.record_outcome("web_fetch", &call.function.arguments, true);
+                    tools_called.push("web_fetch".to_string());
+                    any_tool_ok = true;
+                    last_tool_outcome = Some(("web_fetch".to_string(), first_clause(&out.text)));
+                    messages.push(Message::assistant_with_tools(String::new(), vec![call]));
+                    messages.push(Message::tool("prefetch1".to_string(), out.text));
+                }
+            }
+        }
+    }
     let mut ran_out_of_steps = false;
 
     let turn_start_ms = (shared.clock.now_unix() * 1000.0) as i64;
@@ -4418,6 +4475,8 @@ async fn run_front_loop(
     let mut shrunk = false;
     let mut retried_queue_echo = false;
     let mut retried_claim = false;
+    let mut salvaged = 0;
+    let mut cut_once = false;
     for step in 0..shared.front_max_steps {
         maybe_compact_messages(shared, &mut messages, true).await;
         let mut resp_opt = None;
@@ -4540,7 +4599,15 @@ async fn run_front_loop(
             }
         };
 
+        let mut resp = resp;
+        salvage_call(&mut resp, &front_specs, &mut salvaged);
         if resp.tool_calls.is_empty() {
+            if resp.truncated && !cut_once && step + 1 < shared.front_max_steps {
+                cut_once = true;
+                messages.push(Message::assistant(resp.content));
+                messages.push(Message::user(CUT_NOTE));
+                continue;
+            }
             if !retried_queue_echo
                 && step + 1 < shared.front_max_steps
                 && guard::echoes_queue_notice(&resp.content, plain_text)
@@ -5040,6 +5107,8 @@ async fn run_worker(
         let first = checkpoint::build(task_id, &messages, 0, job_started);
         let _ = checkpoint::save(shared.store.as_ref(), &first);
     }
+    let mut salvaged = 0;
+    let mut cut_once = false;
     for step in 0..shared.worker_max_steps {
         if is_stopped() {
             remove_worker_handle(&shared, task_id);
@@ -5124,6 +5193,14 @@ async fn run_worker(
             return;
         }
 
+        let mut resp = resp;
+        salvage_call(&mut resp, &worker_specs, &mut salvaged);
+        if resp.tool_calls.is_empty() && resp.truncated && !cut_once {
+            cut_once = true;
+            messages.push(Message::assistant(resp.content));
+            messages.push(Message::user(CUT_NOTE));
+            continue;
+        }
         if resp.tool_calls.is_empty() {
             // Point B: fold any steering note that landed while the model ran.
             let mut steered_notes = Vec::new();
