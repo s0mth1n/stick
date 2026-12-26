@@ -38,5 +38,5 @@ pub use types::{
     RecallConflict, RecallExplain, RecallOptions, ReminderRow, Role, ScheduleIncidentRow,
     ScheduleRow, ScheduleRunRow, ScoredFact, SendReceipt, SentFileRow, SourceEntry, StoreError,
     SummaryVersionRow, TaskEvent, TaskNote, TaskRow, TodoRow, ToolCall, ToolContext, ToolError,
-    ToolOutput, ToolSpec, Usage, UsageDayRow, UsageDayTotal, UsageProviderRow, WatchRow,
+    ToolOutput, ToolSpec, Usage, UsageDayRow, UsageDayTotal, UsageProviderRow, WatchRow, Passage,
 };

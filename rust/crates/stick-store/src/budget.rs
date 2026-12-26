@@ -243,6 +243,7 @@ fn enforce_messages(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction>
                 [extra],
             );
         }
+        let _ = crate::passages::drop_orphans(c);
         maybe_vacuum(c, old_count + extra);
     }
     let after = if dry {

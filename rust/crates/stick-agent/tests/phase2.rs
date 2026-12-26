@@ -1881,3 +1881,24 @@ async fn forwarded_words_are_handed_over_as_someone_elses() {
     let kept = store.memory_all_raw(50).unwrap();
     assert!(kept.iter().all(|m| !m.text.contains("4421")), "{kept:?}");
 }
+
+#[tokio::test]
+async fn something_said_long_ago_reaches_the_chat_prompt() {
+    let provider = Arc::new(FakeProvider::scripted(vec![ScriptAction::Reply(text_resp(
+        "Your locker code is 4471.",
+    ))]));
+    let asked = Arc::clone(&provider);
+    let (_dir, store, _tg, agent) = make_harness("old-talk", provider).await;
+    store
+        .add_message("chat", "user", "the gym locker code is 4471", None, 1_700_000_000.0)
+        .unwrap();
+    for i in 0..60 {
+        store
+            .add_message("chat", "user", &format!("unrelated chatter {i}"), None, 1_700_001_000.0 + f64::from(i))
+            .unwrap();
+    }
+    agent.process_batch(vec![msg(1, "what is my locker code")]).await;
+    let system = asked.requests()[0].messages[0].content.clone();
+    assert!(system.contains("From earlier in this chat"), "{system}");
+    assert!(system.contains("the gym locker code is 4471"), "{system}");
+}

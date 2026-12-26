@@ -344,6 +344,23 @@ CREATE INDEX IF NOT EXISTS idx_sumver ON summary_versions(session, id);
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(text, content='memory', content_rowid='id');
 CREATE VIRTUAL TABLE IF NOT EXISTS vault_fts USING fts5(source, ref, text, tokenize='porter');
 
+CREATE TABLE IF NOT EXISTS passages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id INTEGER NOT NULL,
+  role TEXT NOT NULL,
+  ts REAL NOT NULL,
+  text TEXT NOT NULL,
+  v BLOB
+);
+CREATE INDEX IF NOT EXISTS idx_passages_message ON passages(message_id);
+CREATE VIRTUAL TABLE IF NOT EXISTS passages_fts USING fts5(text, content='passages', content_rowid='id', tokenize='porter unicode61');
+CREATE TRIGGER IF NOT EXISTS passages_in AFTER INSERT ON passages BEGIN
+  INSERT INTO passages_fts(rowid, text) VALUES (new.id, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS passages_out AFTER DELETE ON passages BEGIN
+  INSERT INTO passages_fts(passages_fts, rowid, text) VALUES ('delete', old.id, old.text);
+END;
+
 CREATE TABLE IF NOT EXISTS document_chunks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   document TEXT NOT NULL,

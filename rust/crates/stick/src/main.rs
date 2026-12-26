@@ -649,6 +649,16 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
     let dir_lock = dirlock::claim(&cfg.data_dir, true).map_err(|e| e.to_string())?;
     let sqlite = Arc::new(SqliteStore::open(&cfg.data_dir).map_err(|e| e.to_string())?);
     sqlite.set_timezone(&cfg.timezone);
+    // Search by meaning when the model is there; by words alone when it is not.
+    let model = cfg.data_dir.join("recall-model");
+    let ready = if model.is_dir() {
+        sqlite.load_recall_model(&model)
+    } else {
+        sqlite.index_history().map(|_| ()).map_err(|e| e.to_string())
+    };
+    if let Err(why) = ready {
+        eprintln!("[stick] recall: {why}");
+    }
     let tightened = modes::harden(&cfg.data_dir, false);
     if !tightened.is_empty() {
         eprintln!("[stick] {}", modes::summary(&tightened));

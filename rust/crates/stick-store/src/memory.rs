@@ -576,7 +576,9 @@ impl SqliteStore {
                 }
             }
             let count = hits.len();
+            crate::passages::forget(c, &q, &q_words)?;
             for row in hits {
+                crate::passages::forget(c, &row.text, &[])?;
                 add_tombstone(c, &row.text);
                 c.execute(
                     "UPDATE memory SET superseded_by=-1, valid_to=? WHERE id=? AND pinned=0",

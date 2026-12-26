@@ -54,6 +54,8 @@ impl SqliteStore {
                 ),
                 params![ARCHIVE_MAX_ROWS],
             )?;
+            crate::passages::drop_orphans(c)?;
+            crate::passages::drop_orphans(c)?;
             let seen = run(c, "DELETE FROM seen_messages WHERE ts < ?1", params![cutoff])?;
             let audit = run(c, "DELETE FROM audit WHERE ts < ?1", params![cutoff])?;
             let runs = run(

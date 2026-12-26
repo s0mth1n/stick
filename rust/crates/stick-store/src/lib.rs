@@ -8,6 +8,8 @@ pub mod backup;
 pub mod budget;
 pub mod decay;
 mod recall_people;
+pub mod embed;
+pub mod passages;
 pub mod ftsquery;
 pub mod memory;
 pub mod memory_rules;
@@ -30,7 +32,7 @@ use stick_core::redact::redact_literals;
 use stick_core::{
     AppEventRow, AppHistoryRow, AuditRow, BoardTaskRow, CommitmentRow, ConstraintRow, DecisionRow,
     DeliveryRow, DocumentChunk, FactHistoryChain, GoalRow, HeldMessageRow, HistoryRow, MemoryRow,
-    MemoryWriteOutcome, MemoryWriteRequest, PhotoCacheRow, ProjectRow, RecallExplain,
+    MemoryWriteOutcome, MemoryWriteRequest, Passage, PhotoCacheRow, ProjectRow, RecallExplain,
     RecallOptions, ReminderRow, ScheduleIncidentRow, ScheduleRow, ScheduleRunRow, SentFileRow,
     Store, StoreError, SummaryVersionRow, TaskEvent, TaskNote, TaskRow, TodoRow, UsageDayRow,
     UsageDayTotal, UsageProviderRow, WatchRow,
@@ -47,6 +49,8 @@ pub struct SqliteStore {
     pub migration: MigrationReport,
     pub recovered_from: Option<String>,
     pub restored_backup: Option<String>,
+    /// The model that lets search match meaning; words alone until it is read.
+    recall_model: std::sync::OnceLock<embed::Embedder>,
 }
 
 impl SqliteStore {
@@ -159,6 +163,7 @@ impl SqliteStore {
             migration: report,
             recovered_from,
             restored_backup,
+            recall_model: std::sync::OnceLock::new(),
         })
     }
 
@@ -345,6 +350,9 @@ impl Store for SqliteStore {
                     params![id.to_string(), idx_text],
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            }
+            if session == passages::OWNER_SESSION {
+                passages::index(c, self.recall_model.get(), id, role, &content, now)?;
             }
             Ok(Some(id))
         })
@@ -1158,6 +1166,14 @@ impl Store for SqliteStore {
 
     fn history_search(&self, query: &str, limit: usize) -> Result<Vec<HistoryRow>, StoreError> {
         self.history_search_impl(query, limit)
+    }
+
+    fn passages(&self, query: &str, limit: usize, recent: usize) -> Result<Vec<Passage>, StoreError> {
+        self.passages_impl(query, limit, recent)
+    }
+
+    fn past(&self, query: &str, recent: usize) -> Result<String, StoreError> {
+        self.past_impl(query, recent)
     }
 
     fn begin_turn_seq(&self) -> Result<i64, StoreError> {

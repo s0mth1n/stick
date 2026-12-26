@@ -9,7 +9,7 @@ use crate::types::{
     ProviderError, RecallExplain, RecallOptions, ReminderRow, ScheduleIncidentRow, ScheduleRow,
     ScheduleRunRow, SendReceipt, SentFileRow, StoreError, SummaryVersionRow, TaskEvent, TaskNote,
     TaskRow, TodoRow, ToolContext, ToolError, ToolOutput, ToolSpec, UsageDayRow, UsageDayTotal,
-    UsageProviderRow, WatchRow,
+    Passage, UsageProviderRow, WatchRow,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -347,6 +347,16 @@ pub trait Store: Send + Sync {
     ) -> Result<(), StoreError>;
     fn history_search(&self, query: &str, limit: usize) -> Result<Vec<HistoryRow>, StoreError>;
 
+    /// Pieces of his earlier conversation that answer `query`, best first,
+    /// one for each message, leaving out his `recent` newest messages.
+    fn passages(&self, _query: &str, _limit: usize, _recent: usize) -> Result<Vec<Passage>, StoreError> {
+        Ok(Vec::new())
+    }
+    /// The earlier conversation that bears on `query`, dated lines ready for
+    /// the prompt; empty when nothing does.
+    fn past(&self, _query: &str, _recent: usize) -> Result<String, StoreError> {
+        Ok(String::new())
+    }
     fn begin_turn_seq(&self) -> Result<i64, StoreError>;
     fn current_turn_seq(&self) -> Result<i64, StoreError>;
 

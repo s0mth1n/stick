@@ -805,6 +805,16 @@ pub struct UsageDayTotal {
     pub estimated: i64,
 }
 
+/// A piece of an earlier message, found again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Passage {
+    pub message_id: i64,
+    pub role: String,
+    pub ts: f64,
+    pub text: String,
+    pub score: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UsageProviderRow {
     pub provider: String,

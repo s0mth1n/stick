@@ -1692,7 +1692,7 @@ impl Tool for HistorySearchTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "history_search".to_string(),
-            description: "Search compacted chat history and the archive for earlier details.".to_string(),
+            description: "Search everything said in this chat, by words and by meaning, for earlier details. Each hit is dated.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1711,6 +1711,20 @@ impl Tool for HistorySearchTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let q = args.get("query").and_then(Value::as_str).unwrap_or("").trim();
         let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(6) as usize;
+        let found = self
+            .store
+            .passages(q, limit.clamp(1, 20), 0)
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        if !found.is_empty() {
+            let lines: Vec<String> = found
+                .iter()
+                .map(|p| {
+                    let day = stick_core::tz::fmt_in("UTC", p.ts, "%Y-%m-%d").unwrap_or_default();
+                    format!("[{day}, {}] {}", p.role, stick_core::redact::redact_literals(&p.text))
+                })
+                .collect();
+            return Ok(ToolOutput::ok(lines.join("\n")));
+        }
         let hits = self
             .store
             .history_search(q, limit.clamp(1, 20))
