@@ -2490,7 +2490,7 @@ impl Agent {
         let now = shared.clock.now_unix();
         let cfg = shared.cfg_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let mut sys = match cfg {
-            Some(cfg) => stick_knowledge::prompts::front_system(&cfg, "", &[]),
+            Some(cfg) => stick_knowledge::prompts::front_system(&cfg, lang_clause(shared, &text), &[]),
             None => SYSTEM_PROMPT.to_string(),
         };
         sys.push_str(&voice_block(shared));
@@ -3632,6 +3632,25 @@ impl Drop for InHand<'_> {
     }
 }
 
+/// The line that tells the model which language to answer in, or "". The last
+/// language heard is kept: "ok" reads as English and must not flip a Hinglish
+/// chat.
+fn lang_clause(shared: &AgentShared, text: &str) -> &'static str {
+    let mut lang = stick_media::tts::detect_language(text).to_string();
+    let short = lang == "en" && text.split_whitespace().count() < 3;
+    match shared.store.kv_get("reply_language") {
+        Ok(Some(last)) if short && (last == "hi" || last == "hinglish") => lang = last,
+        _ => {
+            let _ = shared.store.kv_set("reply_language", &lang);
+        }
+    }
+    match lang.as_str() {
+        "hinglish" => "He wrote in Hinglish: answer in Hinglish, the same Hindi-English mix in Roman script he uses, never a formal Hindi translation.",
+        "hi" => "He wrote in Hindi: answer in Hindi, in the same script and register he used.",
+        _ => "",
+    }
+}
+
 /// The voice rules from SOUL.md, for every prompt that writes to him. The
 /// text is scanned on the way: his own file still loads, with a log line.
 fn voice_block(shared: &AgentShared) -> String {
@@ -4126,7 +4145,7 @@ async fn run_front_loop(
                 .into_iter()
                 .map(|s| s.name)
                 .collect();
-            stick_knowledge::prompts::front_system(&cfg, "", &names)
+            stick_knowledge::prompts::front_system(&cfg, lang_clause(shared, plain_text), &names)
         }
         None => SYSTEM_PROMPT.to_string(),
     };

@@ -2,8 +2,11 @@
 //! and synthesis client mirroring `backend/stick/tts.py`.
 
 use async_trait::async_trait;
+use regex::Regex;
 use serde_json::json;
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,9 +37,22 @@ impl Default for TtsConfig {
     }
 }
 
+/// The language of a note or a reply: "hi", "hinglish" or "en". Hinglish is
+/// two or more romanized Hindi words that an English sentence does not carry.
 pub fn detect_language(text: &str) -> &'static str {
+    static WORDS: OnceLock<Regex> = OnceLock::new();
+    let words = WORDS.get_or_init(|| {
+        Regex::new(
+            r"(?i)\b(hai|hain|nahi|nahin|haan|kya|kyun|kaise|kab|karna|karo|kar|kal|aaj|abhi|phir|baje|bhej|bata|batana|theek|thik|accha|acha|mera|meri|mujhe|tum|aap|yaar|bhai|chahiye|samajh|dena|dedo|de|raha|rahi|gaya|gayi|kuch|bahut|matlab|bhi|hoga|hogi|chalega|chalta)\b",
+        )
+        .expect("fixed pattern")
+    });
     if text.chars().any(|c| ('\u{0900}'..='\u{097f}').contains(&c)) {
-        "hi"
+        return "hi";
+    }
+    let hits: HashSet<String> = words.find_iter(text).map(|m| m.as_str().to_lowercase()).collect();
+    if hits.len() >= 2 {
+        "hinglish"
     } else {
         "en"
     }

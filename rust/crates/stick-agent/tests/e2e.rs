@@ -498,7 +498,7 @@ async fn his_voice_rules_in_soul_md_reach_the_model() {
             "message_id": 7,
             "from": {"id": 424242, "first_name": "Owner"},
             "chat": {"id": 424242, "type": "private"},
-            "text": "what should I cook tonight"
+            "text": "aaj kya banau yaar"
         }
     })]])
     .await;
@@ -544,13 +544,15 @@ async fn his_voice_rules_in_soul_md_reach_the_model() {
         clock.clone(),
         InterruptSignal::new(),
         new_soft_interrupt_queue(),
-    );
+    )
+    .with_config(cfg.clone());
     let batch = channel.poll().await.unwrap();
     agent.process_batch(batch).await;
     drop(tg_state);
     let model = model_state.lock().unwrap();
     let system = model.requests[0]["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("Voice (from SOUL.md):\n# Voice\nAlways sign off as Stick."), "{system}");
+    assert!(system.contains("answer in Hinglish"), "{system}");
 }
 
 #[tokio::test]
