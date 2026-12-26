@@ -2493,6 +2493,7 @@ impl Agent {
             Some(cfg) => stick_knowledge::prompts::front_system(&cfg, "", &[]),
             None => SYSTEM_PROMPT.to_string(),
         };
+        sys.push_str(&voice_block(shared));
         sys.push_str(&stick_knowledge::memfiles::prompt_block(shared.store.data_dir()));
         sys.push_str(&recollect::recollect(shared.store.as_ref(), &text, now).text);
         sys.push_str(quicklane::NOTE);
@@ -3631,6 +3632,25 @@ impl Drop for InHand<'_> {
     }
 }
 
+/// The voice rules from SOUL.md, for every prompt that writes to him. The
+/// text is scanned on the way: his own file still loads, with a log line.
+fn voice_block(shared: &AgentShared) -> String {
+    let data_dir = shared.store.data_dir();
+    use stick_upkeep::contextfiles::{vet, OWNER};
+    let text = stick_knowledge::memfiles::soul(data_dir);
+    let seen = vet(&text, "SOUL.md", stick_knowledge::memfiles::DEFAULT_SOUL, OWNER);
+    if !seen.findings.is_empty() {
+        let mut fields = Map::new();
+        fields.insert("why".into(), json!(seen.why));
+        fields.insert("refused".into(), json!(seen.refused));
+        log_line(data_dir, "context_file_scanned", shared.clock.now_unix(), fields);
+    }
+    if seen.refused {
+        return String::new();
+    }
+    format!("\nVoice (from SOUL.md):\n{}\n", seen.text)
+}
+
 /// A reply as it may be shown to him.
 fn presentable(shared: &AgentShared, raw: &str, asked: &str) -> String {
     let styled = stick_knowledge::style::clean_reply(raw, asked);
@@ -4110,6 +4130,7 @@ async fn run_front_loop(
         }
         None => SYSTEM_PROMPT.to_string(),
     };
+    sys.push_str(&voice_block(shared));
     sys.push_str(&format!("\n\nCurrent jobs:\n{status_block}"));
     let now_unix = shared.clock.now_unix();
     let today = stick_knowledge::owner_day(now_unix, &shared.timezone);
@@ -4900,7 +4921,8 @@ async fn run_worker(
     } else {
         format!("{WORKER_TOOL_HINTS}\n\n{his}\n\n{guides}\n\n{skill_ctx}")
     };
-    let worker_sys = stick_knowledge::prompts::worker_system(&brief, context.trim_end());
+    let mut worker_sys = stick_knowledge::prompts::worker_system(&brief, context.trim_end());
+    worker_sys.push_str(&voice_block(&shared));
     let mut messages = vec![
         Message::system(worker_sys),
         Message::user(format!("Task: {title}\nBrief: {brief}")),

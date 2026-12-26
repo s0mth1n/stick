@@ -27,7 +27,11 @@ pub const TITLES: [(&str, &str); 5] = [
     ("people", "People in his life"),
     ("projects", "Projects he works on"),
 ];
-pub const DEFAULTS: [(&str, &str); 4] = [
+/// The voice rules a new install starts with. He edits the file; safety rules
+/// stay in code.
+pub const DEFAULT_SOUL: &str = "# Voice\nReplies are short and human, one to three sentences. When asked to pick, give ONE pick and the reason in one sentence. No em dashes. No filler: no \"Certainly\", \"Great question\", \"I'd be happy to\", \"On it\", \"Shoot.\", \"Yeah, I'm here.\". No bullet dumps unless he asked for a list.\n";
+pub const DEFAULTS: [(&str, &str); 5] = [
+    ("soul", DEFAULT_SOUL),
     ("user", "# About the owner\n"),
     ("memory", "# Durable notes\n"),
     ("people", "# People\n"),
@@ -463,7 +467,17 @@ pub fn prompt_block(data_dir: &Path) -> String {
     )
 }
 
-/// Starter USER.md and MEMORY.md on first run; never touches an existing file.
+/// SOUL.md as it is now, or the starter rules when it is missing or empty.
+pub fn soul(data_dir: &Path) -> String {
+    let limit = MAX_CHARS.iter().find(|(k, _)| *k == "soul").map_or(4000, |(_, n)| *n);
+    let text: String = read(data_dir, "soul").chars().take(limit).collect();
+    match text.trim() {
+        "" => DEFAULT_SOUL.trim().to_string(),
+        t => t.to_string(),
+    }
+}
+
+/// Starter files on first run; never touches an existing file.
 pub fn seed(data_dir: &Path) {
     for (key, body) in DEFAULTS {
         let p = data_dir.join(file_name(key));
