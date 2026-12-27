@@ -3701,6 +3701,7 @@ impl Agent {
             fields.insert("sent".into(), json!(sent_ok));
             fields.insert("secs".into(), json!(((now - turn_started_at) * 10.0).round() / 10.0));
             log_line(self.shared.store.data_dir(), "turn_end", now, fields);
+            stick_store::rollup::note(self.shared.store.as_ref(), "turn_start", None, None, None, &self.shared.timezone, now);
         }
         // A forward is someone else's words, never a fact about him.
         if self.shared.auto_remember_enabled && !ev.is_forwarded() {
@@ -8165,6 +8166,9 @@ async fn tick_schedules_inner(shared: &AgentShared) -> usize {
                 let _ = shared
                     .store
                     .incident_record(s.id, "provider_error", "error", &why, finish_now);
+                let variant = format!("{err:?}");
+                let variant = variant.split(|c: char| !c.is_alphanumeric()).next().unwrap_or("error");
+                stick_store::rollup::note(shared.store.as_ref(), "provider_error", None, None, Some(variant), &shared.timezone, finish_now);
                 // Failures are delivered even on silent schedules (matches test_cron_gate.py).
                 let msg = format!("Scheduled check \"{}\" failed: {why}", s.text);
                 let _ = autonomous_say_inner(shared, &msg, "failure", None, None).await;
