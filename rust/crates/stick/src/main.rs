@@ -7,6 +7,7 @@
 #![deny(unsafe_code)]
 
 mod ops;
+mod restart;
 mod selfwatch;
 
 use async_trait::async_trait;
@@ -765,40 +766,19 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
 
     let now = clock.now_unix();
     let _ = pricing::load(&cfg.data_dir, now);
-    let prev_exit = sqlite.kv_get("prev_exit").ok().flatten().unwrap_or_default();
-    let clean_marker = crashnote::read_clean(&cfg.data_dir);
-    crashnote::clear_clean(&cfg.data_dir);
-    let last_crash = crashnote::read(&cfg.data_dir);
-    crashnote::clear(&cfg.data_dir);
-    let restart_line = if !prev_exit.is_empty() && prev_exit != "clean" && clean_marker.is_none() {
-        if let Some(note) = last_crash {
-            Some(crashnote::line(&note, 0))
-        } else {
-            let rec = tokio::task::spawn_blocking(|| {
+    // Why the last run ended and how long it was gone; this also marks the
+    // new run as cut off until it shuts down cleanly.
+    let restart_line = {
+        let store = Arc::clone(&sqlite);
+        let data_dir = cfg.data_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            restart::restart_line(store.as_ref(), &data_dir, now, PULSE_S, restart::server_boot_time(), || {
                 unitrecord::read(unitrecord::UNIT, std::time::Duration::from_secs(3))
             })
-            .await
-            .unwrap_or_default();
-            Some(
-                unitrecord::line(Some(&rec), 0)
-                    .unwrap_or_else(|_| unitrecord::killed_line(0)),
-            )
-        }
-    } else {
-        None
+        })
+        .await
+        .unwrap_or(None)
     };
-    // How long it was gone, from the last pulse of the run that died.
-    let restart_line = restart_line.map(|line| {
-        let pulse = sqlite.kv_get("alive_ts").ok().flatten();
-        match stick_agent::backonline::downtime("killed", pulse.as_deref(), None, now, PULSE_S) {
-            Some((least, most)) => format!(
-                "{line} I was down for {}.",
-                stick_agent::backonline::down_words(least, most)
-            ),
-            None => line,
-        }
-    });
-    let _ = sqlite.kv_set("prev_exit", "killed");
 
     {
         let dd_price = cfg.data_dir.clone();
