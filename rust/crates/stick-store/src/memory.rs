@@ -577,6 +577,9 @@ impl SqliteStore {
             }
             let count = hits.len();
             crate::passages::forget(c, &q, &q_words)?;
+            // the running summary and the chat record lose it too, or the
+            // next turn hands it straight back to the model
+            scrub_said(c, &q, &q_words, hits.iter().map(|r| r.text.as_str()))?;
             for row in hits {
                 crate::passages::forget(c, &row.text, &[])?;
                 add_tombstone(c, &row.text);
@@ -1346,4 +1349,89 @@ impl SqliteStore {
     pub(crate) fn current_turn_seq_impl(&self) -> Result<i64, StoreError> {
         self.with_conn(|c| Ok(current_turn_seq_conn(c)))
     }
+}
+
+
+/// Sentences of `text` that hold the forgotten thing are taken out, a run of
+/// them becoming one "[forgotten]". `None` when nothing matched.
+pub(crate) fn forget_sentences(text: &str, phrases: &[String], words: &[String]) -> Option<String> {
+    let hit = |s: &str| {
+        let low = s.to_lowercase();
+        phrases.iter().any(|p| !p.is_empty() && low.contains(p.as_str()))
+            || (!words.is_empty() && words.iter().all(|w| low.contains(w.as_str())))
+    };
+    let mut out = String::new();
+    let mut changed = false;
+    let mut last_gone = false;
+    let mut start = 0;
+    let bytes: Vec<(usize, char)> = text.char_indices().collect();
+    let mut pieces: Vec<&str> = Vec::new();
+    for (i, ch) in &bytes {
+        if matches!(ch, '.' | '!' | '?' | '\n') {
+            let end = i + ch.len_utf8();
+            pieces.push(&text[start..end]);
+            start = end;
+        }
+    }
+    if start < text.len() {
+        pieces.push(&text[start..]);
+    }
+    for piece in pieces {
+        if hit(piece) {
+            changed = true;
+            if !last_gone {
+                let lead: String = piece.chars().take_while(|c| c.is_whitespace()).collect();
+                out.push_str(&lead);
+                out.push_str("[forgotten]");
+                if piece.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+            last_gone = true;
+        } else {
+            out.push_str(piece);
+            last_gone = false;
+        }
+    }
+    changed.then_some(out)
+}
+
+/// Takes the forgotten thing out of every summary version, every chat line
+/// and the search index of chat lines.
+fn scrub_said<'a>(
+    c: &rusqlite::Connection,
+    query: &str,
+    words: &[String],
+    facts: impl Iterator<Item = &'a str>,
+) -> Result<(), StoreError> {
+    let mut phrases: Vec<String> = vec![query.trim().to_lowercase()];
+    phrases.extend(facts.map(|f| f.trim().to_lowercase()).filter(|f| f.chars().count() >= 3));
+    phrases.retain(|p| p.chars().count() >= 3);
+    if phrases.is_empty() && words.is_empty() {
+        return Ok(());
+    }
+    let e = |e: rusqlite::Error| StoreError::Sqlite(e.to_string());
+    for (table, key, col) in [("summary_versions", "id", "text"), ("messages", "id", "content")] {
+        let rows: Vec<(i64, String)> = c
+            .prepare(&format!("SELECT {key}, {col} FROM {table}"))
+            .map_err(e)?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(e)?
+            .filter_map(Result::ok)
+            .collect();
+        for (id, text) in rows {
+            if let Some(kept) = forget_sentences(&text, &phrases, words) {
+                c.execute(&format!("UPDATE {table} SET {col}=? WHERE {key}=?"), params![kept, id])
+                    .map_err(e)?;
+                if table == "messages" {
+                    c.execute(
+                        "UPDATE vault_fts SET text=? WHERE source='message' AND ref=?",
+                        params![kept, id.to_string()],
+                    )
+                    .map_err(e)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }

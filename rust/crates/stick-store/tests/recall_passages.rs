@@ -67,6 +67,24 @@ fn a_forgotten_thing_is_not_brought_back() {
 }
 
 #[test]
+fn a_forgotten_thing_leaves_the_running_summary_and_the_last_messages() {
+    let store = SqliteStore::open(folder("forget-said")).unwrap();
+    say(&store, "user", "My old landlord is called Verma. The plumber is called Iqbal.", 1_700_000_000.0);
+    say(&store, "assistant", "Noted: landlord Verma, plumber Iqbal.", 1_700_000_001.0);
+    store
+        .summary_fold("chat", "He moved last year. His old landlord is called Verma. He likes chai.", 2, 1_700_000_050.0)
+        .unwrap();
+    store.memory_forget("landlord", 1_700_000_100.0).unwrap();
+    let said: Vec<String> = store.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
+    assert!(said.iter().all(|t| !t.contains("Verma")), "{said:?}");
+    assert!(said[0].contains("The plumber is called Iqbal."), "{said:?}");
+    assert!(said[0].contains("[forgotten]"), "{said:?}");
+    let summary = store.summary_get("chat").unwrap().unwrap_or_default();
+    assert!(!summary.contains("Verma"), "{summary}");
+    assert!(summary.contains("He moved last year.") && summary.contains("He likes chai."), "{summary}");
+}
+
+#[test]
 fn a_forgotten_thing_stays_forgotten_after_a_restart() {
     let dir = folder("forget-restart");
     {

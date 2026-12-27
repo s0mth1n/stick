@@ -108,7 +108,7 @@ correctly. Nothing is called perfect.
 | ✅ | A WhatsApp chat export you send is learned from after a card, as unconfirmed memory (tried with a real model) |
 | ✅ | A group you switch on gets answers when you @mention or reply to the bot there, with no tools and none of your memory (tried with a real model) |
 | 🟡 | Earlier talk is searched by words and meaning before every answer, and what bears on it is put in front of the model, dated (measured on two public test sets, see `docs/COMPARISON.md`) |
-| 🟡 | "Forget" also removes it from search of past chat; the running summary and the last messages can still hold it |
+| 🟡 | "Forget" also removes it from search of past chat, the running summary and the chat's own record (until 27 Dec the last two could still hold it) |
 | 🟡 | Search by meaning: every fact is read while they are few; past that a light model picks the ones that answer (tried with 308 made-up facts) |
 | 🟡 | Nightly tidy-up of memory: it could never start until 26 Dec, now fixed; code tests only |
 | ✅ | "Tomorrow" and "next Friday" are stored with the real date beside your words |

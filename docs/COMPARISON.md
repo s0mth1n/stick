@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**118 rows: 96 built, 11 partial, 4 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**118 rows: 97 built, 10 partial, 4 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -77,7 +77,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 20 | Nightly consolidation that must quote its source | Built |  | `dream_parse_and_apply_evidence_gate_and_fold_and_recovery` `the_night_pass_runs_once_a_day_after_three` | nanobot dream; Hermes curator |
 | 21 | Memory as readable pages with history | Partial | Markdown pages per person and topic. No git history of the pages | `vault_slug_render_parse_write_facts_search_scrub_archive` | nanobot commits every consolidation to git |
 | 22 | Memory files he can read and edit | Built | With earlier versions | `memfiles_write_read_backup_versions_restore_forget_and_prompt` | Hermes MEMORY.md |
-| 23 | Forget that stays forgotten | Partial | Gone from saved facts and from search of past chat, restarts included. The running summary and the last messages of the chat can still hold it | `a_forgotten_thing_is_not_brought_back` `a_forgotten_thing_stays_forgotten_after_a_restart` | Hermes tombstones |
+| 23 | Forget that stays forgotten | Built | Gone from saved facts, from search of past chat, from the running summary and from the chat's own record, restarts included; each sentence that held it becomes "[forgotten]" | `a_forgotten_thing_is_not_brought_back` `a_forgotten_thing_stays_forgotten_after_a_restart` `a_forgotten_thing_leaves_the_running_summary_and_the_last_messages` | Hermes tombstones |
 | 24 | Secrets are never stored or echoed | Built |  | `a_pasted_key_is_never_stored` `secret_screening_matches_python_rules` | ZeroClaw and IronClaw leak detectors |
 | 25 | A small profile always in front | Built |  | `memory_update_appends_and_respects_the_cap_and_refuses_secrets` | Letta core memory |
 | 26 | Standing rules and promises | Built |  | `commitment_constraint_plan_and_recipes_work` | No direct equivalent found |
