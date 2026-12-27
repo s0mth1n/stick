@@ -1752,10 +1752,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
-    fn secret_test_lock() -> &'static Mutex<()> {
-        static L: OnceLock<Mutex<()>> = OnceLock::new();
-        L.get_or_init(|| Mutex::new(()))
-    }
+    use crate::secret_test_lock;
 
     struct CaptureBroker {
         last: Mutex<Option<ApprovalRequest>>,

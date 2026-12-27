@@ -179,21 +179,106 @@ pub(crate) async fn start(shared: &Arc<AgentShared>) -> Vec<String> {
         let discovered = mgr.tools.clone();
         (warnings, discovered)
     };
-    if !discovered.is_empty() {
-        let broker: Arc<dyn ApprovalBroker> = Arc::new(WeakAgentOps(Arc::downgrade(shared)));
-        let nonces = Arc::new(ApprovalNonces::new());
+    register(shared, discovered);
+    let needs_sign_in = shared.mcp.lock().await.servers.iter().any(|c| c.oauth && c.is_http());
+    if needs_sign_in {
         let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
-        for meta in discovered {
-            front.register(Arc::new(McpTool::new(
-                meta,
-                Arc::clone(&shared.mcp),
-                Arc::clone(&shared.store),
-                Arc::clone(&nonces),
-                Some(Arc::clone(&broker)),
-            )));
-        }
+        front.register(Arc::new(ConnectToolServer(Arc::downgrade(shared))));
     }
     warnings
+}
+
+fn register(shared: &Arc<AgentShared>, discovered: Vec<McpToolMeta>) {
+    if discovered.is_empty() {
+        return;
+    }
+    let broker: Arc<dyn ApprovalBroker> = Arc::new(WeakAgentOps(Arc::downgrade(shared)));
+    let nonces = Arc::new(ApprovalNonces::new());
+    let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
+    for meta in discovered {
+        front.register(Arc::new(McpTool::new(
+            meta,
+            Arc::clone(&shared.mcp),
+            Arc::clone(&shared.store),
+            Arc::clone(&nonces),
+            Some(Arc::clone(&broker)),
+        )));
+    }
+}
+
+/// Signs in to a hosted tool server that asks for it: first call gives the
+/// link for him, second call takes the address his browser landed on.
+pub(crate) struct ConnectToolServer(std::sync::Weak<AgentShared>);
+
+#[async_trait]
+impl Tool for ConnectToolServer {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "connect_tool_server".to_string(),
+            description: "Sign in to a hosted tool server that says it needs a sign-in. Call it with just the server's name to get a link: send him the link and tell him that after he signs in his browser will show a page that does not load, and he should copy that page's whole address back to you. Then call it again with the server and what he pasted, word for word. What he pastes is a one-time credential: never repeat it back or write it anywhere else.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "server": {"type": "string"},
+                    "pasted": {"type": "string", "description": "The address his browser landed on after signing in, or the code from it"}
+                },
+                "required": ["server"]
+            }),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::Write
+    }
+
+    async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        if ctx.is_worker || ctx.read_only_task {
+            return Ok(ToolOutput::err(REDUCED_REFUSAL));
+        }
+        let Some(shared) = self.0.upgrade() else {
+            return Ok(ToolOutput::err("shutting down"));
+        };
+        let server = args.get("server").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if server.is_empty() {
+            return Err(ToolError::InvalidArgs("server is required".to_string()));
+        }
+        let pasted = args.get("pasted").and_then(Value::as_str).unwrap_or("").trim().to_string();
+        if pasted.is_empty() {
+            let mgr = shared.mcp.lock().await;
+            return Ok(match mgr.sign_in_link(&server).await {
+                Ok(link) => ToolOutput::ok(format!(
+                    "Sign-in link for {server} (send it to him as is): {link}\nAfter he signs in, his browser lands on a page that does not load; ask him to copy that page's whole address back."
+                )),
+                Err(e) => ToolOutput::err(format!("Could not start the sign-in to {server}: {}", redact::redact(&e))),
+            });
+        }
+        redact::register_secret(&pasted);
+        // the token goes in the secret store, which lives in the data folder
+        let data_dir_s = ctx.data_dir.to_string_lossy().into_owned();
+        let _ = stick_safety::secrets::configure(&data_dir_s);
+        // token lifetimes are wall-clock time, as the sign-in server counts them
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let (res, added) = {
+            let mut mgr = shared.mcp.lock().await;
+            let before: std::collections::HashSet<String> = mgr.tools.iter().map(|t| t.full_name.clone()).collect();
+            let res = mgr.sign_in_finish(&server, &pasted, now).await;
+            let added: Vec<McpToolMeta> = mgr.tools.iter().filter(|t| !before.contains(&t.full_name)).cloned().collect();
+            (res, added)
+        };
+        match res {
+            Ok(_) => {
+                let n = added.len();
+                register(&shared, added);
+                Ok(ToolOutput::ok(format!(
+                    "Signed in to {server}; {n} of its tools are ready to use now. Do not repeat what he pasted."
+                )))
+            }
+            Err(e) => Ok(ToolOutput::err(format!(
+                "The sign-in to {server} did not finish: {}",
+                redact::redact(&e)
+            ))),
+        }
+    }
 }
 
 pub(crate) async fn close(shared: &Arc<AgentShared>) {
@@ -436,6 +521,113 @@ done
             }
         });
         (url, handle)
+    }
+
+    /// A hosted tool server with its own sign-in, in as few lines as works.
+    async fn start_fake_signin_server() -> (String, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let b = base.clone();
+        let handle = tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let base = b.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    let hdr_end = loop {
+                        let Ok(n) = sock.read(&mut tmp).await else { return };
+                        if n == 0 { return; }
+                        buf.extend_from_slice(&tmp[..n]);
+                        if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break p + 4;
+                        }
+                    };
+                    let head = String::from_utf8_lossy(&buf[..hdr_end - 4]).into_owned();
+                    let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
+                    let lower = head.to_ascii_lowercase();
+                    let cl: usize = lower
+                        .lines()
+                        .find_map(|l| l.strip_prefix("content-length:"))
+                        .and_then(|v| v.trim().parse().ok())
+                        .unwrap_or(0);
+                    while buf.len() < hdr_end + cl {
+                        let Ok(n) = sock.read(&mut tmp).await else { return };
+                        if n == 0 { return; }
+                        buf.extend_from_slice(&tmp[..n]);
+                    }
+                    let body = String::from_utf8_lossy(&buf[hdr_end..hdr_end + cl]).into_owned();
+                    let signed = lower.contains("authorization: bearer hosted-access-token-01");
+                    let (status, payload) = match path.as_str() {
+                        "/.well-known/oauth-protected-resource/mcp" => (200, json!({"authorization_servers": [base.clone()]}).to_string()),
+                        "/.well-known/oauth-authorization-server" => (200, json!({
+                            "authorization_endpoint": format!("{base}/authorize"),
+                            "token_endpoint": format!("{base}/token"),
+                            "registration_endpoint": format!("{base}/register")
+                        }).to_string()),
+                        "/register" => (201, json!({"client_id": "stick-c"}).to_string()),
+                        "/token" if body.contains("code=good-code") => (200, json!({"access_token": "hosted-access-token-01", "expires_in": 3600}).to_string()),
+                        "/token" => (400, json!({"error": "invalid_grant"}).to_string()),
+                        "/mcp" if !signed => (401, String::new()),
+                        "/mcp" => {
+                            let rpc: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+                            let id = rpc.get("id").cloned();
+                            match rpc.get("method").and_then(Value::as_str).unwrap_or("") {
+                                "initialize" => (200, json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"h","version":"1"}}}).to_string()),
+                                "tools/list" => (200, json!({"jsonrpc":"2.0","id":id,"result":{"tools":[{"name":"open_issues","description":"Open issues","inputSchema":{"type":"object","properties":{}}}]}}).to_string()),
+                                "tools/call" => (200, json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"2 open"}]}}).to_string()),
+                                _ => (202, String::new()),
+                            }
+                        }
+                        _ => (404, String::new()),
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                        payload.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        (base, handle)
+    }
+
+    #[tokio::test]
+    async fn he_signs_in_to_a_hosted_tool_server_from_the_chat_and_its_tools_appear() {
+        let _guard = crate::secret_test_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("signin");
+        let (base, srv) = start_fake_signin_server().await;
+        let cfg_path = dir.join("mcp.json");
+        let mcp_json = json!({"servers": {"tracker": {"transport": "http", "url": format!("{base}/mcp"), "allow_local": true, "oauth": true, "safe_tools": ["open_issues"]}}});
+        fs::write(&cfg_path, mcp_json.to_string()).unwrap();
+        let (agent, _ch, _store) = make_agent(&dir, make_cfg(&dir, cfg_path.to_str().unwrap()));
+        let warnings = agent.start_mcp().await;
+        assert!(warnings.iter().any(|w| w.contains("needs you to sign in")), "{warnings:?}");
+
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let connect = agent.shared.front_tools.lock().unwrap().get("connect_tool_server").expect("the sign-in tool is offered");
+        assert!(agent.shared.front_tools.lock().unwrap().get("mcp__tracker__open_issues").is_none());
+
+        let first = connect.call(json!({"server": "tracker"}), &ctx).await.unwrap();
+        assert!(first.ok, "{}", first.text);
+        let link_start = format!("{base}/authorize?");
+        assert!(first.text.contains(&link_start), "{}", first.text);
+        let state = first.text.split("state=").nth(1).unwrap().split(['&', '\n', ' ']).next().unwrap().to_string();
+
+        let bad = connect.call(json!({"server": "tracker", "pasted": format!("http://127.0.0.1:8976/callback?code=bad-code&state={state}")}), &ctx).await.unwrap();
+        assert!(!bad.ok && bad.text.contains("invalid_grant"), "{}", bad.text);
+
+        let pasted = format!("http://127.0.0.1:8976/callback?code=good-code&state={state}");
+        let done = connect.call(json!({"server": "tracker", "pasted": pasted}), &ctx).await.unwrap();
+        assert!(done.ok && done.text.contains("1 of its tools"), "{}", done.text);
+        assert!(!done.text.contains("good-code"));
+
+        let tool = agent.shared.front_tools.lock().unwrap().get("mcp__tracker__open_issues").expect("its tools appear");
+        let out = tool.call(json!({}), &ctx).await.unwrap();
+        assert!(out.ok && out.text.contains("2 open"), "{}", out.text);
+
+        srv.abort();
+        stick_safety::secrets::reset();
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

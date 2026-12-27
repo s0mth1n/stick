@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**118 rows: 103 built, 5 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**119 rows: 104 built, 5 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -139,6 +139,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 |---|---|---|---|---|---|
 | 61 | The chat model sees only what it needs | Built |  | `the_front_dispatches_and_the_workers_do_the_work` | Hermes tool search |
 | 63 | MCP client | Built | A new server's tools wait for his approval | `agent_wires_mcp_approvals_standing_rules_secrets_dead_server_and_shutdown` | Hermes, OpenClaw |
+| 147 | Hosted tool servers that need a sign-in | Built | He asks for it in plain words and gets a link; after signing in he pastes back the address his browser landed on. The server's sign-in is found from its own metadata, Stick registers itself, the code is traded with a PKCE check, and the token is kept in the secret store and refreshed when it runs out | `a_hosted_server_behind_a_sign_in_is_connected_from_a_pasted_address` `he_signs_in_to_a_hosted_tool_server_from_the_chat_and_its_tools_appear` | goose, nanobot, OpenMausBot |
 | 64 | Lending tools to another agent over MCP | Built | Read-only tools, off by default | `only_the_token_gets_in_and_a_web_page_never_does` `only_named_read_only_tools_are_lent_and_lines_become_spans` | Hermes, OpenClaw, goose |
 | 65 | Web search with fallbacks | Built | Works with no key | `failover_order_and_cooldown` `the_keyless_engine_layer_answers_and_cools_a_dead_engine` | Hermes; most others need a key |
 | 66 | Reading a page | Built | A link he asks about is read before the model answers | `the_article_is_read_and_the_chrome_is_gone` `a_linked_page_is_read_before_the_model_answers` | Hermes |

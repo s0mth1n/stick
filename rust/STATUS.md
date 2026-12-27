@@ -167,6 +167,7 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 | 🟡 | WhatsApp switched on or off, and who may use it, by asking; its keys are only entered on the server |
 | 🟡 | Traces to an OTLP collector (`telemetry.otlp_endpoint`); off by default, code tests only |
 | 🟡 | Named read-only tools lent to another agent program over MCP, loopback and token only (`STICK_MCP_TOKEN`); off by default, code tests only |
+| 🟡 | A hosted tool server that needs a sign-in sends him a link in the chat; he pastes back the address his browser lands on, and the token is kept and refreshed (tried against a fake sign-in server only) |
 
 ## Added late on 26 Dec (code tests only, fake model)
 
