@@ -339,6 +339,20 @@ async fn test_v36_tag_question_never_writes_via_auto_remember() {
 }
 
 #[tokio::test]
+async fn a_turn_and_a_finished_job_are_counted_for_the_week() {
+    let provider = Arc::new(MockProvider::scripted(vec![Ok(reply("Hello."))]));
+    let (_dir, store, _ch, agent) = make_agent("rollup", provider);
+    agent.process_batch(vec![owner_msg(1, "hello")]).await;
+    let job = store.task_create("a job", "do it", None, 0, None, NOW).unwrap();
+    store.task_finish(job, "done", "did it", "[]", "result", NOW).unwrap();
+    let failed = store.task_create("another", "do it", None, 0, None, NOW).unwrap();
+    store.task_finish(failed, "failed", "could not", "[]", "result", NOW).unwrap();
+    stick_store::rollup::flush(store.as_ref());
+    let week = stick_store::rollup::summary(store.as_ref(), "UTC", NOW, 7);
+    assert!(week.contains("1 turns, 1 tasks done, 1 failed"), "{week}");
+}
+
+#[tokio::test]
 async fn a_replaced_fact_leaves_the_notes_page_too() {
     let provider = Arc::new(MockProvider::scripted(vec![
         Ok(reply("fact: lives in Mumbai")),

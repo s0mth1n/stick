@@ -481,7 +481,11 @@ impl Store for SqliteStore {
             c.execute("DELETE FROM kv WHERE k=?", [format!("task_ckpt_{task_id}")])
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(())
-        })
+        })?;
+        // the day's counts, which the weekly summary and the doctor read
+        let tz = self.timezone.read().map(|t| t.clone()).unwrap_or_else(|_| "UTC".to_string());
+        rollup::note(self, "task_finish", Some(status), None, None, &tz, now);
+        Ok(())
     }
 
     fn running_tasks(&self) -> Result<Vec<TaskRow>, StoreError> {
