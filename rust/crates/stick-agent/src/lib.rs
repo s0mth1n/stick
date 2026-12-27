@@ -145,7 +145,7 @@ const DEFAULT_WORKER_MAX_STEPS: usize = 25;
 const DEFAULT_MAX_WORKERS: usize = 4;
 const MAX_ERROR_STREAK: usize = 5;
 
-const SYSTEM_PROMPT: &str = "You are Stick, a concise personal assistant living on your owner's small VPS. Answer directly in plain words. Never tell the owner to type slash commands. If work needs multiple steps, research, or a file, call delegate_task to run it in the background and immediately acknowledge in words what you are taking on. A command that will take more than a few seconds goes to start_command, so his next message is not kept waiting. When a delivered document answers a follow-up question, answer from those passages instead of asking the owner for something the document already holds. The owner's word wins over any stored record, and verify stored records against the live world before relying on them.";
+const SYSTEM_PROMPT: &str = "You are Stick, a concise personal assistant living on your owner's small VPS. Answer directly in plain words. Never tell the owner to type slash commands. If work needs multiple steps, research, or a file, call delegate_task to run it in the background and immediately acknowledge in words what you are taking on. When a delivered document answers a follow-up question, answer from those passages instead of asking the owner for something the document already holds. The owner's word wins over any stored record, and verify stored records against the live world before relying on them.";
 
 const WORKER_TOOL_HINTS: &str = "If you need missing access, call need_access and explain what is missing and what unblocks it. If you are stuck or waiting, call wait_note with the cause. If your role lacks a power, call handback to pass that step to the front role. If the ask is genuinely ambiguous, you may end with a single clarifying question.";
 
@@ -4944,6 +4944,7 @@ async fn run_front_loop(
             resp.tool_calls.clone(),
         ));
         let mut hit_block = false;
+        let streak_before = error_streak;
         for (idx, call) in resp.tool_calls.iter().enumerate() {
             let name = call.function.name.as_str();
             let raw_args = call.function.arguments.as_str();
@@ -5055,6 +5056,11 @@ async fn run_front_loop(
             messages.push(Message::tool(call.id.clone(), out_text));
         }
 
+        // a round of calls that all failed counts once, however many ran
+        // side by side: five searches refused together are one bad step
+        if error_streak > streak_before {
+            error_streak = streak_before + 1;
+        }
         if hit_block || error_streak >= MAX_ERROR_STREAK {
             break;
         }
@@ -5564,6 +5570,7 @@ async fn run_worker(
             resp.tool_calls.clone(),
         ));
         let mut hit_block = false;
+        let streak_before = error_streak;
         for (idx, call) in resp.tool_calls.iter().enumerate() {
             if is_stopped() {
                 remove_worker_handle(&shared, task_id);
@@ -5765,6 +5772,11 @@ async fn run_worker(
             messages.push(Message::tool(call.id.clone(), out_text));
         }
 
+        // a round of calls that all failed counts once, however many ran
+        // side by side: five searches refused together are one bad step
+        if error_streak > streak_before {
+            error_streak = streak_before + 1;
+        }
         if hit_block || error_streak >= MAX_ERROR_STREAK {
             break;
         }
@@ -5874,6 +5886,11 @@ async fn run_worker(
         };
         if used_need_access {
             status = "blocked";
+        } else if status == "blocked" && !waiting_on_owner {
+            // Blocked means waiting for an access he can grant. A job that says
+            // blocked but asked for none (a page that refused it) has failed,
+            // and must not sit on his list as open (seen in a sandbox run).
+            status = "failed";
         }
         let body = if !used_closing_turn
             && !matches!(status, "blocked" | "waiting" | "stuck")
@@ -8502,7 +8519,19 @@ fn apply_verify_record(body: &str, store: &dyn Store, task_id: i64) -> String {
         .into_iter()
         .rev()
         .find(|e| e.kind == "verify");
-    if let Some(ev) = newest_verify {
+    // A test run he can read ("cargo test passed") is worth a line; a file
+    // check strung together from shell words is not, and the job's own words
+    // already say what was checked. The record keeps every check either way.
+    let readable = |cmd: &str| {
+        let low = cmd.to_lowercase();
+        cmd.chars().count() <= 60
+            && !cmd.contains("&&")
+            && !cmd.contains('|')
+            && !cmd.contains(';')
+            && ["test", "pytest", "lint", "check", "build", "clippy", "tsc", "mypy", "ruff"].iter().any(|w| low.contains(w))
+            && !low.starts_with("test ")
+    };
+    if let Some(ev) = newest_verify.filter(|e| readable(&e.name)) {
         let verdict = if ev.ok { "passed" } else { "failed" };
         let line = format!("Checked: `{}` {verdict}.", ev.name);
         if re.is_match(body) {
@@ -8586,6 +8615,10 @@ mod honesty_trust_tests {
             apply_verify_record("Fixed.", &store, tid),
             "Fixed.\nChecked: `pytest` passed."
         );
+        // a sandbox run showed him `test -s list.md && grep -c ...` under a packing list
+        let other = store.task_create("t2", "b", None, 0, None, 4.0).unwrap();
+        let _ = store.task_event_add(other, "verify", "test -s goa.md && grep -c '^## ' goa.md", true, None, 5.0);
+        assert_eq!(apply_verify_record("Made goa.md.", &store, other), "Made goa.md.");
 
         count_unprompted(&store, "UTC", 1_766_000_000.0);
         assert_eq!(unprompted_today(&store, "UTC", 1_766_000_100.0), 1);

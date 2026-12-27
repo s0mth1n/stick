@@ -1072,6 +1072,8 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
                             // a copy of his memory off the box, sent to his chat
                             let db_path = sqlite.db_path().to_path_buf();
                             let _ = agent.send_offbox_backup(&db_path).await;
+                            // a password said before such words were hidden on the way in
+                            let _ = sqlite.with_conn(|c| Ok(stick_safety::audit::hide_said_passwords_in(c)));
                             let _ = stick_safety::consent::sweep(Some(ts));
                             let _ = stick_agent::checkpoints::prune(&data_dir, stick_agent::checkpoints::BUDGET_BYTES);
                             let _ = stick_media::photocache::sweep(sqlite.as_ref(), ts);

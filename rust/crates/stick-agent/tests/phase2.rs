@@ -1958,3 +1958,50 @@ async fn a_password_said_in_chat_never_reaches_the_model_or_the_record() {
     assert!(said.iter().all(|t| !t.contains("BlueFalcon77")), "{said:?}");
     assert!(said.iter().any(|t| t.contains("wifi password at home is [password not kept]")), "{said:?}");
 }
+
+/// Seen in a sandbox run: a job sent five searches at once, all five failed
+/// (no network), and the job was stopped as if five steps in a row had
+/// failed, before it could write the list from what it knew, marked
+/// unchecked. Calls made side by side count as one step.
+#[tokio::test]
+async fn one_round_of_failed_calls_side_by_side_does_not_end_the_job() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![
+            ("f1", "web_fetch", json!({"url": "http://127.0.0.1:9/a"})),
+            ("f2", "web_fetch", json!({"url": "http://127.0.0.1:9/b"})),
+            ("f3", "web_fetch", json!({"url": "http://127.0.0.1:9/c"})),
+            ("f4", "web_fetch", json!({"url": "http://127.0.0.1:9/d"})),
+            ("f5", "web_fetch", json!({"url": "http://127.0.0.1:9/e"})),
+        ])),
+        ScriptAction::Reply(text_resp("From memory, not checked online: 1. Designing Data-Intensive Applications.\nSTATUS: DONE")),
+    ]));
+    let asked = Arc::clone(&provider);
+    let (_dir, _store, _tg, agent) = make_harness("parallel-fails", provider).await;
+    agent
+        .delegate_task_direct("Reading list", "five books on distributed systems", Some(1), OWNER, None, false)
+        .unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    let reqs = asked.requests();
+    let second = reqs.iter().filter(|r| r.background).nth(1).or_else(|| reqs.get(1)).expect("a second step");
+    let all: String = second.messages.iter().map(|m| m.content.as_str()).collect();
+    assert!(!all.contains("Tool calls kept failing"), "stopped after one round: {all}");
+    assert!(!second.tools.is_empty(), "the job still has its tools after one bad round");
+}
+
+/// Seen in a sandbox run: a job whose page refused it ended "blocked" though
+/// it asked for no access, and later "what's on my plate" still listed it as
+/// open and stuck.
+#[tokio::test]
+async fn a_job_that_says_blocked_but_asks_for_nothing_is_closed_as_failed() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![("f1", "web_fetch", json!({"url": "http://127.0.0.1:9/page"}))])),
+        ScriptAction::Reply(text_resp("Couldn't read the page: the fetch was refused.\nSTATUS: BLOCKED")),
+    ]));
+    let (_dir, store, _tg, agent) = make_harness("blocked-nothing", provider).await;
+    let task = agent
+        .delegate_task_direct("Read the page", "read it and summarize", Some(1), OWNER, None, false)
+        .unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    let status = store.task_get(task).unwrap().unwrap().status;
+    assert_eq!(status, "failed");
+}

@@ -415,13 +415,47 @@ pub fn reminder_asked(text: &str, i_last_said: &str) -> bool {
             .expect("fixed pattern")
     });
     let when = WHEN.get_or_init(|| {
-        regex::Regex::new(r"(?i)\b(?:at\s+\d{1,2}(?::\d{2})?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|in\s+\d+\s*(?:min|minute|hour|hr|day|week)s?|tomorrow|tonight|this evening|this morning|next week)\b")
+        regex::Regex::new(r"(?i)\b(?:at\s+\d{1,2}(?::\d{2})?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|in\s+\d+\s*(?:min|minute|hour|hr|day|week)s?|tomorrow|tmrw|tmr|tonight|this evening|this morning|next week)\b")
             .expect("fixed pattern")
     });
     let action = DO.get_or_init(|| regex::Regex::new(r"(?i)\b(?:call|tell me|ping|text me|message me)\b").expect("fixed pattern"));
     cue.is_match(text)
+        || misspelt_remind_me(text)
         || (!text.contains('?') && when.is_match(text) && action.is_match(text))
         || (text.split_whitespace().count() <= 12 && cue.is_match(i_last_said))
+}
+
+/// "remnd me", "remid me", "rmind me": a typed "remind me" with a letter or
+/// two off. Only before "me", so "remain" or "rewind" in a sentence are not it.
+fn misspelt_remind_me(text: &str) -> bool {
+    fn dist(a: &str, b: &str) -> usize {
+        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for i in 1..=a.len() {
+            let mut prev = row[0];
+            row[0] = i;
+            for j in 1..=b.len() {
+                let cur = row[j];
+                row[j] = (row[j] + 1).min(row[j - 1] + 1).min(prev + usize::from(a[i - 1] != b[j - 1]));
+                prev = cur;
+            }
+        }
+        row[b.len()]
+    }
+    let words: Vec<String> = text
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect();
+    words.windows(2).any(|w| {
+        let first = w[0].as_str();
+        w[1] == "me"
+            && first.starts_with('r')
+            && (4..=8).contains(&first.chars().count())
+            && !matches!(first, "remain" | "rewind" | "remand" | "rename" | "remove" | "resend" | "reload" | "reset")
+            && dist(first, "remind") <= 2
+    })
 }
 
 /// True when the model echoed a `"Queued: <his words>"` or `"Queued: ... Running:"`
@@ -1370,6 +1404,12 @@ pub fn is_status_ask(text: &str) -> bool {
 }
 
 pub fn is_doc_followup(text: &str) -> bool {
+    // "read https://... and tell me what it says" is about that page, not a
+    // file he was sent (a sandbox run found his packing list pushed into it)
+    let low = text.to_lowercase();
+    if low.contains("http://") || low.contains("https://") || low.contains("www.") {
+        return false;
+    }
     let norm = format!(" {} ", normalize_words(text));
     [
         " the doc ",
@@ -1927,6 +1967,13 @@ mod reminder_asked_tests {
     use super::reminder_asked;
 
     #[test]
+    fn a_page_he_names_is_not_a_question_about_a_file_he_was_sent() {
+        assert!(!super::is_doc_followup("read https://example.com/ and tell me what it says"));
+        assert!(super::is_doc_followup("what does the file you sent say about sunscreen"));
+        assert!(super::is_doc_followup("and what else is in it"));
+    }
+
+    #[test]
     fn a_date_in_a_statement_is_not_a_request() {
         for asked in ["remind me to stretch in an hour", "6pm call mom", "wake me at 6", "kal subah 7 baje yaad dilana"] {
             assert!(reminder_asked(asked, ""), "{asked}");
@@ -1934,6 +1981,18 @@ mod reminder_asked_tests {
         assert!(reminder_asked("yes please, 9am", "Want me to set a reminder for it?"));
         for said in ["my car service is due on 15 January", "the flight is tomorrow", "what is at 5pm?"] {
             assert!(!reminder_asked(said, "Got it."), "{said}");
+        }
+    }
+
+    /// Seen in a sandbox run: "remnd me tmrw 9 abt dentst" was refused as
+    /// asking for no reminder.
+    #[test]
+    fn a_misspelt_remind_me_is_still_a_request() {
+        for asked in ["remnd me tmrw 9 abt dentst", "remid me at 6", "rmind me to call amma", "remine me tomorrow"] {
+            assert!(reminder_asked(asked, ""), "{asked}");
+        }
+        for said in ["let it remain me and you", "rewind me back to the start", "remove me from the group"] {
+            assert!(!reminder_asked(said, ""), "{said}");
         }
     }
 }

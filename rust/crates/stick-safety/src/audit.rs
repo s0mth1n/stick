@@ -460,3 +460,52 @@ pub fn secret_purge(conn: &Connection, dry_run: bool, scan_cap: usize) -> PurgeR
         after_total: after.total,
     }
 }
+
+/// Hides a password said in plain words in what was recorded before such
+/// words were hidden on the way in: chat lines and running summaries. Run
+/// once a night; a line already hidden is left as it is. Returns how many
+/// rows changed.
+pub fn hide_said_passwords_in(conn: &Connection) -> usize {
+    let mut changed = 0;
+    for (tbl, col) in [("messages", "content"), ("summary_versions", "text")] {
+        let sql = format!("SELECT rowid, {col} FROM {tbl} WHERE {col} IS NOT NULL");
+        let Ok(mut stmt) = conn.prepare(&sql) else { continue };
+        let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) else { continue };
+        let items: Vec<(i64, String)> = rows.filter_map(Result::ok).collect();
+        drop(stmt);
+        for (rid, text) in items {
+            let (hidden, n) = crate::redact::hide_said_passwords(&text);
+            if n > 0 && conn.execute(&format!("UPDATE {tbl} SET {col}=? WHERE rowid=?"), params![hidden, rid]).is_ok() {
+                changed += 1;
+                if tbl == "messages" {
+                    // the search index of chat lines holds its own copy
+                    let _ = conn.execute(
+                        "UPDATE vault_fts SET text=? WHERE source='message' AND ref=?",
+                        params![hidden, rid.to_string()],
+                    );
+                }
+            }
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod said_password_sweep_tests {
+    use super::hide_said_passwords_in;
+    use rusqlite::Connection;
+
+    #[test]
+    fn a_password_said_before_the_fix_is_hidden_in_the_record() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE messages(content TEXT); CREATE TABLE summary_versions(text TEXT);
+            INSERT INTO messages VALUES ('the wifi password at home is BlueFalcon77'), ('dinner at seven');
+            INSERT INTO summary_versions VALUES ('He said the wifi password at home is BlueFalcon77.');").unwrap();
+        assert_eq!(hide_said_passwords_in(&c), 2);
+        let all: Vec<String> = c.prepare("SELECT content FROM messages UNION ALL SELECT text FROM summary_versions").unwrap()
+            .query_map([], |r| r.get(0)).unwrap().filter_map(Result::ok).collect();
+        assert!(all.iter().all(|t| !t.contains("BlueFalcon77")), "{all:?}");
+        assert!(all.contains(&"dinner at seven".to_string()));
+        assert_eq!(hide_said_passwords_in(&c), 0, "a second night changes nothing");
+    }
+}
