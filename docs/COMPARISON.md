@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**119 rows: 104 built, 5 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**119 rows: 105 built, 4 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -39,10 +39,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | Gap | Why it matters | Read first |
 |---|---|---|
 | Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above | Hindsight, MemMachine |
-| Lines typed seconds apart while it is idle (row 3) | He gets two replies to one thought | Hermes `gateway` burst handling |
-| A backup off the box (row 100) | Losing the server loses the memory. Sending it anywhere needs his say and encryption | Hermes and OpenClaw backup code |
 | Scored runs on live free models (row 107) | Prompt changes are unproven until a real model is asked | Nod's evals |
-| Editing a message rewinds from it (row 143) | The old answer stays in the history | nanobot |
 
 ## Features
 
@@ -190,7 +187,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | # | Feature | Stick | Note | Proof | Elsewhere |
 |---|---|---|---|---|---|
 | 99 | Doctor and health | Built |  | `check_and_repair_dry_run_vs_fix_and_safety_skipped` `reports_down_missing_key_loops_and_never_leaks_secret` | OpenClaw, ZeroClaw repair flows |
-| 100 | Backups | Partial | Checked and rotated on the box. Nothing is copied off it | `backups_classify_verdicts_rotate_restore_and_boot_line` `a_weekly_backup_comes_due_is_taken_and_then_waits` | Hermes, OpenClaw |
+| 100 | Backups | Built | Checked and rotated on the box, and once a night an encrypted copy of the database and his notes pages goes to his own chat without a sound. The key is sent once, as its own file, the night it is made; his API keys never travel. `stick restore-backup` opens a copy | `backups_classify_verdicts_rotate_restore_and_boot_line` `a_weekly_backup_comes_due_is_taken_and_then_waits` `a_nightly_copy_of_his_memory_reaches_his_chat_and_opens_with_the_key` | Hermes, OpenClaw |
 | 101 | Updating itself from chat | Built | After his tap | `nothing_is_asked_of_the_server_until_the_card_is_tapped` `the_outcome_is_told_once` | nanobot has recovery steps |
 | 102 | Logs and traces | Built | OTLP export optional | `a_long_line_is_shortened_and_still_parses` `only_named_read_only_tools_are_lent_and_lines_become_spans` | nanobot Langfuse; OpenClaw OTel |
 | 103 | Nothing lost or run twice across a crash | Built |  | `a_message_sent_again_after_a_crash_is_not_acted_on_twice` `a_held_question_that_began_to_act_is_never_run_again` | Hermes turn recovery |

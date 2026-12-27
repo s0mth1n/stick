@@ -4378,3 +4378,123 @@ async fn an_edit_of_a_message_still_waiting_takes_its_place() {
     assert_eq!(replies, 1, "{heard:?}");
     assert!(heard[0].contains("9 pm") && !heard[0].contains("6 pm"), "{heard:?}");
 }
+
+/// Keeps every file sent, with its bytes; a file whose name starts with
+/// "stick-backup-1" fails while `fail` is set.
+struct BackupBox {
+    inner: FakeChannel,
+    files: Mutex<Vec<(String, Vec<u8>)>>,
+    fail: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait]
+impl Channel for BackupBox {
+    async fn setup(&self) -> Result<(), ChannelError> {
+        Ok(())
+    }
+    async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> {
+        self.inner.poll().await
+    }
+    async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
+        self.inner.send(msg).await
+    }
+    async fn react(&self, c: i64, m: i64, e: &str) -> Result<bool, ChannelError> {
+        self.inner.react(c, m, e).await
+    }
+    async fn answer_callback(&self, id: &str, text: &str) -> Result<(), ChannelError> {
+        self.inner.answer_callback(id, text).await
+    }
+    async fn edit_message(&self, c: i64, m: i64, t: &str, v: bool) -> Result<bool, ChannelError> {
+        self.inner.edit_message(c, m, t, v).await
+    }
+    async fn send_file(&self, _c: i64, path: &Path, _r: Option<i64>, _t: Option<i64>) -> Result<SendReceipt, ChannelError> {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if self.fail.load(Ordering::Relaxed) && name.starts_with("stick-backup-1") {
+            return Err(ChannelError::Other("network timed out".to_string()));
+        }
+        self.files.lock().unwrap().push((name, fs::read(path).unwrap()));
+        Ok(SendReceipt { message_id: Some(901), ambiguous: false, chunks_sent: 1, queued_tail: false })
+    }
+    fn commit_offset(&self) {}
+    fn rollback_offset(&self) {}
+    fn allowed_users(&self) -> Vec<i64> {
+        self.inner.allowed_users()
+    }
+    fn owner_id(&self) -> Option<i64> {
+        self.inner.owner_id()
+    }
+}
+
+/// Once a night a copy of his memory goes to his chat, encrypted, with the
+/// key sent once the night it is made, and it opens back into the database
+/// and his notes pages. If it keeps failing he hears so on the third night.
+#[tokio::test]
+async fn a_nightly_copy_of_his_memory_reaches_his_chat_and_opens_with_the_key() {
+    let dir = TempDir::new("offbox");
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    store.kv_set("marker", "kept-in-the-database").unwrap();
+    fs::create_dir_all(dir.path().join("vault/people")).unwrap();
+    fs::write(dir.path().join("vault/people/asha.md"), "Asha likes long walks.\n").unwrap();
+    fs::write(dir.path().join("secrets.json"), "{\"never\":\"travels\"}").unwrap();
+    let channel = Arc::new(BackupBox { inner: FakeChannel::new(42), files: Mutex::default(), fail: Default::default() });
+    let clock = Arc::new(FakeClock::new(1_766_664_000.0));
+    let agent = Agent::new(
+        10,
+        Arc::clone(&store) as Arc<dyn Store>,
+        Arc::new(Recording(Mutex::default())) as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::clone(&clock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    );
+    let db = store.db_path().to_path_buf();
+
+    assert!(agent.send_offbox_backup(&db).await, "the first night's copy is sent");
+    let first = channel.files.lock().unwrap().clone();
+    let names: Vec<&str> = first.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(names[0], "stick-backup-key.txt");
+    assert!(names[1].starts_with("stick-backup-") && names[1].ends_with(".stb"), "{names:?}");
+    let key_text = String::from_utf8(first[0].1.clone()).unwrap();
+    assert!(key_text.contains("restore-backup"));
+    // the key file is not left lying next to the copies
+    assert!(!dir.path().join("backups/offbox/stick-backup-key.txt").exists());
+
+    // a copy opens with the key into the database and his pages, and nothing else
+    let copy = dir.path().join("got.stb");
+    fs::write(&copy, &first[1].1).unwrap();
+    let out = dir.path().join("restored");
+    let key = key_text.lines().next().unwrap();
+    let files = stick_upkeep::offbox::unpack(&copy, key, &out).unwrap();
+    assert!(files.contains(&"vault/people/asha.md".to_string()), "{files:?}");
+    assert!(!files.iter().any(|f| f.contains("secrets")), "{files:?}");
+    assert_eq!(fs::read_to_string(out.join("vault/people/asha.md")).unwrap(), "Asha likes long walks.\n");
+    let back = SqliteStore::open(&out).unwrap();
+    assert_eq!(back.kv_get("marker").unwrap().as_deref(), Some("kept-in-the-database"));
+    // a wrong key opens nothing
+    let wrong = stick_safety::fernet::new_key().unwrap();
+    assert!(stick_upkeep::offbox::unpack(&copy, &wrong, &dir.path().join("nope")).is_err());
+
+    // not twice in one night
+    clock.advance(Duration::from_secs(3600));
+    assert!(!agent.send_offbox_backup(&db).await);
+    assert_eq!(channel.files.lock().unwrap().len(), 2);
+
+    // the next night: the copy alone, the key already went out
+    clock.advance(Duration::from_secs(86_400));
+    assert!(agent.send_offbox_backup(&db).await);
+    let second: Vec<String> = channel.files.lock().unwrap().iter().skip(2).map(|(n, _)| n.clone()).collect();
+    assert_eq!(second.len(), 1, "{second:?}");
+    assert!(second[0].ends_with(".stb"));
+    assert_eq!(fs::read_dir(dir.path().join("backups/offbox")).unwrap().count(), 1, "only the newest copy stays");
+
+    // failing nights: said on the third, not before
+    channel.fail.store(true, Ordering::Relaxed);
+    for night in 1..=3 {
+        clock.advance(Duration::from_secs(86_400));
+        assert!(!agent.send_offbox_backup(&db).await);
+        let said = channel.inner.sent_texts();
+        let told = said.iter().any(|t| t.contains("backup has not reached you"));
+        assert_eq!(told, night == 3, "night {night}: {said:?}");
+    }
+}

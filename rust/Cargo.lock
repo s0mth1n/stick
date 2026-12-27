@@ -1826,6 +1826,7 @@ dependencies = [
 name = "stick-upkeep"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "regex",
  "rusqlite",
  "serde_json",

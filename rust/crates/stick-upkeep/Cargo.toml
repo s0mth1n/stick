@@ -6,6 +6,7 @@ license.workspace = true
 description = "Daemon upkeep, provider env/pricing, directory locking, disk guards, receipts, unit records, repo hygiene, and boot safety helpers for Stick"
 
 [dependencies]
+flate2 = "1"
 regex = "1"
 rusqlite.workspace = true
 serde_json.workspace = true

@@ -88,6 +88,26 @@ fn main() {
             let code = run_budget(&cfg_path, enforce, dry, &env, now);
             std::process::exit(code);
         }
+        "restore-backup" => {
+            let pos: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
+            let [file, key, out] = pos.as_slice() else {
+                eprintln!("usage: stick restore-backup <backup file> <key or key file> <empty folder>");
+                std::process::exit(2);
+            };
+            let key_text = std::fs::read_to_string(key.as_str())
+                .map(|t| t.lines().next().unwrap_or("").to_string())
+                .unwrap_or_else(|_| key.to_string());
+            match stick_upkeep::offbox::unpack(Path::new(file.as_str()), &key_text, Path::new(out.as_str())) {
+                Ok(files) => {
+                    println!("restored {} files into {out}; stick.db is the database, put it in place while Stick is stopped", files.len());
+                    std::process::exit(0);
+                }
+                Err(e) => {
+                    eprintln!("restore-backup: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
         "backup-check" | "--backup-check" => {
             let cfg_path = first_positional(&args[1..]);
             let code = run_backup_check(&cfg_path, &env, now);
@@ -1049,6 +1069,9 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
                                 Ok(got) => eprintln!("[stick] recall self-check: {got:?}"),
                                 Err(e) => eprintln!("[stick] recall self-check failed: {e}"),
                             }
+                            // a copy of his memory off the box, sent to his chat
+                            let db_path = sqlite.db_path().to_path_buf();
+                            let _ = agent.send_offbox_backup(&db_path).await;
                             let _ = stick_safety::consent::sweep(Some(ts));
                             let _ = stick_agent::checkpoints::prune(&data_dir, stick_agent::checkpoints::BUDGET_BYTES);
                             let _ = stick_media::photocache::sweep(sqlite.as_ref(), ts);
