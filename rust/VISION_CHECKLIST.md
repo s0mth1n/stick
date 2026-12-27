@@ -19,7 +19,7 @@ One line per rule. A rule is ticked only when it names the Rust code AND a test 
 - [x] V06 **A small VPS is the home.** One process, about 1 core and 2 GB, free model tiers first. It should stay cheap to run and lean on tokens.  
       code: stick-llm/src/lib.rs::ProviderChain::available; stick-agent/src/brief.rs::build; stick-integrations/src/appapi.rs::MAX_BODY; deploy/stick-rust.service  test: stick-agent/tests/phase5.rs::test_v06_small_vps_one_process_capped_and_lean; stick-llm/src/lib.rs::tests::free_tier_providers_are_tried_before_paid (bounded unit test; full VPS RSS soak not run)
 - [ ] V07 **Depth over breadth.** A feature is worth adding when it helps the owner in a real situation, not because a competitor has it.  
-      code: -  test: -
+      code: -  test: - (a way of choosing work, judged by a person; no test can hold it)
 - [x] V08 **Phone and desktop control are left out for now,** by the owner's word on 19 Dec 2026.  
       code: stick-agent/src/tools_extra.rs::register; stick-agent/src/tools_device.rs::DeviceStatusTool  test: stick-agent/tests/phase2.rs::test_v08_no_phone_or_desktop_control_tools_in_live_agent
 
@@ -73,7 +73,7 @@ One line per rule. A rule is ticked only when it names the Rust code AND a test 
 - [x] V30 **Usable features come first and polish later,** with one exception: shell sandbox enforcement is never deferred.  
       code: stick-agent/src/sandbox.rs::build_argv; stick-agent/src/landlock.rs::prepare; stick-agent/src/confinement.rs::choose; stick-agent/src/unconfined.rs::refusal; stick-agent/src/shellrun.rs::run  test: stick-agent/tests/phase4.rs::test_v30_shell_sandbox_enforcement_is_never_deferred; stick-agent/tests/phase4.rs::test_shell_env_scrub_reroute_timeout_and_stop_gen
 - [ ] V31 **It is judged by behaviour, not by architecture:** the goal is an agent that behaves like the assistant he already has, compared by what it does.  
-      code: -  test: -
+      code: -  test: - (a way of judging Stick; the behaviour tests above are how it is judged)
 
 ## Memory
 - [x] V32 **It decides what to keep, summarise, recall or forget itself,** out of sight. Long history stays usable through automatic compaction and recall, and the owner never notices a reset.  
@@ -163,7 +163,7 @@ One line per rule. A rule is ticked only when it names the Rust code AND a test 
 - [x] V72 **When a shared key is exhausted,** the report names the key by label, which job loses what, the reset time and the fallback in effect, and use of that key stops.  
       code: stick-llm/src/lib.rs::ProviderChain::record_failure; stick-llm/src/lib.rs::ProviderChain::drain_key_out_events; stick-llm/src/keys.rs::format_key_out_line; stick-agent/src/lib.rs::say_key_out_inner; stick/src/main.rs::run_daemon  test: stick-llm/src/lib.rs::tests::daily_exhaustion_benches_key_and_emits_single_event_even_as_only_key; stick-agent/tests/phase5.rs::key_out_report_v66_v72_and_silent_schedule_v85_and_phase5_tools
 - [ ] V73 **Nothing regresses:** every existing test stays green, and a failure that predates a change is named rather than ignored.  
-      code: -  test: -
+      code: -  test: - (kept by GitHub CI, which runs the whole suite on every push (.github/workflows/ci.yml); a process, not a behaviour a test can hold)
 
 ## Trust
 - [x] V74 **It asks only when the choice is really the owner's.** That means money, messages to other people, things that can't be undone, or a genuine preference. Small choices it settles itself and mentions.  
@@ -183,11 +183,11 @@ One line per rule. A rule is ticked only when it names the Rust code AND a test 
 - [x] V81 **A secret is asked for through a secure form,** sent as its own message, never as chat text; where several logins need approving, each gets its own link.  
       code: stick-safety/src/consent.rs::open_secret_request; stick-safety/src/consent.rs::open_reveal; stick-agent/src/tools.rs::RequestSecretTool; stick-agent/src/tools.rs::GeneratePasswordTool  test: stick-agent/tests/phase4.rs::test_request_secret_and_generate_password_never_leak_values
 - [x] V82 **The owner's word wins over any record,** and the record is still checked against the world before it is used.  
-      code: stick-agent/src/lib.rs::SYSTEM_PROMPT  test: - (prompt rule wired in Phase 7; live behavioral test still needed)
+      code: stick-agent/src/lib.rs::SYSTEM_PROMPT; stick-agent/src/memorize.rs::retire_replaced; stick-agent/src/lookup.rs::back_claims  test: stick-store/tests/memory_phase3.rs::a_changed_fact_replaces_the_old_one; stick-agent/tests/phase3.rs::test_v38_v43_v44_v45_markers_fresh_fetch_and_delegated_rule (his newer word replaces the stored fact; a fresh page beats a stored copy)
 - [x] V83 **Only the allowed users get answers;** everyone else is ignored.  
       code: stick-telegram/src/lib.rs::TelegramClient::poll; stick-agent/src/lib.rs::Agent::process_batch  test: stick-agent/tests/e2e.rs::e2e_allowlist_stop_words_failover_cooldown_and_reply
 - [x] V84 **The app stays, and it is last:** chat on one VPS and Telegram is what is built, and the phone app is built only after everything else is implemented - "Keep the app but at the last priority after all is implemented then work on it should be done" (his words, 19 Dec 2026). It is not removed, and it does not compete with the chat path: it is the last item in the queue. That is how this rule and rules 02 and 05 hold together - the app is a front door that comes last, and phone and desktop control stay off until he says otherwise.  
-      code: stick-integrations/src/appapi.rs::AppApi  test: - (server API ported in Phase 7 behind `services.app_api: false`; Android/app UI remains last priority, prose priority rule per V90)
+      code: stick-integrations/src/appapi.rs::AppApi  test: stick-agent/tests/phase7.rs::test_v84_app_is_present_but_off_by_default_and_never_steals_chat (the app server is present and off by default; the queue order itself is prose, per V90)
 
 ## Decided not to guard
 - [x] V85 **A silent schedule that produces a promise stays silent.** Nothing is delivered, and the run history is the record.  
@@ -201,16 +201,16 @@ One line per rule. A rule is ticked only when it names the Rust code AND a test 
 - [x] V89 **A follow-up about a delivered document needs no second check where a job's own text is delivered,** because the ask is answered from the document's rows before it can reach a job at all.  
       code: stick-agent/src/lib.rs::run_front_loop; stick-agent/src/guard.rs::is_doc_followup  test: stick-agent/tests/phase2.rs::test_v17_doc_followup_answered_from_delivered_document
 - [ ] V90 **A priority is prose a person judges, not a marker.** Rule 78 orders the work - the app last, after everything else is implemented - and an order of work is not a behaviour a test can hold: nothing goes red if the queue is read wrongly. A person reads the queue and judges it, and no test is invented to stand in for that judgement.  
-      code: -  test: -
+      code: -  test: - (VISION files this under decided not to guard)
 
 ## Design rules
 - [x] V91 **No commands, ever.** If a good assistant would understand it from plain words, Stick must too. There are no slash commands, hidden shortcuts, modes to switch or keywords to learn.  
-      code: -  test: -
-- [ ] V92 **Judgement lives in the core loop.** Intent is read by the front's own reasoning and the steering judge, not by bolt-on modes and toggles the owner has to switch.  
-      code: -  test: -
+      code: stick-core/src/stop.rs::plain_from_slash; stick-telegram/src/lib.rs::setup  test: stick-agent/tests/phase2.rs::test_v02_v10_no_commands_and_what_can_you_do
+- [x] V92 **Judgement lives in the core loop.** Intent is read by the front's own reasoning and the steering judge, not by bolt-on modes and toggles the owner has to switch.  
+      code: stick-agent/src/lib.rs::maybe_steer; stick-agent/src/lib.rs::run_front_loop  test: stick-agent/tests/phase2.rs::test_v03_one_conversation_no_sessions_profiles_or_modes; stick-agent/tests/phase2.rs::test_v24_v25_steer_overlap_split_and_same_turn_fold
 - [x] V93 **Safety controls are real controls, not ceremony.** Approval cards, nothing sent to other people without a yes, the kill switch, the sandbox, /update behind a card: these stay, and they stay strict.  
       code: stick-safety/src/deny.rs::check_call; stick-safety/src/egress.rs::inspect; stick-safety/src/secondfactor.rs::verify; stick-agent/src/confinement.rs::choose; stick-agent/src/unconfined.rs::refusal; stick-agent/src/lib.rs::handle_callback  test: stick-agent/tests/phase4.rs::test_approval_cards_standing_rules_secondfactor_and_revoke; stick-agent/tests/phase4.rs::words_for_another_person_wait_for_his_tap; stick-agent/tests/phase4.rs::pausing_in_plain_words_survives_a_restart_v93; stick-agent/tests/phase4.rs::test_v30_shell_sandbox_enforcement_is_never_deferred (there is no in-place update in Rust, so nothing updates without him)
-- [ ] V94 **Lean.** Every model call, prompt line and setting has to earn its place on a free tier and a small box.  
-      code: -  test: -
-- [ ] V95 **Claims are backed.** A capability is claimed only with code and a test that fails when it breaks (see COMPARISON.md and CAPABILITIES.md).  
-      code: -  test: -
+- [x] V94 **Lean.** Every model call, prompt line and setting has to earn its place on a free tier and a small box.  
+      code: stick-agent/src/front_surface.rs::offered  test: stick-agent/tests/phase7.rs::the_front_prompt_carries_the_rules_the_date_and_his_notes (caps the tools and schema every message pays for)
+- [x] V95 **Claims are backed.** A capability is claimed only with code and a test that fails when it breaks (see COMPARISON.md and CAPABILITIES.md).  
+      code: stick/tests/comparison_claims.rs  test: stick/tests/comparison_claims.rs::every_row_names_a_test_that_exists; stick/tests/comparison_claims.rs::every_ticked_vision_rule_names_tests_that_exist
