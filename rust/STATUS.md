@@ -147,6 +147,7 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 | --- | --- |
 | ✅ | One 19 MB binary that runs on Debian 11 and Ubuntu 24.04 |
 | 🟡 | Install script, systemd unit, rollback, database backup before replacing Python (tried into a temporary folder, not a real server) |
+| 🟡 | "Update yourself" waits for running jobs, up to 30 minutes, before it restarts |
 | 🟡 | Disk guards, config rollback, crash notes, key rotation, folder permissions |
 | 🟡 | A chat line that meets a full disk is held, and written back in its place once there is room, restarts included |
 | 🟡 | `doctor` lists model keys by pool, naming empty variables, and counts saved secrets too short to be masked, without their names |

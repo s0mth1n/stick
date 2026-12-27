@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
-use stick_core::{buildinfo, AccessMode, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
+use stick_core::{buildinfo, AccessMode, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_safety::redact;
 
 use crate::tools::ApprovalBroker;
@@ -19,6 +19,9 @@ const RESULT: &str = "update.result";
 const BEFORE: &str = "update.before";
 /// The service starts within seconds of the request appearing.
 const UNANSWERED_SECS: f64 = 120.0;
+/// How long an update waits for running jobs before it restarts anyway.
+const WAIT_FOR_JOBS: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+const WAIT_STEP: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Where the installer left the settings of the update service.
 pub(crate) fn settings_dir() -> PathBuf {
@@ -48,6 +51,9 @@ pub(crate) struct UpdateTool {
     etc: PathBuf,
     nonces: ApprovalNonces,
     broker: Option<Arc<dyn ApprovalBroker>>,
+    /// Where running jobs are read, so an update can wait for them.
+    jobs: Option<Arc<dyn Store>>,
+    wait: (std::time::Duration, std::time::Duration),
 }
 
 impl UpdateTool {
@@ -56,8 +62,29 @@ impl UpdateTool {
             etc,
             nonces: ApprovalNonces::new(),
             broker,
+            jobs: None,
+            wait: (WAIT_STEP, WAIT_FOR_JOBS),
         }
     }
+
+    pub(crate) fn with_jobs(mut self, store: Arc<dyn Store>) -> Self {
+        self.jobs = Some(store);
+        self
+    }
+
+    #[cfg(test)]
+    fn with_wait(mut self, step: std::time::Duration, most: std::time::Duration) -> Self {
+        self.wait = (step, most);
+        self
+    }
+
+    fn running_jobs(&self) -> usize {
+        self.jobs.as_ref().and_then(|s| s.running_tasks().ok()).map_or(0, |t| t.len())
+    }
+}
+
+fn ask_the_server(data_dir: &Path) -> std::io::Result<()> {
+    fs::write(data_dir.join(REQUEST), format!("{}\n", unix_now()))
 }
 
 #[async_trait]
@@ -125,10 +152,39 @@ impl Tool for UpdateTool {
                 };
                 let _ = fs::remove_file(ctx.data_dir.join(RESULT));
                 write(BEFORE, running())?;
-                write(REQUEST, format!("{}\n", unix_now()))?;
-                Ok(ToolOutput::ok(
-                    "Updating now. I will restart, and tell you which version I am on when it is done.",
-                ))
+                let busy = self.running_jobs();
+                if busy == 0 {
+                    ask_the_server(&ctx.data_dir)
+                        .map_err(|e| ToolError::Failed(format!("could not ask for the update: {e}")))?;
+                    return Ok(ToolOutput::ok(
+                        "Updating now. I will restart, and tell you which version I am on when it is done.",
+                    ));
+                }
+                // A restart cuts what is running, so the update waits for it,
+                // up to a limit, and a job still going then is resumed after.
+                let store = self.jobs.clone();
+                let data = ctx.data_dir.clone();
+                let (step, most) = self.wait;
+                tokio::spawn(async move {
+                    let start = std::time::Instant::now();
+                    loop {
+                        tokio::time::sleep(step).await;
+                        let still = store
+                            .as_ref()
+                            .and_then(|s| s.running_tasks().ok())
+                            .is_some_and(|t| !t.is_empty());
+                        if !still || start.elapsed() >= most {
+                            break;
+                        }
+                    }
+                    let _ = ask_the_server(&data);
+                });
+                let (n, were) = if busy == 1 { ("1 job is", "it has") } else { ("jobs are", "they have") };
+                let n = if busy == 1 { n.to_string() } else { format!("{busy} {n}") };
+                Ok(ToolOutput::ok(format!(
+                    "{n} running, so I will update once {were} finished, or in {} minutes at most; a job still running then carries on after the restart.",
+                    most.as_secs() / 60
+                )))
             }
             _ => Ok(ToolOutput::err("action is 'check' or 'now'")),
         }
@@ -250,6 +306,43 @@ mod tests {
             let got = crate::tools_files::resolve_tool_path(raw, &ctx, None, true);
             assert!(got.is_err(), "{raw}: {got:?}");
         }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Keeps the card's arguments, as his tap would send them back.
+    struct Tapped(std::sync::Mutex<Option<Value>>);
+
+    #[async_trait]
+    impl ApprovalBroker for Tapped {
+        async fn ask_approval(&self, req: crate::tools::ApprovalRequest) -> Result<String, String> {
+            *self.0.lock().unwrap() = Some(req.args.clone());
+            Ok("CARD".to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn an_update_waits_for_a_running_job() {
+        let d = dir("waits");
+        fs::write(d.join("update.conf"), "SOURCE=/root/stick\n").unwrap();
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&d).unwrap());
+        let job = store.task_create("long job", "work", None, 0, None, 1.0).unwrap();
+        if store.running_tasks().unwrap().is_empty() {
+            store.task_set_status(job, "running", None).unwrap();
+        }
+        let ctx = ToolContext::front(d.clone(), 7, None, None);
+        let card = Arc::new(Tapped(std::sync::Mutex::new(None)));
+        let tool = UpdateTool::new(d.clone(), Some(card.clone() as Arc<dyn ApprovalBroker>))
+            .with_jobs(Arc::clone(&store))
+            .with_wait(std::time::Duration::from_millis(20), std::time::Duration::from_secs(60));
+        tool.call(json!({"action": "now"}), &ctx).await.unwrap();
+        let tap = card.0.lock().unwrap().clone().unwrap();
+        let said = tool.call(tap, &ctx).await.unwrap();
+        assert!(said.text.starts_with("1 job is running"), "{}", said.text);
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(!d.join(REQUEST).exists(), "the update did not wait for the job");
+        store.task_finish(job, "done", "finished", "[]", "result", 2.0).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert!(d.join(REQUEST).exists(), "the update never went ahead once the job was done");
         let _ = fs::remove_dir_all(&d);
     }
 
