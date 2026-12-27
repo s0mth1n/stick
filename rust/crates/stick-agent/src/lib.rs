@@ -2841,6 +2841,14 @@ impl Agent {
                 send_and_record(&self.shared, ev.chat_id, ev.message_id, ev.thread_id, &line, true).await;
             }
         } else {
+            // photos sent together under "put this in a doc" make one file
+            if attach::album_doc(&self.shared, &fresh).await {
+                fresh.retain(|e| {
+                    !(e.attachment.as_ref().is_some_and(|a| a.kind == stick_core::types::AttachmentKind::Photo) && !e.is_forwarded())
+                });
+                // the words went with the photos
+                fresh.retain(|e| e.attachment.is_some());
+            }
             let mut ready = Vec::new();
             for ev in fresh {
                 if ev.attachment.is_some() {

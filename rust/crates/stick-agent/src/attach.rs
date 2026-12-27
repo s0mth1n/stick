@@ -95,47 +95,66 @@ async fn refuse(shared: &AgentShared, ev: &InboundEvent, line: &str) -> Option<I
     None
 }
 
-/// Read a photographed page into a Word file or PDF and send it.
-async fn type_up(shared: &AgentShared, ev: &InboundEvent, photo: &Path, kind: &str, caption: &str) {
+/// Read photographed pages into one Word file or PDF and send it: one page
+/// per photo, in the order he sent them.
+async fn type_up(shared: &AgentShared, ev: &InboundEvent, photos: &[PathBuf], kind: &str, caption: &str) {
     let now = shared.clock.now_unix();
-    let _ = shared.store.add_message(CHAT_SESSION, "user", &format!("[photo] {caption}"), ev.message_id, now);
+    let tag = if photos.len() == 1 { "[photo]".to_string() } else { format!("[{} photos]", photos.len()) };
+    let _ = shared.store.add_message(CHAT_SESSION, "user", &format!("{tag} {caption}"), ev.message_id, now);
     let say = |line: String| async move {
         send_and_record(shared, ev.chat_id, ev.message_id, ev.thread_id, &line, true).await;
     };
-    let (image, cut) = match stick_media::vision::read_clean(photo) {
-        Ok((clean, info)) => {
-            let bytes = clean.clone();
-            // whether the page runs past the frame, read from the pixels
-            let sides = tokio::task::spawn_blocking(move || photo_doc::cut_off_sides(&bytes))
-                .await
-                .unwrap_or_default();
-            (data_url(info.mime, &clean), photo_doc::cut_off_line(&sides))
+    let many = photos.len() > 1;
+    let mut pages: Vec<String> = Vec::new();
+    let mut cuts: Vec<String> = Vec::new();
+    for (i, photo) in photos.iter().enumerate() {
+        let which = if many { format!(" (photo {})", i + 1) } else { String::new() };
+        let image = match stick_media::vision::read_clean(photo) {
+            Ok((clean, info)) => {
+                let bytes = clean.clone();
+                // whether the page runs past the frame, read from the pixels
+                let sides = tokio::task::spawn_blocking(move || photo_doc::cut_off_sides(&bytes))
+                    .await
+                    .unwrap_or_default();
+                let cut = photo_doc::cut_off_line(&sides);
+                if !cut.is_empty() {
+                    cuts.push(if many { format!("Photo {}: {cut}", i + 1) } else { cut });
+                }
+                data_url(info.mime, &clean)
+            }
+            Err(why) => return say(format!("I could not open that picture{which}: {why}. Send it again?")).await,
+        };
+        let mut ask = Message::user(photo_doc::PROMPT);
+        ask.images = vec![image];
+        let req = ChatRequest {
+            messages: vec![ask],
+            max_tokens: Some(8192),
+            needs_vision: true,
+            ..Default::default()
+        };
+        let page = match shared.provider.chat(&req).await {
+            Ok(reply) => reply.content.trim().trim_start_matches("```markdown").trim_matches('`').trim().to_string(),
+            Err(e) => return say(format!("I could not read that photo{which} just now ({e}). Send it again in a bit?")).await,
+        };
+        if page.is_empty() || page == "NOTHING" {
+            return say(format!("I couldn't read that page{which} well enough to type it up. Send a sharper photo (flat, straight on, the whole page in frame) and I'll do it.")).await;
         }
-        Err(why) => return say(format!("I could not open that picture: {why}. Send it again?")).await,
-    };
-    let mut ask = Message::user(photo_doc::PROMPT);
-    ask.images = vec![image];
-    let req = ChatRequest {
-        messages: vec![ask],
-        max_tokens: Some(8192),
-        needs_vision: true,
-        ..Default::default()
-    };
-    let page = match shared.provider.chat(&req).await {
-        Ok(reply) => reply.content.trim().trim_start_matches("```markdown").trim_matches('`').trim().to_string(),
-        Err(e) => return say(format!("I could not read that photo just now ({e}). Send it again in a bit?")).await,
-    };
-    if page.is_empty() || page == "NOTHING" {
-        return say("I couldn't read that page well enough to type it up. Send a sharper photo (flat, straight on, the whole page in frame) and I'll do it.".to_string()).await;
+        pages.push(page);
     }
-    let title = photo_doc::first_heading(&page);
-    // The title is the file's heading, so it is not written twice.
-    let body = match page.split_once('\n') {
-        Some((first, rest)) if first.starts_with('#') => rest.trim_start(),
-        _ => page.as_str(),
-    };
-    let unclear = photo_doc::marks(&page);
-    let body = format!("{}\n\n{body}", photo_doc::provenance("your photo", 1, unclear));
+    let title = photo_doc::first_heading(&pages[0]);
+    // Each page's own title is its heading, so the first is not written twice.
+    let bodies: Vec<String> = pages
+        .iter()
+        .enumerate()
+        .map(|(i, page)| match page.split_once('\n') {
+            Some((first, rest)) if first.starts_with('#') && i == 0 => rest.trim_start().to_string(),
+            _ => page.clone(),
+        })
+        .collect();
+    let whole = pages.join("\n\n");
+    let unclear = photo_doc::marks(&whole);
+    let label = if many { "your photos" } else { "your photo" };
+    let body = format!("{}\n\n{}", photo_doc::provenance(label, pages.len(), unclear), bodies.join("\n\n"));
     let file = photo_doc::doc_filename(&title, kind);
     let folder = shared.store.data_dir().join("out");
     let out = folder.join(&file);
@@ -152,17 +171,57 @@ async fn type_up(shared: &AgentShared, ev: &InboundEvent, photo: &Path, kind: &s
     if let Err(e) = shared.channel.send_file(ev.chat_id, &out, ev.message_id, ev.thread_id).await {
         return say(format!("I made {file} but could not send it ({e}).")).await;
     }
-    let mut line = format!("Made {file} from your photo - {} words read", photo_doc::words(&page));
+    let from = if many { format!("your {} photos, one page each", photos.len()) } else { "your photo".to_string() };
+    let mut line = format!("Made {file} from {from} - {} words read", photo_doc::words(&whole));
     if unclear > 0 {
         let s = if unclear == 1 { "" } else { "s" };
         line.push_str(&format!(", {unclear} spot{s} I couldn't read marked [?like this?]"));
     }
     line.push('.');
-    if !cut.is_empty() {
+    for cut in cuts {
         line.push(' ');
         line.push_str(&cut);
     }
     say(line).await;
+}
+
+/// Several photos sent together under "put this in a doc" become one
+/// document. True when it took them; the photos are then done with.
+pub(crate) async fn album_doc(shared: &AgentShared, parts: &[InboundEvent]) -> bool {
+    let photos: Vec<&InboundEvent> = parts
+        .iter()
+        .filter(|e| e.attachment.as_ref().is_some_and(|a| a.kind == AttachmentKind::Photo) && !e.is_forwarded())
+        .collect();
+    if photos.len() < 2 || !can_see(shared) {
+        return false;
+    }
+    let caption = parts.iter().map(|e| e.text.trim()).find(|t| !t.is_empty()).unwrap_or("");
+    let Some(kind) = photo_doc::wants_document(caption) else {
+        return false;
+    };
+    let first = photos[0];
+    let data_dir = shared.store.data_dir().to_path_buf();
+    let mut paths = Vec::new();
+    for ev in &photos {
+        let Some(att) = ev.attachment.as_ref() else { continue };
+        if att.size as usize > MAX_BYTES {
+            refuse(shared, first, "One of those pictures is over 20 MB, which Telegram will not hand to me. Send a smaller one?").await;
+            return true;
+        }
+        let saved = match shared.channel.fetch_file(&att.file_id, MAX_BYTES).await {
+            Ok(bytes) => save(&data_dir, ev.update_id, shared.clock.now_unix(), &att.name, &bytes).map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        match saved {
+            Ok(p) => paths.push(p),
+            Err(e) => {
+                refuse(shared, first, &format!("I could not fetch one of those pictures ({e}). Send them again?")).await;
+                return true;
+            }
+        }
+    }
+    type_up(shared, first, &paths, kind, caption).await;
+    true
 }
 
 /// The event as the rest of the agent should see it, or `None` when the owner
@@ -250,7 +309,7 @@ pub(crate) async fn prepare(shared: &AgentShared, ev: &InboundEvent) -> Option<I
     // gives him nothing he can edit or send on.
     if att.kind == AttachmentKind::Photo && can_see(shared) && !ev.is_forwarded() {
         if let Some(kind) = photo_doc::wants_document(&caption) {
-            type_up(shared, ev, &path, kind, &caption).await;
+            type_up(shared, ev, std::slice::from_ref(&path), kind, &caption).await;
             return None;
         }
     }
