@@ -8,6 +8,7 @@ description = "Documents, PDF/OOXML readers & writers, receipts, photos, ASR and
 [dependencies]
 async-trait.workspace = true
 regex = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

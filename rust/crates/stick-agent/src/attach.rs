@@ -102,8 +102,15 @@ async fn type_up(shared: &AgentShared, ev: &InboundEvent, photo: &Path, kind: &s
     let say = |line: String| async move {
         send_and_record(shared, ev.chat_id, ev.message_id, ev.thread_id, &line, true).await;
     };
-    let image = match stick_media::vision::read_clean(photo) {
-        Ok((clean, info)) => data_url(info.mime, &clean),
+    let (image, cut) = match stick_media::vision::read_clean(photo) {
+        Ok((clean, info)) => {
+            let bytes = clean.clone();
+            // whether the page runs past the frame, read from the pixels
+            let sides = tokio::task::spawn_blocking(move || photo_doc::cut_off_sides(&bytes))
+                .await
+                .unwrap_or_default();
+            (data_url(info.mime, &clean), photo_doc::cut_off_line(&sides))
+        }
         Err(why) => return say(format!("I could not open that picture: {why}. Send it again?")).await,
     };
     let mut ask = Message::user(photo_doc::PROMPT);
@@ -150,7 +157,12 @@ async fn type_up(shared: &AgentShared, ev: &InboundEvent, photo: &Path, kind: &s
         let s = if unclear == 1 { "" } else { "s" };
         line.push_str(&format!(", {unclear} spot{s} I couldn't read marked [?like this?]"));
     }
-    say(line + ".").await;
+    line.push('.');
+    if !cut.is_empty() {
+        line.push(' ');
+        line.push_str(&cut);
+    }
+    say(line).await;
 }
 
 /// The event as the rest of the agent should see it, or `None` when the owner

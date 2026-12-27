@@ -54,6 +54,7 @@ correctly. Nothing is called perfect.
 | 🟡 | A voice note is answered by voice when `voice.tts_base_url` is set; "voice off" stops it (never tried with a real speech service) |
 | 🟡 | What was heard is shown back when a time, amount or name could be wrong; Hindi script is read as Latin letters |
 | 🟡 | "Put this in a doc" under a photo sends a Word file or PDF, with unread spots marked (fake model only) |
+| 🟡 | It says when the page runs past an edge of the photo, and which edge (made-up photos only) |
 | 🟡 | A Hindi or Hinglish message is answered in it |
 
 ## Jobs, commands, reminders
@@ -218,8 +219,7 @@ About 250 functions were ported and nothing called them. The serious ones:
 Still missing from that list, all small:
 
 - Old files are not indexed by asking; only files you send are.
-- Photo to document: no warning when the page runs off the photo, and each
-  photo of an album becomes its own file.
+- Photo to document: each photo of an album becomes its own file.
 - Spoken replies use only a speech service; the free local voices were not ported.
 
 
