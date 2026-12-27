@@ -160,6 +160,7 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 | 🟡 | A chat line that meets a full disk is held, and written back in its place once there is room, restarts included |
 | 🟡 | `doctor` lists model keys by pool, naming empty variables, and counts saved secrets too short to be masked, without their names |
 | 🟡 | Weekly database backup, nightly clean-up, weekly usage summary (none of these ran until 26 Dec) |
+| 🟡 | Each message is offered only the everyday tools (35, about half the old size); the rest are named in one line and offered for six turns once a search finds them. His mail, calendar, Drive and the sign-in tools, which were registered but never offered, can now be reached |
 | 🟡 | A command can call an API with one of his saved keys through a gateway on the box (`$STICK_KEYS`) without the key entering its environment or output (tried against a stand-in API) |
 | 🟡 | A nightly encrypted copy of the database and his notes pages sent silently to his chat, the key sent once; `stick restore-backup` opens it (tried with a stand-in chat, not real Telegram) |
 | 🟡 | Turns, finished and failed jobs and provider errors are counted each day; until 27 Dec nothing counted them, so the weekly summary and the doctor always said 0 turns |

@@ -98,10 +98,19 @@ impl Tool for ToolSearchTool {
                 all.len()
             )));
         }
+        // a front tool waiting to be found is offered from the next step on
+        {
+            let mut kept = shared.found_tools.lock().unwrap_or_else(|e| e.into_inner());
+            for s in found.iter().filter(|s| front.contains(&s.name) && front_surface::later(&s.name)) {
+                kept.insert(s.name.clone(), front_surface::KEEP_TURNS + 1);
+            }
+        }
         let lines: Vec<String> = found
             .iter()
             .map(|s| {
-                let how = if front.contains(&s.name) && front_surface::offered(&s.name) {
+                let how = if front.contains(&s.name) && front_surface::later(&s.name) {
+                    "you have it now"
+                } else if front.contains(&s.name) && front_surface::offered(&s.name) {
                     "you have it"
                 } else if jobs.iter().any(|j| j.name == s.name) {
                     "a background job has it: delegate_task"
