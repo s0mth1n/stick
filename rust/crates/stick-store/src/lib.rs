@@ -51,6 +51,33 @@ pub struct SqliteStore {
     pub restored_backup: Option<String>,
     /// The model that lets search match meaning; words alone until it is read.
     recall_model: std::sync::OnceLock<embed::Embedder>,
+    /// Chat lines that could not be written for space, oldest first. Kept
+    /// here and, when the database still takes it, in kv for a restart.
+    held: Mutex<Vec<HeldMessage>>,
+}
+
+/// A chat line held while the disk is full.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct HeldMessage {
+    session: String,
+    role: String,
+    content: String,
+    ts: f64,
+    #[serde(default)]
+    msg_id: Option<i64>,
+}
+
+/// The same kv names the disk-full report reads.
+const KV_SPILL: &str = "diskfull_spill";
+const KV_SINCE: &str = "diskfull_since";
+const KV_COUNT: &str = "diskfull_count";
+
+/// A write that failed because the database or disk could not grow.
+fn is_full(e: &StoreError) -> bool {
+    let t = e.to_string().to_ascii_lowercase();
+    ["database or disk is full", "disk is full", "no space left on device", "disk i/o error"]
+        .iter()
+        .any(|w| t.contains(w))
 }
 
 impl SqliteStore {
@@ -164,7 +191,84 @@ impl SqliteStore {
             recovered_from,
             restored_backup,
             recall_model: std::sync::OnceLock::new(),
+            held: Mutex::new(Vec::new()),
         })
+        .map(|st| {
+            let left = st.held_in_kv();
+            *st.held.lock().unwrap_or_else(|e| e.into_inner()) = left;
+            st
+        })
+    }
+
+    /// Chat lines a run before this one held for space.
+    fn held_in_kv(&self) -> Vec<HeldMessage> {
+        let raw = self.kv_get(KV_SPILL).ok().flatten().unwrap_or_default();
+        let items: Vec<serde_json::Value> = serde_json::from_str(&raw).unwrap_or_default();
+        items
+            .into_iter()
+            .filter(|it| it.get("kind").and_then(|k| k.as_str()) == Some("message"))
+            .filter_map(|it| serde_json::from_value(it.get("payload")?.clone()).ok())
+            .collect()
+    }
+
+    /// Writes the held list to kv in the shape the disk-full report reads.
+    /// Best effort: when even this cannot be written, the list stays in memory.
+    fn save_held(&self, held: &[HeldMessage], now: f64) {
+        let items: Vec<serde_json::Value> = held
+            .iter()
+            .map(|h| serde_json::json!({"kind": "message", "payload": h, "ts": h.ts}))
+            .collect();
+        let _ = self.kv_set(KV_SPILL, &serde_json::Value::Array(items).to_string());
+        if held.is_empty() {
+            let _ = self.kv_set(KV_SINCE, "");
+            let _ = self.kv_set(KV_COUNT, "0");
+        } else if self.kv_get(KV_SINCE).ok().flatten().unwrap_or_default().is_empty() {
+            let _ = self.kv_set(KV_SINCE, &now.to_string());
+        }
+    }
+
+    /// Writes held lines back oldest first. False when the disk is still full.
+    fn write_held(&self, now: f64) -> bool {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        if held.is_empty() {
+            return true;
+        }
+        let mut done = 0;
+        let mut full = false;
+        for h in held.iter() {
+            match self.add_message_row(&h.session, &h.role, &h.content, h.msg_id, h.ts) {
+                Err(e) if is_full(&e) => {
+                    full = true;
+                    break;
+                }
+                // any other failure is not the disk's: the line is dropped
+                // rather than block every line after it
+                _ => done += 1,
+            }
+        }
+        held.drain(..done);
+        let left = held.clone();
+        drop(held);
+        self.save_held(&left, now);
+        !full
+    }
+
+    fn hold_message(&self, session: &str, role: &str, content: &str, msg_id: Option<i64>, now: f64) {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        held.push(HeldMessage {
+            session: session.to_string(),
+            role: role.to_string(),
+            content: content.to_string(),
+            ts: now,
+            msg_id,
+        });
+        let over = held.len().saturating_sub(200);
+        held.drain(..over);
+        let all = held.clone();
+        drop(held);
+        let count: u64 = self.kv_get(KV_COUNT).ok().flatten().and_then(|c| c.parse().ok()).unwrap_or(0);
+        let _ = self.kv_set(KV_COUNT, &(count + 1).to_string());
+        self.save_held(&all, now);
     }
 
     /// Take an integrity-checked online snapshot of the live store.
@@ -300,62 +404,19 @@ impl Store for SqliteStore {
         now: f64,
     ) -> Result<Option<i64>, StoreError> {
         let content = redact_literals(content);
-        self.with_conn(|c| {
-            if role == "assistant" {
-                let last: Option<(String, String, f64)> = c
-                    .query_row(
-                        "SELECT role, content, ts FROM messages WHERE session=? ORDER BY id DESC LIMIT 1",
-                        [session],
-                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                    )
-                    .optional()
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-                if let Some((lr, lc, lts)) = last {
-                    if lr == "assistant" && lc == content && (now - lts) < 5.0 {
-                        return Ok(None);
-                    }
-                }
+        // Nothing is lost when the disk is full: the line is held and written,
+        // in its place in the order, once there is room again.
+        if !self.write_held(now) {
+            self.hold_message(session, role, &content, msg_id, now);
+            return Ok(None);
+        }
+        match self.add_message_row(session, role, &content, msg_id, now) {
+            Err(e) if is_full(&e) => {
+                self.hold_message(session, role, &content, msg_id, now);
+                Ok(None)
             }
-            if role == "user" {
-                if let Some(mid) = msg_id {
-                    let existing: Option<i64> = c
-                        .query_row(
-                            "SELECT id FROM messages WHERE session=? AND role='user' AND msg_id=? ORDER BY id LIMIT 1",
-                            params![session, mid],
-                            |r| r.get(0),
-                        )
-                        .optional()
-                        .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-                    if existing.is_some() {
-                        return Ok(existing);
-                    }
-                }
-            }
-            c.execute(
-                "INSERT INTO messages(session, role, content, ts, msg_id) VALUES (?, ?, ?, ?, ?)",
-                params![session, role, content, now, msg_id],
-            )
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let id = c.last_insert_rowid();
-            let idx_text: String = content
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(2000)
-                .collect();
-            if !idx_text.is_empty() {
-                c.execute(
-                    "INSERT INTO vault_fts(source, ref, text) VALUES ('message', ?, ?)",
-                    params![id.to_string(), idx_text],
-                )
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            }
-            if session == passages::OWNER_SESSION {
-                passages::index(c, self.recall_model.get(), id, role, &content, now)?;
-            }
-            Ok(Some(id))
-        })
+            other => other,
+        }
     }
 
     fn history(&self, session: &str, limit: usize) -> Result<Vec<HistoryRow>, StoreError> {
@@ -1867,10 +1928,130 @@ fn map_task_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TaskRow> {
     })
 }
 
+impl SqliteStore {
+    /// One message row and its index entries; `content` is already redacted.
+    fn add_message_row(
+        &self,
+        session: &str,
+        role: &str,
+        content: &str,
+        msg_id: Option<i64>,
+        now: f64,
+    ) -> Result<Option<i64>, StoreError> {
+        let content = content.to_string();
+        self.with_conn(|c| {
+            if role == "assistant" {
+                let last: Option<(String, String, f64)> = c
+                    .query_row(
+                        "SELECT role, content, ts FROM messages WHERE session=? ORDER BY id DESC LIMIT 1",
+                        [session],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .optional()
+                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                if let Some((lr, lc, lts)) = last {
+                    if lr == "assistant" && lc == content && (now - lts) < 5.0 {
+                        return Ok(None);
+                    }
+                }
+            }
+            if role == "user" {
+                if let Some(mid) = msg_id {
+                    let existing: Option<i64> = c
+                        .query_row(
+                            "SELECT id FROM messages WHERE session=? AND role='user' AND msg_id=? ORDER BY id LIMIT 1",
+                            params![session, mid],
+                            |r| r.get(0),
+                        )
+                        .optional()
+                        .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                    if existing.is_some() {
+                        return Ok(existing);
+                    }
+                }
+            }
+            c.execute(
+                "INSERT INTO messages(session, role, content, ts, msg_id) VALUES (?, ?, ?, ?, ?)",
+                params![session, role, content, now, msg_id],
+            )
+            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let id = c.last_insert_rowid();
+            let idx_text: String = content
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(2000)
+                .collect();
+            if !idx_text.is_empty() {
+                c.execute(
+                    "INSERT INTO vault_fts(source, ref, text) VALUES ('message', ?, ?)",
+                    params![id.to_string(), idx_text],
+                )
+                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            }
+            if session == passages::OWNER_SESSION {
+                passages::index(c, self.recall_model.get(), id, role, &content, now)?;
+            }
+            Ok(Some(id))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn a_line_that_meets_a_full_disk_is_held_and_written_back_in_order() {
+        let dir = TempDir::new("diskfull");
+        let s = SqliteStore::open(dir.path()).unwrap();
+        s.add_message("chat", "user", "before it filled", None, 100.0).unwrap();
+        // the database may not grow past what it has now
+        s.with_conn(|c| {
+            let pages: i64 = c.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap();
+            c.query_row(&format!("PRAGMA max_page_count={pages}"), [], |_| Ok(())).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        let big = "a long message that needs new pages ".repeat(800);
+        assert_eq!(s.add_message("chat", "user", &big, Some(7), 101.0).unwrap(), None);
+        assert_eq!(s.add_message("chat", "assistant", "and the reply", None, 102.0).unwrap(), None);
+        let seen: Vec<String> = s.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
+        assert_eq!(seen, vec!["before it filled".to_string()]);
+        // room again: the held lines go in first, in their order
+        s.with_conn(|c| {
+            c.query_row("PRAGMA max_page_count=1073741823", [], |_| Ok(())).unwrap();
+            Ok(())
+        })
+        .unwrap();
+        s.add_message("chat", "user", "after", None, 200.0).unwrap();
+        let seen: Vec<String> = s.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
+        assert_eq!(seen.len(), 4, "{:?}", seen.iter().map(|x| x.chars().take(20).collect::<String>()).collect::<Vec<_>>());
+        assert_eq!(seen[0], "before it filled");
+        assert!(seen[1].starts_with("a long message"));
+        assert_eq!(seen[2], "and the reply");
+        assert_eq!(seen[3], "after");
+        assert_eq!(s.kv_get(KV_SPILL).unwrap().as_deref(), Some("[]"));
+    }
+
+    #[test]
+    fn a_line_held_by_the_last_run_is_written_first_after_a_restart() {
+        let dir = TempDir::new("diskfull-restart");
+        {
+            let s = SqliteStore::open(dir.path()).unwrap();
+            let held = serde_json::json!([{"kind": "message", "ts": 50.0,
+                "payload": {"session": "chat", "role": "user", "content": "held over", "ts": 50.0, "msg_id": 3}}]);
+            s.kv_set(KV_SPILL, &held.to_string()).unwrap();
+            s.kv_set(KV_SINCE, "50").unwrap();
+        }
+        let s = SqliteStore::open(dir.path()).unwrap();
+        s.add_message("chat", "user", "next", None, 60.0).unwrap();
+        let seen: Vec<String> = s.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
+        assert_eq!(seen, vec!["held over".to_string(), "next".to_string()]);
+        assert_eq!(s.kv_get(KV_SINCE).unwrap().as_deref(), Some(""));
+    }
 
     static COUNTER: AtomicU64 = AtomicU64::new(1);
 
