@@ -1232,7 +1232,7 @@ async fn the_front_prompt_carries_the_rules_the_date_and_his_notes() {
         .map(|r| serde_json::to_string(&r.tools).map(|t| t.len()).unwrap_or(0))
         .max()
         .unwrap_or(0);
-    assert!(offered < 65 && schema < 28_000, "{offered} tools, {schema} chars");
+    assert!(offered < 40 && schema < 16_000, "{offered} tools, {schema} chars");
     for part in ["Hard rules:", "Now, for this turn:", "He likes his tea black.", "Current jobs:"] {
         assert!(system.contains(part), "missing {part:?} in {system}");
     }
@@ -4497,4 +4497,81 @@ async fn a_nightly_copy_of_his_memory_reaches_his_chat_and_opens_with_the_key() 
         let told = said.iter().any(|t| t.contains("backup has not reached you"));
         assert_eq!(told, night == 3, "night {night}: {said:?}");
     }
+}
+
+/// Asks for a tool by search on its first front call, then answers.
+struct SearchesFirst {
+    calls: AtomicUsize,
+    seen: Mutex<Vec<ChatRequest>>,
+}
+
+#[async_trait]
+impl Provider for SearchesFirst {
+    fn name(&self) -> &str {
+        "searches"
+    }
+    fn model(&self) -> &str {
+        "searches-1"
+    }
+    async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        if req.tools.is_empty() {
+            return Ok(ChatResponse { content: "ok".to_string(), ..ChatResponse::default() });
+        }
+        self.seen.lock().unwrap().push(req.clone());
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            return Ok(ChatResponse {
+                tool_calls: vec![stick_core::types::ToolCall {
+                    id: "s1".to_string(),
+                    kind: "function".to_string(),
+                    function: stick_core::types::ToolCallFunction {
+                        name: "tool_search".to_string(),
+                        arguments: json!({"query": "export memory"}).to_string(),
+                    },
+                }],
+                ..ChatResponse::default()
+            });
+        }
+        Ok(ChatResponse { content: "Here it is.".to_string(), ..ChatResponse::default() })
+    }
+}
+
+/// Every message pays only for the everyday tools; the rest are named in one
+/// line, and one a search finds is offered from the next step for a few turns.
+#[tokio::test]
+async fn a_tool_not_offered_up_front_is_offered_once_a_search_finds_it() {
+    let dir = TempDir::new("foundtools");
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let provider = Arc::new(SearchesFirst { calls: AtomicUsize::new(0), seen: Mutex::default() });
+    let agent = Agent::new(
+        20,
+        store,
+        Arc::clone(&provider) as Arc<dyn Provider>,
+        Arc::new(FakeChannel::new(42)) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_timezone("UTC")
+    .with_config(minimal_config(dir.path()));
+    let has = |r: &ChatRequest, n: &str| r.tools.iter().any(|t| t.name == n);
+    agent.handle_app_message("can you export my memory", Some(1)).await;
+    let seen = provider.seen.lock().unwrap().clone();
+    assert!(seen.len() >= 2, "{}", seen.len());
+    assert!(!has(&seen[0], "memory_export"), "not offered before it is found");
+    assert!(
+        seen[0].messages.iter().any(|m| m.content.contains("More tools you can use") && m.content.contains("memory_export")),
+        "the waiting tools are named"
+    );
+    assert!(has(&seen[1], "memory_export"), "offered in the step after the search");
+
+    // it stays offered for the next few turns, then waits to be found again
+    let asks = ["what day is it", "how far is the station", "remind me what I said about tea", "is it cold out", "what is on my list", "who is Asha"];
+    for (i, ask) in asks.iter().enumerate() {
+        agent.handle_app_message(ask, Some(10 + i as i64)).await;
+    }
+    let last = provider.seen.lock().unwrap().last().cloned().unwrap();
+    assert!(has(&last, "memory_export"), "still offered six turns on");
+    agent.handle_app_message("what time is sunset", Some(30)).await;
+    let last = provider.seen.lock().unwrap().last().cloned().unwrap();
+    assert!(!has(&last, "memory_export"), "dropped after the turns it was kept");
 }

@@ -1,32 +1,76 @@
 //! What the front model is offered. It dispatches: shell, file, document and
 //! code work belong to the workers, who have those tools. Every schema here is
-//! paid for on every message, on a free tier (VISION V94).
+//! paid for on every message, on a free tier (VISION V94), so only the tools
+//! used day to day are offered in full. The rest are named in one prompt line
+//! and offered once `tool_search` finds them, for a few turns after.
 
-const FRONT: &[&str] = &[
-    // Python's front list
-    "agent_settings", "change", "commitment", "constraint", "convert", "date_math", "day_view",
-    "delegate_group", "delegate_task", "device_status", "documents", "fact_history", "forget",
-    "goal", "group_digest", "group_memory", "group_state", "his_things", "history_search", "list_schedules",
-    "list_tasks", "manage_schedule", "maps", "mark_new_topic", "memory_age", "memory_export",
-    "memory_file", "memory_pin", "memory_refresh", "memory_timeline", "memory_update", "note_task",
-    "people_audit", "person", "recall", "recall_why", "recipe_list", "recipe_run", "recipe_save",
-    "remember", "schedule_task", "send_person", "service_set", "set_reminder", "skills_admin",
-    "speak", "stop_task", "task_status", "todo", "tool_search", "update_self", "watch", "watch_stop", "weather", "web_search",
-    "work_state",
-    // only here: no other route to these
-    "chat_import", "group_chats", "decisions", "generate_password", "incident_ack", "list_reminders", "record_decision",
-    "redirect_task", "request_secret", "resume_task", "standing_rules",
-    // registered only when a home hub is configured
+/// Offered on every message.
+const CORE: &[&str] = &[
+    "change", "convert", "date_math", "day_view", "delegate_task", "documents", "forget",
+    "his_things", "history_search", "list_reminders", "list_schedules", "list_tasks",
+    "manage_schedule", "maps", "mark_new_topic", "memory_update", "note_task", "person", "recall",
+    "redirect_task", "remember", "request_secret", "resume_task", "schedule_task", "send_person",
+    "set_reminder", "speak", "standing_rules", "stop_task", "task_status", "todo", "tool_search",
+    "watch", "watch_stop", "weather", "web_search",
+    // offered only when the message is about them (filtered by the caller)
+    "chat_import", "group_chats",
+    // registered only once he has connected the account or server they need
+    "connect_tool_server", "google_connect", "calendar_list", "mail_read", "mail_search",
+    "mailbox_read", "mailbox_search",
     "home_devices", "home_set_temperature", "home_state", "home_turn_off", "home_turn_on",
 ];
 
+/// Named in the prompt, offered in full once found.
+const LATER: &[&str] = &[
+    "agent_settings", "commitment", "constraint", "decisions", "delegate_group", "device_status",
+    "fact_history", "generate_password", "goal", "group_digest", "group_memory", "group_state",
+    "incident_ack", "memory_age", "memory_export", "memory_file", "memory_pin", "memory_refresh",
+    "memory_timeline", "people_audit", "recall_why", "recipe_list", "recipe_run", "recipe_save",
+    "record_decision", "service_set", "skills_admin", "update_self", "work_state",
+    // registered only once his Google account or mailbox is connected
+    "calendar_freebusy", "calendar_manage", "docs_create", "docs_read", "docs_structure",
+    "drive_list", "drive_read", "drive_search", "drive_upload", "mail_attachment", "mail_draft",
+    "mail_send", "mailbox_send",
+];
+
+/// Turns a found tool stays offered after the turn that found it.
+pub(crate) const KEEP_TURNS: u32 = 6;
+
+/// Reachable from the front at all: offered now, or once found.
 pub(crate) fn offered(name: &str) -> bool {
-    name.starts_with("mcp__") || name.starts_with("plugin__") || FRONT.contains(&name)
+    name.starts_with("mcp__") || name.starts_with("plugin__") || CORE.contains(&name) || LATER.contains(&name)
+}
+
+/// Offered in full on every message.
+pub(crate) fn core(name: &str) -> bool {
+    name.starts_with("mcp__") || name.starts_with("plugin__") || CORE.contains(&name)
+}
+
+/// Found by a search, not offered until then.
+pub(crate) fn later(name: &str) -> bool {
+    LATER.contains(&name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::offered;
+
+    #[test]
+    fn everyday_tools_are_offered_and_the_rest_wait_to_be_found() {
+        for name in ["delegate_task", "remember", "set_reminder", "stop_task", "tool_search"] {
+            assert!(super::core(name), "{name}");
+        }
+        // his mail, calendar and sign-ins were registered on the front but never offered
+        for name in ["google_connect", "connect_tool_server", "mail_search", "calendar_list", "mailbox_search", "home_turn_on"] {
+            assert!(super::core(name), "{name}");
+        }
+        for name in ["update_self", "memory_export", "recipe_save", "mail_send", "drive_search", "calendar_manage"] {
+            assert!(!super::core(name) && super::later(name) && offered(name), "{name}");
+        }
+        for name in super::CORE.iter().chain(super::LATER) {
+            assert!(!(super::CORE.contains(name) && super::LATER.contains(name)), "{name} is in both");
+        }
+    }
 
     #[test]
     fn the_front_dispatches_and_the_workers_do_the_work() {

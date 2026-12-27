@@ -76,3 +76,64 @@ fn every_row_names_a_test_that_exists() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// The same for the vision checklist: a ticked rule names at least one test,
+/// and every test it names exists. A rule left unticked says why in its line.
+#[test]
+fn every_ticked_vision_rule_names_tests_that_exist() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+    let list = std::fs::read_to_string(crates.join("../VISION_CHECKLIST.md")).unwrap();
+    let mut files = Vec::new();
+    sources(&crates, &mut files);
+    let mut known = HashSet::new();
+    for file in files {
+        tests_in(&std::fs::read_to_string(file).unwrap(), &mut known);
+    }
+    let mut wrong = Vec::new();
+    let mut ticked = 0;
+    let mut rule = String::new();
+    let mut is_ticked = false;
+    for line in list.lines() {
+        if let Some(rest) = line.strip_prefix("- [x] ") {
+            rule = rest.split_whitespace().next().unwrap_or("").to_string();
+            is_ticked = true;
+            ticked += 1;
+            continue;
+        }
+        if line.starts_with("- [ ] ") {
+            rule = line[6..].split_whitespace().next().unwrap_or("").to_string();
+            is_ticked = false;
+            continue;
+        }
+        let Some(proof) = line.split("test:").nth(1).filter(|_| is_ticked) else { continue };
+        // drop notes in brackets, then take each name's last path part
+        let mut plain = String::new();
+        let mut depth = 0;
+        for c in proof.chars() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ if depth == 0 => plain.push(c),
+                _ => {}
+            }
+        }
+        let names: Vec<String> = plain
+            .split([',', ';'])
+            .filter_map(|p| {
+                let last = p.trim().rsplit("::").next()?.trim();
+                let word: String = last.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                (word.len() > 3 && word == last && word != "tests" && !word.contains('.')).then_some(word)
+            })
+            .collect();
+        if names.is_empty() && !plain.contains("::tests") {
+            wrong.push(format!("{rule}: ticked with no test named"));
+        }
+        for n in names {
+            if !known.contains(&n) {
+                wrong.push(format!("{rule}: no test called {n}"));
+            }
+        }
+    }
+    assert!(ticked > 0, "the checklist was not read");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

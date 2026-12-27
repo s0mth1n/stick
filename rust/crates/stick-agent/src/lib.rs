@@ -201,6 +201,8 @@ struct AgentShared {
     stop_gen: Arc<AtomicU64>,
     soft_queue: SoftInterruptQueue,
     front_tools: Mutex<ToolRegistry>,
+    /// Front tools a search found, with the turns they stay offered.
+    found_tools: Mutex<HashMap<String, u32>>,
     /// Tool names lent to another agent program, and whose chat they act for.
     lend: Vec<String>,
     lend_chat: i64,
@@ -482,6 +484,7 @@ impl Agent {
             stop_gen: Arc::new(AtomicU64::new(0)),
             soft_queue,
             front_tools: Mutex::new(ToolRegistry::new()),
+            found_tools: Mutex::new(HashMap::new()),
             lend: Vec::new(),
             lend_chat: 0,
             worker_tools: Mutex::new(worker_reg),
@@ -4646,25 +4649,56 @@ async fn run_front_loop(
         }
     }
 
-    let known: Vec<String> = [&shared.front_tools, &shared.worker_tools]
-        .iter()
-        .flat_map(|t| t.lock().unwrap_or_else(|e| e.into_inner()).specs(false))
-        .map(|s| s.name)
-        .collect();
-    let front_specs: Vec<ToolSpec> = shared
+    // A found tool stays offered for a few turns, then waits to be found again.
+    {
+        let mut found = shared.found_tools.lock().unwrap_or_else(|e| e.into_inner());
+        found.retain(|_, left| {
+            *left = left.saturating_sub(1);
+            *left > 0
+        });
+    }
+    // The tools not offered in full are named, so the model knows they exist.
+    let waiting: Vec<String> = shared
         .front_tools
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .specs(false)
         .into_iter()
-        .filter(|s| front_surface::offered(&s.name))
-        .filter(|s| s.name != "speak" || stick_media::tts::asks_for_voice(plain_text))
-        .filter(|s| {
-            let note = ev.attachment.as_ref().map_or("", |a| a.note.as_str());
-            s.name != "chat_import" || tools_import::wanted(shared, plain_text, note)
-        })
-        .filter(|s| s.name != "group_chats" || groupchat::wanted(shared, plain_text))
+        .map(|s| s.name)
+        .filter(|n| front_surface::later(n))
         .collect();
+    if !waiting.is_empty() {
+        // next to the rules, so his message stays the last thing the model reads
+        let at = messages.len().min(1);
+        messages.insert(at, Message::system(format!(
+            "More tools you can use, not described here to save space: {}. Call tool_search with what you want to do to get the one you need.",
+            waiting.join(", ")
+        )));
+    }
+
+    let known: Vec<String> = [&shared.front_tools, &shared.worker_tools]
+        .iter()
+        .flat_map(|t| t.lock().unwrap_or_else(|e| e.into_inner()).specs(false))
+        .map(|s| s.name)
+        .collect();
+    let offer_now = || -> Vec<ToolSpec> {
+        let found = shared.found_tools.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        shared
+            .front_tools
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .specs(false)
+            .into_iter()
+            .filter(|s| front_surface::core(&s.name) || (front_surface::later(&s.name) && found.contains_key(&s.name)))
+            .filter(|s| s.name != "speak" || stick_media::tts::asks_for_voice(plain_text))
+            .filter(|s| {
+                let note = ev.attachment.as_ref().map_or("", |a| a.note.as_str());
+                s.name != "chat_import" || tools_import::wanted(shared, plain_text, note)
+            })
+            .filter(|s| s.name != "group_chats" || groupchat::wanted(shared, plain_text))
+            .collect()
+    };
+    let mut front_specs: Vec<ToolSpec> = offer_now();
     let mut ctx = ToolContext::front(
         shared.store.data_dir().to_path_buf(),
         ev.chat_id,
@@ -4737,6 +4771,8 @@ async fn run_front_loop(
     let mut cut_once = false;
     for step in 0..shared.front_max_steps {
         maybe_compact_messages(shared, &mut messages, true).await;
+        // a tool found in the last step is offered from this one on
+        front_specs = offer_now();
         let mut resp_opt = None;
         for tok_attempt in 0..2 {
             let req = ChatRequest {
