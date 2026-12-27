@@ -3979,6 +3979,125 @@ async fn a_page_that_runs_off_the_photo_is_said_so() {
     assert_eq!(sent[0].0, "water-bill.docx");
 }
 
+/// The photos of an album, handed over in one poll, through the voice box.
+struct AlbumBox {
+    events: Mutex<Vec<InboundEvent>>,
+    inner: VoiceBox,
+}
+
+#[async_trait]
+impl Channel for AlbumBox {
+    async fn setup(&self) -> Result<(), ChannelError> {
+        Ok(())
+    }
+    async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> {
+        let events = std::mem::take(&mut *self.events.lock().unwrap());
+        if events.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok(events)
+    }
+    async fn fetch_file(&self, id: &str, max: usize) -> Result<Vec<u8>, ChannelError> {
+        self.inner.fetch_file(id, max).await
+    }
+    async fn send_file(&self, c: i64, p: &Path, r: Option<i64>, t: Option<i64>) -> Result<SendReceipt, ChannelError> {
+        self.inner.send_file(c, p, r, t).await
+    }
+    async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
+        self.inner.send(msg).await
+    }
+    async fn react(&self, c: i64, m: i64, e: &str) -> Result<bool, ChannelError> {
+        self.inner.react(c, m, e).await
+    }
+    async fn answer_callback(&self, id: &str, text: &str) -> Result<(), ChannelError> {
+        self.inner.answer_callback(id, text).await
+    }
+    async fn edit_message(&self, c: i64, m: i64, t: &str, v: bool) -> Result<bool, ChannelError> {
+        self.inner.edit_message(c, m, t, v).await
+    }
+    fn commit_offset(&self) {}
+    fn rollback_offset(&self) {}
+    fn allowed_users(&self) -> Vec<i64> {
+        vec![42]
+    }
+    fn owner_id(&self) -> Option<i64> {
+        Some(42)
+    }
+}
+
+#[tokio::test]
+async fn an_album_to_put_in_a_doc_comes_back_as_one_file() {
+    let dir = TempDir::new("albumdoc");
+    let path = dir.path().join("config.yaml");
+    fs::write(
+        &path,
+        format!(
+            "paths:\n  data: {}\nservices:\n  app_api: true\nproviders:\n  - name: local\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: \"\"\n    model: local\n    keyless: true\n    vision: true\n",
+            dir.path().display()
+        ),
+    )
+    .unwrap();
+    let cfg = Config::load_with_env(&path, &MapEnv::default()).unwrap();
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    let photo = |i: i64, file: &str, caption: &str| InboundEvent {
+        update_id: i,
+        kind: InboundKind::Message,
+        message_id: Some(i),
+        chat_id: 42,
+        chat_type: "private".to_string(),
+        chat_title: String::new(),
+        from_id: 42,
+        from_name: "owner".to_string(),
+        text: caption.to_string(),
+        edited: false,
+        thread_id: None,
+        reply_to_mid: None,
+        reply_to_bot: false,
+        forwarded_from: None,
+        forwarded_kind: None,
+        mentioned: false,
+        ts: Some(now),
+        attachment: Some(stick_core::types::Attachment {
+            kind: stick_core::types::AttachmentKind::Photo,
+            file_id: file.to_string(),
+            name: format!("{file}.jpg"),
+            mime: "image/jpeg".to_string(),
+            size: 4,
+            duration_s: 0,
+            note: String::new(),
+            image: String::new(),
+        }),
+    };
+    let channel = Arc::new(AlbumBox {
+        events: Mutex::new(vec![photo(1, "p1", "put these in a doc"), photo(2, "p2", "")]),
+        inner: VoiceBox { inner: FakeChannel::new(42), voices: Mutex::default() },
+    });
+    let model = Arc::new(StreamProvider::with_replies(vec![
+        ChatResponse { content: "# Lease\nThe flat is let from 1 Jan.".to_string(), ..Default::default() },
+        ChatResponse { content: "## Rent\nRent is due on the 5th.".to_string(), ..Default::default() },
+    ]));
+    let agent = Agent::new(
+        10,
+        store as Arc<dyn Store>,
+        Arc::clone(&model) as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_config(cfg);
+    let _ = tokio::time::timeout(Duration::from_millis(4000), agent.run_until(InterruptSignal::new())).await;
+    let said = channel.inner.inner.sent_texts();
+    let files = channel.inner.voices.lock().unwrap();
+    assert_eq!(files.len(), 1, "one file for the album; said {said:?}");
+    assert_eq!(files[0].0, "lease.docx");
+    assert_eq!(model.call_count(), 2, "one reading per photo");
+    assert!(said.iter().any(|t| t.starts_with("Made lease.docx from your 2 photos, one page each")), "{said:?}");
+    // the second photo is the one whose page runs off the bottom
+    assert!(said.iter().any(|t| t.contains("Photo 2: The page runs past the bottom edge")), "{said:?}");
+}
+
 /// A white page on a dark desk that goes on past the bottom of the frame.
 fn page_off_the_bottom() -> Vec<u8> {
     let mut img = image::RgbImage::from_pixel(400, 300, image::Rgb([60, 45, 30]));
