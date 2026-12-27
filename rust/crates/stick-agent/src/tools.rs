@@ -2305,8 +2305,22 @@ pub async fn run_shell_raw(
     let mem_mb = cfg.mem_mb;
     let network_unsandboxed = cfg.network_unsandboxed;
     let timeout = timeout_s.clamp(1, cfg.timeout_s.max(1));
+    // a command with the network can use a key through the gateway, never hold it
+    let gate = if net {
+        let dd = data_dir.to_path_buf();
+        crate::keygate::address(move || {
+            stick_web::egress::Egress::system(stick_web::netpolicy::Policy::default().with_env()).with_log(&dd)
+        })
+        .await
+    } else {
+        None
+    };
 
     let joined = tokio::task::spawn_blocking(move || {
+        let gate_env: Vec<(&str, &str)> = gate
+            .as_deref()
+            .map(|g| vec![(crate::keygate::ENV_NAME, g)])
+            .unwrap_or_default();
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
@@ -2350,6 +2364,7 @@ pub async fn run_shell_raw(
                 network_unsandboxed,
                 data_dir: &data_dir_s,
                 scope: &scope_owned,
+                env_set: &gate_env,
                 ..crate::shellrun::RunOptions::default()
             },
         );
@@ -2412,7 +2427,7 @@ impl Tool for ShellTool {
         ToolSpec {
             name: "shell".to_string(),
             description: format!(
-                "Run a shell command inside the sandboxed job folder. The call returns only when the command has finished, so run a slow one directly, never with & or nohup, and set timeout_s above the time it needs. The longest one call can take is {} seconds; to wait longer, sleep in several calls.",
+                "Run a shell command inside the sandboxed job folder. The call returns only when the command has finished, so run a slow one directly, never with & or nohup, and set timeout_s above the time it needs. The longest one call can take is {} seconds; to wait longer, sleep in several calls. To call an API with one of his saved keys, send the request to $STICK_KEYS followed by /https/<host>/<path> and write {{{{secret:NAME}}}} where the key goes in a header or the body; the key is put in only for the site it is saved for, and the command never sees it.",
                 self.cfg.timeout_s
             ),
             parameters: json!({

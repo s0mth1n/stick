@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**119 rows: 105 built, 4 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**119 rows: 106 built, 3 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -127,7 +127,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 57 | Sandboxed WASM tools | Built |  | `a_module_runs_and_returns_its_value` `a_module_that_wants_more_than_a_log_line_is_refused_by_name` `a_module_cannot_take_all_the_memory` | IronClaw, Moltis |
 | 58 | Paths it may never touch | Built |  | `denies_ssh_data_private_files_and_allows_out_and_sibling` | NullClaw, Moltis |
 | 59 | Checking what a tool call sends out | Built |  | `domain_url_upload_and_inspect` `netpolicy_and_egress_guard_destinations_ssrf_and_log` | goose egress inspector |
-| 60 | Keys kept away from commands | Partial | Stripped from a command's environment. No separate key-holding process | `test_shell_env_scrub_reroute_timeout_and_stop_gen` | NanoClaw credential gateway |
+| 60 | Keys kept away from commands | Built | Stripped from a command's environment. A command that needs a key sends its request through a gateway on the box, writing `{{secret:NAME}}` where the key goes; the key is put in only for the site it is saved for, public sites only, and blanked out of the answer | `test_shell_env_scrub_reroute_timeout_and_stop_gen` `a_command_uses_a_key_through_the_gateway_without_ever_seeing_it` `a_command_with_the_network_is_told_where_the_gateway_is_and_one_without_is_not` | NanoClaw credential gateway |
 | 132 | Outside text cannot pose as instructions | Built |  | `forwarded_words_are_handed_over_as_someone_elses` `search_files_reports_total_and_omitted_and_wraps_untrusted` | Hermes, IronClaw |
 
 ### Tools
