@@ -1576,6 +1576,61 @@ impl Agent {
 
     /// Gate and send an autonomous message through quiet hours (reminders and
     /// answers are never held; failures/money/safety explain why they broke through).
+    /// Tonight's off-box copy, when one is due: packed, sent to him quietly,
+    /// and the key with it the night the key is made. Returns whether a copy
+    /// reached him. A line is said only when it keeps failing.
+    pub async fn send_offbox_backup(&self, db_path: &std::path::Path) -> bool {
+        use stick_upkeep::offbox;
+        let shared = &self.shared;
+        let now = shared.clock.now_unix();
+        if !offbox::due(shared.store.as_ref(), now) {
+            return false;
+        }
+        let owner = shared.channel.owner_id().unwrap_or(0);
+        let data_dir = shared.store.data_dir().to_path_buf();
+        let (db, dd) = (db_path.to_path_buf(), data_dir.clone());
+        let packed = tokio::task::spawn_blocking(move || offbox::pack(&db, &dd, now))
+            .await
+            .unwrap_or_else(|e| Err(e.to_string()));
+        let res: Result<(), String> = async {
+            if owner == 0 {
+                return Err("there is no owner chat to send it to yet".to_string());
+            }
+            let packed = packed?;
+            if let Some(key) = offbox::key_to_send(shared.store.as_ref(), &data_dir) {
+                let kdir = data_dir.join("backups").join("offbox");
+                let kfile = kdir.join("stick-backup-key.txt");
+                std::fs::write(&kfile, format!("{key}\n\n{}\n", offbox::key_note())).map_err(|e| e.to_string())?;
+                let sent = shared.channel.send_file(owner, &kfile, None, None).await;
+                let _ = std::fs::remove_file(&kfile);
+                sent.map_err(|e| e.to_string())?;
+                offbox::key_sent(shared.store.as_ref(), &key);
+            }
+            shared
+                .channel
+                .send_file(owner, &packed.path, None, None)
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        .await;
+        match res {
+            Ok(()) => {
+                offbox::sent(shared.store.as_ref(), now);
+                true
+            }
+            Err(why) => {
+                let mut fields = Map::new();
+                fields.insert("why".to_string(), json!(stick_safety::redact::redact(&why)));
+                log_line(&data_dir, "offbox_backup_failed", now, fields);
+                if let Some(line) = offbox::failed(shared.store.as_ref(), now, &why) {
+                    let _ = autonomous_say_inner(shared, &line, "safety", None, None).await;
+                }
+                false
+            }
+        }
+    }
+
     pub async fn autonomous_say(
         &self,
         text: &str,

@@ -160,6 +160,7 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 | 🟡 | A chat line that meets a full disk is held, and written back in its place once there is room, restarts included |
 | 🟡 | `doctor` lists model keys by pool, naming empty variables, and counts saved secrets too short to be masked, without their names |
 | 🟡 | Weekly database backup, nightly clean-up, weekly usage summary (none of these ran until 26 Dec) |
+| 🟡 | A nightly encrypted copy of the database and his notes pages sent silently to his chat, the key sent once; `stick restore-backup` opens it (tried with a stand-in chat, not real Telegram) |
 | 🟡 | Turns, finished and failed jobs and provider errors are counted each day; until 27 Dec nothing counted them, so the weekly summary and the doctor always said 0 turns |
 | ⬜ | Trial run on your server with your bot |
 | 🟡 | Ask it to update itself: a card, then a root service pulls a root-owned checkout and rebuilds (run by hand in a container; the systemd trigger has never fired on a real server) |
