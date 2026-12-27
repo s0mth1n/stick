@@ -5886,7 +5886,7 @@ async fn run_worker(
         };
         if used_need_access {
             status = "blocked";
-        } else if status == "blocked" && !waiting_on_owner {
+        } else if status == "blocked" && tag.is_some() && !waiting_on_owner {
             // Blocked means waiting for an access he can grant. A job that says
             // blocked but asked for none (a page that refused it) has failed,
             // and must not sit on his list as open (seen in a sandbox run).
