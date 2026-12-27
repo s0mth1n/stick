@@ -26,6 +26,8 @@ correctly. Nothing is called perfect.
 | ✅ | Emoji reactions (❤ thanks, 👀 work started, 💯 done, 😢 failed) |
 | ✅ | "stop" acts at once, even while a command is running |
 | ✅ | Messages are read while a turn runs; yours are answered in order |
+| 🟡 | Two lines typed a moment apart get one reply: while idle a message waits a second for a next line |
+| 🟡 | An edit of a message already answered reaches the model in its new words; until 27 Dec the record kept the old words and the new ones were lost |
 | ✅ | Forwarded messages are labelled as someone else's words |
 | ✅ | You hear something when the model is down, and get told when it is back |
 | 🟡 | A short question is answered while a long reply is still being written |
@@ -117,6 +119,7 @@ correctly. Nothing is called perfect.
 | ✅ | 20 sample corrections come out the same as in Python |
 | ✅ | You can edit your profile notes by chat (`memory_file`) |
 | 🟡 | Vault, people, groups, timeline, memory files: merged (ported by `freebuff`) |
+| 🟡 | Notes pages keep their last 20 versions; one can be put back after a card, and "forget" clears the page and its old versions |
 | 🟡 | After a turn it looks back for a preference you showed, keeping it as tentative and only with your own words as proof |
 | 🟡 | A stale fact (a price, a schedule) is offered for updating once, then not for 90 days |
 | 🟡 | On Sundays it names promises of yours open for over a week |
@@ -219,7 +222,6 @@ Still missing from that list, all small:
   photo of an album becomes its own file.
 - Spoken replies use only a speech service; the free local voices were not ported.
 
-- Several messages sent for one thought are answered one by one.
 
 The check for uncalled functions goes by name, so one that shares its name with
 another can still hide.

@@ -419,6 +419,19 @@ impl Store for SqliteStore {
         }
     }
 
+    fn message_edited(&self, session: &str, msg_id: i64) -> Result<bool, StoreError> {
+        self.with_conn(|c| {
+            let n = c
+                .execute(
+                    "UPDATE messages SET content = content || ' [he edited this message later; his new words come after]', msg_id = NULL \
+                     WHERE session=? AND role='user' AND msg_id=?",
+                    params![session, msg_id],
+                )
+                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            Ok(n > 0)
+        })
+    }
+
     fn history(&self, session: &str, limit: usize) -> Result<Vec<HistoryRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c

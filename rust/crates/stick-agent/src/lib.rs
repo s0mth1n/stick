@@ -2245,10 +2245,12 @@ impl Agent {
         let mut poll = Box::pin(self.next_batch(0));
         while !shutdown.is_set() {
             // A message plainly not finished is given a moment for the rest.
+            // A message is given a moment for the rest of the thought: a long
+            // one if it plainly trails off, a short one otherwise.
             let holding = waiting
                 .back()
-                .filter(|w| !w.tried && together::unfinished(&w.ev))
-                .map(|w| together::MORE_COMING_S - (self.shared.clock.now_unix() - w.at))
+                .filter(|w| !w.tried)
+                .and_then(|w| Some(together::hold_for(&w.ev)? - (self.shared.clock.now_unix() - w.at)))
                 .filter(|&left| turn.is_none() && left > 0.0);
             if aside.is_none() {
                 if let Some(ev) = urgent.pop_front() {
@@ -2757,6 +2759,11 @@ impl Agent {
     /// One message, run once, also across a crash.
     async fn handle_once(&self, ev: &InboundEvent) {
         let Some(mid) = ev.message_id.filter(|_| !ev.edited) else {
+            // an edit of a message already answered: the record keeps the old
+            // words, marked, and the new ones are his latest message
+            if let Some(mid) = ev.message_id.filter(|_| ev.edited) {
+                let _ = self.shared.store.message_edited(CHAT_SESSION, mid);
+            }
             return self.handle_message(ev).await;
         };
         let key = (ev.chat_id, mid);

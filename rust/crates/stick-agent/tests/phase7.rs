@@ -1445,7 +1445,8 @@ async fn a_short_question_is_answered_while_a_long_turn_runs() {
         InterruptSignal::new(),
         new_soft_interrupt_queue(),
     );
-    let _ = tokio::time::timeout(Duration::from_millis(4500), agent.run_until(InterruptSignal::new())).await;
+    // 1 s more than before: a message now waits a second for a next line
+    let _ = tokio::time::timeout(Duration::from_millis(5500), agent.run_until(InterruptSignal::new())).await;
     let said = channel.inner.sent_texts();
     let quick = said.iter().position(|t| t.contains("Paris"));
     let long = said.iter().position(|t| t.contains("summed up"));
@@ -3356,7 +3357,8 @@ async fn a_cut_turn_that_started_a_job_is_left_to_the_job() {
             InterruptSignal::new(),
             new_soft_interrupt_queue(),
         );
-        let _ = tokio::time::timeout(Duration::from_millis(700), agent.run_until(InterruptSignal::new())).await;
+        // 1 s more than before: a message now waits a second for a next line
+        let _ = tokio::time::timeout(Duration::from_millis(1700), agent.run_until(InterruptSignal::new())).await;
         let said = channel.inner.sent_texts();
         let warned = said.iter().any(|t| t.contains("after I had started acting"));
         assert_eq!(warned, !has_job, "{said:?}");
@@ -4039,6 +4041,101 @@ async fn a_thought_sent_in_pieces_gets_one_reply() {
         &[("plan my Saturday in Pune", 100.0, None), ("somewhere quiet for lunch", 106.0, None)],
     )
     .await;
+    assert_eq!(replies, 1, "{heard:?}");
+    assert!(heard[0].contains("plan my Saturday") && heard[0].contains("somewhere quiet"), "{heard:?}");
+}
+
+/// Lines that arrive one by one, each after its delay from the start.
+struct Trickle {
+    start: std::time::Instant,
+    events: std::sync::Mutex<Vec<(u64, InboundEvent)>>,
+    inner: FakeChannel,
+}
+
+#[async_trait]
+impl Channel for Trickle {
+    async fn setup(&self) -> Result<(), ChannelError> {
+        Ok(())
+    }
+    async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> {
+        let now = self.start.elapsed().as_millis() as u64;
+        let due: Vec<(u64, InboundEvent)> = {
+            let mut left = self.events.lock().unwrap();
+            let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut *left).into_iter().partition(|(at, _)| *at <= now);
+            *left = later;
+            due
+        };
+        if due.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok(due.into_iter().map(|(_, e)| e).collect())
+    }
+    async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
+        self.inner.send(msg).await
+    }
+    async fn react(&self, chat_id: i64, message_id: i64, emoji: &str) -> Result<bool, ChannelError> {
+        self.inner.react(chat_id, message_id, emoji).await
+    }
+    async fn answer_callback(&self, id: &str, text: &str) -> Result<(), ChannelError> {
+        self.inner.answer_callback(id, text).await
+    }
+    async fn edit_message(&self, c: i64, m: i64, t: &str, v: bool) -> Result<bool, ChannelError> {
+        self.inner.edit_message(c, m, t, v).await
+    }
+    fn commit_offset(&self) {}
+    fn rollback_offset(&self) {}
+    fn allowed_users(&self) -> Vec<i64> {
+        vec![42]
+    }
+    fn owner_id(&self) -> Option<i64> {
+        Some(42)
+    }
+}
+
+#[tokio::test]
+async fn two_lines_typed_a_moment_apart_while_idle_get_one_reply() {
+    let dir = TempDir::new("trickle");
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    let line = |i: i64, text: &str| InboundEvent {
+        update_id: i,
+        kind: stick_core::InboundKind::Message,
+        message_id: Some(i),
+        chat_id: 42,
+        chat_type: "private".to_string(),
+        chat_title: String::new(),
+        from_id: 42,
+        from_name: "owner".to_string(),
+        text: text.to_string(),
+        edited: false,
+        thread_id: None,
+        reply_to_mid: None,
+        reply_to_bot: false,
+        forwarded_from: None,
+        forwarded_kind: None,
+        mentioned: false,
+        ts: Some(now + i as f64 * 0.6),
+        attachment: None,
+    };
+    let channel = Arc::new(Trickle {
+        start: std::time::Instant::now(),
+        // a whole sentence, then the second line 600 ms later
+        events: std::sync::Mutex::new(vec![(0, line(1, "plan my Saturday in Pune.")), (600, line(2, "somewhere quiet for lunch"))]),
+        inner: FakeChannel::new(42),
+    });
+    let provider = Arc::new(Heard::default());
+    let agent = Agent::new(
+        10,
+        store as Arc<dyn Store>,
+        Arc::clone(&provider) as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    );
+    let _ = tokio::time::timeout(Duration::from_millis(4000), agent.run_until(InterruptSignal::new())).await;
+    let heard = provider.0.lock().unwrap().clone();
+    let replies = channel.inner.sent_texts().iter().filter(|t| t.contains("Here you go")).count();
     assert_eq!(replies, 1, "{heard:?}");
     assert!(heard[0].contains("plan my Saturday") && heard[0].contains("somewhere quiet"), "{heard:?}");
 }

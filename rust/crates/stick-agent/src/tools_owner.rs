@@ -475,9 +475,21 @@ impl ChangeTool {
                 )
                 .await;
         }
-        Ok(ToolOutput::err(format!(
-            "error: restoring memory page {resolved} from {rev} is unavailable because vault git history is not enabled in this Rust build. Nothing was changed."
-        )))
+        // "HEAD~2", "2" or "2 versions back" all mean two steps before now
+        let back: usize = rev
+            .trim_start_matches("HEAD~")
+            .split(|c: char| !c.is_ascii_digit())
+            .find(|w| !w.is_empty())
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(1);
+        let (kind, slug) = resolved.split_once('/').unwrap_or(("", ""));
+        match vault::restore(self.store.as_ref(), kind, slug, back, self.clock.now_unix()) {
+            Ok(page) => Ok(ToolOutput::ok(format!(
+                "Put back the memory page {page} as it was {back} version{} ago. The page as it was a moment ago is kept, so this can be undone the same way.",
+                if back == 1 { "" } else { "s" }
+            ))),
+            Err(why) => Ok(ToolOutput::err(format!("Nothing was restored: {why}."))),
+        }
     }
 
     /// There is no release to fetch and no privileged upgrade path yet, so
@@ -2909,6 +2921,32 @@ mod tests {
             *self.last.lock().unwrap() = Some(req);
             Ok("approval card shown".to_string())
         }
+    }
+
+    #[tokio::test]
+    async fn a_memory_page_is_put_back_after_his_tap() {
+        let dir = std::env::temp_dir().join(format!("stick-page-restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
+        vault::write(store.as_ref(), "person", "asha", "Asha", &[], "- likes tea", 1.0).unwrap();
+        vault::write(store.as_ref(), "person", "asha", "Asha", &[], "- likes coffee", 2.0).unwrap();
+        let broker = CaptureBroker::new();
+        let tool = ChangeTool::new(
+            Arc::clone(&store),
+            Arc::new(FakeClock::new(10.0)),
+            "UTC".to_string(),
+            Arc::new(ApprovalNonces::new()),
+            Some(broker.clone() as Arc<dyn ApprovalBroker>),
+        );
+        let ctx = ToolContext::front(dir.clone(), 7, None, None);
+        tool.call(json!({"kind": "memory_restore", "ref": "asha"}), &ctx).await.unwrap();
+        assert!(vault::read(&dir, "person", "asha").unwrap().body.contains("coffee"), "changed before the tap");
+        let tap = broker.take().args;
+        let done = tool.call(tap, &ctx).await.unwrap();
+        assert!(done.ok, "{}", done.text);
+        assert!(vault::read(&dir, "person", "asha").unwrap().body.contains("likes tea"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     struct MapFetch {

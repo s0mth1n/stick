@@ -1501,6 +1501,8 @@ impl Tool for ForgetTool {
             .store
             .memory_forget(q, self.clock.now_unix())
             .map_err(|e| ToolError::Failed(e.to_string()))?;
+        // his notes pages and their earlier versions lose it too
+        stick_knowledge::vault::scrub(self.store.as_ref(), q);
         Ok(ToolOutput::ok(format!("Forgot {n} matching item(s).")))
     }
 }
@@ -3434,5 +3436,31 @@ mod refresh_and_owed_tests {
         let line = stick_knowledge::people::stale_owed(&store, then + 10.0 * 86400.0);
         assert!(line.contains("send the invoice") && line.contains("10 days"), "{line}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod forget_page_tests {
+    use super::*;
+    use stick_store::SqliteStore;
+
+    #[tokio::test]
+    async fn forget_also_clears_his_notes_pages_and_their_history() {
+        let dir = std::env::temp_dir().join(format!("stick-forget-page-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
+        stick_knowledge::vault::append_fact(store.as_ref(), "my old landlord is Verma", 1.0, "UTC").unwrap();
+        stick_knowledge::vault::append_fact(store.as_ref(), "the plumber is Iqbal", 2.0, "UTC").unwrap();
+        let clock: Arc<dyn Clock> = Arc::new(stick_core::clock::FakeClock::new(10.0));
+        let tool = ForgetTool::new(Arc::clone(&store), clock);
+        let ctx = ToolContext::front(dir.clone(), 7, None, None);
+        tool.call(json!({"query": "landlord"}), &ctx).await.unwrap();
+        let page = std::fs::read_to_string(dir.join("vault/fact/owner.md")).unwrap();
+        assert!(!page.contains("Verma") && page.contains("Iqbal"), "{page}");
+        for v in stick_knowledge::vault::versions(&dir, "fact", "owner") {
+            assert!(!std::fs::read_to_string(v).unwrap().contains("Verma"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

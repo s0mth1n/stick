@@ -783,6 +783,9 @@ impl Tool for GroupMemoryTool {
                     let _ = self.store.memory_forget(text, now);
                     let _ = stick_knowledge::memfiles::forget(&self.data_dir, text);
                 }
+                for txt in removed.iter().map(String::as_str).chain((!text.is_empty()).then_some(text)) {
+                    stick_knowledge::vault::scrub(&*self.store, txt);
+                }
                 let title = g.title;
                 Ok(ToolOutput::ok(format!(
                     "Forgotten entry from {title}{}.",
