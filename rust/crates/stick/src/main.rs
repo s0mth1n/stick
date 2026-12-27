@@ -1018,6 +1018,11 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
                                 Ok(got) => eprintln!("[stick] nightly prune: {got:?}"),
                                 Err(e) => eprintln!("[stick] nightly prune failed: {e}"),
                             }
+                            // a few kept facts are asked for by their own words
+                            match sqlite.recall_probe(20, ts) {
+                                Ok(got) => eprintln!("[stick] recall self-check: {got:?}"),
+                                Err(e) => eprintln!("[stick] recall self-check failed: {e}"),
+                            }
                             let _ = stick_safety::consent::sweep(Some(ts));
                             let _ = stick_agent::checkpoints::prune(&data_dir, stick_agent::checkpoints::BUDGET_BYTES);
                             let _ = stick_media::photocache::sweep(sqlite.as_ref(), ts);

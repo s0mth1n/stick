@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**118 rows: 98 built, 9 partial, 4 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**118 rows: 99 built, 9 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -82,7 +82,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 25 | A small profile always in front | Built |  | `memory_update_appends_and_respects_the_cap_and_refuses_secrets` | Letta core memory |
 | 26 | Standing rules and promises | Built |  | `commitment_constraint_plan_and_recipes_work` | No direct equivalent found |
 | 27 | Search of old chat | Built | Each hit is dated | `something_said_long_ago_is_found_with_its_date_and_the_reply` `an_older_database_is_indexed_when_opened` | Hermes session search |
-| 28 | Memory checks its own recall | Not built |  |  | IronClaw and Agent Zero have probes |
+| 28 | Memory checks its own recall | Built | Each night 20 kept facts, a different 20 each time, are asked for by their own words; one missing from the search index is put back, and the result is kept | `recall_checks_itself_and_puts_back_a_fact_the_index_lost` | IronClaw and Agent Zero have probes |
 | 30 | Importing a WhatsApp chat export | Built | Kept unconfirmed until he agrees | `both_export_styles_parse_and_odd_lines_do_not_fail` `a_chat_export_is_read_after_his_tap_and_kept_unconfirmed` | Others import from rival agents |
 
 ### Jobs and reports

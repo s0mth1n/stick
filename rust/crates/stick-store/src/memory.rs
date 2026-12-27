@@ -1435,3 +1435,80 @@ fn scrub_said<'a>(
     }
     Ok(())
 }
+
+/// What one pass of the recall self-check found.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct RecallProbe {
+    pub checked: usize,
+    /// Facts their own words did not bring back, after any repair.
+    pub missed: usize,
+    /// Facts missing from the search index that were put back.
+    pub repaired: usize,
+}
+
+impl SqliteStore {
+    /// Asks recall for a handful of kept facts by their own words, a different
+    /// handful each night, and puts back in the index any fact that has fallen
+    /// out of it. The result is kept under `recall_probe` for the record.
+    pub fn recall_probe(&self, sample: usize, now: f64) -> Result<RecallProbe, StoreError> {
+        let live: Vec<MemoryRow> = self
+            .memory_all_live_impl(100_000)?
+            .into_iter()
+            .filter(|m| m.chat_id.is_none() && m.text.split_whitespace().count() >= 2)
+            .collect();
+        let mut report = RecallProbe::default();
+        if live.is_empty() {
+            return Ok(report);
+        }
+        use stick_core::Store as _;
+        let start: usize = self
+            .kv_get("recall_probe_next")?
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0)
+            % live.len();
+        let picked: Vec<&MemoryRow> = live.iter().cycle().skip(start).take(sample.min(live.len())).collect();
+        let found = |m: &MemoryRow| -> Result<bool, StoreError> {
+            let mut opts = RecallOptions::new(now);
+            opts.limit = 8;
+            opts.merge = false;
+            let (rows, _) = self.memory_recall_rows_impl(&m.text, &opts)?;
+            Ok(rows.iter().any(|r| r.id == m.id))
+        };
+        for m in &picked {
+            report.checked += 1;
+            // a fact missing from the search index is put back first: with
+            // few facts recall reads them all and would not notice
+            // the table reads its text from memory itself, so presence is
+            // asked of the index: does a word of the fact find this row
+            let word = m
+                .text
+                .split(|ch: char| !ch.is_alphanumeric())
+                .max_by_key(|w| w.chars().count())
+                .unwrap_or("")
+                .to_lowercase();
+            let indexed: bool = word.chars().count() < 3
+                || self.with_conn(|c| {
+                    c.query_row(
+                        "SELECT 1 FROM memory_fts WHERE memory_fts MATCH ?1 AND rowid=?2",
+                        params![format!("\"{word}\""), m.id],
+                        |_| Ok(()),
+                    )
+                    .optional()
+                    .map(|r| r.is_some())
+                    .map_err(|e| StoreError::Sqlite(e.to_string()))
+                })?;
+            if !indexed {
+                self.with_conn(|c| index_memory_row(c, m.id, &m.text))?;
+                report.repaired += 1;
+            }
+            if !found(m)? {
+                report.missed += 1;
+            }
+        }
+        self.kv_set("recall_probe_next", &((start + picked.len()) % live.len()).to_string())?;
+        let mut kept = serde_json::to_value(&report).unwrap_or_default();
+        kept["ts"] = serde_json::json!(now);
+        self.kv_set("recall_probe", &kept.to_string())?;
+        Ok(report)
+    }
+}
