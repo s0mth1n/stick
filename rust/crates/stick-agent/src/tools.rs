@@ -1723,7 +1723,11 @@ impl Tool for HistorySearchTool {
         let lines: Vec<String> = found
             .iter()
             .map(|p| {
-                let day = stick_core::tz::fmt_in("UTC", p.ts, "%Y-%m-%d").unwrap_or_default();
+                // his own day, not the server's
+                let tz = self.store.timezone_name();
+                let day = stick_core::tz::fmt_in(&tz, p.ts, "%Y-%m-%d")
+                    .or_else(|_| stick_core::tz::fmt_in("UTC", p.ts, "%Y-%m-%d"))
+                    .unwrap_or_default();
                 format!("[{day}, {}] {}", p.role, stick_core::redact::redact_literals(&p.text))
             })
             .collect();

@@ -274,14 +274,16 @@ fn insert_single_fact(
     // NEVER set `pinned` here so the row stays correctable and forgettable.
     let standing = if mr::is_standing_fact(&text) { 1i64 } else { 0i64 };
 
-    // Inspect live non-pinned rows of the same kind for dedupe / confirm / supersede.
+    // Inspect live non-pinned rows for dedupe / confirm / supersede. Every
+    // kind: the same fact filed as "person" by a tool and as "fact" from his
+    // own words is still one fact.
     let live: Vec<MemoryRow> = {
         let sql = format!(
-            "SELECT {MEM_COLS} FROM memory WHERE kind=? AND superseded_by IS NULL AND pinned=0 ORDER BY id ASC"
+            "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL AND pinned=0 ORDER BY id ASC"
         );
         let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
         let rows = stmt
-            .query_map([&req.kind], map_memory_row)
+            .query_map([], map_memory_row)
             .map_err(|e| StoreError::Sqlite(e.to_string()))?;
         let mut out = Vec::new();
         for r in rows {
@@ -1354,19 +1356,100 @@ impl SqliteStore {
 
 /// Sentences of `text` that hold the forgotten thing are taken out, a run of
 /// them becoming one "[forgotten]". `None` when nothing matched.
-pub(crate) fn forget_sentences(text: &str, phrases: &[String], words: &[String]) -> Option<String> {
+/// A word's stem for matching what was said against a forgotten fact:
+/// lower case, and long words cut to five letters, so "allergy" meets
+/// "allergic" and "peanut" meets "peanuts".
+fn stem(w: &str) -> String {
+    let w = w.to_lowercase();
+    let w = w.trim_end_matches("'s");
+    if w.chars().count() >= 5 {
+        w.chars().take(5).collect()
+    } else {
+        w.trim_end_matches('s').to_string()
+    }
+}
+
+fn content_stems(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .filter(|w| w.chars().count() >= 3 && !mr::is_stopword(&w.to_lowercase()))
+        .map(stem)
+        .collect()
+}
+
+/// What marks a piece of text as saying a forgotten fact: the fact's own
+/// words, less its subject (his name opens most facts). A piece says it when
+/// it holds a name the fact holds plus one more of its words, or, for a fact
+/// with no name, two of its words.
+struct FactMark {
+    names: Vec<String>,
+    words: Vec<String>,
+}
+
+impl FactMark {
+    fn of(fact: &str) -> Option<Self> {
+        let mut toks = fact.split_whitespace();
+        toks.next();
+        let rest: Vec<&str> = toks.collect();
+        let names: Vec<String> = rest
+            .iter()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+            .filter(|w| w.chars().next().is_some_and(char::is_uppercase) && w.chars().count() >= 3)
+            .map(stem)
+            .collect();
+        let words = content_stems(&rest.join(" "));
+        (words.len() >= 2).then_some(Self { names, words })
+    }
+
+    fn said_in(&self, piece: &str) -> bool {
+        let got = content_stems(piece);
+        let has = |w: &String| got.contains(w);
+        let named = self.names.iter().filter(|n| has(n)).count();
+        let shared = self.words.iter().filter(|w| has(w)).count();
+        if self.names.is_empty() {
+            shared >= 2
+        } else {
+            named >= 1 && shared >= 2
+        }
+    }
+}
+
+/// Where a sentence splits into clauses: commas, semicolons, colons and "and".
+fn clauses(sentence: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let b = sentence.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let cut = match b[i] {
+            b',' | b';' | b':' => Some(i + 1),
+            b' ' if sentence[i..].starts_with(" and ") && i > start => Some(i),
+            _ => None,
+        };
+        if let Some(at) = cut {
+            if at > start {
+                out.push(&sentence[start..at]);
+                start = at;
+            }
+        }
+        i += 1;
+    }
+    if start < sentence.len() {
+        out.push(&sentence[start..]);
+    }
+    out
+}
+
+pub(crate) fn forget_sentences(text: &str, phrases: &[String], words: &[String], facts: &[String]) -> Option<String> {
+    let marks: Vec<FactMark> = facts.iter().filter_map(|f| FactMark::of(f)).collect();
     let hit = |s: &str| {
         let low = s.to_lowercase();
         phrases.iter().any(|p| !p.is_empty() && low.contains(p.as_str()))
             || (!words.is_empty() && words.iter().all(|w| low.contains(w.as_str())))
+            || marks.iter().any(|m| m.said_in(s))
     };
-    let mut out = String::new();
-    let mut changed = false;
-    let mut last_gone = false;
-    let mut start = 0;
-    let bytes: Vec<(usize, char)> = text.char_indices().collect();
     let mut pieces: Vec<&str> = Vec::new();
-    for (i, ch) in &bytes {
+    let mut start = 0;
+    for (i, ch) in text.char_indices() {
         if matches!(ch, '.' | '!' | '?' | '\n') {
             let end = i + ch.len_utf8();
             pieces.push(&text[start..end]);
@@ -1376,21 +1459,42 @@ pub(crate) fn forget_sentences(text: &str, phrases: &[String], words: &[String])
     if start < text.len() {
         pieces.push(&text[start..]);
     }
-    for piece in pieces {
-        if hit(piece) {
-            changed = true;
-            if !last_gone {
-                let lead: String = piece.chars().take_while(|c| c.is_whitespace()).collect();
-                out.push_str(&lead);
-                out.push_str("[forgotten]");
-                if piece.ends_with('\n') {
-                    out.push('\n');
-                }
+    let mut out = String::new();
+    let mut changed = false;
+    let mut last_gone = false;
+    let mut gone = |out: &mut String, piece: &str, last_gone: &mut bool| {
+        if !*last_gone {
+            let lead: String = piece.chars().take_while(|c| c.is_whitespace()).collect();
+            out.push_str(&lead);
+            out.push_str("[forgotten]");
+            let tail: String = piece.trim_end().chars().last().filter(|c| matches!(c, '.' | '!' | '?' | ',' | ';' | ':')).map(String::from).unwrap_or_default();
+            out.push_str(&tail);
+            if piece.ends_with('\n') {
+                out.push('\n');
             }
-            last_gone = true;
-        } else {
+        }
+        *last_gone = true;
+    };
+    for piece in pieces {
+        if !hit(piece) {
             out.push_str(piece);
             last_gone = false;
+            continue;
+        }
+        changed = true;
+        // only the clauses that say it go, so the rest of a long sentence stays
+        let parts = clauses(piece);
+        if parts.len() > 1 && parts.iter().any(|c| hit(c)) {
+            for part in parts {
+                if hit(part) {
+                    gone(&mut out, part, &mut last_gone);
+                } else {
+                    out.push_str(part);
+                    last_gone = false;
+                }
+            }
+        } else {
+            gone(&mut out, piece, &mut last_gone);
         }
     }
     changed.then_some(out)
@@ -1404,8 +1508,9 @@ fn scrub_said<'a>(
     words: &[String],
     facts: impl Iterator<Item = &'a str>,
 ) -> Result<(), StoreError> {
+    let facts: Vec<String> = facts.map(|f| f.trim().to_string()).collect();
     let mut phrases: Vec<String> = vec![query.trim().to_lowercase()];
-    phrases.extend(facts.map(|f| f.trim().to_lowercase()).filter(|f| f.chars().count() >= 3));
+    phrases.extend(facts.iter().map(|f| f.to_lowercase()).filter(|f| f.chars().count() >= 3));
     phrases.retain(|p| p.chars().count() >= 3);
     if phrases.is_empty() && words.is_empty() {
         return Ok(());
@@ -1420,7 +1525,7 @@ fn scrub_said<'a>(
             .filter_map(Result::ok)
             .collect();
         for (id, text) in rows {
-            if let Some(kept) = forget_sentences(&text, &phrases, words) {
+            if let Some(kept) = forget_sentences(&text, &phrases, words, &facts) {
                 c.execute(&format!("UPDATE {table} SET {col}=? WHERE {key}=?"), params![kept, id])
                     .map_err(e)?;
                 if table == "messages" {

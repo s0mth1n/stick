@@ -351,6 +351,10 @@ impl SqliteStore {
 }
 
 impl Store for SqliteStore {
+    fn timezone_name(&self) -> String {
+        self.timezone.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     fn data_dir(&self) -> &Path {
         &self.data_dir
     }

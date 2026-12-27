@@ -943,6 +943,10 @@ pub trait Store: Send + Sync {
         let _ = id;
         Ok(false)
     }
+    /// His time zone, for dating what was said in his own days.
+    fn timezone_name(&self) -> String {
+        "UTC".to_string()
+    }
     fn memory_export_markdown(&self) -> Result<String, StoreError> {
         Ok(String::new())
     }

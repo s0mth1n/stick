@@ -2429,7 +2429,7 @@ impl Agent {
                                 unconfirmed = true;
                                 // A short spoken word of his while something runs may be
                                 // "stop", so it is heard now and not when its turn comes.
-                                let ev = if (turn.is_some() || side.is_some()) && self.may_be_spoken_stop(&ev) {
+                                let ev = if (turn.is_some() || side.is_some()) && ev.chat_id > 0 && self.may_be_spoken_stop(&ev) {
                                     let hearing = attach::prepare(&self.shared, &ev);
                                     match tokio::time::timeout(Duration::from_secs(8), hearing).await {
                                         Ok(Some(heard)) => heard,
@@ -2795,6 +2795,11 @@ impl Agent {
         if matches!(ev.kind, InboundKind::ChatMemberEvent { .. }) {
             return true;
         }
+        // A group's own turn takes anyone's words: it runs only in a group he
+        // switched on, with no tools and nothing of his.
+        if ev.chat_id < 0 && matches!(ev.kind, InboundKind::Message) && matches!(ev.chat_type.as_str(), "group" | "supergroup") {
+            return true;
+        }
         let allowed = self.shared.channel.allowed_users();
         allowed.is_empty() || allowed.contains(&ev.from_id)
     }
@@ -3034,9 +3039,11 @@ impl Agent {
         // all see the marker. Setup above is where a key is meant to be typed.
         let scrubbed;
         let (clean, found) = stick_safety::redact::scrub_ingest(&ev.text);
-        let ev = if found > 0 {
+        // a password said in words is kept out the same way, without the note
+        let (clean, hidden) = stick_safety::redact::hide_said_passwords(&clean);
+        let ev = if found + hidden > 0 {
             scrubbed = InboundEvent { text: clean, ..ev.clone() };
-            if ev.chat_id > 0 {
+            if ev.chat_id > 0 && found > 0 {
                 let said = "That looked like an API key, so I redacted it before anything was stored. Keys belong in the env file (/etc/stick/stick.env), not pasted in chat.";
                 send_and_record(&self.shared, ev.chat_id, ev.message_id, ev.thread_id, said, false).await;
             }

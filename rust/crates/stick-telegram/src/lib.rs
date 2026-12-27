@@ -460,17 +460,20 @@ impl Channel for TelegramClient {
             };
 
             let from_id = m.pointer("/from/id").and_then(Value::as_i64).unwrap_or(0);
-            if !self.is_allowed(from_id) {
-                self.note_stranger(from_id);
-                continue;
-            }
-
             let chat_id = m.pointer("/chat/id").and_then(Value::as_i64).unwrap_or(0);
             let chat_type = m
                 .pointer("/chat/type")
                 .and_then(Value::as_str)
                 .unwrap_or("private")
                 .to_string();
+            let in_group = chat_type == "group" || chat_type == "supergroup";
+            // In a group anyone may speak: whether Stick listens there is the
+            // agent's call (only a group he switched on, with no tools and
+            // nothing of his). Anywhere else, strangers are ignored.
+            if !in_group && !self.is_allowed(from_id) {
+                self.note_stranger(from_id);
+                continue;
+            }
             let chat_title = m
                 .pointer("/chat/title")
                 .and_then(Value::as_str)
@@ -502,9 +505,9 @@ impl Channel for TelegramClient {
                 if !mention.is_empty() && text.contains(&mention) {
                     mentioned = true;
                     text = text.replace(&mention, "").trim().to_string();
-                } else if !reply_to_bot {
-                    continue;
                 }
+                // the rest is kept as what was said in the group, if he
+                // switched it on; whether Stick answers is decided there
             }
 
             let fwd = forward_origin(m, owner_id);
