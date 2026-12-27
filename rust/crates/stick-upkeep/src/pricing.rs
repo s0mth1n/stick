@@ -309,6 +309,11 @@ pub fn apply_response(data_dir: &Path, status: u16, body: &[u8], now: f64) -> Ca
         return current();
     }
     if let Ok(payload) = serde_json::from_slice::<Value>(body) {
+        // the same catalogue says what each model can do
+        let abilities = crate::abilities::parse(&payload);
+        if !abilities.is_empty() {
+            crate::abilities::save(data_dir, &abilities, now);
+        }
         let catalog = parse_catalog(&payload);
         if !catalog.is_empty() {
             set_snapshot(catalog.clone(), CATALOG_URL);

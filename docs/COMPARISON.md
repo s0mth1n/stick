@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**118 rows: 102 built, 6 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**118 rows: 103 built, 5 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -168,7 +168,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 85 | A light model for side tasks | Built |  | `a_side_task_goes_to_the_light_model_and_does_not_think` | PicoClaw routing |
 | 86 | Daily caps and usage | Built |  | `quiet_jobs_stop_at_the_daily_cap` `a_daily_budget_he_set_is_kept` `usage_caps_unpriced_notices_digest_and_yesterday_fix_v66` | ZeroClaw, goose |
 | 87 | Native Anthropic, Gemini, Bedrock protocols | Partial | Claude through its own API with the official SDK, tried against a stand-in server only. Gemini and Bedrock through OpenAI-style endpoints only | `a_tool_step_goes_back_to_claude_with_its_thinking` `thinking_it_will_not_take_back_is_left_out_and_sent_again` `a_busy_or_declining_claude_is_an_error_the_chain_acts_on` | Hermes, ZeroClaw |
-| 88 | Finding out what a model can do | Partial | Prices are fetched; abilities come from the config | `parse_lookup_cache_and_preserve_on_bad_response` | Hermes uses models.dev |
+| 88 | Finding out what a model can do | Built | Prices, context window and whether it sees pictures come from the models.dev catalogue, found by the provider's name or the address it is served from; what he wrote in the config always wins | `parse_lookup_cache_and_preserve_on_bad_response` `the_catalogue_fills_what_the_config_left_out_and_never_overrides_it` `a_model_window_left_out_of_the_config_comes_from_the_catalogue` | Hermes uses models.dev |
 | 89 | Several keys per provider | Built |  | `groups_key_pool_and_formats_exhaustion_report_with_date` `daily_exhaustion_benches_key_and_emits_single_event_even_as_only_key` | Hermes credential pool |
 
 ### Channels and delivery
