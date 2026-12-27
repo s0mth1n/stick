@@ -24,6 +24,7 @@ pub mod brief;
 pub mod checkpoint;
 pub mod checkpoints;
 pub mod clockskew;
+pub mod keygate;
 pub mod codeexec;
 pub mod codepatch;
 pub mod commitguard;
