@@ -17,6 +17,7 @@ const CORE: &[&str] = &[
     // registered only once he has connected the account or server they need
     "connect_tool_server", "google_connect", "calendar_list", "mail_read", "mail_search",
     "mailbox_read", "mailbox_search",
+    "home_devices", "home_set_temperature", "home_state", "home_turn_off", "home_turn_on",
 ];
 
 /// Named in the prompt, offered in full once found.
@@ -30,8 +31,6 @@ const LATER: &[&str] = &[
     "calendar_freebusy", "calendar_manage", "docs_create", "docs_read", "docs_structure",
     "drive_list", "drive_read", "drive_search", "drive_upload", "mail_attachment", "mail_draft",
     "mail_send", "mailbox_send",
-    // registered only when a home hub is configured
-    "home_devices", "home_set_temperature", "home_state", "home_turn_off", "home_turn_on",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -62,10 +61,10 @@ mod tests {
             assert!(super::core(name), "{name}");
         }
         // his mail, calendar and sign-ins were registered on the front but never offered
-        for name in ["google_connect", "connect_tool_server", "mail_search", "calendar_list", "mailbox_search"] {
+        for name in ["google_connect", "connect_tool_server", "mail_search", "calendar_list", "mailbox_search", "home_turn_on"] {
             assert!(super::core(name), "{name}");
         }
-        for name in ["update_self", "memory_export", "recipe_save", "home_turn_on", "mail_send", "drive_search", "calendar_manage"] {
+        for name in ["update_self", "memory_export", "recipe_save", "mail_send", "drive_search", "calendar_manage"] {
             assert!(!super::core(name) && super::later(name) && offered(name), "{name}");
         }
         for name in super::CORE.iter().chain(super::LATER) {

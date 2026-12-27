@@ -4668,7 +4668,9 @@ async fn run_front_loop(
         .filter(|n| front_surface::later(n))
         .collect();
     if !waiting.is_empty() {
-        messages.push(Message::system(format!(
+        // next to the rules, so his message stays the last thing the model reads
+        let at = messages.len().min(1);
+        messages.insert(at, Message::system(format!(
             "More tools you can use, not described here to save space: {}. Call tool_search with what you want to do to get the one you need.",
             waiting.join(", ")
         )));
