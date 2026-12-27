@@ -220,7 +220,10 @@ async fn retire_replaced(shared: &AgentShared, new_id: i64, fact: &str) {
         return;
     };
     for i in chosen(&resp.content, old.len()) {
-        let _ = shared.store.memory_supersede(old[i].id, new_id, now);
+        if let Ok(true) = shared.store.memory_supersede(old[i].id, new_id, now) {
+            // the notes page is read into recall too, so the old line leaves it
+            stick_knowledge::vault::archive_fact(shared.store.as_ref(), &old[i].text, now);
+        }
     }
 }
 

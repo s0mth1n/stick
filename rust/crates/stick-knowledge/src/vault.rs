@@ -182,6 +182,20 @@ pub fn append_fact(store: &dyn Store, text: &str, now: f64, tz: &str) -> Result<
         .to_string())
 }
 
+/// Whether a page line is the bullet for this fact: "- fact" or "- fact [day]".
+/// A longer fact that only starts with the same words is a different fact.
+fn is_fact_line(line: &str, needle: &str) -> bool {
+    let Some(rest) = line.trim().strip_prefix("- ") else {
+        return false;
+    };
+    let rest = rest.to_lowercase();
+    let Some(after) = rest.strip_prefix(needle) else {
+        return false;
+    };
+    let after = after.trim();
+    after.is_empty() || (after.starts_with('[') && after.ends_with(']'))
+}
+
 /// Mark a per-fact archive note and move a page out of active recall.
 pub fn archive_fact(store: &dyn Store, fact: &str, now: f64) -> usize {
     let Some(mut page) = read(store.data_dir(), "fact", "owner") else {
@@ -195,7 +209,7 @@ pub fn archive_fact(store: &dyn Store, fact: &str, now: f64) -> usize {
     let kept: Vec<&str> = before
         .iter()
         .copied()
-        .filter(|l| !l.to_lowercase().contains(&needle))
+        .filter(|l| !is_fact_line(l, &needle))
         .collect();
     let n = before.len() - kept.len();
     if n > 0 {
@@ -439,7 +453,11 @@ mod tests {
         write(&s, "fact", "owner", "Owner facts", &[], &bad, 2.0).unwrap();
         assert_eq!(scrub(&s, ""), 1);
         assert!(!fs::read_to_string(page_path(&dir, "fact", "owner")).unwrap().contains("sk-live"));
+        let longer = format!("{}\n- prefers aisle seats on long flights", read(&dir, "fact", "owner").unwrap().body);
+        write(&s, "fact", "owner", "Owner facts", &[], &longer, 2.5).unwrap();
         assert_eq!(archive_fact(&s, "prefers aisle seats", 3.0), 1);
+        assert!(read(&dir, "fact", "owner").unwrap().body.contains("on long flights"));
+        assert_eq!(archive_fact(&s, "Prefers aisle seats on long flights", 3.0), 1);
         assert!(!read(&dir, "fact", "owner").unwrap().body.contains("aisle"));
         let rec = page_recall(&dir, "aisle", 5);
         assert!(rec.is_empty());
