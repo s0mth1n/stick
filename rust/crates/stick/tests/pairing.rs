@@ -322,3 +322,25 @@ fn an_owner_id_given_at_install_means_no_pairing() {
     assert!(!exists(&b.dir, "pairing.json") && !exists(&b.dir, "setup.json"));
     assert!(!b.log().contains("no owner yet"));
 }
+
+/// systemd stops the service with SIGTERM: that has to be a clean shutdown,
+/// or every planned restart is told to him as a kill.
+#[test]
+fn a_stop_from_the_service_manager_is_a_clean_shutdown() {
+    let mut b = Box_::new("term", &OWNER.to_string(), "STICK_TEST_KEY");
+    b.start();
+    b.until("start-up", || b.log().contains("stick up").then_some(()));
+    let pid = b.child.as_ref().unwrap().id();
+    assert!(Command::new("kill").args(["-TERM", &pid.to_string()]).status().unwrap().success());
+    let mut child = b.child.take().unwrap();
+    let end = Instant::now() + Duration::from_secs(25);
+    let status = loop {
+        if let Some(st) = child.try_wait().unwrap() {
+            break st;
+        }
+        assert!(Instant::now() < end, "it did not stop within 25 seconds; log {}", b.log());
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(status.success(), "{status:?}; log {}", b.log());
+    assert!(exists(&b.dir, "last_stop.json"), "no clean-stop record; log {}", b.log());
+}

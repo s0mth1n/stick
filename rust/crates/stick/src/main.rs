@@ -692,8 +692,28 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
     let clock = Arc::new(SystemClock);
     let shutdown = InterruptSignal::new();
     let shutdown_sig = shutdown.clone();
+    // systemd stops a service with SIGTERM; Ctrl-C is SIGINT. Either one
+    // shuts down cleanly, so a planned restart is not read as a kill.
     tokio::spawn(async move {
-        let _ = tokio::signal::ctrl_c().await;
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            match signal(SignalKind::terminate()) {
+                Ok(mut term) => {
+                    tokio::select! {
+                        _ = tokio::signal::ctrl_c() => {}
+                        _ = term.recv() => {}
+                    }
+                }
+                Err(_) => {
+                    let _ = tokio::signal::ctrl_c().await;
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tokio::signal::ctrl_c().await;
+        }
         shutdown_sig.fire();
     });
     if setting_up {
