@@ -99,6 +99,7 @@ correctly. Nothing is called perfect.
 | --- | --- |
 | ✅ | Facts are saved from plain chat, without asking (this was switched off until today) |
 | ✅ | A newer fact retires the older one ("I moved to Pune") |
+| 🟡 | The retired fact also leaves your notes page, which is read into recall (until 27 Dec it stayed there) |
 | ✅ | Each message gets your standing rules, kept-for-good facts and the facts that match it (before: only the 12 newest) |
 | ✅ | Conversation older than 60 messages is kept as a running summary |
 | ✅ | Recall answers 21 of 21 on the old Python recall test, with nothing invented |
@@ -207,7 +208,6 @@ About 250 functions were ported and nothing called them. The serious ones:
 Still missing from that list, all small:
 
 - A full disk: the message being written is not held for later.
-- A replaced fact stays on its old notes page.
 - Old files are not indexed by asking; only files you send are.
 - `stick-ctl doctor` does not warn about very short saved secrets or list model keys.
 - After a restart it says how long it was down, not why.

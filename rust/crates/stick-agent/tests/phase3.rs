@@ -339,6 +339,32 @@ async fn test_v36_tag_question_never_writes_via_auto_remember() {
 }
 
 #[tokio::test]
+async fn a_replaced_fact_leaves_the_notes_page_too() {
+    let provider = Arc::new(MockProvider::scripted(vec![
+        Ok(reply("fact: lives in Mumbai")),
+        Ok(reply("fact: lives in Pune")),
+        // asked which older facts the new one makes untrue
+        Ok(reply("1")),
+    ]));
+    let (dir, store, _ch, agent) = make_agent("replaced-page", provider.clone());
+    agent.auto_remember("I live in Mumbai", Some(1)).await;
+    let page = |p: &Path| fs::read_to_string(p.join("vault").join("fact").join("owner.md")).unwrap_or_default();
+    assert!(page(dir.path()).contains("lives in Mumbai"), "{}", page(dir.path()));
+    agent.auto_remember("I moved to Pune", Some(2)).await;
+    assert!(
+        provider.requests().iter().any(|r| r.messages.iter().any(|m| m.content.contains("makes untrue")
+            || m.content.contains("make untrue"))),
+        "the replacement question was never asked"
+    );
+    let live = store.memory_all_live(10).unwrap();
+    assert!(!live.iter().any(|r| r.text.contains("Mumbai")), "{live:?}");
+    let now = page(dir.path());
+    assert!(now.contains("lives in Pune"), "{now}");
+    assert!(!now.contains("Mumbai"), "the old fact is still on the notes page:\n{now}");
+    assert!(stick_knowledge::vault::page_recall(dir.path(), "Mumbai", 5).is_empty());
+}
+
+#[tokio::test]
 async fn test_v37_decisions_ledger_flow_and_prompt_injection() {
     let provider = Arc::new(MockProvider::scripted(vec![Ok(reply(
         "You decided the 80k MacBook, because the battery matters most.",
