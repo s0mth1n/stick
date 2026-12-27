@@ -147,6 +147,7 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 | ✅ | One 19 MB binary that runs on Debian 11 and Ubuntu 24.04 |
 | 🟡 | Install script, systemd unit, rollback, database backup before replacing Python (tried into a temporary folder, not a real server) |
 | 🟡 | Disk guards, config rollback, crash notes, key rotation, folder permissions |
+| 🟡 | `doctor` lists model keys by pool, naming empty variables, and counts saved secrets too short to be masked, without their names |
 | 🟡 | Weekly database backup, nightly clean-up, weekly usage summary (none of these ran until 26 Dec) |
 | ⬜ | Trial run on your server with your bot |
 | 🟡 | Ask it to update itself: a card, then a root service pulls a root-owned checkout and rebuilds (run by hand in a container; the systemd trigger has never fired on a real server) |
@@ -209,7 +210,6 @@ Still missing from that list, all small:
 
 - A full disk: the message being written is not held for later.
 - Old files are not indexed by asking; only files you send are.
-- `stick-ctl doctor` does not warn about very short saved secrets or list model keys.
 - After a restart it says how long it was down, not why.
 - Photo to document: no warning when the page runs off the photo, and each
   photo of an album becomes its own file.

@@ -308,6 +308,57 @@ pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f6
         );
     }
 
+    // Model keys by pool: how many are set, and which variables are empty.
+    // Names of variables only, never a value.
+    let mut pools: std::collections::BTreeMap<String, (usize, usize, Vec<String>)> = Default::default();
+    for p in cfg.providers.iter().filter(|p| p.enabled && !p.keyless) {
+        let row = pools.entry(stick_llm::keys::pool_name(&p.name).to_string()).or_default();
+        row.0 += 1;
+        if p.has_usable_credential(&cfg.env_overrides, env) {
+            row.1 += 1;
+        } else if !p.api_key_env.is_empty() {
+            row.2.push(p.api_key_env.clone());
+        }
+    }
+    if !pools.is_empty() {
+        let line = pools
+            .iter()
+            .map(|(pool, (all, set, empty))| {
+                let mut l = format!("{pool}: {set} of {all} key{} set", if *all == 1 { "" } else { "s" });
+                if !empty.is_empty() {
+                    l.push_str(&format!(" ({} empty)", empty.join(", ")));
+                }
+                l
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        let short = pools.values().any(|(all, set, _)| set < all);
+        add(
+            "keys",
+            if short { "warn" } else { "ok" },
+            format!("Model keys: {line}."),
+            if short { "Set the empty variables, or disable those providers." } else { "" },
+        );
+    }
+
+    // Saved secrets too short to be masked everywhere. A count, never a name:
+    // this output can be captured or forwarded, and a name says what is kept.
+    if data_dir.is_dir() {
+        let min = stick_safety::secrets::REDACT_MIN;
+        let n = stick_safety::secrets::short_values_in(data_dir, min);
+        if n > 0 {
+            add(
+                "secrets_short",
+                "warn",
+                format!(
+                    "{n} saved secret{} shorter than {min} characters, the length at which it is masked in every reply and log. Names are left out on purpose.",
+                    if n == 1 { " is" } else { "s are" }
+                ),
+                "Replace each one with a value of at least that length.",
+            );
+        }
+    }
+
     // Heartbeat.
     if cfg.heartbeat_minutes == 0 {
         add(
@@ -730,6 +781,33 @@ mod tests {
         let js = "{\n  \"approval_mode\": \"bad\",\n  \"timezone\": \"UTC\"\n}\n";
         let jout = set_top_scalar(js, "approval_mode", "smart").unwrap();
         assert!(jout.contains("\"approval_mode\": \"smart\""), "{jout}");
+    }
+
+    #[test]
+    fn doctor_lists_model_keys_and_counts_short_secrets_without_names() {
+        let root = temp_dir("keys");
+        let data = root.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let plain = r#"{"BANK_PIN": {"value": "48213"}, "HOME_WIFI": {"value": "a-long-enough-value"}}"#;
+        fs::write(data.join("secrets.json"), plain).unwrap();
+        let yaml = format!(
+            "timezone: UTC\nservices:\n  app_api: true\npaths:\n  data: {}\nproviders:\n  - name: nim-k1\n    base_url: http://127.0.0.1/v1\n    api_key_env: NIM1\n    model: m\n  - name: nim-k2\n    base_url: http://127.0.0.1/v1\n    api_key_env: NIM2\n    model: m\n  - name: groq\n    base_url: http://127.0.0.1/v1\n    api_key_env: GROQ\n    model: m\n",
+            data.display()
+        );
+        let env = MapEnv::from_pairs([("NIM1", "nim-key-1234567890"), ("GROQ", "groq-key-1234567890")]);
+        let cfg = Config::parse_str(&yaml, false, &env).unwrap();
+        let checks = check(&cfg, None, &env, 1_766_000_000.0);
+        let keys = checks.iter().find(|c| c.id == "keys").expect("no key listing");
+        assert_eq!(keys.level, "warn");
+        assert!(keys.message.contains("nim: 1 of 2 keys set (NIM2 empty)"), "{}", keys.message);
+        assert!(keys.message.contains("groq: 1 of 1 key set"), "{}", keys.message);
+        assert!(!keys.message.contains("nim-key-1234567890"), "{}", keys.message);
+        let short = checks.iter().find(|c| c.id == "secrets_short").expect("no short-secret warning");
+        assert!(short.message.starts_with("1 saved secret is shorter than 8"), "{}", short.message);
+        assert!(!short.message.contains("BANK_PIN") && !short.message.contains("48213"), "{}", short.message);
+        // a check reads; it does not rewrite the file
+        assert_eq!(fs::read_to_string(data.join("secrets.json")).unwrap(), plain);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

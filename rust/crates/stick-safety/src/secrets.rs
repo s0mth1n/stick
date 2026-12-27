@@ -320,6 +320,11 @@ fn open_envelope(store: &Path, token: &str) -> Option<Value> {
 /// Read the store. One that cannot be opened reads as empty; `write_store`
 /// keeps a copy of it before writing over it.
 fn read_store(path: &Path) -> Vec<(String, Entry)> {
+    read_store_as(path, true)
+}
+
+/// `tidy` leaves no plain copy behind; a read-only check passes false.
+fn read_store_as(path: &Path, tidy: bool) -> Vec<(String, Entry)> {
     let raw = match fs::read(path) {
         Ok(b) => b,
         Err(_) => return Vec::new(),
@@ -355,7 +360,7 @@ fn read_store(path: &Path) -> Vec<(String, Entry)> {
             out.push((name.clone(), ent));
         }
     }
-    if plaintext && !out.is_empty() {
+    if tidy && plaintext && !out.is_empty() {
         // Leave no plain copy behind. If it cannot be rewritten the values
         // still work for this run.
         let _ = write_store(path, &out);
@@ -804,6 +809,16 @@ pub fn short_values(limit: usize) -> usize {
         }
     }
     n
+}
+
+/// How many secrets saved in this data folder are shorter than `limit`,
+/// read from the file without loading it or rewriting it. A count, never a
+/// name: the doctor's output can be captured or forwarded.
+pub fn short_values_in(data_dir: &Path, limit: usize) -> usize {
+    read_store_as(&data_dir.join("secrets.json"), false)
+        .iter()
+        .filter(|(_, e)| e.has_value && !e.value.is_empty() && e.value.chars().count() < limit)
+        .count()
 }
 
 pub fn listing() -> Vec<Value> {
