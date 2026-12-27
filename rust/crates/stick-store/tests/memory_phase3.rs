@@ -552,3 +552,62 @@ fn two_things_that_are_both_true_are_both_kept() {
         assert_eq!(after_saying(first, second).len(), 2, "{first} + {second}");
     }
 }
+
+#[test]
+fn recall_checks_itself_and_puts_back_a_fact_the_index_lost() {
+    let dir = TempDir::new("probe");
+    let st = SqliteStore::open(dir.path()).unwrap();
+    for (i, f) in [
+        "my dentist is Dr Meera in Baner",
+        "the gym locker code is kept in my wallet",
+        "my sister Asha lives in Bengaluru",
+        "the car insurance renews in March",
+        "I prefer aisle seats on flights",
+    ]
+    .iter()
+    .enumerate()
+    {
+        write_owner(&st, f, NOW - 100.0 + i as f64);
+    }
+    let first = st.recall_probe(3, NOW).unwrap();
+    assert_eq!((first.checked, first.missed, first.repaired), (3, 0, 0), "{first:?}");
+    // the next night starts where this one stopped
+    assert_eq!(st.kv_get("recall_probe_next").unwrap().as_deref(), Some("3"));
+
+    // a fact falls out of the search index
+    let lost = st
+        .memory_all_live(10)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.text.contains("Asha"))
+        .unwrap();
+    st.with_conn(|c| {
+        c.execute(
+            "INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', ?1, ?2)",
+            rusqlite::params![lost.id, lost.text],
+        )
+        .unwrap();
+        c.execute("DELETE FROM vault_fts WHERE source='memory' AND ref=?1", [lost.id.to_string()]).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let indexed = |st: &SqliteStore| {
+        st.with_conn(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM memory_fts WHERE memory_fts MATCH 'bengaluru' AND rowid=?1",
+                [lost.id],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap())
+        })
+        .unwrap()
+    };
+    assert_eq!(indexed(&st), 0, "the test did not take the fact out of the index");
+    let night = st.recall_probe(5, NOW).unwrap();
+    assert_eq!((night.checked, night.missed, night.repaired), (5, 0, 1), "{night:?}");
+    assert_eq!(indexed(&st), 1, "the lost fact was not put back");
+    let mut opts = RecallOptions::new(NOW);
+    opts.merge = false;
+    assert!(st.memory_recall_rows("sister Asha Bengaluru", &opts).unwrap().0.iter().any(|r| r.id == lost.id));
+    assert!(st.kv_get("recall_probe").unwrap().unwrap().contains("\"repaired\":1"));
+}

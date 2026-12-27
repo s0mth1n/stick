@@ -111,6 +111,7 @@ correctly. Nothing is called perfect.
 | 🟡 | "Forget" also removes it from search of past chat, the running summary and the chat's own record (until 27 Dec the last two could still hold it) |
 | 🟡 | Search by meaning: every fact is read while they are few; past that a light model picks the ones that answer (tried with 308 made-up facts) |
 | 🟡 | Nightly tidy-up of memory: it could never start until 26 Dec, now fixed; code tests only |
+| 🟡 | Each night it asks recall for 20 kept facts by their own words, and puts back any the search index lost |
 | ✅ | "Tomorrow" and "next Friday" are stored with the real date beside your words |
 | ✅ | 20 sample corrections come out the same as in Python |
 | ✅ | You can edit your profile notes by chat (`memory_file`) |
