@@ -65,6 +65,7 @@ correctly. Nothing is called perfect.
 | ✅ | A hard kill recovers; a second copy refuses to start |
 | ✅ | After a restart you are told which background commands were lost |
 | 🟡 | The restart message no longer claims an exit status it has no record of |
+| 🟡 | After a clean stop of five minutes or more it says so, and whether the server itself restarted; restarts that keep coming are counted ("3 restarts in the last hour") |
 | 🟡 | A job cut off by a restart carries on from where it was, or is reported; one caught mid-send is not redone |
 | 🟡 | "Keep at this until I say stop" works from chat |
 | 🟡 | Voice notes over two minutes are heard a minute at a time |
@@ -210,7 +211,6 @@ Still missing from that list, all small:
 
 - A full disk: the message being written is not held for later.
 - Old files are not indexed by asking; only files you send are.
-- After a restart it says how long it was down, not why.
 - Photo to document: no warning when the page runs off the photo, and each
   photo of an album becomes its own file.
 - Spoken replies use only a speech service; the free local voices were not ported.
