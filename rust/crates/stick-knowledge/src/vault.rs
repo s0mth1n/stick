@@ -131,9 +131,71 @@ pub fn write(
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let rendered = render(kind, &slug, title, tags, body);
+    // the page as it was is kept, so an earlier version can be put back
+    if let Ok(old) = fs::read_to_string(&p) {
+        if old != rendered {
+            keep_version(data_dir, kind, &slug, &old, now);
+        }
+    }
     fs::write(&p, &rendered).map_err(|e| e.to_string())?;
     upsert_index(store, kind, &slug, title, &rendered, now);
     Ok(p)
+}
+
+/// Versions kept of one page; older ones are dropped.
+pub const VERSIONS_KEPT: usize = 20;
+
+fn history_dir(data_dir: &Path, kind: &str, slug: &str) -> PathBuf {
+    data_dir.join("vault").join(".history").join(kind).join(slug)
+}
+
+fn keep_version(data_dir: &Path, kind: &str, slug: &str, text: &str, now: f64) {
+    let dir = history_dir(data_dir, kind, slug);
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let mut stamp = (now * 1000.0) as i64;
+    while dir.join(format!("{stamp}.md")).exists() {
+        stamp += 1;
+    }
+    let _ = fs::write(dir.join(format!("{stamp}.md")), text);
+    for old in versions(data_dir, kind, slug).into_iter().skip(VERSIONS_KEPT) {
+        let _ = fs::remove_file(old);
+    }
+}
+
+/// Earlier versions of a page, newest first.
+pub fn versions(data_dir: &Path, kind: &str, slug: &str) -> Vec<PathBuf> {
+    let mut found: Vec<(i64, PathBuf)> = fs::read_dir(history_dir(data_dir, kind, slug))
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    let stamp = p.file_stem()?.to_str()?.parse::<i64>().ok()?;
+                    Some((stamp, p))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Puts back the version `back` steps before the current one (1 = the one
+/// just before). The page as it is now is kept too, so this can be undone.
+pub fn restore(store: &dyn Store, kind: &str, slug: &str, back: usize, now: f64) -> Result<String, String> {
+    let all = versions(store.data_dir(), kind, slug);
+    if back == 0 || back > all.len() {
+        return Err(format!(
+            "{kind}/{slug} has {} earlier version{}",
+            all.len(),
+            if all.len() == 1 { "" } else { "s" }
+        ));
+    }
+    let raw = fs::read_to_string(&all[back - 1]).map_err(|e| e.to_string())?;
+    let page = parse(&raw).ok_or_else(|| "that version could not be read".to_string())?;
+    write(store, kind, slug, &page.title, &page.tags, &page.body, now)?;
+    Ok(format!("{kind}/{slug}"))
 }
 
 /// Add one fact bullet to the owner's facts page under a dated heading.
@@ -349,7 +411,10 @@ pub fn page_recall(data_dir: &Path, query: &str, limit: usize) -> Vec<String> {
             for e in rd.flatten() {
                 let p = e.path();
                 if p.is_dir() {
-                    stack.push(p);
+                    // earlier versions are history, not what he knows now
+                    if p.file_name().and_then(|n| n.to_str()) != Some(".history") {
+                        stack.push(p);
+                    }
                 } else if p.extension().and_then(|s| s.to_str()) == Some("md") {
                     files.push(p);
                 }
@@ -461,6 +526,34 @@ mod tests {
         assert!(!read(&dir, "fact", "owner").unwrap().body.contains("aisle"));
         let rec = page_recall(&dir, "aisle", 5);
         assert!(rec.is_empty());
+        // every overwrite above left the page as it was
+        assert!(!versions(&dir, "fact", "owner").is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_page_keeps_its_earlier_versions_and_one_can_be_put_back() {
+        let (s, dir) = store("history");
+        write(&s, "person", "asha", "Asha", &[], "- likes tea", 1.0).unwrap();
+        write(&s, "person", "asha", "Asha", &[], "- likes coffee", 2.0).unwrap();
+        write(&s, "person", "asha", "Asha", &[], "- likes coffee", 3.0).unwrap();
+        assert_eq!(versions(&dir, "person", "asha").len(), 1, "an unchanged write is no new version");
+        assert_eq!(restore(&s, "person", "asha", 1, 4.0).unwrap(), "person/asha");
+        assert!(read(&dir, "person", "asha").unwrap().body.contains("likes tea"));
+        // the restore itself can be undone
+        restore(&s, "person", "asha", 1, 5.0).unwrap();
+        assert!(read(&dir, "person", "asha").unwrap().body.contains("likes coffee"));
+        assert!(restore(&s, "person", "asha", 9, 6.0).unwrap_err().contains("earlier version"));
+        // old versions are not read as what he knows now, and forgetting reaches them
+        assert!(page_recall(&dir, "tea", 5).is_empty());
+        assert!(scrub(&s, "tea") >= 1);
+        for v in versions(&dir, "person", "asha") {
+            assert!(!fs::read_to_string(v).unwrap().contains("tea"));
+        }
+        for i in 0..30 {
+            write(&s, "person", "asha", "Asha", &[], &format!("- note {i}"), 10.0 + i as f64).unwrap();
+        }
+        assert_eq!(versions(&dir, "person", "asha").len(), VERSIONS_KEPT);
         let _ = fs::remove_dir_all(&dir);
     }
 }
