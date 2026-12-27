@@ -3624,7 +3624,9 @@ async fn a_group_turn_has_no_tools_and_nothing_private() {
         chat_id: -500,
         chat_type: "group".to_string(),
         chat_title: "Flat 4B".to_string(),
-        from_id: 42,
+        // Asha is in his group, not one of his allowed users: a group turn
+        // takes her words (the sandbox run found every other member dropped)
+        from_id: 777,
         from_name: "Asha".to_string(),
         text: text.to_string(),
         edited: false,
@@ -4574,4 +4576,19 @@ async fn a_tool_not_offered_up_front_is_offered_once_a_search_finds_it() {
     agent.handle_app_message("what time is sunset", Some(30)).await;
     let last = provider.seen.lock().unwrap().last().cloned().unwrap();
     assert!(!has(&last, "memory_export"), "dropped after the turns it was kept");
+}
+
+/// Seen in a sandbox run: at 3 AM his time on 28 Dec, history search dated
+/// that night's lines 27 Dec, the server's day.
+#[tokio::test]
+async fn what_he_said_is_dated_in_his_own_day() {
+    let dir = TempDir::new("histday");
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    store.set_timezone("Asia/Kolkata");
+    // 2026-12-27 21:30 UTC is 2026-12-28 03:00 in India
+    store.add_message("chat", "user", "the plumber is coming on Friday", Some(1), 1_798_407_000.0).unwrap();
+    let tool = stick_agent::tools::HistorySearchTool::new(Arc::clone(&store) as Arc<dyn Store>);
+    let ctx = stick_core::ToolContext::front(dir.path().to_path_buf(), 42, None, None);
+    let out = tool.call(json!({"query": "plumber"}), &ctx).await.unwrap();
+    assert!(out.text.contains("[2026-12-28,"), "{}", out.text);
 }

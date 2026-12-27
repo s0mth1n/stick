@@ -142,3 +142,46 @@ fn a_damaged_model_is_refused_and_words_still_work() {
     say(&store, "user", "the passport is in the blue drawer", 1_700_000_000.0);
     assert_eq!(store.passages("passport", 5, 0).unwrap().len(), 1);
 }
+
+/// Seen in a sandbox run: one long message held three facts, and forgetting
+/// where he works took the other two with it, while a reply that said
+/// "backend at Acme" in other words was left for the model to read again.
+#[test]
+fn forgetting_one_fact_takes_only_what_says_it() {
+    let store = SqliteStore::open(folder("forget-clause")).unwrap();
+    say(&store, "user", "hi, I'm Srini. A few things about me: my sister Meera lives in Pune, I'm allergic to peanuts, and I work at Acme as a backend developer.", 1_700_000_000.0);
+    say(&store, "assistant", "Got it: Meera in Pune, the peanut allergy, and backend at Acme are all saved.", 1_700_000_001.0);
+    say(&store, "assistant", "Yep, you're a backend developer at Acme.", 1_700_000_002.0);
+    store
+        .remember(&stick_core::MemoryWriteRequest::owner_fact("Srini works at Acme as a backend developer", 1_700_000_003.0))
+        .unwrap();
+    store.memory_forget("works at Acme", 1_700_000_100.0).unwrap();
+    let said: Vec<String> = store.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
+    assert!(said.iter().all(|t| !t.contains("Acme")), "{said:?}");
+    let all = said.join(" | ");
+    for kept in ["my sister Meera lives in Pune", "allergic to peanuts", "Meera in Pune", "the peanut allergy"] {
+        assert!(all.contains(kept), "lost {kept:?}: {all}");
+    }
+}
+
+/// Seen in a sandbox run: the model saved "Srini is allergic to peanuts" with
+/// its tool (filed as health, tentative), then the same words were taken
+/// from his message (filed as a fact, his own), and both stayed, so recall
+/// gave every fact twice.
+#[test]
+fn a_fact_saved_by_a_tool_and_said_by_him_is_one_fact() {
+    let store = SqliteStore::open(folder("one-fact")).unwrap();
+    let mut by_tool = stick_core::MemoryWriteRequest::owner_fact("Srini is allergic to peanuts", 1_700_000_000.0);
+    by_tool.kind = "health".to_string();
+    by_tool.status = "tentative".to_string();
+    by_tool.source = Some("tool".to_string());
+    by_tool.trust = Some("agent".to_string());
+    store.remember(&by_tool).unwrap();
+    store
+        .remember(&stick_core::MemoryWriteRequest::owner_fact("Srini is allergic to peanuts", 1_700_000_010.0))
+        .unwrap();
+    let live = store.memory_all_live(50).unwrap();
+    let peanuts: Vec<_> = live.iter().filter(|m| m.text.contains("peanuts")).collect();
+    assert_eq!(peanuts.len(), 1, "{peanuts:?}");
+    assert_eq!(peanuts[0].status, "confirmed", "his own words confirm it");
+}

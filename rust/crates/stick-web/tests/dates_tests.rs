@@ -130,3 +130,18 @@ fn a_duration_shrinks_to_the_unit_that_carries_what_is_left() {
     assert_eq!(dur(259200.0), "3d");
     assert_eq!(dur(-5.0), "1s");
 }
+
+/// Seen in a sandbox run on 28 Dec 2026: "moved from Pune in November 2026"
+/// was pinned to November 2027, and "last month" was not pinned at all.
+#[test]
+fn a_month_with_its_year_is_that_month_and_last_month_is_the_one_before() {
+    use stick_web::dates::annotate_day;
+    let got = annotate_day("Meera lives in Delhi (moved from Pune in November 2026)", "2026-12-28");
+    assert!(got.contains("2026-11-01"), "{got}");
+    assert!(!got.contains("2027"), "{got}");
+    let got = annotate_day("Meera moved to Delhi last month", "2026-12-28");
+    assert!(got.contains("last month = ") && got.contains("2026-11-28"), "{got}");
+    // with no year, a month still means the next one, as for a plan
+    let got = annotate_day("the exam is in March", "2026-12-28");
+    assert!(got.contains("2027-03-01"), "{got}");
+}

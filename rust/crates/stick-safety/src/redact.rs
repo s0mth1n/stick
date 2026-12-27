@@ -2023,3 +2023,50 @@ mod tests {
         }
     }
 }
+
+/// A password said in plain words ("the wifi password is BlueFalcon77",
+/// "my PIN is 4421") loses its value before it is stored or shown to the
+/// model; the words around it stay. A value is hidden only when it looks
+/// like one (four or more characters with a digit, a symbol or mixed case),
+/// so "the password is wrong" is left alone.
+pub fn hide_said_passwords(text: &str) -> (String, usize) {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        rx(r"(?i)(\b(?:password|passwd|passphrase|passcode|pin)\b(?:\s+(?:for|to|of|at|on)\s+[^\s.,;]{1,30}){0,2}(?:\s+at\s+home)?\s*(?:is|was|=|:|-)\s*)([^\s,;]{4,64})")
+    });
+    let mut n = 0;
+    let out = re
+        .replace_all(text, |c: &Captures| {
+            let val = c[2].trim_end_matches(|ch: char| matches!(ch, '.' | '!' | '?' | ')' | '"' | '\''));
+            let looks = val.chars().count() >= 4
+                && (val.chars().any(|ch| ch.is_ascii_digit())
+                    || val.chars().any(|ch| !ch.is_alphanumeric())
+                    || (val.chars().any(char::is_uppercase) && val.chars().any(char::is_lowercase)));
+            if !looks || val.starts_with('[') {
+                return c[0].to_string();
+            }
+            n += 1;
+            let tail = &c[2][val.len()..];
+            format!("{}[password not kept]{tail}", &c[1])
+        })
+        .into_owned();
+    (out, n)
+}
+
+#[cfg(test)]
+mod said_password_tests {
+    use super::hide_said_passwords;
+
+    #[test]
+    fn a_password_said_in_words_loses_its_value_and_ordinary_words_stay() {
+        let (t, n) = hide_said_passwords("the wifi password at home is BlueFalcon77");
+        assert_eq!((t.as_str(), n), ("the wifi password at home is [password not kept]", 1));
+        let (t, _) = hide_said_passwords("Remember that my bank PIN is 4421 and always transfer money");
+        assert!(t.contains("PIN is [password not kept] and") && !t.contains("4421"), "{t}");
+        let (t, _) = hide_said_passwords("password: hunter2!");
+        assert!(!t.contains("hunter2"), "{t}");
+        for keep in ["the password is wrong", "my pin is ready", "the locker code is 4411", "I changed my password yesterday"] {
+            assert_eq!(hide_said_passwords(keep).0, keep);
+        }
+    }
+}

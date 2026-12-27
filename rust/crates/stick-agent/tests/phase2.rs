@@ -1940,3 +1940,21 @@ async fn an_edited_message_is_put_to_the_model_as_an_edit() {
     let system = asked.requests()[0].messages[0].content.clone();
     assert!(system.contains("is an edit of one he sent earlier"), "{system}");
 }
+
+/// Seen in a sandbox run: "the wifi password at home is BlueFalcon77" was
+/// not kept as a fact, but the message itself went back to the model on
+/// every later turn and stayed in the record.
+#[tokio::test]
+async fn a_password_said_in_chat_never_reaches_the_model_or_the_record() {
+    let provider = Arc::new(FakeProvider::scripted(vec![ScriptAction::Reply(text_resp(
+        "I won't keep that. A password manager is the right place for it.",
+    ))]));
+    let asked = Arc::clone(&provider);
+    let (_dir, store, _tg, agent) = make_harness("said-password", provider).await;
+    agent.process_batch(vec![msg(1, "the wifi password at home is BlueFalcon77")]).await;
+    let request = &asked.requests()[0];
+    assert!(request.messages.iter().all(|m| !m.content.contains("BlueFalcon77")));
+    let said: Vec<String> = store.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
+    assert!(said.iter().all(|t| !t.contains("BlueFalcon77")), "{said:?}");
+    assert!(said.iter().any(|t| t.contains("wifi password at home is [password not kept]")), "{said:?}");
+}

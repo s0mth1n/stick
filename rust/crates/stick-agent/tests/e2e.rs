@@ -853,3 +853,39 @@ async fn a_reminder_the_model_only_talked_about_is_written() {
     assert!((rows[0].due - 1_700_001_200.0).abs() < 1.0);
     assert!(sent.last().unwrap().starts_with("Reminder set for "), "{sent:?}");
 }
+
+/// Seen in a sandbox run: in a group he switched on, Stick never heard
+/// anyone but him, because strangers were dropped before the group was
+/// looked at. In a group, others' words come through (the group turn decides);
+/// in a private chat, a stranger is still ignored.
+#[tokio::test]
+async fn others_in_a_group_reach_the_group_turn_and_private_strangers_do_not() {
+    let dir = TempDir::new("groupwords");
+    let updates = vec![vec![
+        json!({"update_id": 1, "message": {"message_id": 1, "date": 1, "from": {"id": 777, "first_name": "Asha"}, "chat": {"id": -500, "type": "group", "title": "Flat 4B"}, "text": "dinner at seven?"}}),
+        json!({"update_id": 2, "message": {"message_id": 2, "date": 1, "from": {"id": 777, "first_name": "Asha"}, "chat": {"id": -500, "type": "group", "title": "Flat 4B"}, "text": "@stick_test_bot what time did we say?"}}),
+        json!({"update_id": 3, "message": {"message_id": 3, "date": 1, "from": {"id": 888, "first_name": "Stranger"}, "chat": {"id": 888, "type": "private"}, "text": "hello"}}),
+    ]];
+    let (tg_url, _state) = spawn_fake_telegram(updates).await;
+    let yaml = format!(
+        "telegram:\n  enabled: true\n  token_env: STICK_TG_TOKEN\n  allowed_users: [424242]\npaths:\n  data: {}\nproviders:\n  - name: p\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: K\n    model: m\n",
+        dir.path().display()
+    );
+    let cfg_path = dir.path().join("config.yaml");
+    fs::write(&cfg_path, yaml).unwrap();
+    let env = MapEnv::from_pairs([("STICK_TG_API", tg_url.as_str()), ("STICK_TG_TOKEN", "123456:FAKE_TOKEN"), ("K", "sk-fake-123456")]);
+    let cfg = Config::load_with_env(&cfg_path, &env).unwrap();
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&cfg.data_dir).unwrap());
+    let channel = TelegramClient::from_config(&cfg, store, Arc::new(FakeClock::new(1_700_000_000.0)), &env).unwrap();
+    channel.setup().await.unwrap();
+    let events = channel.poll().await.unwrap();
+    let got: Vec<(i64, i64, bool, String)> = events.iter().map(|e| (e.chat_id, e.from_id, e.mentioned, e.text.clone())).collect();
+    assert_eq!(
+        got,
+        vec![
+            (-500, 777, false, "dinner at seven?".to_string()),
+            (-500, 777, true, "what time did we say?".to_string()),
+        ],
+        "{got:?}"
+    );
+}

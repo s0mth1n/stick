@@ -389,12 +389,17 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
     if word_in(&t, "next month") {
         add("next month", add_months(today, 1));
     }
+    if word_in(&t, "last month") {
+        add("last month", add_months(today, -1));
+    }
 
     let mons = month_alternation();
-    let in_month = Regex::new(&format!(r"\bin\s+({mons})\b")).unwrap();
+    // "in November 2026" is that November, not the next one
+    let in_month = Regex::new(&format!(r"\bin\s+({mons})\b(?:,?\s+(\d{{4}}))?")).unwrap();
     for c in in_month.captures_iter(&t) {
         let mon = month_number(&c[1]).unwrap_or(0);
-        add(c.get(0).map(|m| m.as_str()).unwrap_or(""), month_day(today, 1, mon, None));
+        let year = c.get(2).and_then(|m| m.as_str().parse().ok());
+        add(c.get(0).map(|m| m.as_str()).unwrap_or(""), month_day(today, 1, mon, year));
     }
     let dmy = Regex::new(&format!(
         r"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({mons})\b(?:,?\s+(\d{{4}}))?"
