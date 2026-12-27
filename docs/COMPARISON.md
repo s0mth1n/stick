@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**118 rows: 97 built, 10 partial, 4 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**118 rows: 98 built, 9 partial, 4 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -199,7 +199,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 107 | Tests and evals | Partial | Tests against fake models and services, and a fixed recall set. One scored memory run on a live model; none of behaviour | `recall_on_the_fixed_set` | Nod publishes evals |
 | 109 | Several users or profiles | Left out | One owner | `test_v04_one_owner_no_team_profiles_or_plugin_marketplace` | Hermes |
 | 110 | Web app | Built | Off by default | `test_v84_app_is_present_but_off_by_default_and_never_steals_chat` | Hermes, AstrBot dashboards |
-| 141 | An update waits for running jobs | Partial | It restarts anyway; cut jobs are resumed | `jobs_cut_off_by_a_restart_are_resumed_or_said_v63` | Hermes waits |
+| 141 | An update waits for running jobs | Built | After his tap it waits for running jobs, up to 30 minutes, then restarts; a job still running then is resumed | `an_update_waits_for_a_running_job` `jobs_cut_off_by_a_restart_are_resumed_or_said_v63` | Hermes waits |
 | 142 | Compacting an idle chat before the cache expires | Built |  | `a_quiet_chat_is_folded_once_at_the_cache_edge` | Hermes |
 
 ### Personal assistant
