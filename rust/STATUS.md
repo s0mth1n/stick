@@ -153,6 +153,7 @@ passwords, a long chat); "what did I ask first?" was still answered wrongly.
 | | What |
 | --- | --- |
 | ✅ | One 19 MB binary that runs on Debian 11 and Ubuntu 24.04 |
+| 🟡 | A model's context window and whether it sees pictures are read from the models.dev catalogue when the config leaves them out (tried on a saved catalogue) |
 | 🟡 | Install script, systemd unit, rollback, database backup before replacing Python (tried into a temporary folder, not a real server) |
 | 🟡 | "Update yourself" waits for running jobs, up to 30 minutes, before it restarts |
 | 🟡 | Disk guards, config rollback, crash notes, key rotation, folder permissions |

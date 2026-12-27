@@ -281,6 +281,8 @@ pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f6
         );
     }
     let mut missing_win = Vec::new();
+    // a window the model catalogue knows counts as declared
+    let known = stick_upkeep::abilities::load(data_dir);
     for p in &cfg.providers {
         if !p.enabled {
             continue;
@@ -293,7 +295,7 @@ pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f6
                 "Set that env var or disable the provider.",
             );
         }
-        if p.context == 0 {
+        if p.context == 0 && stick_upkeep::abilities::lookup(&known, p).context.is_none() {
             missing_win.push(p.name.as_str());
         }
     }

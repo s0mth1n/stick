@@ -344,3 +344,17 @@ fn a_stop_from_the_service_manager_is_a_clean_shutdown() {
     assert!(status.success(), "{status:?}; log {}", b.log());
     assert!(exists(&b.dir, "last_stop.json"), "no clean-stop record; log {}", b.log());
 }
+
+/// What a model can do comes from the saved catalogue where the config is silent.
+#[test]
+fn a_model_window_left_out_of_the_config_comes_from_the_catalogue() {
+    let mut b = Box_::new("abilities", &OWNER.to_string(), "STICK_TEST_KEY");
+    std::fs::write(
+        b.dir.join("data/model-abilities.json"),
+        r#"{"fetched_at": 1, "catalog": {"test": {"m": {"context": 123456, "vision": true}}}}"#,
+    )
+    .unwrap();
+    b.start();
+    b.until("the catalogue line", || b.log().contains("test: reads 123456 tokens at once").then_some(()));
+    assert!(b.log().contains("test: sees pictures"), "{}", b.log());
+}

@@ -724,6 +724,12 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
         sqlite.set_timezone(&cfg.timezone);
     }
 
+    // What each model can do, from the public catalogue, where the config
+    // left it out. The catalogue is fetched in the background with the prices
+    // and saved, so a start uses what the last one fetched.
+    for line in stick_upkeep::abilities::fill(&mut cfg.providers, &stick_upkeep::abilities::load(&cfg.data_dir)) {
+        eprintln!("[stick] from the model catalogue: {line}");
+    }
     let provider = Arc::new(
         ProviderChain::from_config(&cfg, Some(Arc::clone(&store))).map_err(|e| e.to_string())?,
     );

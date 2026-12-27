@@ -6,6 +6,7 @@
 //! `windowcheck`, `contextfiles`). Only `dirlock` contains a tiny `#[cfg(unix)]`
 //! FFI block for POSIX `flock`/`fcntl`/`kill`.
 
+pub mod abilities;
 pub mod configguard;
 pub mod contextfiles;
 pub mod crashnote;
