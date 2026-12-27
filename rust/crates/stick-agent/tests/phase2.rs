@@ -1904,6 +1904,32 @@ async fn something_said_long_ago_reaches_the_chat_prompt() {
 }
 
 #[tokio::test]
+async fn an_edit_after_the_answer_reaches_the_model_in_its_new_words() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(text_resp("Booked the 6 pm show.")),
+        ScriptAction::Reply(text_resp("Moved it to the 9 pm show.")),
+    ]));
+    let asked = Arc::clone(&provider);
+    let (_dir, store, _tg, agent) = make_harness("edit-rewind", provider).await;
+    agent.process_batch(vec![msg(1, "book the 6 pm show")]).await;
+    let mut ev = msg(1, "book the 9 pm show");
+    ev.edited = true;
+    agent.process_batch(vec![ev]).await;
+    let second = &asked.requests()[1].messages;
+    let users: Vec<&str> = second
+        .iter()
+        .filter(|m| m.role == stick_core::types::Role::User)
+        .map(|m| m.content.as_str())
+        .collect();
+    // the model answers the new words, in the place where the old ones stood
+    assert!(users.last().is_some_and(|u| u.contains("9 pm")), "{users:?}");
+    assert!(users.iter().filter(|u| u.contains("6 pm")).all(|u| u.contains("edited this message later")), "{users:?}");
+    // the record holds the new words, with the old ones noted
+    let said: Vec<String> = store.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
+    assert!(said.iter().any(|t| t.contains("book the 9 pm show")), "{said:?}");
+}
+
+#[tokio::test]
 async fn an_edited_message_is_put_to_the_model_as_an_edit() {
     let provider = Arc::new(FakeProvider::scripted(vec![ScriptAction::Reply(text_resp("Moved to 9."))]));
     let asked = Arc::clone(&provider);

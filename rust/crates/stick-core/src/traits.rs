@@ -166,6 +166,12 @@ pub trait Store: Send + Sync {
         now: f64,
     ) -> Result<Option<i64>, StoreError>;
     fn history(&self, session: &str, limit: usize) -> Result<Vec<HistoryRow>, StoreError>;
+    /// He edited a message already in the record: the old words stay where
+    /// they were, marked as edited, and the row lets go of the message id so
+    /// the new words are written as his latest message. True when one was found.
+    fn message_edited(&self, _session: &str, _msg_id: i64) -> Result<bool, StoreError> {
+        Ok(false)
+    }
     /// Newest message id and timestamp in a session (Python `chat_last`).
     fn chat_last(&self, session: &str) -> Result<Option<(i64, f64)>, StoreError> {
         let rows = self.messages_after(session, 0, 1_000_000)?;

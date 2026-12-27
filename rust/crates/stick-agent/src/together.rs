@@ -35,6 +35,20 @@ pub(crate) fn carries_on(held: &[&InboundEvent], next: &InboundEvent) -> bool {
         && chars <= MOST_CHARS
 }
 
+/// How long a plain message waits, while nothing else runs, in case a second
+/// line follows it: he chose a short wait over two replies to one thought.
+pub(crate) const SETTLE_S: f64 = 1.0;
+
+/// How long the newest waiting message is held before its turn starts, or
+/// `None` for one that goes at once (a button, a group, a voice note).
+pub(crate) fn hold_for(ev: &InboundEvent) -> Option<f64> {
+    if unfinished(ev) {
+        return Some(MORE_COMING_S);
+    }
+    let voice = ev.attachment.as_ref().is_some_and(|a| a.kind == AttachmentKind::Voice);
+    (matches!(ev.kind, InboundKind::Message) && ev.chat_id > 0 && !ev.edited && !voice).then_some(SETTLE_S)
+}
+
 /// Whether more is very likely on its way: a picture or file (albums arrive
 /// one by one), a forward, a cut paste, or a line that trails off.
 pub(crate) fn unfinished(ev: &InboundEvent) -> bool {
