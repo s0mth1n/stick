@@ -63,6 +63,7 @@ correctly. Nothing is called perfect.
 | ✅ | Background commands: start, status, list, stop, told when done |
 | ✅ | Reminders fire; memory survives a restart |
 | ✅ | A hard kill recovers; a second copy refuses to start |
+| 🟡 | A stop from the service manager (SIGTERM) is a clean shutdown; until 27 Dec only Ctrl-C was, so every `systemctl restart` read as a kill |
 | ✅ | After a restart you are told which background commands were lost |
 | 🟡 | The restart message no longer claims an exit status it has no record of |
 | 🟡 | After a clean stop of five minutes or more it says so, and whether the server itself restarted; restarts that keep coming are counted ("3 restarts in the last hour") |
