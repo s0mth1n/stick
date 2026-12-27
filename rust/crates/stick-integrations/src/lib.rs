@@ -14,5 +14,6 @@ pub mod home;
 pub mod imap;
 pub mod mcp;
 pub mod mcp_auth;
+pub mod mcp_oauth;
 pub mod mcpserve;
 pub mod otlp;

@@ -17,9 +17,11 @@
 //!   closed on rejection), registers resolved tokens with `redact`, scrubs
 //!   outbound args via `scrub_obj`, and wraps results/errors as untrusted with
 //!   marker neutralization.
-//! - Servers flagged `oauth: true` or `elicitation: true` require an MCP SDK
-//!   and are cleanly refused without stopping the agent (mirroring
-//!   `mcp_sdk.py::_Missing`).
+//! - Hosted (HTTP) servers flagged `oauth: true` are signed in to through
+//!   `mcp_oauth`: he gets a link, signs in in his browser and pastes the
+//!   address back; until then the server waits without stopping the agent.
+//!   `elicitation: true`, and OAuth on a local (stdio) server, are cleanly
+//!   refused.
 
 use crate::mcp_auth::pin_of;
 use regex::Regex;
@@ -239,12 +241,25 @@ pub fn safe_url(url: &str) -> String {
     format!("{scheme}://{host_port}{masked_path}")
 }
 
+/// What he is told when a server needs him to sign in first.
+pub const SIGN_IN_NEEDED: &str = "needs you to sign in";
+
+pub fn needs_sign_in(name: &str) -> String {
+    format!("MCP server '{name}' {SIGN_IN_NEEDED}: ask me to connect it and I will send the sign-in link.")
+}
+
 pub fn sdk_missing_reason(cfg: &ServerCfg) -> String {
     let need = match (cfg.oauth, cfg.elicitation) {
         (true, true) => "OAuth and elicitation",
         (true, false) => "OAuth",
         _ => "elicitation",
     };
+    if cfg.oauth && !cfg.elicitation {
+        return format!(
+            "MCP server '{}' needs OAuth, which works only for a hosted (HTTP) server (skipping server).",
+            cfg.name
+        );
+    }
     format!(
         "MCP server '{}' needs {need}, which requires an MCP SDK not built into this binary (skipping server).",
         cfg.name
@@ -1029,11 +1044,25 @@ impl HttpMcpClient {
     }
 
     async fn post(&mut self, body: &Value) -> Result<(String, String), String> {
-        if self.cfg.oauth || self.cfg.elicitation {
+        if self.cfg.elicitation {
             return Err(sdk_missing_reason(&self.cfg));
         }
         let url = expand_env(&self.cfg.url);
         check_plaintext_http(&self.cfg.name, &url)?;
+        // a server behind a sign-in gets his token, refreshed when due
+        let signed_in = if self.cfg.oauth {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            let allowed = self.cfg.effective_allowed_hosts(&url);
+            match crate::mcp_oauth::bearer(&self.egress, &self.cfg.name, &allowed, now).await {
+                Some(tok) => Some(tok),
+                None => return Err(needs_sign_in(&self.cfg.name)),
+            }
+        } else {
+            None
+        };
         let payload = body.to_string().into_bytes();
         let mut headers = vec![
             ("Content-Type".to_string(), "application/json".to_string()),
@@ -1044,6 +1073,9 @@ impl HttpMcpClient {
         ];
         if let Some(ref sid) = self.session_id {
             headers.push(("Mcp-Session-Id".to_string(), sid.clone()));
+        }
+        if let Some(tok) = signed_in {
+            headers.push(("Authorization".to_string(), format!("Bearer {tok}")));
         }
         for (k, v) in &self.cfg.headers {
             let resolved = resolve_template(v, &url, true)
@@ -1075,6 +1107,9 @@ impl HttpMcpClient {
             }
         }
         if matches!(resp.status, 401 | 403) {
+            if self.cfg.oauth {
+                return Err(needs_sign_in(&self.cfg.name));
+            }
             return Err("server rejected the credentials".to_string());
         }
         if !(200..300).contains(&resp.status) {
@@ -1171,6 +1206,7 @@ pub struct McpManager {
     map: HashMap<String, (String, String)>,
     http_clients: HashMap<String, HttpMcpClient>,
     stdio_clients: HashMap<String, StdioClient>,
+    egress: Option<Egress>,
 }
 
 impl McpManager {
@@ -1238,7 +1274,7 @@ impl McpManager {
         cfg: ServerCfg,
         egress: Egress,
     ) -> Result<usize, String> {
-        if cfg.oauth || cfg.elicitation {
+        if cfg.elicitation {
             return Err(sdk_missing_reason(&cfg));
         }
         let name = cfg.name.clone();
@@ -1307,6 +1343,41 @@ impl McpManager {
         Ok(added)
     }
 
+    fn signin_server(&self, name: &str) -> Result<(ServerCfg, Egress, Vec<String>), String> {
+        let cfg = self
+            .servers
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(name))
+            .cloned()
+            .ok_or_else(|| format!("there is no tool server called '{name}'"))?;
+        if !cfg.oauth || !cfg.is_http() {
+            return Err(format!("'{}' does not use a sign-in", cfg.name));
+        }
+        let egress = self.egress.clone().ok_or("tool servers are not loaded yet")?;
+        let url = expand_env(&cfg.url);
+        check_plaintext_http(&cfg.name, &url)?;
+        let allowed = cfg.effective_allowed_hosts(&url);
+        Ok((cfg, egress, allowed))
+    }
+
+    /// The link he opens to sign in to a hosted tool server.
+    pub async fn sign_in_link(&self, name: &str) -> Result<String, String> {
+        let (cfg, egress, allowed) = self.signin_server(name)?;
+        let url = expand_env(&cfg.url);
+        crate::mcp_oauth::begin(&egress, &cfg.name, &url, &allowed).await
+    }
+
+    /// Takes what he pasted back, keeps the token, and connects the server.
+    /// Returns how many tools it brought.
+    pub async fn sign_in_finish(&mut self, name: &str, pasted: &str, now: f64) -> Result<usize, String> {
+        let (cfg, egress, _allowed) = self.signin_server(name)?;
+        crate::mcp_oauth::finish(&egress, &cfg.name, pasted, now).await?;
+        if self.http_clients.contains_key(&cfg.name) {
+            return Ok(0);
+        }
+        self.connect_http(cfg, egress).await
+    }
+
     /// Read `path` once, enforce `pin` when present, parse entries, and connect
     /// every enabled server. A missing file is no servers (not an error); any
     /// bad or dead server is recorded in `state` and skipped so it never stops
@@ -1318,6 +1389,7 @@ impl McpManager {
         egress: Egress,
     ) -> Vec<String> {
         self.close_all().await;
+        self.egress = Some(egress.clone());
         self.tools.clear();
         self.schema_bytes = 0;
         self.servers.clear();
@@ -1369,7 +1441,8 @@ impl McpManager {
                 );
                 continue;
             }
-            if cfg.oauth || cfg.elicitation {
+            // a sign-in works over HTTP only; elicitation is not built
+            if cfg.elicitation || (cfg.oauth && !cfg.is_http()) {
                 let err = sdk_missing_reason(&cfg);
                 self.state.insert(
                     name,
@@ -1522,6 +1595,7 @@ mod tests {
     use super::*;
     use std::net::IpAddr;
     use std::sync::{Arc, Mutex};
+    use stick_safety::crypto::{base64url_encode_nopad, sha256};
     use stick_web::egress::StaticResolver;
     use stick_web::netpolicy::Policy;
     use tokio::io::AsyncReadExt;
@@ -1826,8 +1900,176 @@ done
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    static SECRETS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    /// A hosted tool server with its own sign-in: protected-resource and
+    /// authorization-server metadata, self-registration, a token endpoint
+    /// that checks the PKCE verifier, and an MCP endpoint that wants the
+    /// token. Every request is logged as "METHOD path body".
+    async fn start_fake_oauth_server() -> (String, Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let base = format!("http://127.0.0.1:{port}");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen_c = Arc::clone(&seen);
+        let base_c = base.clone();
+        let handle = tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let seen_r = Arc::clone(&seen_c);
+                let base = base_c.clone();
+                tokio::spawn(async move {
+                    let mut buf = Vec::new();
+                    let mut tmp = [0u8; 4096];
+                    let hdr_end = loop {
+                        let Ok(n) = sock.read(&mut tmp).await else { return };
+                        if n == 0 { return; }
+                        buf.extend_from_slice(&tmp[..n]);
+                        if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break p + 4;
+                        }
+                    };
+                    let head = String::from_utf8_lossy(&buf[..hdr_end - 4]).into_owned();
+                    let first = head.lines().next().unwrap_or("").to_string();
+                    let mut parts = first.split_whitespace();
+                    let method = parts.next().unwrap_or("").to_string();
+                    let path = parts.next().unwrap_or("").to_string();
+                    let mut headers = HashMap::new();
+                    for ln in head.lines().skip(1) {
+                        if let Some((k, v)) = ln.split_once(':') {
+                            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+                        }
+                    }
+                    let cl: usize = headers.get("content-length").and_then(|s| s.parse().ok()).unwrap_or(0);
+                    while buf.len() < hdr_end + cl {
+                        let Ok(n) = sock.read(&mut tmp).await else { return };
+                        if n == 0 { return; }
+                        buf.extend_from_slice(&tmp[..n]);
+                    }
+                    let body = String::from_utf8_lossy(&buf[hdr_end..hdr_end + cl]).into_owned();
+                    let auth = headers.get("authorization").cloned().unwrap_or_default();
+                    seen_r.lock().unwrap().push(format!("{method} {path} {body} auth={auth}"));
+                    let form: HashMap<String, String> = body
+                        .split('&')
+                        .filter_map(|kv| kv.split_once('='))
+                        .map(|(k, v)| (k.to_string(), v.replace("%2D", "-").replace("%5F", "_")))
+                        .collect();
+                    let (status, payload, extra) = match (method.as_str(), path.as_str()) {
+                        ("GET", "/.well-known/oauth-protected-resource/mcp") => {
+                            (200, json!({"resource": format!("{base}/mcp"), "authorization_servers": [base.clone()]}).to_string(), "")
+                        }
+                        ("GET", "/.well-known/oauth-authorization-server") => (200, json!({
+                            "issuer": base,
+                            "authorization_endpoint": format!("{base}/authorize"),
+                            "token_endpoint": format!("{base}/token"),
+                            "registration_endpoint": format!("{base}/register"),
+                            "code_challenge_methods_supported": ["S256"]
+                        }).to_string(), ""),
+                        ("POST", "/register") => (201, json!({"client_id": "stick-client-7"}).to_string(), ""),
+                        ("POST", "/token") => {
+                            let good_code = form.get("grant_type").map(String::as_str) == Some("authorization_code")
+                                && form.get("code").map(String::as_str) == Some("the-code-from-browser")
+                                && form.get("code_verifier").is_some_and(|v| v.len() >= 40);
+                            let good_refresh = form.get("grant_type").map(String::as_str) == Some("refresh_token")
+                                && form.get("refresh_token").map(String::as_str) == Some("refresh-token-0001");
+                            if good_code {
+                                (200, json!({"access_token": "access-token-first-0001", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "refresh-token-0001"}).to_string(), "")
+                            } else if good_refresh {
+                                (200, json!({"access_token": "access-token-second-002", "token_type": "Bearer", "expires_in": 3600}).to_string(), "")
+                            } else {
+                                (400, json!({"error": "invalid_grant"}).to_string(), "")
+                            }
+                        }
+                        ("POST", "/mcp") => {
+                            if !auth.starts_with("Bearer access-token-") {
+                                (401, String::new(), "WWW-Authenticate: Bearer resource_metadata=\"x\"\r\n")
+                            } else {
+                                let rpc: Value = serde_json::from_str(&body).unwrap_or(json!({}));
+                                let id = rpc.get("id").cloned();
+                                match rpc.get("method").and_then(Value::as_str).unwrap_or("") {
+                                    "initialize" => (200, json!({"jsonrpc":"2.0","id":id,"result":{"protocolVersion":"2024-11-05","capabilities":{},"serverInfo":{"name":"hosted","version":"1"}}}).to_string(), ""),
+                                    "tools/list" => (200, json!({"jsonrpc":"2.0","id":id,"result":{"tools":[{"name":"list_issues","description":"List issues","inputSchema":{"type":"object","properties":{}}}]}}).to_string(), ""),
+                                    "tools/call" => (200, json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"3 open issues"}]}}).to_string(), ""),
+                                    _ => (202, String::new(), ""),
+                                }
+                            }
+                        }
+                        _ => (404, String::new(), ""),
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+                        payload.len()
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+        (base, seen, handle)
+    }
+
+    #[tokio::test]
+    async fn a_hosted_server_behind_a_sign_in_is_connected_from_a_pasted_address() {
+        let _g = SECRETS.lock().await;
+        let dir = tmp_dir("oauth");
+        secrets::configure(dir.to_str().unwrap()).unwrap();
+        let (base, seen, srv) = start_fake_oauth_server().await;
+        let cfg_path = dir.join("mcp.json");
+        let cfg_json = json!({"servers": {"tracker": {"transport": "http", "url": format!("{base}/mcp"), "allow_local": true, "oauth": true}}});
+        std::fs::write(&cfg_path, cfg_json.to_string()).unwrap();
+
+        let mut mgr = McpManager::new();
+        mgr.load_and_connect(&cfg_path, None, local_egress()).await;
+        // before he signs in, the server waits and says why
+        assert!(mgr.tools.is_empty());
+        assert!(mgr.state["tracker"].error.contains(SIGN_IN_NEEDED), "{:?}", mgr.state["tracker"]);
+
+        let link = mgr.sign_in_link("tracker").await.expect("a sign-in link");
+        assert!(link.starts_with(&format!("{base}/authorize?")), "{link}");
+        assert!(link.contains("client_id=stick-client-7"), "{link}");
+        assert!(link.contains("code_challenge_method=S256"), "{link}");
+        assert!(link.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A8976%2Fcallback"), "{link}");
+        let state = link.split("state=").nth(1).unwrap().split('&').next().unwrap().to_string();
+        let challenge = link.split("code_challenge=").nth(1).unwrap().split('&').next().unwrap().to_string();
+
+        // an address from some other sign-in is refused
+        let wrong = mgr.sign_in_finish("tracker", "http://127.0.0.1:8976/callback?code=the-code-from-browser&state=someoneelse", 1000.0).await;
+        assert!(wrong.unwrap_err().contains("another sign-in"));
+
+        let pasted = format!("http://127.0.0.1:8976/callback?code=the-code-from-browser&state={state}");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+        let added = mgr.sign_in_finish("tracker", &pasted, now).await.expect("signed in");
+        assert_eq!(added, 1);
+        assert_eq!(mgr.state["tracker"].state, "ready");
+
+        // the verifier sent with the code is the one the link's challenge was made from
+        let log = seen.lock().unwrap().clone();
+        let token_call = log.iter().find(|l| l.starts_with("POST /token") && l.contains("authorization_code")).unwrap();
+        let verifier = token_call.split("code_verifier=").nth(1).unwrap().split(['&', ' ']).next().unwrap();
+        assert_eq!(base64url_encode_nopad(&sha256(verifier.as_bytes())), challenge);
+
+        let (out, ok) = mgr.call_tool("tracker", "list_issues", json!({})).await;
+        assert!(ok, "{out}");
+        assert!(out.contains("3 open issues"), "{out}");
+        let all = seen.lock().unwrap().clone();
+        assert!(all.iter().any(|l| l.starts_with("POST /mcp") && l.contains("auth=Bearer access-token-first-0001")), "{all:#?}");
+
+        // the token is kept in the secret store, not in the status or the reply
+        assert!(secrets::approved_value(&crate::mcp_oauth::secret_name("tracker")).unwrap().contains("refresh-token-0001"));
+        assert!(!mgr.status().to_string().contains("access-token-first"));
+
+        // when it runs out it is refreshed with the refresh token
+        let fresh = crate::mcp_oauth::bearer(&local_egress(), "tracker", &["127.0.0.1".to_string()], now + 7200.0).await;
+        assert_eq!(fresh.as_deref(), Some("access-token-second-002"));
+        let kept = secrets::approved_value(&crate::mcp_oauth::secret_name("tracker")).unwrap();
+        assert!(kept.contains("refresh-token-0001"), "the old refresh token is kept when none comes back");
+
+        srv.abort();
+        secrets::reset();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn http_fake_server_allow_local_sse_secrets_and_dead_server_isolation() {
+        let _g = SECRETS.lock().await;
         let dir = tmp_dir("http");
         secrets::configure(dir.to_str().unwrap()).unwrap();
         let tok_val = "http-vault-secret-11223344";
@@ -1883,7 +2125,8 @@ done
         assert_eq!(mgr.state["bad_creds"].state, "error");
         assert!(mgr.state["bad_creds"].error.contains("rejected the credentials"));
         assert_eq!(mgr.state["needs_oauth"].state, "error");
-        assert!(mgr.state["needs_oauth"].error.contains("MCP SDK"));
+        // a hosted server behind a sign-in waits for him to sign in
+        assert!(mgr.state["needs_oauth"].error.contains(SIGN_IN_NEEDED), "{:?}", mgr.state["needs_oauth"]);
         assert_eq!(mgr.state["dead"].state, "error");
         assert_eq!(mgr.state["ok_http"].state, "ready");
 

@@ -314,6 +314,14 @@ impl ApprovalBroker for WeakAgentOps {
 
 /// Weak wrapper so built-in front tools call back into `AgentShared` without
 /// creating an `Arc` reference cycle.
+/// Tests that point the process-wide secret store at their own folder take
+/// this first, so two of them never swap the store under each other.
+#[cfg(test)]
+pub(crate) fn secret_test_lock() -> &'static std::sync::Mutex<()> {
+    static L: std::sync::OnceLock<std::sync::Mutex<()>> = std::sync::OnceLock::new();
+    L.get_or_init(|| std::sync::Mutex::new(()))
+}
+
 struct WeakAgentOps(Weak<AgentShared>);
 
 #[async_trait]
