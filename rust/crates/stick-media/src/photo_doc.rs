@@ -162,3 +162,230 @@ pub fn build_docx(title: &str, body: &str, out_path: &Path) -> Result<usize, Str
 pub fn build_pdf(title: &str, body: &str, out_path: &Path) -> Result<usize, String> {
     write_pdf(out_path, title, body, "prose", &[])
 }
+
+// WHICH SIDE OF THE FRAME THE PAGE RUNS PAST. The method is the one the Python
+// version took from pagescan (7RPlus-GmbH/pagescan, src/pagescan/edges.py):
+// paper is bright, low-saturation pixels (S < 100, V >= 100 on 0-255), and
+// paper that reaches an edge of the photo means the page goes on past it. A
+// pixel only counts as paper where its 3x3 brightness spread is small, since
+// noise is bright and grey often enough to pass the colour test alone.
+const PAPER_S_MAX: u8 = 100;
+const PAPER_V_MIN: u8 = 100;
+const PAPER_EDGE_PX: u32 = 3;
+const PAPER_FLAT_MAX: u8 = 12;
+const PAPER_FILL_MIN: f64 = 0.55;
+const PAPER_MIN_BOX: f64 = 0.02;
+const INK_LUM_MAX: u8 = 110;
+const INK_PAPER_NEAR: i64 = 6;
+/// Photos are looked at no bigger than this on their long side.
+const LOOK_PX: u32 = 1600;
+
+struct Pixels {
+    w: u32,
+    h: u32,
+    rgb: Vec<[u8; 3]>,
+    lum: Vec<u8>,
+}
+
+impl Pixels {
+    fn read(data: &[u8]) -> Option<Self> {
+        let img = image::load_from_memory(data).ok()?;
+        let img = if img.width().max(img.height()) > LOOK_PX {
+            img.resize(LOOK_PX, LOOK_PX, image::imageops::FilterType::Triangle)
+        } else {
+            img
+        };
+        let rgb = img.to_rgb8();
+        let (w, h) = rgb.dimensions();
+        if w == 0 || h == 0 {
+            return None;
+        }
+        let px: Vec<[u8; 3]> = rgb.pixels().map(|p| p.0).collect();
+        let lum = px
+            .iter()
+            .map(|[r, g, b]| (0.299 * f64::from(*r) + 0.587 * f64::from(*g) + 0.114 * f64::from(*b)).round() as u8)
+            .collect();
+        Some(Self { w, h, rgb: px, lum })
+    }
+    fn at(&self, x: u32, y: u32) -> usize {
+        (y * self.w + x) as usize
+    }
+    /// Bright and grey, as pagescan's paper mask has it.
+    fn papery(&self, x: u32, y: u32) -> bool {
+        let [r, g, b] = self.rgb[self.at(x, y)];
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let s = if max == 0 { 0 } else { ((u16::from(max - min) * 255) / u16::from(max)) as u8 };
+        s < PAPER_S_MAX && max >= PAPER_V_MIN
+    }
+    /// Papery and flat: a page is a large even region, noise is not.
+    fn paper(&self, x: u32, y: u32) -> bool {
+        if !self.papery(x, y) {
+            return false;
+        }
+        let (mut lo, mut hi) = (255u8, 0u8);
+        for dy in -1i64..=1 {
+            for dx in -1i64..=1 {
+                let (xx, yy) = (i64::from(x) + dx, i64::from(y) + dy);
+                if xx >= 0 && yy >= 0 && xx < i64::from(self.w) && yy < i64::from(self.h) {
+                    let v = self.lum[self.at(xx as u32, yy as u32)];
+                    lo = lo.min(v);
+                    hi = hi.max(v);
+                }
+            }
+        }
+        hi - lo <= PAPER_FLAT_MAX
+    }
+    /// Dark and right beside paper: text, not the desk.
+    fn ink(&self, x: u32, y: u32) -> bool {
+        if self.lum[self.at(x, y)] >= INK_LUM_MAX {
+            return false;
+        }
+        for dy in -INK_PAPER_NEAR..=INK_PAPER_NEAR {
+            for dx in -INK_PAPER_NEAR..=INK_PAPER_NEAR {
+                let (xx, yy) = (i64::from(x) + dx, i64::from(y) + dy);
+                if xx >= 0 && yy >= 0 && xx < i64::from(self.w) && yy < i64::from(self.h) && self.papery(xx as u32, yy as u32) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    fn strip(&self, side: &str) -> Vec<(u32, u32)> {
+        let e = PAPER_EDGE_PX;
+        let (w, h) = (self.w, self.h);
+        match side {
+            "top" => (0..e.min(h)).flat_map(|y| (0..w).map(move |x| (x, y))).collect(),
+            "bottom" => (h.saturating_sub(e)..h).flat_map(|y| (0..w).map(move |x| (x, y))).collect(),
+            "left" => (0..e.min(w)).flat_map(|x| (0..h).map(move |y| (x, y))).collect(),
+            _ => (w.saturating_sub(e)..w).flat_map(|x| (0..h).map(move |y| (x, y))).collect(),
+        }
+    }
+}
+
+const SIDES: [&str; 4] = ["top", "right", "bottom", "left"];
+
+fn paper_edges(px: &Pixels) -> Vec<&'static str> {
+    // Is there a page at all? Sampled on a grid: the box the paper spans must
+    // be mostly paper and not tiny.
+    let step = (px.w.min(px.h) / 160).max(1);
+    let (mut pts, mut x0, mut y0, mut x1, mut y1) = (0u64, u32::MAX, u32::MAX, 0u32, 0u32);
+    for y in (0..px.h).step_by(step as usize) {
+        for x in (0..px.w).step_by(step as usize) {
+            if px.paper(x, y) {
+                pts += 1;
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    if pts == 0 {
+        return Vec::new();
+    }
+    let boxed = u64::from((x1 - x0) / step + 1) * u64::from((y1 - y0) / step + 1);
+    if (pts as f64) / (boxed as f64) < PAPER_FILL_MIN {
+        return Vec::new();
+    }
+    if ((boxed * u64::from(step) * u64::from(step)) as f64) < PAPER_MIN_BOX * f64::from(px.w) * f64::from(px.h) {
+        return Vec::new();
+    }
+    SIDES.into_iter().filter(|s| px.strip(s).iter().any(|&(x, y)| px.paper(x, y))).collect()
+}
+
+fn ink_edges(px: &Pixels) -> Vec<&'static str> {
+    SIDES.into_iter().filter(|s| px.strip(s).iter().any(|&(x, y)| px.ink(x, y))).collect()
+}
+
+/// Sides of the photo the page runs past. Paper on one to three edges is proof
+/// by itself; paper on all four (a page shot from too close, or a screenshot)
+/// is decided by text reaching the edge.
+pub fn cut_off_sides(data: &[u8]) -> Vec<&'static str> {
+    let Some(px) = Pixels::read(data) else {
+        return Vec::new();
+    };
+    let paper = paper_edges(&px);
+    if paper.len() == 4 {
+        return ink_edges(&px);
+    }
+    paper
+}
+
+/// What he is told when the page ran past the frame, or "" when it did not.
+pub fn cut_off_line(sides: &[&str]) -> String {
+    if sides.is_empty() {
+        return String::new();
+    }
+    let place = sides.iter().map(|s| format!("the {s}")).collect::<Vec<_>>().join(" and ");
+    let edge = if sides.len() == 1 { "edge" } else { "edges" };
+    format!("The page runs past {place} {edge} of the photo, so part of it was never in the frame. Send it again with the whole page in view and I'll redo it.")
+}
+
+#[cfg(test)]
+mod edge_tests {
+    use super::*;
+    use image::{Rgb, RgbImage};
+
+    fn png(img: &RgbImage) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+        out.into_inner()
+    }
+
+    /// A dark desk with a white page in the given box, and lines of text on it.
+    fn page_on_desk(w: u32, h: u32, page: (u32, u32, u32, u32), text_to_edge: bool) -> RgbImage {
+        let mut img = RgbImage::from_pixel(w, h, Rgb([60, 45, 30]));
+        let (x0, y0, x1, y1) = page;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                img.put_pixel(x, y, Rgb([235, 235, 230]));
+            }
+        }
+        for line in 0..6u32 {
+            let y = y0 + 30 + line * 25;
+            let end = if text_to_edge { x1 } else { x1.saturating_sub(30) };
+            for yy in y..(y + 4).min(y1) {
+                for x in (x0 + 30)..end {
+                    img.put_pixel(x, yy, Rgb([20, 20, 20]));
+                }
+            }
+        }
+        img
+    }
+
+    #[test]
+    fn a_whole_page_on_a_desk_runs_past_no_edge() {
+        let img = page_on_desk(400, 300, (80, 40, 320, 260), false);
+        assert!(cut_off_sides(&png(&img)).is_empty());
+    }
+
+    #[test]
+    fn a_page_off_the_bottom_is_named() {
+        let img = page_on_desk(400, 300, (80, 40, 320, 300), false);
+        let sides = cut_off_sides(&png(&img));
+        assert_eq!(sides, vec!["bottom"]);
+        assert!(cut_off_line(&sides).starts_with("The page runs past the bottom edge"));
+    }
+
+    #[test]
+    fn a_page_shot_too_close_is_judged_by_its_text() {
+        let full = page_on_desk(400, 300, (0, 0, 400, 300), true);
+        assert_eq!(cut_off_sides(&png(&full)), vec!["right"]);
+        let framed = page_on_desk(400, 300, (0, 0, 400, 300), false);
+        assert!(cut_off_sides(&png(&framed)).is_empty());
+    }
+
+    #[test]
+    fn noise_is_no_page_and_a_broken_file_is_no_answer() {
+        let mut img = RgbImage::new(200, 150);
+        let mut seed = 7u32;
+        for p in img.pixels_mut() {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            let v = (seed >> 16) as u8;
+            *p = Rgb([v, v, v]);
+        }
+        assert!(cut_off_sides(&png(&img)).is_empty());
+        assert!(cut_off_sides(b"not a picture").is_empty());
+    }
+}

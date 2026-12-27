@@ -3708,6 +3708,7 @@ impl Channel for VoiceBox {
         // The smallest thing the picture reader takes as a JPEG.
         Ok(match id {
             "p1" => vec![0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9],
+            "p2" => page_off_the_bottom(),
             _ => b"OggS".to_vec(),
         })
     }
@@ -3908,6 +3909,87 @@ async fn a_photo_to_put_in_a_doc_comes_back_as_a_word_file() {
     let sent = channel.voices.lock().unwrap();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, "water-bill.docx");
+}
+
+#[tokio::test]
+async fn a_page_that_runs_off_the_photo_is_said_so() {
+    let dir = TempDir::new("photodoc-cut");
+    let path = dir.path().join("config.yaml");
+    fs::write(
+        &path,
+        format!(
+            "paths:\n  data: {}\nservices:\n  app_api: true\nproviders:\n  - name: local\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: \"\"\n    model: local\n    keyless: true\n    vision: true\n",
+            dir.path().display()
+        ),
+    )
+    .unwrap();
+    let cfg = Config::load_with_env(&path, &MapEnv::default()).unwrap();
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let channel = Arc::new(VoiceBox { inner: FakeChannel::new(42), voices: Mutex::default() });
+    let model = Arc::new(StreamProvider::new(vec![
+        "# Water Bill\n| Month | Amount |\n|---|---|\n| May | 4[?0?]0 |",
+    ]));
+    let agent = Agent::new(
+        10,
+        store as Arc<dyn Store>,
+        model as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_config(cfg);
+    agent
+        .process_batch(vec![InboundEvent {
+            update_id: 1,
+            kind: InboundKind::Message,
+            message_id: Some(5),
+            chat_id: 42,
+            chat_type: "private".to_string(),
+            chat_title: String::new(),
+            from_id: 42,
+            from_name: "owner".to_string(),
+            text: "put this in a doc".to_string(),
+            edited: false,
+            thread_id: None,
+            reply_to_mid: None,
+            reply_to_bot: false,
+            forwarded_from: None,
+            forwarded_kind: None,
+            mentioned: false,
+            ts: None,
+            attachment: Some(stick_core::types::Attachment {
+                kind: stick_core::types::AttachmentKind::Photo,
+                file_id: "p2".to_string(),
+                name: "page.jpg".to_string(),
+                mime: "image/jpeg".to_string(),
+                size: 4,
+                duration_s: 0,
+                note: String::new(),
+                image: String::new(),
+            }),
+        }])
+        .await;
+    let said = channel.inner.sent_texts();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("Made water-bill.docx"), "{said:?}");
+    assert!(said[0].contains("The page runs past the bottom edge of the photo"), "{said:?}");
+    let sent = channel.voices.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, "water-bill.docx");
+}
+
+/// A white page on a dark desk that goes on past the bottom of the frame.
+fn page_off_the_bottom() -> Vec<u8> {
+    let mut img = image::RgbImage::from_pixel(400, 300, image::Rgb([60, 45, 30]));
+    for y in 40..300 {
+        for x in 80..320 {
+            img.put_pixel(x, y, image::Rgb([235, 235, 230]));
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
 }
 
 /// Hands over one poll of messages, each a few seconds after the last.
