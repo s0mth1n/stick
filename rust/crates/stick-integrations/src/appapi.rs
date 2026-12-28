@@ -711,6 +711,9 @@ impl AppApi {
         if let Some(token) = path.strip_prefix(crate::filelinks::PREFIX) {
             return self.handle_download(sock, &method, token.trim_end_matches('/')).await;
         }
+        if let Some(token) = path.strip_prefix(crate::filelinks::PAGE_PREFIX) {
+            return self.handle_page(sock, &method, token.trim_end_matches('/')).await;
+        }
         if headers.contains_key("origin") {
             return Err(HttpErr::new(403, "browser origin refused"));
         }
@@ -837,6 +840,28 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
         // The headers are out after this, so a broken copy just ends the connection.
         if sock.write_all(head.as_bytes()).await.is_ok() && method == "GET" {
             let _ = tokio::io::copy(&mut file, sock).await;
+        }
+        Ok(())
+    }
+
+    /// A page a job published for him. It is shown in a sandbox with its own
+    /// opaque origin, so whatever it runs can reach nothing on this server
+    /// (his forms and links included), and it can load nothing from outside.
+    async fn handle_page(&self, sock: &mut TcpStream, method: &str, token: &str) -> Result<(), HttpErr> {
+        if method != "GET" && method != "HEAD" {
+            return Err(HttpErr::new(405, "method not allowed"));
+        }
+        let missing = || HttpErr::new(404, "not found");
+        let path = crate::filelinks::resolve_page(self.store.as_ref(), token, self.clock.now_unix()).ok_or_else(missing)?;
+        let body = tokio::fs::read(&path).await.map_err(|_| missing())?;
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\
+             Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:\r\n\
+             Referrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nX-Robots-Tag: noindex\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        if sock.write_all(head.as_bytes()).await.is_ok() && method == "GET" {
+            let _ = sock.write_all(&body).await;
         }
         Ok(())
     }

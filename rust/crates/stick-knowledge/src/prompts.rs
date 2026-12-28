@@ -105,6 +105,13 @@ pub fn capabilities(cfg: &Config, tools: &[String]) -> String {
             "an unreadable page is named as blocked.",
         ),
         "- There is no phone and no companion app: a device action is declared with need_access.".to_string(),
+        "- A job can split its work across helpers that run at once, so a big ask goes to one job, not several chat turns.".to_string(),
+        on(
+            cfg.app_api && !cfg.public_base_url.trim().is_empty(),
+            "Pages",
+            "a job can publish a page (a report, a plan, a small tool) at a link he opens on his phone.",
+            "a page cannot be given a link here; a job sends the file instead.",
+        ),
         on(has("mail_search"), "Mail", "read freely; sending asks him first.", "no mail tools."),
         on(has("calendar_list"), "Calendar", "read freely; changes ask him first.", "no calendar tools."),
     ];
@@ -143,5 +150,30 @@ mod tests {
         assert!(FRONT.contains("owner's word wins"));
         assert!(FRONT.contains("verify stored records against the live world"));
         assert!(WORKER.contains("STATUS: BLOCKED"));
+    }
+}
+
+#[cfg(test)]
+mod pages_line_tests {
+    use super::capabilities;
+
+    #[test]
+    fn the_chat_is_told_whether_a_job_can_publish_a_page() {
+        let dir = std::env::temp_dir().join(format!("stick-caps-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("config.yaml");
+        std::fs::write(
+            &path,
+            format!("services:\n  app_api: true\npaths:\n  data: {}\nproviders:\n  - name: p\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: K\n    model: m\n", dir.display()),
+        )
+        .unwrap();
+        let mut cfg = stick_core::Config::load(&path).unwrap();
+        cfg.app_api = false;
+        cfg.public_base_url.clear();
+        assert!(capabilities(&cfg, &[]).contains("Pages is off"));
+        cfg.app_api = true;
+        cfg.public_base_url = "https://box.example".to_string();
+        let on = capabilities(&cfg, &[]);
+        assert!(on.contains("Pages is on") && on.contains("helpers that run at once"), "{on}");
     }
 }
