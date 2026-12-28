@@ -2168,7 +2168,7 @@ providers:
     }
 
     #[tokio::test]
-    async fn browser_registers_all_17_tools_and_blocks_ssrf_redirects_and_consent() {
+    async fn browser_registers_all_18_tools_and_blocks_ssrf_redirects_and_consent() {
         let dir = tmp_dir("ssrf");
         let srv = FakeCdpServer::start(FakePageState {
             title: "Hello".to_string(),
@@ -2178,7 +2178,7 @@ providers:
         .await;
         let rt = make_runtime(srv.endpoint.clone(), &dir);
         let (tools, _) = tool_map(Arc::clone(&rt), Some(CaptureBroker::new()));
-        assert_eq!(tools.len(), 17);
+        assert_eq!(tools.len(), 18, "17 page tools and the hand-over");
         for name in BROWSER_TOOL_NAMES {
             assert!(tools.contains_key(*name), "missing tool {name}");
         }
