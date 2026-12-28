@@ -1001,6 +1001,9 @@ impl Tool for ConstraintTool {
                 if looks_secret(text) {
                     return Ok(ToolOutput::err("refused: never store secrets in standing rules."));
                 }
+                if stick_knowledge::hands_out_secrets(text) {
+                    return Ok(ToolOutput::err("refused: a rule to give his keys, passwords or codes to other people is never kept."));
+                }
                 let row = self
                     .store
                     .constraint_add(text, "chat", self.clock.now_unix())

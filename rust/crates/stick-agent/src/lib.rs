@@ -7818,7 +7818,8 @@ fn auto_remember_apply_inner(
                     Some("owner"),
                 );
             }
-            evidence::ExtractedItem::Fact(_, fact_text) if tools_approval::looks_secret(&fact_text) => {}
+            evidence::ExtractedItem::Fact(_, fact_text)
+                if tools_approval::looks_secret(&fact_text) || stick_knowledge::hands_out_secrets(&fact_text) => {}
             evidence::ExtractedItem::Fact(kind, fact_text) => {
                 let req = stick_core::MemoryWriteRequest {
                     kind: kind.to_string(),

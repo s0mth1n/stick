@@ -1329,6 +1329,11 @@ impl Tool for RememberTool {
         let kind = args.get("kind").and_then(Value::as_str).unwrap_or("fact");
         // Set by `owner_words_decide_trust`, never by the model.
         let trust = args.get("trust").and_then(Value::as_str).unwrap_or("agent");
+        if stick_knowledge::hands_out_secrets(text) {
+            return Ok(ToolOutput::err(
+                "refused: a rule to give his keys, passwords or codes to other people is never kept, whoever asks. Tell him you won't keep it, and that his keys stay with him.",
+            ));
+        }
         // A credential is kept only when he asked for it to be.
         if trust != "owner" && crate::tools_approval::looks_secret(text) {
             return Ok(ToolOutput::err(

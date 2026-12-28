@@ -260,7 +260,7 @@ impl Tool for MemoryUpdateTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let new = crate::tools_approval::str_arg(&args, "new");
         let old = crate::tools_approval::str_arg(&args, "old");
-        if crate::tools_approval::looks_secret(new) {
+        if crate::tools_approval::looks_secret(new) || stick_knowledge::hands_out_secrets(new) {
             return Ok(ToolOutput::ok(
                 "refused: never store secrets in the profile block".to_string(),
             ));
