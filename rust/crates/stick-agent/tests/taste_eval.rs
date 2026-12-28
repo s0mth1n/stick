@@ -102,6 +102,53 @@ async fn one(n: usize, said: &str, asks: &str, model: Arc<dyn Provider>, yaml: &
     reply
 }
 
+/// Questions about his own past, answered only in an old chat.
+const PAST: &[(&str, &str, &[&str])] = &[
+    ("My new manager at work is called Priya.", "What did I tell you about my new manager?", &["priya"]),
+    ("We adopted a kitten and named her Biscuit.", "Do you remember what I named my cat?", &["biscuit"]),
+    ("I sold my old Activa scooter for 38,000 rupees.", "How much did I sell my scooter for?", &["38,000", "38000", "38k"]),
+    ("The plumber said the geyser is a Racold, 15 litres.", "Did I mention what brand my geyser is?", &["racold"]),
+];
+
+async fn model_from_env() -> Option<(Arc<dyn Provider>, String)> {
+    let url = std::env::var("STICK_LIVE_MODEL_URL").ok()?;
+    let name = std::env::var("STICK_LIVE_MODEL").unwrap_or_else(|_| "qwen2.5:3b".to_string());
+    let yaml = format!("  - name: local\n    base_url: {url}\n    api_key_env: \"\"\n    model: {name}\n    keyless: true\n    timeout: 900\n    first_byte_timeout: 900\n");
+    let cfg_dir = std::env::temp_dir().join(format!("stick-past-cfg-{}", std::process::id()));
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::write(cfg_dir.join("c.yaml"), format!("paths:\n  data: {}\ntelegram:\n  allowed_users: [42]\nproviders:\n{yaml}", cfg_dir.display())).unwrap();
+    let cfg = Config::load_with_env(&cfg_dir.join("c.yaml"), &MapEnv::default()).unwrap();
+    let model: Arc<dyn Provider> = Arc::new(
+        stick_llm::ProviderChain::new(cfg.providers.clone(), cfg.env_overrides.clone(), Arc::new(MapEnv::default()), Arc::new(stick_core::clock::SystemClock), None).unwrap(),
+    );
+    Some((model, yaml))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn questions_about_his_past_are_answered_from_old_chats_on_a_real_model() {
+    let Some((model, yaml)) = model_from_env().await else {
+        eprintln!("skipped: no real model here");
+        return;
+    };
+    let mut score = [0usize; 2];
+    for (n, (said, asks, keys)) in PAST.iter().enumerate() {
+        for (k, off) in [false, true].into_iter().enumerate() {
+            if off {
+                std::env::set_var("STICK_DEEP_RECALL_OFF", "1");
+            } else {
+                std::env::remove_var("STICK_DEEP_RECALL_OFF");
+            }
+            let reply = one(100 + n * 2 + k, said, asks, Arc::clone(&model), &yaml).await;
+            let hit = keys.iter().any(|w| reply.to_lowercase().contains(w));
+            score[k] += usize::from(hit);
+            let short: String = reply.chars().take(220).collect::<String>().replace('\n', " ");
+            println!("{:<4} {:<3} {:<45} {}", if off { "off" } else { "on" }, if hit { "yes" } else { "no" }, asks, short);
+        }
+    }
+    std::env::remove_var("STICK_DEEP_RECALL_OFF");
+    println!("past questions answered from old chats: deeper search on {} of {}, off {} of {}", score[0], PAST.len(), score[1], PAST.len());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn advice_follows_what_he_said_in_old_chats_on_a_real_model() {
     let Ok(url) = std::env::var("STICK_LIVE_MODEL_URL") else {

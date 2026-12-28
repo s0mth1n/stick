@@ -254,6 +254,97 @@ pub(crate) async fn by_meaning(shared: &AgentShared, message: &str, recalled: &m
     section(&mut recalled.text, "Saved facts that may answer this:", &found);
 }
 
+/// A question about his own past that the saved facts may not answer: "when
+/// did I last…", "how many times have I…", "what did I say about…".
+pub(crate) fn asks_about_his_past(message: &str) -> bool {
+    let low = message.to_lowercase();
+    if message.chars().count() > 400 {
+        return false;
+    }
+    [
+        "when did i", "when was the last time", "last time i", "how long ago", "how many times", "how many days",
+        "how many weeks", "how much did i", "how much have i", "did i ever", "have i ever", "what did i say",
+        "what did i tell you", "did i tell you", "did i mention", "remember when", "do you remember", "earlier i said",
+        "before i", "the first time i", "how long have i", "how long did i", "which did i", "what was the name of",
+        "how long has it been", "since i", "back when i",
+    ]
+    .iter()
+    .any(|p| low.contains(p))
+}
+
+const DEEP_ASK: &str = "You search an assistant's past chats with its owner to answer one question of his about his own past. \
+Use history_search with short queries of the words he would have used, up to three times, trying other words when a search finds nothing. \
+Then write what the chats show, as plain short lines, each with its date in brackets, only facts the search results state, \
+and how they answer the question (for example the days between two dates). Reply NONE when the chats do not show it.";
+const DEEP_STEPS: usize = 4;
+const DEEP_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// Deeper recall for a question about his past when the saved facts found
+/// nothing for it: a light model searches the old chats with the history
+/// tool up to three times and says what they show, or NONE. Its findings go
+/// in front of the main model, which answers as usual. (OpenClaw's active
+/// memory escalates to a recall helper in the same case.)
+pub(crate) async fn deep_recall(shared: &AgentShared, message: &str, recalled: &mut Recollection) {
+    let nothing_matched = !recalled.text.contains("Saved facts that match this message:")
+        && !recalled.text.contains("Saved facts that may answer this:");
+    // STICK_DEEP_RECALL_OFF is only for measuring its effect on a real model.
+    if !nothing_matched || !asks_about_his_past(message) || std::env::var_os("STICK_DEEP_RECALL_OFF").is_some() {
+        return;
+    }
+    let found = tokio::time::timeout(DEEP_TIMEOUT, deep_search(shared, message)).await;
+    if let Ok(Some(lines)) = found {
+        section(&mut recalled.text, "From his past chats, found by a deeper search (check them against the dates):", &[lines]);
+    }
+}
+
+async fn deep_search(shared: &AgentShared, message: &str) -> Option<String> {
+    let spec = stick_core::ToolSpec {
+        name: "history_search".to_string(),
+        description: "Search the past chats by words.".to_string(),
+        parameters: serde_json::json!({"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}),
+    };
+    let mut messages = vec![Message::system(DEEP_ASK), Message::user(format!("HIS QUESTION:\n{message}"))];
+    let tz = shared.store.timezone_name();
+    for step in 0..DEEP_STEPS {
+        let req = ChatRequest {
+            messages: messages.clone(),
+            tools: if step + 1 < DEEP_STEPS { vec![spec.clone()] } else { Vec::new() },
+            max_tokens: Some(500),
+            light: true,
+            ..Default::default()
+        };
+        let resp = shared.provider.chat(&req).await.ok()?;
+        if resp.tool_calls.is_empty() {
+            let said = resp.content.trim();
+            if said.is_empty() || said.eq_ignore_ascii_case("none") || said.to_ascii_uppercase().starts_with("NONE") {
+                return None;
+            }
+            return Some(stick_core::redact::redact_literals(said));
+        }
+        messages.push(Message::assistant_with_tools(resp.content.clone(), resp.tool_calls.clone()));
+        for call in &resp.tool_calls {
+            let q = serde_json::from_str::<serde_json::Value>(&call.function.arguments)
+                .ok()
+                .and_then(|v| v.get("query").and_then(|q| q.as_str()).map(str::to_string))
+                .unwrap_or_default();
+            let hits = shared.store.passages(&q, 8, 0).unwrap_or_default();
+            let text = if hits.is_empty() {
+                "Nothing matched.".to_string()
+            } else {
+                hits.iter()
+                    .map(|p| {
+                        let day = stick_core::tz::fmt_in(&tz, p.ts, "%Y-%m-%d").unwrap_or_default();
+                        format!("[{day}, {}] {}", p.role, stick_core::redact::redact_literals(&p.text))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            messages.push(Message::tool(call.id.clone(), text));
+        }
+    }
+    None
+}
+
 /// Which notes the reply copied back. A line that is not one of them is ignored.
 fn picked(reply: &str, notes: &[(String, String)]) -> Vec<usize> {
     let bare = |s: &str| {

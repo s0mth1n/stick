@@ -4571,6 +4571,7 @@ async fn run_front_loop(
     // None of these routes sets the trust mark (VISION V50).
     let mut recalled = recollect::recollect(shared.store.as_ref(), plain_text, shared.clock.now_unix());
     recollect::by_meaning(shared, plain_text, &mut recalled).await;
+    recollect::deep_recall(shared, plain_text, &mut recalled).await;
     {
         let mut ts = shared
             .trust_state
