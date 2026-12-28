@@ -2233,6 +2233,7 @@ impl Agent {
                 self.handle_event(&ev).await;
             }
         }
+        tell_window_cut(&self.shared).await;
         self.shared.channel.commit_offset();
     }
 
@@ -8130,6 +8131,25 @@ fn count_unprompted(store: &dyn Store, tz_name: &str, now: f64) {
     let day = stick_core::tz::day_in(tz_name, now).unwrap_or_default();
     let next = unprompted_today(store, tz_name, now) + 1;
     let _ = store.kv_set("unprompted_day", &json!({ "date": day, "n": next }).to_string());
+}
+
+/// Once: his model read much less than Stick sent it, so it misses the
+/// start of what it is given (seen with Ollama's default window).
+async fn tell_window_cut(shared: &AgentShared) {
+    let Ok(Some(raw)) = shared.store.kv_get("model_window_cut") /* stick_llm::WINDOW_CUT_KEY */ else { return };
+    if shared.store.kv_get("model_window_cut_told").ok().flatten().is_some() {
+        return;
+    }
+    let Some(owner) = shared.channel.owner_id() else { return };
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or_default();
+    let model = v.get("model").and_then(|m| m.as_str()).unwrap_or("your model");
+    let read = v.get("read").and_then(|n| n.as_u64()).unwrap_or(0);
+    let sent = v.get("sent").and_then(|n| n.as_u64()).unwrap_or(0);
+    let text = format!(
+        "Heads up: {model} seems to read only about {read} of the roughly {sent} tokens I send it, so it misses the start of what it's given and its answers can go wrong. Its server looks set to a smaller window than I need. If it runs in Ollama, start Ollama with OLLAMA_CONTEXT_LENGTH=32768 (or set num_ctx on the model)."
+    );
+    let _ = shared.store.kv_set("model_window_cut_told", "1");
+    send_and_record(shared, owner, None, None, &text, false).await;
 }
 
 async fn autonomous_say_inner(

@@ -4955,3 +4955,87 @@ async fn a_question_about_his_past_gets_a_deeper_search_of_old_chats() {
     agent.process_batch(vec![owner_says(2, "What is the capital of France?")]).await;
     assert!(!model.0.lock().unwrap().iter().any(|r| r.contains("HIS QUESTION:")), "no deeper search for a question not about his past");
 }
+
+/// An OpenAI-style server that reads each whole request and answers with a
+/// short reply that says it read only 4,096 tokens, as Ollama does with its
+/// default window.
+async fn serve_a_cut_window() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut sock, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut chunk = vec![0u8; 65536];
+                loop {
+                    let Ok(n) = sock.read(&mut chunk).await else { return };
+                    if n == 0 {
+                        return;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    let text = String::from_utf8_lossy(&buf);
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let len = text[..end]
+                            .lines()
+                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                            .unwrap_or(0);
+                        if buf.len() >= end + 4 + len {
+                            break;
+                        }
+                    }
+                }
+                let body = json!({"choices": [{"message": {"role": "assistant", "content": "Sure."}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 4096, "completion_tokens": 2, "total_tokens": 4098}})
+                .to_string();
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    format!("http://{addr}/v1")
+}
+
+/// Seen on GitHub: Ollama's default window cut the start of Stick's prompt
+/// off without an error, and the replies asked what the question was. The
+/// reply's own count shows it read far less than it was sent; he is told
+/// once, with what to change.
+#[tokio::test]
+async fn a_model_that_reads_only_part_of_the_prompt_is_named_once() {
+    let dir = TempDir::new("cutwin");
+    let url = serve_a_cut_window().await;
+    let cfg_path = dir.path().join("c.yaml");
+    fs::write(
+        &cfg_path,
+        format!("paths:\n  data: {}\ntelegram:\n  allowed_users: [42]\nproviders:\n  - name: local\n    base_url: {url}\n    api_key_env: \"\"\n    model: qwen-small\n    keyless: true\n", dir.path().display()),
+    )
+    .unwrap();
+    let cfg = stick_core::Config::load_with_env(&cfg_path, &MapEnv::default()).unwrap();
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let model = Arc::new(
+        stick_llm::ProviderChain::new(
+            cfg.providers.clone(),
+            cfg.env_overrides.clone(),
+            Arc::new(MapEnv::default()),
+            Arc::new(stick_core::clock::SystemClock),
+            Some(Arc::clone(&store) as Arc<dyn Store>),
+        )
+        .unwrap(),
+    );
+    let channel = Arc::new(FakeChannel::new(42));
+    let agent = Agent::new(
+        10,
+        Arc::clone(&store) as Arc<dyn Store>,
+        model as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_config(cfg);
+    assert_eq!(stick_llm::WINDOW_CUT_KEY, "model_window_cut");
+    agent.process_batch(vec![owner_says(1, "Plan my week around the gym and the dentist.")]).await;
+    agent.process_batch(vec![owner_says(2, "And add the plumber on Tuesday.")]).await;
+    let told: Vec<String> = channel.sent_texts().into_iter().filter(|t| t.contains("OLLAMA_CONTEXT_LENGTH")).collect();
+    assert_eq!(told.len(), 1, "{:?}", channel.sent_texts());
+    assert!(told[0].contains("qwen-small seems to read only about 4096"), "{}", told[0]);
+}
