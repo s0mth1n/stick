@@ -185,6 +185,7 @@ fn tool_call_reply(id: &str, name: &str, args: serde_json::Value) -> ChatRespons
         tool_calls: vec![ToolCall {
             id: id.to_string(),
             kind: "function".to_string(),
+            extra_content: None,
             function: ToolCallFunction {
                 name: name.to_string(),
                 arguments: args.to_string(),
@@ -581,6 +582,7 @@ async fn loops_registry_supervision_and_jcode_helpers() {
             vec![ToolCall {
                 id: "call_1".to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: ToolCallFunction {
                     name: "fetch".to_string(),
                     arguments: "{}".to_string(),

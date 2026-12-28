@@ -710,6 +710,7 @@ impl ProviderChain {
             }
         }
 
+        let wire = fit_tool_calls(p, wire);
         let mut body = json!({
             "model": p.model,
             "messages": wire,
@@ -1432,6 +1433,7 @@ fn parse_sse_completion(p: &ProviderConfig, text: &str) -> Result<ChatResponse, 
                     let slot = calls.entry(idx).or_insert_with(|| ToolCall {
                         id: String::new(),
                         kind: "function".to_string(),
+                        extra_content: None,
                         function: ToolCallFunction {
                             name: String::new(),
                             arguments: String::new(),
@@ -1439,6 +1441,9 @@ fn parse_sse_completion(p: &ProviderConfig, text: &str) -> Result<ChatResponse, 
                     });
                     if let Some(id) = tc.get("id").and_then(Value::as_str) {
                         slot.id = id.to_string();
+                    }
+                    if let Some(extra) = tc.get("extra_content").filter(|v| !v.is_null()) {
+                        slot.extra_content = Some(extra.clone());
                     }
                     if let Some(fn_obj) = tc.get("function").and_then(Value::as_object) {
                         if let Some(name) = fn_obj.get("name").and_then(Value::as_str) {
@@ -1762,6 +1767,45 @@ fn apply_reasoning(p: &ProviderConfig, req: &ChatRequest, front: &str, body: &mu
 }
 
 /// The request shape of one message: text, or text and pictures.
+/// Gemini's own endpoints. Its newer models sign each step's first tool call
+/// and refuse the next request (400) when that signature does not come back.
+fn speaks_gemini(p: &ProviderConfig) -> bool {
+    let host = p.base_url.split("//").nth(1).unwrap_or("").split(['/', ':']).next().unwrap_or("");
+    host == "generativelanguage.googleapis.com" || host.ends_with("aiplatform.googleapis.com")
+}
+
+/// The signature Gemini documents for calls it did not sign itself, such as
+/// steps another model took before a failover.
+pub const GEMINI_UNSIGNED: &str = "skip_thought_signature_validator";
+
+/// Tool calls as each provider wants them back. Gemini gets its signatures
+/// as it sent them, and a step's first call that has none (made by another
+/// model, or older than the switch) gets the documented stand-in. Every
+/// other provider gets no extra fields, which strict ones would refuse.
+fn fit_tool_calls(p: &ProviderConfig, wire: &[Value]) -> Vec<Value> {
+    let gemini = speaks_gemini(p);
+    let mut out = wire.to_vec();
+    for m in &mut out {
+        let Some(calls) = m.get_mut("tool_calls").and_then(Value::as_array_mut) else { continue };
+        for (i, c) in calls.iter_mut().enumerate() {
+            let Some(obj) = c.as_object_mut() else { continue };
+            if !gemini {
+                obj.remove("extra_content");
+                continue;
+            }
+            let signed = obj
+                .get("extra_content")
+                .and_then(|e| e.pointer("/google/thought_signature"))
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty());
+            if i == 0 && !signed {
+                obj.insert("extra_content".to_string(), json!({"google": {"thought_signature": GEMINI_UNSIGNED}}));
+            }
+        }
+    }
+    out
+}
+
 fn wire_message(m: &stick_core::types::Message) -> Value {
     let mut out = serde_json::to_value(m).unwrap_or(Value::Null);
     if !m.images.is_empty() {
@@ -1833,6 +1877,7 @@ mod scrub_tests {
         said.tool_calls = vec![stick_core::ToolCall {
             id: "c1".to_string(),
             kind: "function".to_string(),
+            extra_content: None,
             function: stick_core::types::ToolCallFunction {
                 name: "shell".to_string(),
                 arguments: format!("{{\"command\":\"echo {token}\"}}"),
@@ -1896,6 +1941,42 @@ mod tests {
             }
         });
         (format!("http://{addr}/v1"), hits)
+    }
+
+    #[test]
+    fn gemini_signatures_come_back_as_sent_and_a_missing_one_gets_the_stand_in() {
+        let gem = mk_provider("g", "https://generativelanguage.googleapis.com/v1beta/openai", "", "gemini-3-flash");
+        let other = mk_provider("o", "https://api.groq.com/openai/v1", "", "llama");
+        // A whole reply and a streamed one both keep the signature on the call.
+        let whole = json!({"choices": [{"message": {"content": "", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "recall", "arguments": "{}"},
+             "extra_content": {"google": {"thought_signature": "sigA"}}}]}, "finish_reason": "tool_calls"}]});
+        let got = parse_openai_completion(&gem, &whole).unwrap();
+        assert_eq!(got.tool_calls[0].extra_content, Some(json!({"google": {"thought_signature": "sigA"}})));
+        let sse = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"recall\",\"arguments\":\"{}\"},\"extra_content\":{\"google\":{\"thought_signature\":\"sigB\"}}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n";
+        let got = parse_sse_completion(&gem, sse).unwrap();
+        assert_eq!(got.tool_calls[0].extra_content, Some(json!({"google": {"thought_signature": "sigB"}})));
+        // Going back: signed calls keep their signature; an unsigned first call
+        // (another model's step) gets the stand-in; later calls in a step are left.
+        let wire = vec![
+            json!({"role": "assistant", "content": "", "tool_calls": [
+                {"id": "a", "type": "function", "function": {"name": "x", "arguments": "{}"}, "extra_content": {"google": {"thought_signature": "sigA"}}}]}),
+            json!({"role": "tool", "tool_call_id": "a", "content": "ok"}),
+            json!({"role": "assistant", "content": "", "tool_calls": [
+                {"id": "b", "type": "function", "function": {"name": "y", "arguments": "{}"}},
+                {"id": "c", "type": "function", "function": {"name": "z", "arguments": "{}"}}]}),
+        ];
+        let to_gem = fit_tool_calls(&gem, &wire);
+        assert_eq!(to_gem[0]["tool_calls"][0]["extra_content"]["google"]["thought_signature"], "sigA");
+        assert_eq!(to_gem[2]["tool_calls"][0]["extra_content"]["google"]["thought_signature"], GEMINI_UNSIGNED);
+        assert!(to_gem[2]["tool_calls"][1].get("extra_content").is_none());
+        // Any other provider gets no extra field at all.
+        let to_other = fit_tool_calls(&other, &wire);
+        assert!(to_other.iter().filter_map(|m| m.get("tool_calls")).flat_map(|c| c.as_array().unwrap()).all(|c| c.get("extra_content").is_none()));
+        // A message stored and read back keeps it too.
+        let m = Message { tool_calls: got.tool_calls.clone(), ..Message::assistant("") };
+        let back: Message = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back.tool_calls[0].extra_content, m.tool_calls[0].extra_content);
     }
 
     fn mk_provider(name: &str, url: &str, key_env: &str, model: &str) -> ProviderConfig {

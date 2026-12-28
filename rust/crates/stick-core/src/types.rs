@@ -20,6 +20,10 @@ pub struct ToolCall {
     #[serde(rename = "type", default = "default_fn_type")]
     pub kind: String,
     pub function: ToolCallFunction,
+    /// What a provider attached to the call and needs back as it was, such
+    /// as Gemini's thought signature (`{"google": {"thought_signature": ..}}`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_content: Option<serde_json::Value>,
 }
 
 fn default_fn_type() -> String {

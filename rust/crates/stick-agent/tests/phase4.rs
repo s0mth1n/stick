@@ -185,6 +185,7 @@ fn tool_call_resp(id: &str, name: &str, args: Value) -> ChatResponse {
         tool_calls: vec![ToolCall {
             id: id.to_string(),
             kind: "function".to_string(),
+            extra_content: None,
             function: ToolCallFunction {
                 name: name.to_string(),
                 arguments: args.to_string(),
@@ -900,6 +901,7 @@ async fn jobs_cut_off_by_a_restart_are_resumed_or_said_v63() {
             vec![ToolCall {
                 id: id.to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: ToolCallFunction {
                     name: name.to_string(),
                     arguments: "{\"path\":\"vendors.md\"}".to_string(),

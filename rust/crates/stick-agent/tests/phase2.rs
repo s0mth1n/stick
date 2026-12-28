@@ -262,6 +262,7 @@ fn call_resp(calls: Vec<(&str, &str, Value)>) -> ChatResponse {
             .map(|(id, name, args)| ToolCall {
                 id: id.to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: ToolCallFunction {
                     name: name.to_string(),
                     arguments: args.to_string(),

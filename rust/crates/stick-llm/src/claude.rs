@@ -302,6 +302,7 @@ impl Claude {
                 .map(|b| ToolCall {
                     id: b["id"].as_str().unwrap_or("").to_string(),
                     kind: "function".to_string(),
+                    extra_content: None,
                     function: ToolCallFunction {
                         name: b["name"].as_str().unwrap_or("").to_string(),
                         arguments: b["input"].to_string(),

@@ -101,6 +101,7 @@ fn resp_tool(id: &str, name: &str, args: String) -> ChatResponse {
         tool_calls: vec![ToolCall {
             id: id.to_string(),
             kind: "function".to_string(),
+            extra_content: None,
             function: ToolCallFunction {
                 name: name.to_string(),
                 arguments: args,

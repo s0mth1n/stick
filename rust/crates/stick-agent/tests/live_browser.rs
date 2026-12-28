@@ -125,6 +125,7 @@ impl Provider for Scripted {
             tool_calls: vec![ToolCall {
                 id: format!("c-{name}"),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: ToolCallFunction { name: name.to_string(), arguments: args.to_string() },
             }],
             ..ChatResponse::default()

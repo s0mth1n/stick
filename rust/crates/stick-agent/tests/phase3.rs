@@ -190,6 +190,7 @@ fn tool_call_reply(id: &str, name: &str, args: serde_json::Value) -> ChatRespons
         tool_calls: vec![ToolCall {
             id: id.to_string(),
             kind: "function".to_string(),
+            extra_content: None,
             function: ToolCallFunction {
                 name: name.to_string(),
                 arguments: args.to_string(),

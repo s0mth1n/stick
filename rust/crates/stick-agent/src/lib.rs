@@ -4000,6 +4000,7 @@ fn salvage_call(resp: &mut stick_core::ChatResponse, specs: &[ToolSpec], used: &
     resp.tool_calls.push(stick_core::ToolCall {
         id: format!("salvage{used}"),
         kind: "function".to_string(),
+        extra_content: None,
         function: stick_core::types::ToolCallFunction { name, arguments },
     });
 }
@@ -4773,6 +4774,7 @@ async fn run_front_loop(
                     let call = stick_core::ToolCall {
                         id: "prefetch1".to_string(),
                         kind: "function".to_string(),
+                        extra_content: None,
                         function: stick_core::types::ToolCallFunction {
                             name: "web_fetch".to_string(),
                             arguments: args.to_string(),
@@ -8874,6 +8876,7 @@ mod jobs_memory_tests {
             tool_calls: vec![ToolCall {
                 id: id.to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: ToolCallFunction {
                     name: name.to_string(),
                     arguments: args.to_string(),

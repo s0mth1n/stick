@@ -952,6 +952,7 @@ async fn goals_and_checkpoint_v63() {
             vec![stick_core::types::ToolCall {
                 id: "call_1".to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: stick_core::types::ToolCallFunction {
                     name: "mail_send".to_string(),
                     arguments: "{\"to\":\"a@b.com\"}".to_string(),
@@ -1603,6 +1604,7 @@ impl Provider for MakesFiles {
             tool_calls: vec![stick_core::types::ToolCall {
                 id: format!("c{}", self.0.fetch_add(1, Ordering::SeqCst)),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: stick_core::types::ToolCallFunction {
                     name: name.to_string(),
                     arguments: args.to_string(),
@@ -1704,6 +1706,7 @@ impl Provider for ClaimsAFare {
                 tool_calls: vec![stick_core::types::ToolCall {
                     id: "d1".to_string(),
                     kind: "function".to_string(),
+                    extra_content: None,
                     function: stick_core::types::ToolCallFunction {
                         name: "delegate_task".to_string(),
                         arguments: json!({"title": "Fare check", "brief": "find the Tuesday fare"}).to_string(),
@@ -1787,6 +1790,7 @@ async fn keep_at_it_is_started_and_stopped_in_chat_v63() {
                     tool_calls: vec![stick_core::types::ToolCall {
                         id: format!("g{n}"),
                         kind: "function".to_string(),
+                        extra_content: None,
                         function: stick_core::types::ToolCallFunction {
                             name: "manage_schedule".to_string(),
                             arguments: args.to_string(),
@@ -2002,6 +2006,7 @@ async fn what_a_job_changed_can_be_undone() {
                 tool_calls: vec![stick_core::types::ToolCall {
                     id: format!("c-{name}"),
                     kind: "function".to_string(),
+                    extra_content: None,
                     function: stick_core::types::ToolCallFunction {
                         name: name.to_string(),
                         arguments: args.to_string(),
@@ -2090,6 +2095,7 @@ impl Provider for SwitchesOff {
                 tool_calls: vec![stick_core::types::ToolCall {
                     id: "h1".to_string(),
                     kind: "function".to_string(),
+                    extra_content: None,
                     function: stick_core::types::ToolCallFunction {
                         name: "home_turn_off".to_string(),
                         arguments: json!({"device": "hall light"}).to_string(),
@@ -2296,6 +2302,7 @@ async fn a_chat_change_is_logged_and_named_when_he_asks_why() {
                     tool_calls: vec![stick_core::types::ToolCall {
                         id: "r1".to_string(),
                         kind: "function".to_string(),
+                        extra_content: None,
                         function: stick_core::types::ToolCallFunction {
                             name: "set_reminder".to_string(),
                             arguments: json!({"text": "drink water", "in_minutes": 30}).to_string(),
@@ -2447,6 +2454,7 @@ async fn a_todo_can_be_added_and_finished_from_the_chat() {
         tool_calls: vec![stick_core::ToolCall {
             id: "c1".to_string(),
             kind: "function".to_string(),
+            extra_content: None,
             function: stick_core::types::ToolCallFunction {
                 name: name.to_string(),
                 arguments: args.to_string(),
@@ -2621,6 +2629,7 @@ impl Provider for SlowNotes {
             out.tool_calls = vec![stick_core::types::ToolCall {
                 id: "c1".to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: stick_core::types::ToolCallFunction {
                     name: "todo".to_string(),
                     arguments: json!({"action": "add", "title": "buy milk"}).to_string(),
@@ -2728,6 +2737,7 @@ impl Provider for Switch {
             out.tool_calls = vec![stick_core::types::ToolCall {
                 id: "c1".to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: stick_core::types::ToolCallFunction {
                     name: "todo".to_string(),
                     arguments: json!({"action": "add", "title": "buy milk"}).to_string(),
@@ -2920,6 +2930,7 @@ impl Provider for LockedThenIn {
             tool_calls: vec![stick_core::types::ToolCall {
                 id: "c1".to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: stick_core::types::ToolCallFunction {
                     name: name.to_string(),
                     arguments: args.to_string(),
@@ -3012,6 +3023,7 @@ impl Provider for ChecksFare {
                 tool_calls: vec![stick_core::types::ToolCall {
                     id: "f1".to_string(),
                     kind: "function".to_string(),
+                    extra_content: None,
                     function: stick_core::types::ToolCallFunction {
                         name: "fare_lookup".to_string(),
                         arguments: "{}".to_string(),
@@ -3101,6 +3113,7 @@ impl Provider for LeaksKey {
             tool_calls: vec![stick_core::types::ToolCall {
                 id: "d1".to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: stick_core::types::ToolCallFunction {
                     name: "delegate_task".to_string(),
                     arguments: r#"{"title":"Read config","brief":"read the config"}"#.to_string(),
@@ -3154,6 +3167,7 @@ impl Provider for PriesOpen {
         let call = |id: &str, name: &str, args: String| stick_core::types::ToolCall {
             id: id.to_string(),
             kind: "function".to_string(),
+            extra_content: None,
             function: stick_core::types::ToolCallFunction { name: name.to_string(), arguments: args },
         };
         let got: Vec<&str> = req
@@ -3491,6 +3505,7 @@ impl Provider for Importer {
             tool_calls: vec![stick_core::types::ToolCall {
                 id: "call_1".to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: stick_core::types::ToolCallFunction {
                     name: "chat_import".to_string(),
                     arguments: args.to_string(),
@@ -4534,6 +4549,7 @@ impl Provider for SearchesFirst {
                 tool_calls: vec![stick_core::types::ToolCall {
                     id: "s1".to_string(),
                     kind: "function".to_string(),
+                    extra_content: None,
                     function: stick_core::types::ToolCallFunction {
                         name: "tool_search".to_string(),
                         arguments: json!({"query": "export memory"}).to_string(),
