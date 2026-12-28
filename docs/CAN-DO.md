@@ -47,6 +47,7 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Remembers what you tell it, for months | Built | Tested over a month of chats |
+| Looks deeper through old chats when you ask about your own past and saved facts miss it | Built | A small free model answered 4 of 4 made-up questions with it, 2 of 4 without |
 | Keeps your preferences in mind every time | Built | |
 | Knows the people in your life | Built | |
 | Forgets what you ask it to forget | Built | |
