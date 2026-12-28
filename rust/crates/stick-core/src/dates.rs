@@ -564,3 +564,54 @@ mod monthly_tests {
         assert!(parse_when_simple("every month on the 40th", 1_798_400_000.0, "UTC").is_none());
     }
 }
+
+/// Proofs checked by Kani (`cargo kani -p stick-core`): for every input in
+/// the stated range, not a sample. GitHub runs them on each push.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// The furthest day a whole number of seconds can reach.
+    const SPAN: i64 = i64::MAX / 86_400 + 1;
+
+    /// Every day any timestamp can name converts to a real date and back to
+    /// the same day, with no arithmetic overflow.
+    #[kani::proof]
+    fn every_reachable_day_round_trips() {
+        let z: i64 = kani::any();
+        kani::assume(z > -SPAN && z < SPAN);
+        let (y, m, d) = civil_from_days(z);
+        assert!((1..=12).contains(&m));
+        assert!(d >= 1 && d <= days_in_month(y, m));
+        assert_eq!(days_from_civil(y, m, d), z);
+        assert!(weekday_sun0(y, m, d) < 7);
+    }
+
+    /// Adding any number of months to any real date in the years a person
+    /// could mean gives a real date, exactly that many months on.
+    #[kani::proof]
+    fn adding_months_always_gives_a_real_date() {
+        let (y, m, d, k): (i64, u32, u32, i32) = (kani::any(), kani::any(), kani::any(), kani::any());
+        kani::assume(y > -1_000_000_000 && y < 1_000_000_000);
+        kani::assume((1..=12).contains(&m) && d >= 1 && d <= days_in_month(y, m));
+        let (y2, m2, d2) = add_months(y, m, d, k);
+        assert!((1..=12).contains(&m2) && d2 >= 1 && d2 <= days_in_month(y2, m2) && d2 <= d);
+        assert_eq!((y2 * 12 + i64::from(m2)) - (y * 12 + i64::from(m)), i64::from(k));
+    }
+
+    /// Any short clock text either fails to read or gives a real time of day.
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn a_clock_reading_is_always_a_real_time() {
+        let bytes: [u8; 6] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= 6);
+        for b in &bytes[..len] {
+            kani::assume(b"0123456789:apm ".contains(b));
+        }
+        let s = std::str::from_utf8(&bytes[..len]).unwrap();
+        if let Some((h, m)) = parse_clock_hm(s) {
+            assert!(h < 24 && m < 60);
+        }
+    }
+}

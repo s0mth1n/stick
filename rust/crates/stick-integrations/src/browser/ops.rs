@@ -196,7 +196,7 @@ pub fn wait_full_js(selector: &str, text: &str, gone: bool) -> String {
     let txt = js_str(&text.to_lowercase());
     let cond = if gone { "!hit" } else { "hit" };
     format!(
-        "(()=>{{const s={sel},t={txt};const vis=e=>{{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0}};let hit=true;if(s){{let e=null;try{{e=__sq(s)}}catch(x){{}}hit=vis(e)}}if(hit&&t){{hit=((document.body&&document.body.innerText)||'').toLowerCase().includes(t)}}return {cond}}})()"
+        "(()=>{{const s={sel},t={txt};const vis=e=>{{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0}};let hit=true;if(s){{let e=null;try{{e=__sq(s)}}catch(x){{}}hit=vis(e)}}if(hit&&t){{hit=((typeof __stext==='function'?__stext():(document.body&&document.body.innerText))||'').toLowerCase().includes(t)}}return {cond}}})()"
     )
 }
 

@@ -528,7 +528,8 @@ impl BrowserRuntime {
                 if selector.is_empty() {
                     return Ok(ToolOutput::err("error: Missing argument: 'selector'"));
                 }
-                let Some(raw_val) = args.get("value") else {
+                // Models often call the words "text"; take either.
+                let Some(raw_val) = args.get("value").or_else(|| args.get("text")) else {
                     return Ok(ToolOutput::err("error: Missing argument: 'value'"));
                 };
                 let raw_str = value_to_str(raw_val);
@@ -2234,6 +2235,19 @@ providers:
     }
 
     #[tokio::test]
+    async fn browser_type_takes_its_words_as_value_or_text() {
+        let dir = tmp_dir("typetext");
+        let srv = FakeCdpServer::start(FakePageState { title: "Form".to_string(), text: "A form.".to_string(), ..Default::default() }).await;
+        let rt = make_runtime(srv.endpoint.clone(), &dir);
+        let (tools, _) = tool_map(Arc::clone(&rt), Some(CaptureBroker::new()));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let out = tools["browser_type"].call(json!({"selector": "#q", "text": "made-up words"}), &ctx).await.unwrap();
+        assert!(!out.text.contains("Missing argument"), "{}", out.text);
+        let out = tools["browser_type"].call(json!({"selector": "#q"}), &ctx).await.unwrap();
+        assert!(out.text.contains("Missing argument: 'value'"), "{}", out.text);
+    }
+
+    #[tokio::test]
     async fn browser_registers_all_21_tools_and_blocks_ssrf_redirects_and_consent() {
         let dir = tmp_dir("ssrf");
         let srv = FakeCdpServer::start(FakePageState {
@@ -2483,6 +2497,7 @@ providers:
         });
         scenario!("frame typing", {
             step(&tools, &broker, &ctx, "browser_open", open("/iframe")).await;
+            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "Your content goes here", "seconds": 10})).await;
             let st = page_text(&tools, &ctx).await;
             if st.contains("Your content goes here") || st.to_lowercase().contains("rich text") { Ok(()) } else { Err(format!("the editor inside the frame is not listed: {st}")) }
         });
@@ -2570,8 +2585,9 @@ providers:
 
         scenario!("pop-up ad", {
             step(&tools, &broker, &ctx, "browser_open", open("/entry_ad")).await;
-            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "This is a modal window", "seconds": 10})).await;
+            let w = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "This is a modal window", "seconds": 10})).await;
             let d = step(&tools, &broker, &ctx, "browser_dismiss", json!({})).await;
+            let d = format!("{d} / waited: {}", w.chars().take(160).collect::<String>());
             tokio::time::sleep(Duration::from_millis(800)).await;
             let shown = rt.session.lock().await.browser.as_ref().unwrap().eval_js("(()=>{const m=document.querySelector('#modal');return !!m&&getComputedStyle(m).display!=='none'})()").await.unwrap_or_default();
             if shown == json!(false) { Ok(()) } else { Err(format!("the pop-up is still open: {d}")) }
