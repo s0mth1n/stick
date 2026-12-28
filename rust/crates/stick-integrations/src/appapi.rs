@@ -714,6 +714,9 @@ impl AppApi {
         if let Some(token) = path.strip_prefix(crate::filelinks::PAGE_PREFIX) {
             return self.handle_page(sock, &method, token.trim_end_matches('/')).await;
         }
+        if let Some(rest) = path.strip_prefix(crate::handover::PREFIX) {
+            return self.handle_handover(sock, &method, rest, &headers, &body).await;
+        }
         if headers.contains_key("origin") {
             return Err(HttpErr::new(403, "browser origin refused"));
         }
@@ -863,6 +866,79 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
         if sock.write_all(head.as_bytes()).await.is_ok() && method == "GET" {
             let _ = sock.write_all(&body).await;
         }
+        Ok(())
+    }
+
+    /// His live hand-over page and the calls it makes.
+    async fn handle_handover(
+        &self,
+        sock: &mut TcpStream,
+        method: &str,
+        rest: &str,
+        headers: &HashMap<String, String>,
+        body: &[u8],
+    ) -> Result<(), HttpErr> {
+        let (token, action) = rest.split_once('/').unwrap_or((rest, ""));
+        let target = crate::handover::get(token).ok_or_else(|| HttpErr::new(404, "this link has closed"))?;
+        let failed = |e: String| HttpErr::new(502, &e);
+        match (method, action) {
+            ("GET", "") => {
+                let page = crate::handover::page_html(token);
+                write_response(
+                    sock,
+                    200,
+                    "text/html; charset=utf-8",
+                    page.as_bytes(),
+                    "Referrer-Policy: no-referrer\r\nX-Frame-Options: DENY\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex\r\nContent-Security-Policy: default-src 'none'; img-src 'self'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'\r\n",
+                )
+                .await
+                .map_err(|e| HttpErr::new(500, &e.to_string()))?;
+                return Ok(());
+            }
+            ("GET", "frame") => {
+                let jpeg = target.frame().await.map_err(failed)?;
+                write_response(sock, 200, "image/jpeg", &jpeg, "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n")
+                    .await
+                    .map_err(|e| HttpErr::new(500, &e.to_string()))?;
+                return Ok(());
+            }
+            ("POST", _) => {}
+            _ => return Err(HttpErr::new(405, "method not allowed")),
+        }
+        if !self.origin_ok(headers) {
+            return Err(HttpErr::new(403, "browser origin refused"));
+        }
+        let args: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+        let num = |k: &str| args.get(k).and_then(Value::as_f64).filter(|v| (0.0..=1.0).contains(v));
+        match action {
+            "tap" => {
+                let (Some(x), Some(y)) = (num("x"), num("y")) else { return Err(HttpErr::new(400, "x and y are fractions")) };
+                target.tap(x, y).await.map_err(failed)?;
+            }
+            "type" => {
+                let text = args.get("text").and_then(Value::as_str).unwrap_or("");
+                if text.is_empty() || text.chars().count() > 500 {
+                    return Err(HttpErr::new(400, "text is needed, at most 500 letters"));
+                }
+                target.type_text(text).await.map_err(failed)?;
+            }
+            "key" => {
+                let key = args.get("key").and_then(Value::as_str).unwrap_or("");
+                let known = ["Enter", "Tab", "Backspace", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+                if !known.contains(&key) {
+                    return Err(HttpErr::new(400, "unknown key"));
+                }
+                target.key(key).await.map_err(failed)?;
+            }
+            "scroll" => target.scroll(args.get("down").and_then(Value::as_bool).unwrap_or(true)).await.map_err(failed)?,
+            "done" => {
+                if let Some(t) = crate::handover::close(token) {
+                    t.done().await;
+                }
+            }
+            _ => return Err(HttpErr::new(404, "not found")),
+        }
+        write_json(sock, 200, &json!({ "ok": true })).await.map_err(|e| HttpErr::new(500, &e.to_string()))?;
         Ok(())
     }
 

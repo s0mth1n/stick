@@ -1571,6 +1571,47 @@ impl Browser {
         }
         Ok(data)
     }
+
+    /// The visible page as a small JPEG, for his live hand-over page.
+    pub async fn frame_jpeg(&self) -> Result<Vec<u8>, String> {
+        let res = self
+            .cdp
+            .call_with_timeout("Page.captureScreenshot", json!({"format": "jpeg", "quality": 60}), Duration::from_secs(15))
+            .await?;
+        let b64 = res.get("data").and_then(Value::as_str).unwrap_or("");
+        base64::decode(b64).map_err(|e| format!("bad screenshot data: {e}"))
+    }
+
+    /// A left click at a point given as fractions of the visible page.
+    pub async fn tap_at(&self, fx: f64, fy: f64) -> Result<(), String> {
+        let size = self.eval_js("[window.innerWidth, window.innerHeight]").await?;
+        let w = size.get(0).and_then(Value::as_f64).unwrap_or(1280.0);
+        let h = size.get(1).and_then(Value::as_f64).unwrap_or(800.0);
+        let (x, y) = (fx.clamp(0.0, 1.0) * w, fy.clamp(0.0, 1.0) * h);
+        for kind in ["mouseMoved", "mousePressed", "mouseReleased"] {
+            self.cdp
+                .call(
+                    "Input.dispatchMouseEvent",
+                    json!({"type": kind, "x": x, "y": y, "button": "left", "clickCount": if kind == "mouseMoved" { 0 } else { 1 }}),
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// Text typed into whatever has focus on the page.
+    pub async fn insert_text(&self, text: &str) -> Result<(), String> {
+        self.cdp.call("Input.insertText", json!({"text": text})).await.map(|_| ())
+    }
+
+    /// Scroll the visible page by most of a screen.
+    pub async fn wheel(&self, down: bool) -> Result<(), String> {
+        let dy = if down { 600 } else { -600 };
+        self.cdp
+            .call("Input.dispatchMouseEvent", json!({"type": "mouseWheel", "x": 100, "y": 100, "deltaX": 0, "deltaY": dy}))
+            .await
+            .map(|_| ())
+    }
 }
 
 pub fn allowed_upload_path(path: &str, upload_roots: &[PathBuf]) -> Result<PathBuf, String> {

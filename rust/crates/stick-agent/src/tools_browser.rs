@@ -66,6 +66,7 @@ const BROWSER_TOOL_NAMES: &[&str] = &[
     "browser_reset",
     "browser_vault",
     "browser_screenshot",
+    "browser_handover",
 ];
 
 // ---------------- config & enablement ----------------
@@ -155,6 +156,10 @@ struct BrowserSession {
     rows_fresh: bool,
     typed_values: HashSet<String>,
     vault_filled: bool,
+    /// He has the browser on a hand-over link: Stick keeps its hands off.
+    handed_over: bool,
+    /// He typed into this page himself, which Stick cannot see or scrub.
+    person_typed: bool,
 }
 
 impl BrowserSession {
@@ -174,6 +179,11 @@ impl BrowserSession {
         if self.vault_filled {
             return Some(
                 "refusing to screenshot: a saved credential was typed into this page, and a screenshot is pixels, which the redactor cannot scrub. Call browser_open to leave the page, or browser_reset to start a blank session.",
+            );
+        }
+        if self.person_typed {
+            return Some(
+                "refusing to screenshot: he typed into this page himself on the hand-over link, maybe a password, and a screenshot is pixels the redactor cannot scrub. Use browser_state, or browser_reset to start blank.",
             );
         }
         if !self.typed_values.is_empty() {
@@ -229,6 +239,7 @@ impl BrowserRuntime {
     async fn reset_session(&self, s: &mut BrowserSession) {
         s.typed_values.clear();
         s.vault_filled = false;
+        s.person_typed = false;
         s.last_url.clear();
         s.invalidate_state();
         Self::close_session(s).await;
@@ -395,6 +406,19 @@ impl BrowserRuntime {
         args: Value,
         ctx: &ToolContext,
     ) -> Result<ToolOutput, ToolError> {
+        let mut held = self.session.lock().await;
+        if held.handed_over && !stick_integrations::handover::any_open() {
+            // His link ran out without a tap on Done: the browser is Stick's again.
+            held.handed_over = false;
+            held.invalidate_state();
+        }
+        let still_his = held.handed_over;
+        drop(held);
+        if still_his {
+            return Ok(ToolOutput::err(
+                "error: he has the browser now on the hand-over link. Wait until he hands it back, then carry on from the page as it is.",
+            ));
+        }
         let res = tokio::time::timeout(
             self.cfg.step_timeout,
             self.run_inner(name, args, ctx),
@@ -1342,6 +1366,9 @@ impl Tool for BrowserTool {
         if !self.rt.ram_ok() && name != "browser_downloads" && name != "browser_reset" && name != "browser_vault" {
             return Ok(ToolOutput::err(LOW_RAM_REFUSAL));
         }
+        if name == "browser_handover" {
+            return Ok(handover(&self.rt).await);
+        }
         self.rt.run_call(name, clean_args, ctx).await
     }
 }
@@ -1721,6 +1748,10 @@ fn tool_spec(name: &str) -> ToolSpec {
                 },
                 "required": ["action"]
             }),
+        ),
+        "browser_handover" => (
+            "Hand him the browser live, on a link that shows the page and takes his taps and typing, for a step that is his: signing in, a code, a password, a check that he is human, or anything he wants to finish himself. You keep your hands off the browser until he taps Done; then carry on from the page as it is. The link works for 15 minutes. Put it in your reply to him.",
+            json!({"type": "object", "properties": {}, "required": []}),
         ),
         "browser_screenshot" => (
             "Save a PNG screenshot of the open page and return its file name.",
@@ -2285,6 +2316,54 @@ providers:
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// While he has the browser on a hand-over link Stick keeps its hands
+    /// off, and gets it back when he taps Done or the link runs out; with no
+    /// public address there is no link to give.
+    #[tokio::test]
+    async fn the_browser_is_his_while_the_hand_over_link_is_open() {
+        struct Dummy;
+        #[async_trait]
+        impl stick_integrations::handover::HandoverTarget for Dummy {
+            async fn frame(&self) -> Result<Vec<u8>, String> {
+                Ok(Vec::new())
+            }
+            async fn tap(&self, _: f64, _: f64) -> Result<(), String> {
+                Ok(())
+            }
+            async fn type_text(&self, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn key(&self, _: &str) -> Result<(), String> {
+                Ok(())
+            }
+            async fn scroll(&self, _: bool) -> Result<(), String> {
+                Ok(())
+            }
+            async fn done(&self) {}
+        }
+        let srv = FakeCdpServer::start(FakePageState { title: "Sign in".to_string(), text: "Sign in".to_string(), ..Default::default() }).await;
+        let dir = tmp_dir("handover");
+        let rt = make_runtime(srv.endpoint.clone(), &dir);
+        let (tools, _) = tool_map(Arc::clone(&rt), None);
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        if consent::base_url().is_empty() {
+            let no_link = tools["browser_handover"].call(json!({}), &ctx).await.unwrap();
+            assert!(!no_link.ok && no_link.text.contains("public_base_url"), "{}", no_link.text);
+        }
+        let _ = tools["browser_open"].call(json!({"url": "https://example.com/login"}), &ctx).await.unwrap();
+        rt.session.lock().await.handed_over = true;
+        let token = stick_integrations::handover::open(Arc::new(Dummy)).unwrap();
+        let refused = tools["browser_state"].call(json!({}), &ctx).await.unwrap();
+        assert!(!refused.ok && refused.text.contains("he has the browser now"), "{}", refused.text);
+        let _ = stick_integrations::handover::close(&token);
+        let back = tools["browser_state"].call(json!({}), &ctx).await.unwrap();
+        assert!(!back.text.contains("he has the browser now"), "a closed link gives the browser back: {}", back.text);
+        rt.session.lock().await.person_typed = true;
+        let shot = tools["browser_screenshot"].call(json!({}), &ctx).await.unwrap();
+        assert!(shot.text.contains("he typed into this page himself"), "{}", shot.text);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn browser_secrets_fill_only_on_allowed_origin_never_leak_and_block_screenshots() {
         let _guard = secret_test_lock().lock().unwrap_or_else(|e| e.into_inner());
@@ -2427,5 +2506,65 @@ providers:
         assert!(!oom.ok && oom.text.contains("not enough RAM"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+
+/// The browser as his hand-over page works it.
+struct HandTarget(Arc<BrowserRuntime>);
+
+#[async_trait]
+impl stick_integrations::handover::HandoverTarget for HandTarget {
+    async fn frame(&self) -> Result<Vec<u8>, String> {
+        let s = self.0.session.lock().await;
+        s.browser.as_ref().ok_or("the browser has closed")?.frame_jpeg().await
+    }
+    async fn tap(&self, fx: f64, fy: f64) -> Result<(), String> {
+        let s = self.0.session.lock().await;
+        s.browser.as_ref().ok_or("the browser has closed")?.tap_at(fx, fy).await
+    }
+    async fn type_text(&self, text: &str) -> Result<(), String> {
+        let mut s = self.0.session.lock().await;
+        s.person_typed = true;
+        s.browser.as_ref().ok_or("the browser has closed")?.insert_text(text).await
+    }
+    async fn key(&self, key: &str) -> Result<(), String> {
+        let s = self.0.session.lock().await;
+        s.browser.as_ref().ok_or("the browser has closed")?.press(key).await
+    }
+    async fn scroll(&self, down: bool) -> Result<(), String> {
+        let s = self.0.session.lock().await;
+        s.browser.as_ref().ok_or("the browser has closed")?.wheel(down).await
+    }
+    async fn done(&self) {
+        let mut s = self.0.session.lock().await;
+        s.handed_over = false;
+        s.invalidate_state();
+    }
+}
+
+/// Open a hand-over link to the browser as it is now.
+async fn handover(rt: &Arc<BrowserRuntime>) -> ToolOutput {
+    let base = consent::base_url();
+    if base.is_empty() {
+        return ToolOutput::err("error: handing him the browser needs public_base_url set, so his phone can reach the page. Tell him that, or ask him to do the step on his own device.");
+    }
+    {
+        let mut s = rt.session.lock().await;
+        if s.browser.is_none() {
+            return ToolOutput::err("error: no page is open. Open the page he needs with browser_open first.");
+        }
+        s.handed_over = true;
+    }
+    match stick_integrations::handover::open(Arc::new(HandTarget(Arc::clone(rt)))) {
+        Ok(token) => ToolOutput::ok(format!(
+            "The browser is his until he taps Done. His link (works for 15 minutes): {}{}{token}",
+            base.trim_end_matches('/'),
+            stick_integrations::handover::PREFIX
+        )),
+        Err(e) => {
+            rt.session.lock().await.handed_over = false;
+            ToolOutput::err(format!("error: could not open the link: {e}"))
+        }
     }
 }
