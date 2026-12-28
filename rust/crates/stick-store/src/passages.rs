@@ -353,10 +353,48 @@ fn block(c: &Connection, hits: Vec<Passage>, timezone: &str, room: usize) -> Str
         .map(|p| {
             let day = stick_core::tz::fmt_in(timezone, p.ts, "%a %d %b %Y").unwrap_or_default();
             let who = if p.role == "assistant" { "you" } else { "him" };
-            format!("- [{day}, {who}] {}", stick_core::redact::redact_literals(&p.text))
+            let changed = if p.role == "user" { since_changed(c, p.message_id) } else { None };
+            let note = changed.map(|now| format!(" (since changed: {now})")).unwrap_or_default();
+            format!("- [{day}, {who}] {}{note}", stick_core::redact::redact_literals(&p.text))
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// What a line he said has since become, when every fact saved from it was
+/// replaced by a newer one. A month of chats showed "my sister Meera lives in
+/// Pune" coming back from the record weeks after she moved to Delhi, beside
+/// nothing that said it no longer held.
+fn since_changed(c: &Connection, row_id: i64) -> Option<String> {
+    let msg_id: i64 = c
+        .query_row("SELECT msg_id FROM messages WHERE id=? AND msg_id IS NOT NULL", params![row_id], |r| r.get(0))
+        .optional()
+        .ok()
+        .flatten()?;
+    let replaced_by: Vec<Option<i64>> = c
+        .prepare("SELECT superseded_by FROM memory WHERE source_message_id=?")
+        .ok()?
+        .query_map(params![msg_id], |r| r.get(0))
+        .ok()?
+        .filter_map(Result::ok)
+        .collect();
+    if replaced_by.is_empty() || replaced_by.iter().any(|b| !matches!(b, Some(id) if *id > 0)) {
+        return None;
+    }
+    let mut id = replaced_by.last().copied().flatten()?;
+    for _ in 0..8 {
+        let (text, next): (String, Option<i64>) = c
+            .query_row("SELECT text, superseded_by FROM memory WHERE id=?", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+            .ok()
+            .flatten()?;
+        match next {
+            Some(n) if n > 0 => id = n,
+            Some(_) => return None,
+            None => return Some(text),
+        }
+    }
+    None
 }
 
 impl SqliteStore {

@@ -22,6 +22,12 @@ Copy out the notes that help answer it, by meaning and not only by shared words 
 a neighbour helps someone locked out; a kid is a son or daughter; being vegetarian matters for dinner). \
 At most 6, each on its own line exactly as written, nothing else. Reply NONE when none help.";
 
+/// His preferences go in every turn, newest first, up to this many: they
+/// shape advice on things that share no word with them ("suggest a dinner
+/// place" and "the owner is vegetarian"). Letta keeps a core block in every
+/// prompt for the same reason, and so do assistants that keep a preferences
+/// file always loaded.
+const PREFS: usize = 30;
 const KEPT: usize = 40;
 const RULES: usize = 20;
 
@@ -120,6 +126,18 @@ pub(crate) fn recollect(store: &dyn Store, message: &str, now: f64) -> Recollect
         .collect();
     section(&mut out.text, "Kept for good (he asked):", &kept);
 
+    let mut prefs: Vec<String> = Vec::new();
+    for m in rows.iter().filter(|m| m.kind == "preference") {
+        if prefs.len() >= PREFS {
+            break;
+        }
+        if shown.insert(m.id) {
+            out.seen.push((MemoryRoute::SystemDump, m.status.clone()));
+            prefs.push(line(m));
+        }
+    }
+    section(&mut out.text, "His preferences and tastes (let them shape advice):", &prefs);
+
     let mut matching = Vec::new();
     let opts = RecallOptions::new(now);
     // The lines carry the date and origin notes; the rows say what they are.
@@ -160,11 +178,23 @@ pub(crate) fn recollect(store: &dyn Store, message: &str, now: f64) -> Recollect
 
 /// Is this worth a second look through memory: a question, or about himself.
 fn about_him(message: &str) -> bool {
+    let words: Vec<String> = message
+        .split(|c: char| !c.is_alphanumeric() && c != '\'')
+        .map(|w| w.to_lowercase())
+        .collect();
+    // An ask for advice or a pick is where his tastes matter most, and it
+    // often says neither "I" nor "?": "suggest a dinner place for tonight".
+    let asks_for_advice = words.iter().take(3).any(|w| {
+        matches!(
+            w.as_str(),
+            "suggest" | "recommend" | "plan" | "book" | "find" | "pick" | "choose" | "play" | "order"
+                | "buy" | "get" | "make" | "set" | "help" | "should" | "best" | "ideas"
+        )
+    });
     message.chars().count() <= 400
         && (message.contains('?')
-            || message
-                .split(|c: char| !c.is_alphanumeric() && c != '\'')
-                .any(|w| ["i", "my", "me", "our", "i'm"].iter().any(|own| w.eq_ignore_ascii_case(own))))
+            || asks_for_advice
+            || words.iter().any(|w| ["i", "my", "me", "our", "i'm", "i'd", "i've", "i'll", "mine"].contains(&w.as_str())))
 }
 
 /// The left-out facts a light model says answer this message.

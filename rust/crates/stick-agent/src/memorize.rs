@@ -163,7 +163,7 @@ async fn extract(shared: &AgentShared, text: &str, msg_id: Option<i64>) -> bool 
         return false;
     };
     for (id, fact) in crate::auto_remember_apply_inner(shared, text, msg_id, &resp.content) {
-        retire_replaced(shared, id, &fact).await;
+        retire_replaced(shared, id, &fact, text).await;
     }
     true
 }
@@ -182,7 +182,7 @@ fn chosen(reply: &str, count: usize) -> Vec<usize> {
 }
 
 /// The old row is marked as replaced, never deleted.
-async fn retire_replaced(shared: &AgentShared, new_id: i64, fact: &str) {
+async fn retire_replaced(shared: &AgentShared, new_id: i64, fact: &str, said: &str) {
     let now = shared.clock.now_unix();
     let mut opts = RecallOptions::new(now);
     opts.limit = 8;
@@ -191,10 +191,21 @@ async fn retire_replaced(shared: &AgentShared, new_id: i64, fact: &str) {
     let Ok((rows, _)) = shared.store.memory_recall_rows(fact, &opts) else {
         return;
     };
+    // His own words often name what is replaced when the new fact does not:
+    // "oat milk lattes now, no more black coffee" saves "drinks oat milk
+    // lattes", and only the message reaches "takes coffee black".
+    let from_said = shared
+        .store
+        .memory_recall_rows(&said.chars().take(500).collect::<String>(), &opts)
+        .map(|(r, _)| r)
+        .unwrap_or_default();
+    let said: String = said.chars().take(500).collect();
+    let mut seen = std::collections::HashSet::new();
     let old: Vec<_> = rows
         .into_iter()
-        .filter(|m| m.id != new_id && !m.pinned && !m.standing)
-        .take(5)
+        .chain(from_said)
+        .filter(|m| m.id != new_id && !m.pinned && !m.standing && seen.insert(m.id))
+        .take(6)
         .collect();
     if old.is_empty() {
         return;
@@ -210,7 +221,7 @@ async fn retire_replaced(shared: &AgentShared, new_id: i64, fact: &str) {
              thing, now with a different value? A fact that is still true stays: when a role passes to \
              someone else, the old holder of it is untrue, while their habits and likes stay true. \
              Answer with only the numbers it makes untrue, or NONE.\n\n\
-             New fact: {fact}\n\nRemembered facts:\n{}",
+             New fact: {fact}\nHe said: {said}\n\nRemembered facts:\n{}",
             listing.join("\n")
         ))],
         light: true,

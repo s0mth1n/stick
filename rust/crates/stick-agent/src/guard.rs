@@ -137,6 +137,31 @@ pub fn link_to_read(text: &str) -> Option<String> {
         .then(|| found.trim_end_matches(['.', ',', ';', ':', '!', '?']).to_string())
 }
 
+/// Tools that change files in the work folder.
+const FILE_WRITES: &[&str] = &[
+    "write_file", "edit_file", "append_file", "apply_patch", "code_patch", "edit_set",
+    "delete_file", "shell", "code_exec",
+];
+
+#[cfg(test)]
+mod file_epoch_tests {
+    use super::*;
+
+    #[test]
+    fn finishing_a_file_again_after_it_changed_is_not_a_repeat() {
+        let mut g = RepeatGuard::new();
+        let done = r#"{"path":"tips.md"}"#;
+        assert!(matches!(g.check_before_call("file_done", done), RepeatVerdict::Allow));
+        g.record_outcome("file_done", done, true);
+        assert!(matches!(g.check_before_call("file_done", done), RepeatVerdict::AlreadyRan(_)), "no change, so a repeat");
+        g.record_outcome("write_file", r#"{"path":"tips.md","content":"7 tips"}"#, true);
+        assert!(matches!(g.check_before_call("file_done", done), RepeatVerdict::Allow), "the file changed");
+        let w = r#"{"path":"a.md","content":"x"}"#;
+        g.record_outcome("write_file", w, true);
+        assert!(matches!(g.check_before_call("write_file", w), RepeatVerdict::AlreadyRan(_)), "the same write twice is still a repeat");
+    }
+}
+
 /// Per-run repeat guard matching `backend/stick/plan.py` and
 /// `tests/test_the_same_call_twice_already_ran.py` (VISION V69).
 ///
@@ -150,6 +175,10 @@ pub struct RepeatGuard {
     page_epoch: usize,
     /// Moves on each wait, so looking again afterwards is a new call.
     wait_epoch: usize,
+    /// Moves on each change to the work folder, so finishing, checking or
+    /// reading a file again after it changed is a new call. A sandbox run had
+    /// file_done refused as a repeat after the file was rewritten.
+    file_epoch: usize,
     pub repeat_broken: bool,
     pub last_repeated_tool: Option<String>,
 }
@@ -165,8 +194,10 @@ impl RepeatGuard {
             format!("{name}:{canon}@{}", self.page_epoch)
         } else if passes_time(name, raw_args) == Some(false) {
             format!("{name}:{canon}@w{}", self.wait_epoch)
-        } else {
+        } else if FILE_WRITES.contains(&name) {
             format!("{name}:{canon}")
+        } else {
+            format!("{name}:{canon}@f{}", self.file_epoch)
         }
     }
 
@@ -205,6 +236,9 @@ impl RepeatGuard {
         }
         let k = self.key(name, raw_args);
         self.succeeded.entry(k).or_insert(0);
+        if FILE_WRITES.contains(&name) {
+            self.file_epoch += 1;
+        }
         if name.starts_with("browser_") && !BROWSER_READS.contains(&name) {
             self.page_epoch += 1;
         } else if name.starts_with("phone_") && !PHONE_READS.contains(&name) {
@@ -681,6 +715,24 @@ pub fn needs_bounce(text: &str) -> Option<BounceReason> {
         return Some(BounceReason::PromiseOnly);
     }
     None
+}
+
+/// True when the reply holds at least one telling word of the title (four
+/// letters or more, matched on its first five letters), enough to show which
+/// job it means: "Writing up rust-tips.md" points at "Rust learning tips".
+pub fn shares_a_word(reply_low: &str, title: &str) -> bool {
+    let stem = |w: &str| w.chars().take(5).collect::<String>();
+    let filler = ["file", "make", "made", "from", "into", "about", "with", "that", "this", "markdown", "page", "list"];
+    let said: std::collections::HashSet<String> = reply_low
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 4)
+        .map(|w| stem(&w.to_lowercase()))
+        .collect();
+    title
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 4 && !filler.contains(w))
+        .any(|w| said.contains(&stem(w)))
 }
 
 /// The reply names a job when it holds most of the words of its title, in
@@ -1337,6 +1389,13 @@ pub fn should_consult_steer_judge(text: &str, title: &str, brief: &str) -> bool 
         " that one ",
         " this one ",
         " actually i meant ",
+        " stop ",
+        " cancel ",
+        " call it off ",
+        " never mind ",
+        " dont need ",
+        " don t need ",
+        " no longer need ",
     ]
     .iter()
     .any(|p| norm.contains(p))
