@@ -13,3 +13,6 @@ base64 = "0.22"
 cbc = { version = "0.1", features = ["alloc"] }
 hmac = "0.12"
 sha2 = "0.10"
+
+[dev-dependencies]
+proptest = "1"
