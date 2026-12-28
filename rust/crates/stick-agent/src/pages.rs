@@ -86,6 +86,12 @@ impl Tool for PublishPageTool {
         }
         let raw = std::fs::read_to_string(&src)
             .map_err(|_| ToolError::Failed("the page is not readable text".to_string()))?;
+        // Anyone with the link can open a page, so a saved key, a password,
+        // a card number or a key-shaped string never goes out in one, even
+        // when a job copied it in from a page or file it read.
+        let clean = stick_safety::redact::redact_egress(&raw);
+        let blanked = clean != raw;
+        let raw = clean;
         let is_html = src.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
         let body = if is_html {
             raw
@@ -104,9 +110,16 @@ impl Tool for PublishPageTool {
         let dest = dir.join(format!("{}-{}.html", now as i64, ctx.task_id.unwrap_or(0)));
         std::fs::write(&dest, body).map_err(|e| ToolError::Failed(format!("could not keep the page: {e}")))?;
         match stick_integrations::filelinks::page_url(self.store.as_ref(), &self.base, &dest, title, now) {
-            Some(url) => Ok(ToolOutput::ok(format!(
-                "Published \"{title}\" at {url} (good for 30 days). Put this link in your report."
-            ))),
+            Some(url) => {
+                let note = if blanked {
+                    " Something in it looked like a key, password or card number, so it was blanked out before publishing; say so in your report."
+                } else {
+                    ""
+                };
+                Ok(ToolOutput::ok(format!(
+                    "Published \"{title}\" at {url} (good for 30 days). Put this link in your report.{note}"
+                )))
+            }
             None => Ok(ToolOutput::err("error: the page could not be given a link; nothing was published.")),
         }
     }
@@ -140,6 +153,31 @@ mod tests {
         assert!(!out.ok, "{}", out.text);
         let none = PublishPageTool::new(Arc::clone(&store), clock, String::new());
         assert!(!none.call(json!({"path": "notes.md", "title": "Plan"}), &ctx).await.unwrap().ok);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_saved_key_or_key_shaped_string_never_goes_out_in_a_page() {
+        let dir = std::env::temp_dir().join(format!("stick-pubkey-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let work = dir.join("out/w8");
+        std::fs::create_dir_all(&work).unwrap();
+        let saved = "Zq7Wv2MadeUpSavedValue91x";
+        stick_safety::redact::register_secret(saved);
+        let shaped = format!("ghp_{}", "Ab3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5");
+        std::fs::write(work.join("p.html"), format!("<p>weather key {saved}</p><p>token {shaped}</p><p>keep me</p>")).unwrap();
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
+        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(1_766_700_000.0));
+        let ctx = ToolContext::worker(dir.clone(), work.clone(), 8, None, 1, None, false);
+        let tool = PublishPageTool::new(Arc::clone(&store), clock, "https://box.example".to_string());
+        let out = tool.call(json!({"path": "p.html", "title": "Weather"}), &ctx).await.unwrap();
+        assert!(out.ok && out.text.contains("blanked out"), "{}", out.text);
+        let token = out.text.split("/p/").nth(1).unwrap().split_whitespace().next().unwrap();
+        let page = stick_integrations::filelinks::resolve_page(store.as_ref(), token, 1_766_700_001.0).unwrap();
+        let html = std::fs::read_to_string(page).unwrap();
+        assert!(!html.contains(saved) && !html.contains(&shaped), "{html}");
+        assert!(html.contains("keep me"), "{html}");
+        stick_safety::redact::forget_secret(saved);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

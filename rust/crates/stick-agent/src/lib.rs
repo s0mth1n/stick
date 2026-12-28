@@ -3060,7 +3060,7 @@ impl Agent {
         let ev = if found + hidden > 0 {
             scrubbed = InboundEvent { text: clean, ..ev.clone() };
             if ev.chat_id > 0 && found > 0 {
-                let said = "That looked like an API key, so I redacted it before anything was stored. Keys belong in the env file (/etc/stick/stick.env), not pasted in chat.";
+                let said = pasted_key_note(!self.shared.public_base_url.trim().is_empty());
                 send_and_record(&self.shared, ev.chat_id, ev.message_id, ev.thread_id, said, false).await;
             }
             &scrubbed
@@ -3814,6 +3814,17 @@ impl Agent {
             turnreview::spawn(&self.shared, plain_text, &reply, ev.message_id);
         }
         rollsum::roll(&self.shared).await;
+    }
+}
+
+/// What he is told after pasting a key. The key is still in his own chat
+/// history on Telegram's side, which only he can clear; and with secure
+/// links set up, the way to keep a key is a link, not a file on the box.
+fn pasted_key_note(links: bool) -> &'static str {
+    if links {
+        "That looked like a key, so I blanked it before anything was kept. It's still in your chat, so delete that message, and replace the key if it's a real one. To give me a key to use, tell me what it's for and I'll send you a secure link."
+    } else {
+        "That looked like a key, so I blanked it before anything was kept. It's still in your chat, so delete that message, and replace the key if it's a real one. Keys I use go in the env file (/etc/stick/stick.env), not in chat."
     }
 }
 

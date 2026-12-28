@@ -841,7 +841,7 @@ async fn a_pasted_key_is_never_stored() {
     assert!(store.history("chat", 20).unwrap().iter().all(|r| !r.content.contains(key)));
     let sent = format!("{:?}", provider.requests.lock().unwrap());
     assert!(!sent.contains(key));
-    assert!(chan.texts().iter().any(|t| t.contains("redacted")));
+    assert!(chan.texts().iter().any(|t| t.contains("blanked it before anything was kept")));
 }
 
 /// A job asked to tidy up is not offered a card for work somewhere else.
