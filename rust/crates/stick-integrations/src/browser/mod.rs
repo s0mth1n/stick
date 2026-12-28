@@ -425,6 +425,31 @@ impl LaunchedChromium {
     }
 }
 
+/// How Chromium is started. A page in a headless browser counts as hidden,
+/// so Chromium slows its timers and stops its animations: a pop-up that
+/// fades or grows in then never finishes opening. The three background
+/// switches keep it running as a visible window would (Playwright starts
+/// Chromium the same way), and a desktop-sized window lays sites out as he
+/// would see them.
+pub fn chromium_args(port: u16) -> Vec<String> {
+    [
+        "--headless=new",
+        "--no-sandbox",
+        &format!("--remote-debugging-port={port}"),
+        "--remote-debugging-address=127.0.0.1",
+        "--disable-gpu",
+        "--disable-dev-shm-usage",
+        "--no-first-run",
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--window-size=1280,900",
+    ]
+    .iter()
+    .map(|a| (*a).to_string())
+    .collect()
+}
+
 pub fn launch_chromium(exe: &Path, port: u16, profile_dir: Option<&Path>) -> Result<Child, String> {
     let mut cmd = Command::new(exe);
     // A browser visits strangers' pages: it gets none of the keys in this
@@ -435,15 +460,7 @@ pub fn launch_chromium(exe: &Path, port: u16, profile_dir: Option<&Path>) -> Res
             cmd.env(keep, value);
         }
     }
-    cmd.args([
-        "--headless=new",
-        "--no-sandbox",
-        &format!("--remote-debugging-port={port}"),
-        "--remote-debugging-address=127.0.0.1",
-        "--disable-gpu",
-        "--disable-dev-shm-usage",
-        "--no-first-run",
-    ]);
+    cmd.args(chromium_args(port));
     if let Some(dir) = profile_dir {
         let _ = std::fs::create_dir_all(dir);
         cmd.arg(format!("--user-data-dir={}", dir.display()));
@@ -1687,6 +1704,22 @@ pub fn allowed_upload_path(path: &str, upload_roots: &[PathBuf]) -> Result<PathB
 
 #[cfg(test)]
 mod site_key_tests {
+    use super::chromium_args;
+
+    #[test]
+    fn chromium_keeps_hidden_pages_running_at_a_desktop_size() {
+        let args = chromium_args(9222);
+        for want in [
+            "--disable-background-timer-throttling",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
+            "--window-size=1280,900",
+            "--remote-debugging-address=127.0.0.1",
+        ] {
+            assert!(args.iter().any(|a| a == want), "missing {want}");
+        }
+    }
+
     use super::site_key;
 
     #[test]
