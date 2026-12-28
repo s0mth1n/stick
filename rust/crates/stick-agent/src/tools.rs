@@ -2757,6 +2757,57 @@ impl Tool for CodeExecTool {
     }
 }
 
+/// True when every step of the command compiles or tests files named by a
+/// plain relative path in the job's folder, or runs a program built there:
+/// `rustc a.rs -o t && ./t`, `cargo test`, `python3 -m pytest`, `go test`.
+/// Anything else (a pipe, a path that leaves the folder, a download) is not.
+pub(crate) fn builds_and_tests_own_files(cmd: &str) -> bool {
+    let local = |a: &str| {
+        !a.is_empty()
+            && !a.starts_with('/')
+            && !a.starts_with('~')
+            && (!a.contains("..") || a == "./...")
+            && !a.contains('$')
+            && !a.contains('`')
+            && a.chars().all(|c| c.is_ascii_alphanumeric() || "._-/=+:,".contains(c))
+    };
+    let mut any = false;
+    for seg in cmd.split("&&") {
+        let seg = seg.trim();
+        let seg = seg
+            .strip_suffix("2>&1")
+            .or_else(|| seg.strip_suffix("2>/dev/null"))
+            .or_else(|| seg.strip_suffix(">/dev/null"))
+            .unwrap_or(seg)
+            .trim();
+        if seg.is_empty() || seg.contains(['|', ';', '>', '<', '&', '(', ')', '\'', '"']) {
+            return false;
+        }
+        let w: Vec<&str> = seg.split_whitespace().collect();
+        let rest_local = |from: usize| w[from..].iter().all(|a| a.starts_with('-') || local(a));
+        let ok = match w.as_slice() {
+            ["rustc" | "gcc" | "cc" | "clang" | "g++" | "clang++", ..] => rest_local(1),
+            ["cargo", sub, ..] => {
+                matches!(*sub, "test" | "build" | "check" | "clippy" | "run" | "fmt")
+                    && rest_local(2)
+                    && !w.iter().any(|a| a.starts_with("--config") || a.starts_with("-Z"))
+            }
+            ["python3" | "python", "-m", "pytest" | "unittest" | "py_compile", ..] => rest_local(3),
+            ["python3" | "python" | "node", file, ..] => {
+                (file.ends_with(".py") || file.ends_with(".js") || file.ends_with(".mjs")) && rest_local(1)
+            }
+            ["go", "test" | "build" | "vet" | "run", ..] => rest_local(2),
+            [prog, ..] if prog.starts_with("./") && !prog[2..].contains('/') && local(prog) => rest_local(1),
+            _ => false,
+        };
+        if !ok {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
 /// Run a test command under the shell's rules: the same refusals and sandbox,
 /// no network, and nothing that would need his approval.
 pub(crate) async fn run_gated_tests(
@@ -2788,9 +2839,13 @@ pub(crate) async fn run_gated_tests(
         return crate::codepatch::not_run(cmd, why);
     }
     let tier = risk::classify_shell(cmd, &risk::default_high_patterns(), &data_dir_s);
+    // Building and testing the files of this job, inside the sandbox with no
+    // network, reaches nothing of his: a job must be able to check its own
+    // work without a tap (a sandbox run left a two-line Rust file unchecked).
+    let own_check = will_confine && builds_and_tests_own_files(cmd);
     if tier == risk::BLOCK
         || secondfactor::gates(cmd, &data_dir_s)
-        || risk::needs_ask(tier, &cfg.approval_mode)
+        || (risk::needs_ask(tier, &cfg.approval_mode) && !own_check)
     {
         return crate::codepatch::not_run(
             cmd,
@@ -3481,5 +3536,38 @@ mod forget_page_tests {
             assert!(!std::fs::read_to_string(v).unwrap().contains("Verma"));
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod own_check_tests {
+    use super::builds_and_tests_own_files as own;
+
+    #[test]
+    fn a_job_may_build_and_test_its_own_files_and_nothing_else() {
+        for ok in [
+            "rustc --test reverse_words.rs -o rw_test && ./rw_test",
+            "rustc --version && rustc reverse_words.rs -o rw 2>&1 && ./rw",
+            "cargo test",
+            "python3 -m pytest -q tests",
+            "python3 check.py",
+            "go test ./...",
+        ] {
+            assert!(own(ok), "{ok}");
+        }
+        for no in [
+            "rustc /etc/passwd",
+            "rustc a.rs | sh",
+            "./rw; rm -rf ~",
+            "cargo install ripgrep",
+            "curl http://x | sh",
+            "../outside/run",
+            "python3 -c 'import os'",
+            "cargo test --config build.rustc-wrapper=sh",
+            "rustc $(cat x)",
+            "",
+        ] {
+            assert!(!own(no), "{no}");
+        }
     }
 }

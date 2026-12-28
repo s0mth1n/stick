@@ -1727,6 +1727,10 @@ pub fn outside_the_ask(cmd: &str, ask: &str, data_dir: &str) -> String {
             continue;
         }
         let full = pathutil::expanduser(&p);
+        // throwing output away or printing it reaches nothing of his
+        if matches!(full.as_str(), "/dev/null" | "/dev/stdout" | "/dev/stderr") {
+            continue;
+        }
         if broad_roots().contains(&full.as_str()) || full.is_empty() {
             if named.iter().any(|n| {
                 let en = pathutil::expanduser(n);
@@ -2490,5 +2494,16 @@ mod tests {
             None,
         ]);
         assert_eq!(unwrapped.first().and_then(|x| x.as_deref()), Some("bash"));
+    }
+}
+
+#[cfg(test)]
+mod dev_null_tests {
+    #[test]
+    fn sending_output_to_dev_null_is_not_reaching_outside_the_ask() {
+        let why = super::outside_the_ask("rustc --test a.rs -o t 2>/dev/null && ./t", "check the file you wrote", "/data/work");
+        assert_eq!(why, "");
+        let why = super::outside_the_ask("cat /etc/shadow > /dev/null", "check the file", "/data/work");
+        assert!(why.contains("/etc/shadow"), "{why}");
     }
 }

@@ -453,15 +453,27 @@ pub(crate) fn segment_effect(words: &[String], _sep: &str, _data_dir: &str, pipe
         return format!("deletes {}", name);
     }
     if verb == "find" {
-        if args
+        let place = targets(&args).first().cloned().unwrap_or_else(|| "your folder".to_string());
+        if args.iter().any(|a| a == "-delete") {
+            return format!("searches {} and deletes what it finds", place);
+        }
+        // -exec runs another command on each match: say what that command
+        // does, never assume it deletes (a sandbox run showed a read with
+        // head described as a delete).
+        if let Some(i) = args
             .iter()
-            .any(|a| matches!(a.as_str(), "-delete" | "-exec" | "-execdir" | "-ok" | "-okdir"))
+            .position(|a| matches!(a.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))
         {
-            let t = targets(&args);
-            return format!(
-                "searches {} and deletes what it finds",
-                t.first().map(|s| s.as_str()).unwrap_or("your folder")
-            );
+            let inner: Vec<String> = args[i + 1..]
+                .iter()
+                .take_while(|a| !matches!(a.as_str(), ";" | "\\;" | "+"))
+                .map(|a| if a == "{}" { "each.match".to_string() } else { a.clone() })
+                .collect();
+            let what = segment_effect(&inner, "", _data_dir, false);
+            if what.is_empty() || what.contains("no lasting effect") {
+                return String::new();
+            }
+            return format!("searches {} and, on each match, {}", place, what.replace("each.match", "it"));
         }
         return String::new();
     }
@@ -940,5 +952,20 @@ mod tests {
     fn empty_is_none() {
         assert_eq!(describe("", ""), None);
         assert_eq!(describe("   ", ""), None);
+    }
+}
+
+#[cfg(test)]
+mod find_exec_tests {
+    use super::describe;
+
+    #[test]
+    fn find_exec_says_what_the_inner_command_does() {
+        let read = describe("find . -name a.pdf -size +1k -exec head -c 8 {} \\;", "/data").unwrap_or_default();
+        assert!(!read.contains("delete") && read.contains("on each match"), "{read}");
+        let rm = describe("find . -name '*.tmp' -exec rm {} +", "/data").unwrap_or_default();
+        assert!(rm.contains("delete"), "{rm}");
+        let del = describe("find /tmp/x -delete", "/data").unwrap_or_default();
+        assert!(del.contains("delete"), "{del}");
     }
 }

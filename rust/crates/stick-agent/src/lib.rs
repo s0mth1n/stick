@@ -5163,6 +5163,7 @@ async fn run_front_loop(
             .iter()
             .all(|t| low.contains(&t.to_ascii_lowercase()));
         if reply.trim().is_empty() || needs_bounce(&reply).is_some() || !names_all {
+            let original_reply = reply.clone();
             if delegated.len() == 1 {
                 reply = format!(
                     "Taking on: {}. I'll send the result when it's ready.",
@@ -5173,6 +5174,11 @@ async fn run_front_loop(
                     "Taking on: {}. I'll send each result when it's ready.",
                     delegated.join(", ")
                 );
+            }
+            // A question he was asked must survive the rewrite: a sandbox run
+            // lost "Which company is it?" this way.
+            if let Some(q) = guard::questions_in(&original_reply) {
+                reply = format!("{reply} {q}");
             }
         }
         return (reply, "answered");
@@ -5194,8 +5200,10 @@ async fn run_front_loop(
     // VISION V12, V13, V14, V15, V16: bounce short empty/done/promise once.
     // "I'll tell you when it ends" is not empty when something was started.
     let started = turn_ev.later_confirmed || turn_ev.schedules_recorded > 0;
+    let signed_off = guard::is_sign_off(plain_text);
     if let Some(reason) = needs_bounce(&reply)
         .filter(|r| !(started && matches!(r, guard::BounceReason::PromiseOnly)))
+        .filter(|r| !(signed_off && matches!(r, guard::BounceReason::PromiseOnly | guard::BounceReason::BareAck)))
     {
         messages.push(Message::assistant(reply));
         messages.push(Message::user(reason.bounce_prompt()));

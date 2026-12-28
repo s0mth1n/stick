@@ -683,6 +683,43 @@ pub fn needs_bounce(text: &str) -> Option<BounceReason> {
     None
 }
 
+/// The questions a reply asks him, in order, as one string; None when it
+/// asks none.
+pub fn questions_in(reply: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for ch in reply.chars() {
+        cur.push(ch);
+        if matches!(ch, '.' | '!' | '?' | '\n') {
+            let s = cur.trim();
+            if ch == '?' && s.split_whitespace().count() >= 2 {
+                out.push(s.to_string());
+            }
+            cur.clear();
+        }
+    }
+    (!out.is_empty()).then(|| out.join(" "))
+}
+
+/// His message only thanks or signs off ("thanks, that's all for now"). A
+/// short warm answer to it is right, and must not be bounced as an empty
+/// acknowledgement or a bare promise (a sandbox run bounced "Anytime, I'll
+/// be here").
+pub fn is_sign_off(owner_text: &str) -> bool {
+    let norm = normalize_words(owner_text);
+    if norm.is_empty() || norm.split_whitespace().count() > 10 {
+        return false;
+    }
+    let padded = format!(" {norm} ");
+    let warm = [
+        " thanks ", " thank you ", " thx ", " ty ", " cheers ", " bye ", " good night ",
+        " gn ", " see you ", " later ", " that s all ", " thats all ", " all good ",
+        " shukriya ", " dhanyavad ",
+    ];
+    let asks = [" can ", " could ", " what ", " how ", " why ", " when ", " please ", " remind ", " also "];
+    warm.iter().any(|w| padded.contains(w)) && !asks.iter().any(|w| padded.contains(w)) && !owner_text.contains('?')
+}
+
 /// A reply that opens by saying a change was made. With no tool run on the
 /// turn there is nothing behind it.
 pub fn claims_a_change(text: &str) -> bool {
@@ -1993,6 +2030,21 @@ mod reminder_asked_tests {
         }
         for said in ["let it remain me and you", "rewind me back to the start", "remove me from the group"] {
             assert!(!reminder_asked(said, ""), "{said}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod sign_off_tests {
+    use super::is_sign_off;
+
+    #[test]
+    fn a_thanks_or_goodbye_is_a_sign_off_and_an_ask_is_not() {
+        for yes in ["thanks, that's all for now", "thank you!", "ok bye", "cheers mate", "good night"] {
+            assert!(is_sign_off(yes), "{yes}");
+        }
+        for no in ["thanks, can you also remind me at 6", "thanks what's the weather", "remind me tomorrow", ""] {
+            assert!(!is_sign_off(no), "{no}");
         }
     }
 }
