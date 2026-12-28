@@ -289,13 +289,6 @@ impl MemGuard {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).state
     }
 
-    pub fn held_items(&self) -> Vec<String> {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .held
-            .clone()
-    }
 
     /// Sample memory, update state with hysteresis, persist on change, and
     /// return `(state, reading, transition_line)` where `transition_line` is

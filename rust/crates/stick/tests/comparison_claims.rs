@@ -19,10 +19,11 @@ fn sources(dir: &Path, into: &mut Vec<PathBuf>) {
 }
 
 /// Names of the functions that carry a test attribute.
+/// A Kani proof counts as a test: `cargo kani` checks it.
 fn tests_in(source: &str, into: &mut HashSet<String>) {
     let mut marked = false;
     for line in source.lines().map(str::trim) {
-        if line.starts_with("#[test") || line.starts_with("#[tokio::test") {
+        if line.starts_with("#[test") || line.starts_with("#[tokio::test") || line.starts_with("#[kani::proof") {
             marked = true;
         } else if marked && !line.starts_with("#[") {
             if let Some(rest) = line.split("fn ").nth(1) {

@@ -15,13 +15,13 @@ fn lang_re() -> &'static [(Regex, &'static str)] {
             (Regex::new(r"^(?:python[0-9.]*|pypy[0-9.]*)$").unwrap(), "python"),
             (Regex::new(r"^perl[0-9.]*$").unwrap(), "perl"),
             (
-                Regex::new(r"^(?:ruby|jruby|truffleruby)[0-9.]*$").unwrap(),
+                crate::re::new(r"^(?:ruby|jruby|truffleruby)[0-9.]*$").unwrap(),
                 "ruby",
             ),
-            (Regex::new(r"^(?:node|nodejs|deno|bun)$").unwrap(), "js"),
-            (Regex::new(r"^php[0-9.]*$").unwrap(), "php"),
+            (crate::re::new(r"^(?:node|nodejs|deno|bun)$").unwrap(), "js"),
+            (crate::re::new(r"^php[0-9.]*$").unwrap(), "php"),
             (
-                Regex::new(r"^(?:awk|gawk|mawk|nawk)$").unwrap(),
+                crate::re::new(r"^(?:awk|gawk|mawk|nawk)$").unwrap(),
                 "awk",
             ),
         ]
@@ -556,7 +556,7 @@ pub fn shell_outs(lang: &str, code: &str) -> (Vec<String>, bool) {
                     }
                 }
             }
-            let m_start = byte_to_char(&masked, m.start());
+            let _m_start = byte_to_char(&masked, m.start());
             let m_end = byte_to_char(&masked, m.end());
             let paren = m_end > 0 && masked_chars.get(m_end - 1) == Some(&'(');
             if !paren {

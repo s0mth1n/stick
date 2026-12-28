@@ -346,9 +346,6 @@ impl ServerCfg {
         pin_of(&canonical_str(self)).chars().take(8).collect()
     }
 
-    pub fn full_pin(&self) -> String {
-        pin_of(&canonical_str(self))
-    }
 
     fn effective_allowed_hosts(&self, expanded_url: &str) -> Vec<String> {
         let mut out = self.allowed_hosts.clone();

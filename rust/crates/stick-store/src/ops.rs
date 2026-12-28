@@ -111,7 +111,7 @@ impl SqliteStore {
     pub(crate) fn reminders_due_impl(&self, now: f64) -> Result<Vec<ReminderRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, due, msg_id, text, fired, attempts, last_try FROM reminders \
                      WHERE fired=0 AND due <= ? ORDER BY due ASC, id ASC",
                 )
@@ -133,7 +133,7 @@ impl SqliteStore {
     ) -> Result<Vec<ReminderRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, due, msg_id, text, fired, attempts, last_try FROM reminders \
                      WHERE fired=0 ORDER BY due ASC, id ASC LIMIT ?",
                 )
@@ -253,7 +253,7 @@ impl SqliteStore {
     pub(crate) fn schedules_active_impl(&self) -> Result<Vec<ScheduleRow>, StoreError> {
         self.with_conn(|c| {
             let sql = format!("SELECT {SCHED_COLS} FROM schedules WHERE active=1 ORDER BY next_due ASC, id ASC");
-            let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([], map_schedule)
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -270,7 +270,7 @@ impl SqliteStore {
             let sql = format!(
                 "SELECT {SCHED_COLS} FROM schedules WHERE active=1 AND next_due <= ? ORDER BY next_due ASC, id ASC"
             );
-            let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([now], map_schedule)
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -432,7 +432,7 @@ impl SqliteStore {
     ) -> Result<Vec<ScheduleRunRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, schedule_id, ts, status, ms, note FROM schedule_runs \
                      WHERE schedule_id=? ORDER BY id DESC LIMIT ?",
                 )
@@ -503,7 +503,7 @@ impl SqliteStore {
     pub(crate) fn incidents_open_impl(&self) -> Result<Vec<ScheduleIncidentRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, schedule_id, sig, state, failure_type, first_seen, last_seen, count, acked, closed, error \
                      FROM schedule_incidents WHERE state='detected' ORDER BY last_seen DESC, id DESC",
                 )
@@ -561,7 +561,7 @@ impl SqliteStore {
     pub(crate) fn held_all_impl(&self) -> Result<Vec<HeldMessageRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT id, ts, text, reply_to, kind FROM held_messages ORDER BY id ASC")
+                .prepare_cached("SELECT id, ts, text, reply_to, kind FROM held_messages ORDER BY id ASC")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([], |r| {
@@ -688,7 +688,7 @@ impl SqliteStore {
     pub(crate) fn usage_by_day_impl(&self, since_day: &str) -> Result<Vec<UsageDayRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT day, SUM(calls), SUM(prompt), SUM(completion), SUM(cost) \
                      FROM usage WHERE day >= ? GROUP BY day ORDER BY day DESC",
                 )
@@ -722,7 +722,7 @@ impl SqliteStore {
     ) -> Result<Vec<UsageProviderRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT provider, SUM(calls), SUM(prompt), SUM(completion), SUM(cost) \
                      FROM usage WHERE day >= ? GROUP BY provider ORDER BY (SUM(prompt)+SUM(completion)) DESC",
                 )
@@ -756,7 +756,7 @@ impl SqliteStore {
     ) -> Result<Vec<String>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT DISTINCT provider FROM usage WHERE day=? AND unpriced > 0 ORDER BY provider")
+                .prepare_cached("SELECT DISTINCT provider FROM usage WHERE day=? AND unpriced > 0 ORDER BY provider")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([day], |r| r.get::<_, String>(0))
@@ -817,7 +817,7 @@ impl SqliteStore {
         let like = format!("{prefix}%");
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT k, v FROM kv WHERE k LIKE ? ORDER BY k ASC")
+                .prepare_cached("SELECT k, v FROM kv WHERE k LIKE ? ORDER BY k ASC")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([like], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
@@ -883,7 +883,7 @@ pub fn ro_kv_prefix(data_dir: &std::path::Path, prefix: &str) -> Vec<(String, St
         return Vec::new();
     };
     let like = format!("{prefix}%");
-    let Ok(mut stmt) = con.prepare("SELECT k, v FROM kv WHERE k LIKE ? ORDER BY k ASC") else {
+    let Ok(mut stmt) = con.prepare_cached("SELECT k, v FROM kv WHERE k LIKE ? ORDER BY k ASC") else {
         return Vec::new();
     };
     let Ok(rows) = stmt.query_map([like], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) else {

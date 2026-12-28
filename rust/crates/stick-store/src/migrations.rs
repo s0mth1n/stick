@@ -1,7 +1,7 @@
 //! Numbered SQLite schema migrations (`1..=7`) matching
 //! `backend/stick/migrations.py`.
 
-use crate::schema::{PHOTO_CACHE_DDL, SCHEMA};
+use crate::schema::PHOTO_CACHE_DDL;
 use rusqlite::{backup::Backup, Connection, OpenFlags};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -93,7 +93,7 @@ fn set_version(conn: &Connection, v: i64) -> Result<(), StoreError> {
 
 pub fn table_columns(conn: &Connection, table: &str) -> Result<HashSet<String>, StoreError> {
     let mut stmt = conn
-        .prepare(&format!("PRAGMA table_info({table})"))
+        .prepare_cached(&format!("PRAGMA table_info({table})"))
         .map_err(|e| StoreError::Sqlite(e.to_string()))?;
     let rows = stmt
         .query_map([], |row| row.get::<_, String>(1))
@@ -203,7 +203,7 @@ pub fn missing_columns(conn: &Connection, schema: &str) -> Result<Vec<String>, S
 
 /// True when any non-shadow table contains at least one row.
 pub fn has_data(conn: &Connection) -> bool {
-    let Ok(mut stmt) = conn.prepare(
+    let Ok(mut stmt) = conn.prepare_cached(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
     ) else {
         return false;
@@ -538,7 +538,3 @@ pub fn ensure_vault_triggers(conn: &Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Helper used by `SqliteStore::open` for tests checking `SCHEMA` integrity.
-pub fn default_schema() -> &'static str {
-    SCHEMA
-}

@@ -13,4 +13,5 @@ stick-core.workspace = true
 stick-safety.workspace = true
 
 [dev-dependencies]
+proptest = "1"
 stick-store.workspace = true

@@ -348,10 +348,20 @@ impl Zone {
             + (hour as i64) * 3600
             + (minute as i64) * 60
             + (second as i64);
-        let off1 = self.offset_at(naive) as i64;
-        let guess = naive - off1;
-        let off2 = self.offset_at(guess) as i64;
-        (naive - off2) as f64
+        // The offsets in force a day either side cover any change of the
+        // clocks near this time. A wall time that happens twice (clocks going
+        // back) takes its first moment; one that never happens (clocks
+        // jumping forward) moves forward by the jump, as phones do, so a
+        // reminder never fires before the time he asked for.
+        let before = self.offset_at(naive - 86_400) as i64;
+        let after = self.offset_at(naive + 86_400) as i64;
+        let fits = |off: i64| self.offset_at(naive - off) as i64 == off;
+        let mut found: Vec<i64> = [before, after].into_iter().filter(|&o| fits(o)).map(|o| naive - o).collect();
+        found.sort_unstable();
+        match found.first() {
+            Some(&t) => t as f64,
+            None => (naive - before) as f64,
+        }
     }
 }
 
@@ -471,11 +481,6 @@ pub fn format_ldt(d: &LocalDateTime, fmt: &str) -> String {
     out
 }
 
-/// Next UTC midnight strictly after `unix`.
-pub fn utc_midnight_after(unix: f64) -> f64 {
-    let days = (unix.floor() as i64).div_euclid(86_400) + 1;
-    (days * 86_400) as f64
-}
 
 fn read_u32_be(data: &[u8], off: usize) -> Option<u32> {
     let slice: [u8; 4] = data.get(off..off + 4)?.try_into().ok()?;
@@ -731,6 +736,18 @@ fn take_uint(s: &str) -> Option<(u32, &str)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_time_the_clocks_skip_moves_forward_and_a_repeated_one_takes_its_first_moment() {
+        let ny = resolve_zone("America/New_York").unwrap();
+        // 12 March 2028: clocks jump from 2:00 to 3:00, so 2:30 never happens.
+        // It becomes 3:30 daylight time (07:30 UTC), not 1:30 (an hour early).
+        assert_eq!(ny.to_unix(2028, 3, 12, 2, 30, 0), 1_836_459_000.0);
+        // 5 November 2028: 1:30 happens twice; the first is daylight time (05:30 UTC).
+        assert_eq!(ny.to_unix(2028, 11, 5, 1, 30, 0), 1_857_015_000.0);
+        // An ordinary time is unchanged.
+        assert_eq!(ny.to_unix(2028, 6, 1, 9, 0, 0), 1_843_477_200.0);
+    }
+
     use super::*;
 
     #[test]

@@ -911,7 +911,7 @@ pub fn parse_ddg_rows(text: &str) -> Vec<RawResult> {
     let mut out = Vec::new();
     for (i, c) in re.captures_iter(text).enumerate() {
         let mut link = crate::webread::unescape_html(&c[1]);
-        if let Some(m) = Regex::new(r"uddg=([^&]+)").unwrap().captures(&link) {
+        if let Some(m) = stick_safety::re::new(r"uddg=([^&]+)").unwrap().captures(&link) {
             link = percent_decode(&m[1]);
         }
         out.push(RawResult {
@@ -932,7 +932,7 @@ pub fn parse_ddg(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for c in re.captures_iter(text) {
         let mut link = crate::webread::unescape_html(&c[1]);
-        if let Some(m) = Regex::new(r"uddg=([^&]+)").unwrap().captures(&link) {
+        if let Some(m) = stick_safety::re::new(r"uddg=([^&]+)").unwrap().captures(&link) {
             link = percent_decode(&m[1]);
         }
         let title = strip_tags(&c[2]);
@@ -952,7 +952,7 @@ pub fn parse_ddg_lite(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for c in re.captures_iter(text) {
         let mut link = crate::webread::unescape_html(c.get(1).or_else(|| c.get(3)).map(|m| m.as_str()).unwrap_or(""));
-        if let Some(m) = Regex::new(r"uddg=([^&]+)").unwrap().captures(&link) {
+        if let Some(m) = stick_safety::re::new(r"uddg=([^&]+)").unwrap().captures(&link) {
             link = percent_decode(&m[1]);
         }
         let title = strip_tags(c.get(2).or_else(|| c.get(4)).map(|m| m.as_str()).unwrap_or(""));

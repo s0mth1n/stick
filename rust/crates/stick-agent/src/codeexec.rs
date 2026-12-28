@@ -63,15 +63,15 @@ pub fn needs_network(language: &str, code: &str) -> String {
             vec![
                 Regex::new(r#"require\(\s*['"](?:node:)?(?:http|https|net|tls|dgram|dns|http2)['"]"#).unwrap(),
                 Regex::new(r#"from\s+['"](?:node:)?(?:http|https|net|tls|dgram|dns|http2)['"]"#).unwrap(),
-                Regex::new(r#"require\(\s*['"](?:axios|got|node-fetch|undici|superagent)['"]"#).unwrap(),
-                Regex::new(r"\bfetch\s*\(|\bnew\s+WebSocket\b").unwrap(),
+                stick_safety::re::new(r#"require\(\s*['"](?:axios|got|node-fetch|undici|superagent)['"]"#).unwrap(),
+                stick_safety::re::new(r"\bfetch\s*\(|\bnew\s+WebSocket\b").unwrap(),
             ]
         }),
         _ => BASH_RE.get_or_init(|| {
             vec![
                 Regex::new(r"(?:^|[^\w.-])(?:curl|wget|nc|ncat|netcat|socat|ssh|scp|sftp|telnet|ftp)\b").unwrap(),
                 Regex::new(r"/dev/(?:tcp|udp)/").unwrap(),
-                Regex::new(r"(?:^|[^\w.-])(?:python3?|node|perl|ruby)\s+-[ce]\b").unwrap(),
+                stick_safety::re::new(r"(?:^|[^\w.-])(?:python3?|node|perl|ruby)\s+-[ce]\b").unwrap(),
             ]
         }),
     };

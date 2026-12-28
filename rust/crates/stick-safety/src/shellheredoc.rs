@@ -223,12 +223,6 @@ fn substr(chars: &[char], start: usize, end: usize) -> String {
     chars[a..b].iter().collect()
 }
 
-fn byte_index(chars: &[char], idx: usize) -> usize {
-    chars[..idx.min(chars.len())]
-        .iter()
-        .map(|c| c.len_utf8())
-        .sum()
-}
 
 fn contains_sub(chars: &[char], pat: &str) -> bool {
     let p: Vec<char> = pat.chars().collect();
@@ -329,14 +323,6 @@ pub struct HeredocSpec {
     pub opener_index: usize,
 }
 
-/// Parse one `<<` opener -> `(end_index, delimiter, strip_tabs, quoted)`.
-pub fn parse_heredoc_operator(
-    command: &str,
-    index: usize,
-) -> Option<(usize, String, bool, bool)> {
-    let chars = to_chars(command);
-    parse_heredoc_operator_chars(&chars, index)
-}
 
 fn parse_heredoc_operator_chars(
     chars: &[char],
@@ -412,11 +398,6 @@ fn parse_heredoc_operator_chars(
     Some((cursor, delimiter, strip_tabs, quoted))
 }
 
-/// Whether `&` at `index` belongs to `>&`/`<&`/`&>` redirection.
-pub fn is_fd_redirect_ampersand(command: &str, index: usize) -> bool {
-    let chars = to_chars(command);
-    is_fd_redirect_ampersand_chars(&chars, index)
-}
 
 fn is_fd_redirect_ampersand_chars(chars: &[char], index: usize) -> bool {
     let before = if index > 0 { Some(chars[index - 1]) } else { None };
@@ -618,23 +599,6 @@ fn find_heredoc_close_chars(
     }
 }
 
-fn find_heredoc_close(
-    command: &str,
-    body_start: usize,
-    delimiter: &str,
-    strip_tabs: bool,
-    joins_continuations: bool,
-) -> Option<usize> {
-    let chars = to_chars(command);
-    find_heredoc_close_chars(
-        &chars,
-        body_start,
-        delimiter,
-        strip_tabs,
-        joins_continuations,
-    )
-    .map(|idx| byte_index(&chars, idx))
-}
 
 /// Yield `(command_unit, body)` per command line that opens heredocs, quoted or
 /// not.  Stops at the first unparsable or unterminated heredoc.
@@ -682,44 +646,6 @@ pub fn iter_heredoc_bodies(command: &str) -> Vec<(String, String)> {
     out
 }
 
-/// `(start, end)` of every heredoc body, quoted delimiter or not, without its
-/// terminator line.  `None` when an opener cannot be parsed or a body is
-/// unterminated.
-pub fn heredoc_body_spans(command: &str) -> Option<Vec<(usize, usize)>> {
-    let chars = to_chars(command);
-    let n = chars.len();
-    let mut spans: Vec<(usize, usize)> = Vec::new();
-    let mut command_start = if contains_sub(&chars, "<<") { 0 } else { n };
-    while command_start < n {
-        let scan = scan_heredoc_command_unit_chars(&chars, command_start);
-        if scan.unknown_operator {
-            return None;
-        }
-        let mut body_cursor = scan.end + 1;
-        for spec in &scan.specs {
-            let close_end = find_heredoc_close_chars(
-                &chars,
-                body_cursor,
-                &spec.delimiter,
-                spec.strip_tabs,
-                !spec.quoted,
-            )?;
-            let terminator_start =
-                rfind_newline(&chars, body_cursor, close_end.saturating_sub(1))
-                    .map(|i| i + 1)
-                    .unwrap_or(0);
-            let end = body_cursor.max(terminator_start);
-            spans.push((byte_index(&chars, body_cursor), byte_index(&chars, end)));
-            body_cursor = close_end;
-        }
-        command_start = if !scan.specs.is_empty() {
-            body_cursor
-        } else {
-            scan.end + 1
-        };
-    }
-    Some(spans)
-}
 
 fn inert_heredoc_body_ranges_chars(
     chars: &[char],
@@ -785,18 +711,6 @@ fn inert_heredoc_body_ranges_chars(
     ranges
 }
 
-/// `(start, end)` in byte offsets of every provably inert body including its
-/// terminator line; empty when any `<<` is unknown or unterminated.
-pub fn inert_heredoc_body_ranges(
-    command: &str,
-    mask_code_consumers: bool,
-) -> Vec<(usize, usize)> {
-    let chars = to_chars(command);
-    inert_heredoc_body_ranges_chars(&chars, mask_code_consumers)
-        .into_iter()
-        .map(|(s, e)| (byte_index(&chars, s), byte_index(&chars, e)))
-        .collect()
-}
 
 fn replace_ranges_chars(
     chars: &[char],
@@ -825,12 +739,6 @@ fn replace_ranges_chars(
     result
 }
 
-/// Mask heredoc bodies that are provably inert data.
-pub fn strip_inert_heredoc_bodies(command: &str, mask_code_consumers: bool) -> String {
-    let chars = to_chars(command);
-    let ranges = inert_heredoc_body_ranges_chars(&chars, mask_code_consumers);
-    replace_ranges_chars(&chars, &ranges, true)
-}
 
 /// Drop provably inert heredoc bodies and their terminator lines for the
 /// approval scanners.  Removed, not blanked, but newlines are kept.
@@ -849,16 +757,6 @@ pub fn mask_heredoc_bodies_for_shell_scan(command: &str, code_consumers: bool) -
     replace_ranges_chars(&chars, &bodies, true)
 }
 
-/// Direct access for callers that want the single-body form.
-pub fn find_heredoc_close_public(
-    command: &str,
-    body_start: usize,
-    delimiter: &str,
-    strip_tabs: bool,
-    joins_continuations: bool,
-) -> Option<usize> {
-    find_heredoc_close(command, body_start, delimiter, strip_tabs, joins_continuations)
-}
 
 #[cfg(test)]
 mod tests {

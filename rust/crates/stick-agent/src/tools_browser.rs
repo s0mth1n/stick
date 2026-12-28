@@ -67,6 +67,9 @@ const BROWSER_TOOL_NAMES: &[&str] = &[
     "browser_vault",
     "browser_screenshot",
     "browser_handover",
+    "browser_hover",
+    "browser_select",
+    "browser_drag",
 ];
 
 // ---------------- config & enablement ----------------
@@ -492,7 +495,12 @@ impl BrowserRuntime {
                 if let Err(e) = self.ensure_started(&mut s).await {
                     return Ok(ToolOutput::err(format!("error: browser: {e}")));
                 }
-                let outcome = match s.browser.as_ref().unwrap().click(selector, text).await {
+                let button = match str_arg(&args, "button") {
+                    "right" => "right",
+                    "double" => "double",
+                    _ => "left",
+                };
+                let outcome = match s.browser.as_ref().unwrap().click_with(selector, text, button).await {
                     Ok(o) => o,
                     Err(e) => return Ok(ToolOutput::err(format!("error: browser: {e}"))),
                 };
@@ -520,7 +528,8 @@ impl BrowserRuntime {
                 if selector.is_empty() {
                     return Ok(ToolOutput::err("error: Missing argument: 'selector'"));
                 }
-                let Some(raw_val) = args.get("value") else {
+                // Models often call the words "text"; take either.
+                let Some(raw_val) = args.get("value").or_else(|| args.get("text")) else {
                     return Ok(ToolOutput::err("error: Missing argument: 'value'"));
                 };
                 let raw_str = value_to_str(raw_val);
@@ -1122,6 +1131,51 @@ impl BrowserRuntime {
                 ))
             }
             "browser_vault" => self.run_vault(&args).await,
+            "browser_hover" | "browser_select" | "browser_drag" => {
+                let mut s = self.session.lock().await;
+                if let Err(e) = self.ensure_started(&mut s).await {
+                    return Ok(ToolOutput::err(format!("error: browser: {e}")));
+                }
+                let b = s.browser.as_ref().unwrap();
+                let target = |v: Option<&Value>| -> String {
+                    match v {
+                        Some(Value::Number(_)) => by_id(v.unwrap()),
+                        Some(Value::String(t)) if t.trim().parse::<i64>().is_ok() => by_id(&json!(t.trim().parse::<i64>().unwrap_or(0))),
+                        Some(Value::String(t)) => t.clone(),
+                        _ => String::new(),
+                    }
+                };
+                let out = match name {
+                    "browser_hover" => {
+                        let sel = str_arg(&args, "selector");
+                        match b.hover(sel).await {
+                            Ok(true) => ToolOutput::ok("The mouse is resting on it. Read the page again to see what opened."),
+                            Ok(false) => ToolOutput::err("error: no such element on the page, or it has no size. Call browser_state."),
+                            Err(e) => ToolOutput::err(format!("error: browser: {e}")),
+                        }
+                    }
+                    "browser_select" => {
+                        let sel = str_arg(&args, "selector");
+                        match b.select_option(sel, str_arg(&args, "option")).await {
+                            Ok(r) if r.starts_with("picked:") => ToolOutput::ok(format!("Picked {}.", &r[7..])),
+                            Ok(r) if r.starts_with("nooption:") => ToolOutput::err(format!("error: no such option. The options are: {}", &r[9..])),
+                            Ok(r) if r == "notselect" => ToolOutput::err("error: that is not a dropdown; click it and pick from what opens instead."),
+                            Ok(_) => ToolOutput::err("error: no such element on the page. Call browser_state."),
+                            Err(e) => ToolOutput::err(format!("error: browser: {e}")),
+                        }
+                    }
+                    _ => {
+                        let (from, to) = (target(args.get("from")), target(args.get("to")));
+                        match b.drag(&from, &to).await {
+                            Ok(r) if r == "dragged" => ToolOutput::ok("Dragged. Read the page again to check where it landed."),
+                            Ok(_) => ToolOutput::err("error: one of the two elements is not on the page. Call browser_state."),
+                            Err(e) => ToolOutput::err(format!("error: browser: {e}")),
+                        }
+                    }
+                };
+                s.invalidate_state();
+                Ok(out)
+            }
             "browser_screenshot" => {
                 let mut s = self.session.lock().await;
                 if let Some(why) = s.screenshot_refusal() {
@@ -1609,13 +1663,14 @@ fn tool_spec(name: &str) -> ToolSpec {
             }),
         ),
         "browser_click" => (
-            "Click an element on the open page by CSS selector or visible text, then return the new page text.",
+            "Click an element on the open page by CSS selector or visible text, then return the new page text. button: right for a right click (context menus), double for a double click.",
             json!({
                 "type": "object",
                 "properties": {
                     "selector": {"type": "string"},
                     "text": {"type": "string"},
-                    "id": {"type": "integer"}
+                    "id": {"type": "integer"},
+                    "button": {"type": "string", "enum": ["left", "right", "double"]}
                 },
                 "required": []
             }),
@@ -1748,6 +1803,18 @@ fn tool_spec(name: &str) -> ToolSpec {
                 },
                 "required": ["action"]
             }),
+        ),
+        "browser_hover" => (
+            "Rest the mouse on an element (id from browser_state, or a selector), for menus, tooltips and cards that only show on hover.",
+            json!({"type": "object", "properties": {"id": {"type": "integer"}, "selector": {"type": "string"}}, "required": []}),
+        ),
+        "browser_select" => (
+            "Pick an option in a dropdown (id from browser_state, or a selector) by its words or value.",
+            json!({"type": "object", "properties": {"id": {"type": "integer"}, "selector": {"type": "string"}, "option": {"type": "string"}}, "required": ["option"]}),
+        ),
+        "browser_drag" => (
+            "Drag one element onto another: from and to are ids from browser_state or selectors. Works for lists, boards, sliders and drop zones.",
+            json!({"type": "object", "properties": {"from": {"type": ["integer", "string"]}, "to": {"type": ["integer", "string"]}}, "required": ["from", "to"]}),
         ),
         "browser_handover" => (
             "Hand him the browser live, on a link that shows the page and takes his taps and typing, for a step that is his: signing in, a code, a password, a check that he is human, or anything he wants to finish himself. You keep your hands off the browser until he taps Done; then carry on from the page as it is. The link works for 15 minutes. Put it in your reply to him.",
@@ -2016,13 +2083,13 @@ mod tests {
                             json!(st.url)
                         } else if expr == "document.title" {
                             json!(st.title)
-                        } else if expr.contains("document.body.innerText") && !expr.contains("const s=") {
+                        } else if (expr.contains("document.body.innerText") || expr.contains("__stext()")) && !expr.contains("const s=") {
                             json!(st.text)
-                        } else if expr.contains("querySelectorAll('a[href]')") {
+                        } else if expr.contains("('a[href]')") {
                             json!(json!([["Example Link", "https://example.com/next"]]).to_string())
                         } else if expr.contains("data-stick-id") {
                             json!(serde_json::to_string(&st.state_rows).unwrap())
-                        } else if expr.starts_with("!!document.querySelector") {
+                        } else if expr.starts_with("!!document.querySelector") || expr.starts_with("!!__sq(") {
                             json!(st.has_form)
                         } else if expr.contains("const want =") && expr.contains("origin-moved") {
                             st.typed_scripts.push(expr.to_string());
@@ -2030,7 +2097,7 @@ mod tests {
                         } else if expr.contains("wantOrigin") && expr.contains("const items=") {
                             st.typed_scripts.push(expr.to_string());
                             json!(json!([{"k": "#pw", "ok": true}]).to_string())
-                        } else if expr.contains("getBoundingClientRect") && expr.contains("scrollIntoView") {
+                        } else if (expr.contains("getBoundingClientRect") && expr.contains("scrollIntoView")) || expr.contains("__spoint(") {
                             json!([10.0, 20.0, true])
                         } else if expr.contains("window.scrollY") {
                             json!(400)
@@ -2168,7 +2235,33 @@ providers:
     }
 
     #[tokio::test]
-    async fn browser_registers_all_18_tools_and_blocks_ssrf_redirects_and_consent() {
+    async fn browser_type_takes_its_words_as_value_or_text() {
+        let dir = tmp_dir("typetext");
+        let srv = FakeCdpServer::start(FakePageState { title: "Form".to_string(), text: "A form.".to_string(), ..Default::default() }).await;
+        let rt = make_runtime(srv.endpoint.clone(), &dir);
+        let (tools, _) = tool_map(Arc::clone(&rt), Some(CaptureBroker::new()));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let out = tools["browser_type"].call(json!({"selector": "#q", "text": "made-up words"}), &ctx).await.unwrap();
+        assert!(!out.text.contains("Missing argument"), "{}", out.text);
+        let out = tools["browser_type"].call(json!({"selector": "#q"}), &ctx).await.unwrap();
+        assert!(out.text.contains("Missing argument: 'value'"), "{}", out.text);
+    }
+
+    #[tokio::test]
+    async fn the_page_is_brought_to_the_front_so_it_animates() {
+        let dir = tmp_dir("front");
+        let srv = FakeCdpServer::start(FakePageState { title: "Ad".to_string(), text: "A page.".to_string(), ..Default::default() }).await;
+        let rt = make_runtime(srv.endpoint.clone(), &dir);
+        let (tools, _) = tool_map(Arc::clone(&rt), Some(CaptureBroker::new()));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let _ = tools["browser_open"].call(json!({"url": "https://example.com/"}), &ctx).await.unwrap();
+        let methods = srv.state.lock().await.methods.clone();
+        assert!(methods.iter().any(|m| m == "Page.bringToFront"), "{methods:?}");
+        assert!(methods.iter().any(|m| m == "Emulation.setFocusEmulationEnabled"), "{methods:?}");
+    }
+
+    #[tokio::test]
+    async fn browser_registers_all_21_tools_and_blocks_ssrf_redirects_and_consent() {
         let dir = tmp_dir("ssrf");
         let srv = FakeCdpServer::start(FakePageState {
             title: "Hello".to_string(),
@@ -2178,7 +2271,7 @@ providers:
         .await;
         let rt = make_runtime(srv.endpoint.clone(), &dir);
         let (tools, _) = tool_map(Arc::clone(&rt), Some(CaptureBroker::new()));
-        assert_eq!(tools.len(), 18, "17 page tools and the hand-over");
+        assert_eq!(tools.len(), 21, "page tools, hover, select, drag and the hand-over");
         for name in BROWSER_TOOL_NAMES {
             assert!(tools.contains_key(*name), "missing tool {name}");
         }
@@ -2314,6 +2407,246 @@ providers:
         assert!(broker.is_empty());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ---------- hard scenarios on a real Chromium (GitHub's runner) ----------
+
+    fn real_runtime(data_dir: &Path, port: u16) -> Arc<BrowserRuntime> {
+        let policy = Policy::new(Vec::<String>::new().iter(), Vec::<String>::new().iter());
+        Arc::new(BrowserRuntime::new(BrowserConfig {
+            endpoint: format!("http://127.0.0.1:{port}"),
+            autolaunch: true,
+            chromium: browser::find_chromium(),
+            data_dir: data_dir.to_path_buf(),
+            download_dir: data_dir.join("downloads"),
+            upload_roots: vec![data_dir.join("files"), data_dir.join("downloads")],
+            public_base_url: String::new(),
+            max_contexts: 2,
+            step_timeout: Duration::from_secs(60),
+            load_timeout: Duration::from_secs(30),
+            deny_cfg: None,
+            egress: Egress::system(policy),
+            ram_mb_override: Some(4096),
+        }))
+    }
+
+    /// Calls a tool; a step that asks his approval is approved, as his tap would.
+    async fn step(tools: &HashMap<String, Arc<dyn Tool>>, broker: &Arc<CaptureBroker>, ctx: &ToolContext, name: &str, args: Value) -> String {
+        let Some(tool) = tools.get(name) else { return format!("error: there is no {name} tool") };
+        let out = tool.call(args, ctx).await.map(|o| o.text).unwrap_or_else(|e| format!("error: {e}"));
+        if out.contains("approval card sent") {
+            let req = broker.take();
+            return tools[name].call(req.args, ctx).await.map(|o| o.text).unwrap_or_else(|e| format!("error: {e}"));
+        }
+        out
+    }
+
+    async fn page_text(tools: &HashMap<String, Arc<dyn Tool>>, ctx: &ToolContext) -> String {
+        let st = tools["browser_state"].call(json!({}), ctx).await.map(|o| o.text).unwrap_or_default();
+        let pg = tools["browser_open"].call(json!({"url": ""}), ctx).await.map(|o| o.text).unwrap_or_default();
+        let _ = pg;
+        st
+    }
+
+    /// Hard browser jobs on a public practice site full of made-up data:
+    /// a login, slow content, frames, pop-ups, tables, uploads, downloads,
+    /// drag and drop, hovering, dropdowns, endless scrolling, new tabs.
+    /// Runs only where STICK_LIVE_BROWSER is set; prints a score table and
+    /// fails on any scenario listed in STICK_BROWSER_MUST (all by default).
+    #[tokio::test]
+    async fn hard_browser_scenarios_on_a_real_chromium() {
+        if std::env::var("STICK_LIVE_BROWSER").is_err() {
+            eprintln!("skipped: no real browser and internet here");
+            return;
+        }
+        let _guard = secret_test_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("hard");
+        secrets::configure(dir.to_str().unwrap()).unwrap();
+        secrets::save("PRACTICE_PW", "SuperSecretPassword!", &["the-internet.herokuapp.com".to_string()], Some(&["https://the-internet.herokuapp.com".to_string()])).unwrap();
+        fs::create_dir_all(dir.join("files")).unwrap();
+        fs::write(dir.join("files/notes.txt"), "made-up notes for an upload test").unwrap();
+        let broker = CaptureBroker::new();
+        let rt = real_runtime(&dir, 9555);
+        let (tools, _) = tool_map(Arc::clone(&rt), Some(broker.clone() as Arc<dyn ApprovalBroker>));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let site = "https://the-internet.herokuapp.com";
+        let mut results: Vec<(&str, Result<(), String>)> = Vec::new();
+        macro_rules! scenario {
+            ($name:expr, $body:block) => {{
+                let r: Result<(), String> = async { $body }.await;
+                println!("{:<22} {}", $name, match &r { Ok(()) => "ok".to_string(), Err(e) => format!("FAILED: {}", e.chars().take(300).collect::<String>()) });
+                results.push(($name, r));
+            }};
+        }
+        let open = |path: &str| json!({"url": format!("{site}{path}")});
+
+        scenario!("login", {
+            step(&tools, &broker, &ctx, "browser_open", open("/login")).await;
+            let out = step(&tools, &broker, &ctx, "browser_fill", json!({"fields": [{"selector": "#username", "value": "tomsmith"}, {"selector": "#password", "value": "{{secret:PRACTICE_PW}}"}], "submit": true})).await;
+            if out.contains("SuperSecretPassword") { return Err("the password showed in a tool result".into()); }
+            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "secure area", "seconds": 10})).await;
+            let st = page_text(&tools, &ctx).await;
+            if st.contains("Logout") { Ok(()) } else { Err(format!("not logged in: {out} / {st}")) }
+        });
+        scenario!("slow content", {
+            step(&tools, &broker, &ctx, "browser_open", open("/dynamic_loading/2")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Start"})).await;
+            let w = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "Hello World!", "seconds": 15})).await;
+            if w.to_lowercase().contains("hello world") || !w.starts_with("error") { Ok(()) } else { Err(w) }
+        });
+        scenario!("hidden until shown", {
+            step(&tools, &broker, &ctx, "browser_open", open("/dynamic_loading/1")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Start"})).await;
+            let w = step(&tools, &broker, &ctx, "browser_wait", json!({"selector": "#finish h4", "seconds": 15})).await;
+            let s = step(&tools, &broker, &ctx, "browser_open", json!({"url": format!("{site}/dynamic_loading/1")})).await;
+            let _ = s;
+            if !w.starts_with("error") { Ok(()) } else { Err(w) }
+        });
+        scenario!("frame text", {
+            step(&tools, &broker, &ctx, "browser_open", open("/nested_frames")).await;
+            let st = page_text(&tools, &ctx).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("BOTTOM") || st.contains("BOTTOM") { Ok(()) } else { Err(format!("frame words not read: {}", txt.chars().take(200).collect::<String>())) }
+        });
+        scenario!("frame typing", {
+            step(&tools, &broker, &ctx, "browser_open", open("/iframe")).await;
+            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "Your content goes here", "seconds": 10})).await;
+            let st = page_text(&tools, &ctx).await;
+            if st.contains("Your content goes here") || st.to_lowercase().contains("rich text") { Ok(()) } else { Err(format!("the editor inside the frame is not listed: {st}")) }
+        });
+        scenario!("js pop-ups", {
+            step(&tools, &broker, &ctx, "browser_open", open("/javascript_alerts")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Click for JS Confirm"})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("You clicked:") { Ok(()) } else { Err(format!("pop-up not handled: {txt}")) }
+        });
+        scenario!("table", {
+            step(&tools, &broker, &ctx, "browser_open", open("/tables")).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("jsmith@gmail.com") && txt.contains("$51.00") { Ok(()) } else { Err("table not read".into()) }
+        });
+        scenario!("upload", {
+            step(&tools, &broker, &ctx, "browser_open", open("/upload")).await;
+            let up = step(&tools, &broker, &ctx, "browser_upload", json!({"selector": "#file-upload", "path": dir.join("files/notes.txt").to_string_lossy()})).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"selector": "#file-submit"})).await;
+            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "File Uploaded!", "seconds": 10})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("File Uploaded!") && txt.contains("notes.txt") { Ok(()) } else { Err(format!("{up} / {}", txt.chars().take(200).collect::<String>())) }
+        });
+        scenario!("download", {
+            step(&tools, &broker, &ctx, "browser_open", open("/download")).await;
+            let links = step(&tools, &broker, &ctx, "browser_links", json!({})).await;
+            let name = links.split(|c: char| c == '"' || c == '\n' || c == ',' || c == ' ').find(|w| w.ends_with(".txt") || w.ends_with(".png") || w.ends_with(".pdf") || w.ends_with(".json")).unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
+            if name.is_empty() { return Err(format!("no file link: {links}")); }
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": name})).await;
+            let d = step(&tools, &broker, &ctx, "browser_downloads", json!({"seconds": 15})).await;
+            if d.contains(&name) { Ok(()) } else { Err(format!("{name} not downloaded: {d}")) }
+        });
+        scenario!("dropdown", {
+            step(&tools, &broker, &ctx, "browser_open", open("/dropdown")).await;
+            let out = step(&tools, &broker, &ctx, "browser_select", json!({"selector": "#dropdown", "option": "Option 2"})).await;
+            let st = page_text(&tools, &ctx).await;
+            if st.contains("(now: Option 2)") { Ok(()) } else { Err(format!("{out} / {st}")) }
+        });
+        scenario!("checkboxes", {
+            step(&tools, &broker, &ctx, "browser_open", open("/checkboxes")).await;
+            let st = page_text(&tools, &ctx).await;
+            let first = st.lines().find(|l| l.starts_with('[') && l.contains("] checkbox")).unwrap_or("").to_string();
+            let id: i64 = first.trim_start_matches('[').split(']').next().unwrap_or("0").parse().unwrap_or(0);
+            step(&tools, &broker, &ctx, "browser_click", json!({"id": id})).await;
+            let after = page_text(&tools, &ctx).await;
+            if after.lines().find(|l| l.starts_with(&format!("[{id}]"))).is_some_and(|l| l.contains("[checked]")) { Ok(()) } else { Err(format!("{first} / {after}")) }
+        });
+        scenario!("hover", {
+            step(&tools, &broker, &ctx, "browser_open", open("/hovers")).await;
+            let out = step(&tools, &broker, &ctx, "browser_hover", json!({"selector": ".figure img"})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("name: user1") { Ok(()) } else { Err(format!("{out}")) }
+        });
+        scenario!("drag and drop", {
+            step(&tools, &broker, &ctx, "browser_open", open("/drag_and_drop")).await;
+            let out = step(&tools, &broker, &ctx, "browser_drag", json!({"from": "#column-a", "to": "#column-b"})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelector('#column-a header').innerText").await.unwrap_or_default();
+            if txt == json!("B") { Ok(()) } else { Err(format!("{out} / column A shows {txt}")) }
+        });
+        scenario!("endless scroll", {
+            step(&tools, &broker, &ctx, "browser_open", open("/infinite_scroll")).await;
+            let b = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelectorAll('.jscroll-added').length").await.unwrap_or_default();
+            for _ in 0..3 { step(&tools, &broker, &ctx, "browser_scroll", json!({"direction": "bottom"})).await; tokio::time::sleep(Duration::from_millis(800)).await; }
+            let a = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelectorAll('.jscroll-added').length").await.unwrap_or_default();
+            if a.as_i64().unwrap_or(0) > b.as_i64().unwrap_or(0) { Ok(()) } else { Err(format!("{b} then {a}")) }
+        });
+        scenario!("new tab", {
+            step(&tools, &broker, &ctx, "browser_open", open("/windows")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Click Here"})).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let tabs = step(&tools, &broker, &ctx, "browser_tabs", json!({"action": "list"})).await;
+            if tabs.contains("New Window") { Ok(()) } else { Err(tabs) }
+        });
+        scenario!("key presses", {
+            step(&tools, &broker, &ctx, "browser_open", open("/key_presses")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"selector": "#target"})).await;
+            step(&tools, &broker, &ctx, "browser_press", json!({"key": "Tab"})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("You entered: TAB") { Ok(()) } else { Err(txt.chars().take(200).collect()) }
+        });
+        scenario!("shadow DOM", {
+            step(&tools, &broker, &ctx, "browser_open", open("/shadowdom")).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("Let's have some different text!") && txt.contains("In a list!") { Ok(()) } else { Err("words inside shadow roots not read".into()) }
+        });
+
+        scenario!("pop-up ad", {
+            step(&tools, &broker, &ctx, "browser_open", open("/entry_ad")).await;
+            let w = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "This is a modal window", "seconds": 10})).await;
+            let d = step(&tools, &broker, &ctx, "browser_dismiss", json!({})).await;
+            let d = format!("{d} / waited: {}", w.chars().skip(100).take(200).collect::<String>());
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            let shown = rt.session.lock().await.browser.as_ref().unwrap().eval_js("(()=>{const m=document.querySelector('#modal');return !!m&&getComputedStyle(m).display!=='none'})()").await.unwrap_or_default();
+            let why = rt.session.lock().await.browser.as_ref().unwrap().eval_js("(()=>{const m=document.querySelector('#modal');const p=document.querySelector('.modal-footer p');const r=p?p.getBoundingClientRect():null;const up=[];for(let a=p;a&&a.nodeType===1;a=a.parentElement){const q=a.getBoundingClientRect();up.push((a.id||a.className||a.tagName)+':'+getComputedStyle(a).display+':'+Math.round(q.width)+'x'+Math.round(q.height))}return JSON.stringify({up,win:[innerWidth,innerHeight],display:m&&getComputedStyle(m).display,opacity:m&&getComputedStyle(m).opacity,footer:p&&p.outerHTML,rect:r&&[r.width,r.height],kids:p&&p.children.length,inner:p&&p.innerText,sqa:typeof __sqa,found:typeof __sqa==='function'?__sqa('.modal-footer *').length:-1})})()").await.unwrap_or_default();
+            if shown == json!(false) { Ok(()) } else { Err(format!("the pop-up is still open; page: {why} / {d}")) }
+        });
+        scenario!("controls turned on later", {
+            step(&tools, &broker, &ctx, "browser_open", open("/dynamic_controls")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Enable"})).await;
+            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "It's enabled!", "seconds": 15})).await;
+            let t = step(&tools, &broker, &ctx, "browser_type", json!({"selector": "#input-example input", "text": "made-up words"})).await;
+            let v = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelector('#input-example input').value").await.unwrap_or_default();
+            if v == json!("made-up words") { Ok(()) } else { Err(format!("{t} / value {v}")) }
+        });
+        scenario!("slider", {
+            step(&tools, &broker, &ctx, "browser_open", open("/horizontal_slider")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"selector": "input[type=range]"})).await;
+            for _ in 0..2 { step(&tools, &broker, &ctx, "browser_press", json!({"key": "ArrowRight"})).await; }
+            let v = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelector('#range').innerText").await.unwrap_or_default();
+            if v.as_str().is_some_and(|x| x != "0" && !x.is_empty()) { Ok(()) } else { Err(format!("slider shows {v}")) }
+        });
+        scenario!("redirect", {
+            step(&tools, &broker, &ctx, "browser_open", open("/redirector")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "here"})).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let url = rt.session.lock().await.browser.as_ref().unwrap().current_url().await.unwrap_or_default();
+            if url.contains("/status_codes") { Ok(()) } else { Err(url) }
+        });
+        scenario!("very large page", {
+            step(&tools, &broker, &ctx, "browser_open", open("/large")).await;
+            let st = step(&tools, &broker, &ctx, "browser_state", json!({})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("50.50") && !st.starts_with("error") { Ok(()) } else { Err(format!("{} letters read", txt.len())) }
+        });
+        scenario!("right click", {
+            step(&tools, &broker, &ctx, "browser_open", open("/context_menu")).await;
+            let out = step(&tools, &broker, &ctx, "browser_click", json!({"selector": "#hot-spot", "button": "right"})).await;
+            let dialogs = rt.session.lock().await.browser.as_ref().unwrap().drain_dialogs().await;
+            if dialogs.iter().any(|d| d.contains("context menu")) || out.contains("context menu") { Ok(()) } else { Err(format!("{out} / pop-ups seen: {dialogs:?}")) }
+        });
+
+        let passed = results.iter().filter(|r| r.1.is_ok()).count();
+        println!("hard browser scenarios: {passed} of {} passed", results.len());
+        let must = std::env::var("STICK_BROWSER_MUST").unwrap_or_else(|_| "all".to_string());
+        let failed: Vec<&str> = results.iter().filter(|r| r.1.is_err() && (must == "all" || must.split(',').any(|m| m == r.0))).map(|r| r.0).collect();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(must == "none" || failed.is_empty(), "failed: {failed:?}");
     }
 
     /// While he has the browser on a hand-over link Stick keeps its hands

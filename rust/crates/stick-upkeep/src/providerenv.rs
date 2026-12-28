@@ -83,12 +83,6 @@ fn suffix_digits_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"_\d+$").unwrap())
 }
 
-pub fn endpoint_for(env_name: &str) -> Option<(&'static str, &'static str)> {
-    ENDPOINTS
-        .iter()
-        .find(|(k, _, _)| *k == env_name)
-        .map(|(_, slug, url)| (*slug, *url))
-}
 
 /// Non-bearer auth metadata mirroring `providerenv.py::ENDPOINT_AUTH`.
 pub fn endpoint_auth(env_name: &str) -> Option<(&'static str, &'static [(&'static str, &'static str)])> {

@@ -46,9 +46,6 @@ impl LookupClass {
         }
     }
 
-    pub fn not_checked(self) -> bool {
-        matches!(self, LookupClass::L | LookupClass::U)
-    }
 
     pub fn need(self) -> &'static str {
         match self {
@@ -623,32 +620,6 @@ fn first_value_span(s: &str) -> Option<String> {
     crate::figures::figures(s).into_iter().next().map(|f| f.text)
 }
 
-fn digits_set(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for ch in text.chars() {
-        if ch.is_ascii_digit() {
-            cur.push(ch);
-        } else if !cur.is_empty() {
-            let trimmed = cur.trim_start_matches('0');
-            out.push(if trimmed.is_empty() {
-                "0".to_string()
-            } else {
-                trimmed.to_string()
-            });
-            cur.clear();
-        }
-    }
-    if !cur.is_empty() {
-        let trimmed = cur.trim_start_matches('0');
-        out.push(if trimmed.is_empty() {
-            "0".to_string()
-        } else {
-            trimmed.to_string()
-        });
-    }
-    out
-}
 
 pub fn from_user(sentence: &str, user_text: &str) -> bool {
     if user_text.trim().is_empty() {

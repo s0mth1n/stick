@@ -565,16 +565,7 @@ pub fn get_gate(gate_id: &str) -> Option<Gate> {
     fetch_by_id(&conn, gate_id)
 }
 
-pub fn state_of(gate_id: &str) -> String {
-    get_gate(gate_id).map(|g| g.state).unwrap_or_default()
-}
 
-pub fn cleared_by_link(gate_id: &str) -> bool {
-    let Some(g) = get_gate(gate_id) else {
-        return false;
-    };
-    g.state == APPROVED && g.principal.get("source").and_then(Value::as_str) == Some("link")
-}
 
 pub fn by_token(token: &str) -> Option<Gate> {
     let conn = connect().ok()?;

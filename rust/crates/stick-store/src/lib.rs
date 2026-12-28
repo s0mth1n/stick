@@ -138,6 +138,7 @@ impl SqliteStore {
         }
 
         let conn = Connection::open(&db_path).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        conn.set_prepared_statement_cache_capacity(256);
         let _ = conn.execute_batch(&format!(
             "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000; PRAGMA wal_autocheckpoint={WAL_AUTOCHECKPOINT_PAGES};"
         ));
@@ -439,7 +440,7 @@ impl Store for SqliteStore {
     fn history(&self, session: &str, limit: usize) -> Result<Vec<HistoryRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT role, content FROM (SELECT id, role, content FROM messages WHERE session=? ORDER BY id DESC LIMIT ?) ORDER BY id ASC",
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -508,7 +509,7 @@ impl Store for SqliteStore {
     fn running_tasks(&self) -> Result<Vec<TaskRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, origin_msg, depth, parent_id, title, brief, status, files, result, result_kind, created, finished, delivered, ack_sent \
                      FROM tasks WHERE status='running' ORDER BY id",
                 )
@@ -527,7 +528,7 @@ impl Store for SqliteStore {
     fn cancel_running_tasks(&self, now: f64) -> Result<Vec<TaskRow>, StoreError> {
         let active = self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, origin_msg, depth, parent_id, title, brief, status, files, result, result_kind, created, finished, delivered, ack_sent \
                      FROM tasks WHERE status IN ('running', 'waiting', 'stuck') ORDER BY id",
                 )
@@ -561,7 +562,7 @@ impl Store for SqliteStore {
     fn park_running_tasks(&self, _now: f64) -> Result<Vec<TaskRow>, StoreError> {
         let active = self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, origin_msg, depth, parent_id, title, brief, status, files, result, result_kind, created, finished, delivered, ack_sent \
                      FROM tasks WHERE status IN ('running', 'waiting', 'stuck') ORDER BY id",
                 )
@@ -605,7 +606,7 @@ impl Store for SqliteStore {
     fn recent_tasks(&self, limit: usize) -> Result<Vec<TaskRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, origin_msg, depth, parent_id, title, brief, status, files, result, result_kind, created, finished, delivered, ack_sent \
                      FROM tasks ORDER BY id DESC LIMIT ?",
                 )
@@ -624,7 +625,7 @@ impl Store for SqliteStore {
     fn tasks_by_status(&self, status: &str) -> Result<Vec<TaskRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, origin_msg, depth, parent_id, title, brief, status, files, result, result_kind, created, finished, delivered, ack_sent \
                      FROM tasks WHERE status=? ORDER BY id",
                 )
@@ -683,7 +684,7 @@ impl Store for SqliteStore {
     fn undelivered_finished_tasks(&self) -> Result<Vec<TaskRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, origin_msg, depth, parent_id, title, brief, status, files, result, result_kind, created, finished, delivered, ack_sent \
                      FROM tasks WHERE status IN ('done', 'partial', 'blocked', 'failed') AND delivered=0 ORDER BY id",
                 )
@@ -745,7 +746,7 @@ impl Store for SqliteStore {
     fn task_notes_take(&self, task_id: i64) -> Result<Vec<TaskNote>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, task_id, text, ts, consumed, kind FROM task_notes \
                      WHERE task_id=? AND consumed=0 AND kind IN ('owner', 'steer', 'child') ORDER BY id",
                 )
@@ -767,7 +768,7 @@ impl Store for SqliteStore {
     fn task_notes_of(&self, task_id: i64, kind: &str) -> Result<Vec<TaskNote>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, task_id, text, ts, consumed, kind FROM task_notes \
                      WHERE task_id=? AND kind=? ORDER BY id",
                 )
@@ -806,7 +807,7 @@ impl Store for SqliteStore {
     fn task_events(&self, task_id: i64) -> Result<Vec<TaskEvent>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, task_id, ts, kind, name, ok, detail FROM task_events WHERE task_id=? ORDER BY id",
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -865,7 +866,7 @@ impl Store for SqliteStore {
     fn recent_sent_files(&self, limit: usize) -> Result<Vec<SentFileRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, ts, kind, name, path, mid, task_id FROM sent_files ORDER BY id DESC LIMIT ?",
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -921,7 +922,7 @@ impl Store for SqliteStore {
             return Ok(Vec::new());
         }
         self.with_conn(|c| {
-            let mut stmt = match c.prepare(
+            let mut stmt = match c.prepare_cached(
                 "SELECT c.id, c.document, c.path, c.page, c.idx, c.text, c.ts \
                  FROM document_fts f JOIN document_chunks c ON c.id = f.rowid \
                  WHERE document_fts MATCH ? ORDER BY bm25(document_fts) LIMIT ?",
@@ -950,7 +951,7 @@ impl Store for SqliteStore {
     ) -> Result<Vec<DocumentChunk>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, document, path, page, idx, text, ts FROM document_chunks \
                      WHERE document=? ORDER BY page ASC, idx ASC LIMIT ?",
                 )
@@ -1540,7 +1541,7 @@ impl Store for SqliteStore {
     fn rule_list(&self) -> Result<Vec<(String, f64)>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT action_key, granted FROM rules ORDER BY granted DESC")
+                .prepare_cached("SELECT action_key, granted FROM rules ORDER BY granted DESC")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)))

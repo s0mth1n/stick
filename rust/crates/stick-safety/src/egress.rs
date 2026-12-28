@@ -108,7 +108,7 @@ fn state() -> &'static Mutex<EgressState> {
 }
 
 fn rx(p: &str) -> Regex {
-    Regex::new(p).unwrap()
+    crate::re::new(p).unwrap()
 }
 
 pub fn is_outbound(name: &str) -> bool {

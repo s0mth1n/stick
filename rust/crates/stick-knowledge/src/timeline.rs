@@ -2,7 +2,6 @@
 //! `backend/stick/timeline.py`.
 
 use crate::open_db;
-use regex::Regex;
 use stick_core::Store;
 
 pub const LIMIT: usize = 40;
@@ -46,12 +45,12 @@ pub fn export_stamp(now: f64, tz: &str) -> String {
 }
 
 fn export_redact(text: &str) -> (String, Vec<&'static str>) {
-    let cred = Regex::new(
+    let cred = stick_safety::re::new(
         r"(?i)\b(?:sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{10,}|xox[baprs]-[a-z0-9-]{8,}|akia[0-9a-z]{12,}|aiza[0-9a-z_-]{20,}|nvapi-[a-z0-9_-]{8,}|gsk_[a-z0-9]{8,}|[a-z0-9+/]{40,}={0,2})\b",
     )
     .unwrap();
-    let numbery = Regex::new(r"\b(?:\d[ -]?){12,19}\b").unwrap();
-    let cred_word = Regex::new(
+    let numbery = stick_safety::re::new(r"\b(?:\d[ -]?){12,19}\b").unwrap();
+    let cred_word = stick_safety::re::new(
         r"(?i)\b(password|passcode|passwd|pin|api[ _-]?key|token|secret|cvv|card number|account number|routing number|ssn)\b(\s*[:=]\s*)\S+",
     )
     .unwrap();
@@ -425,7 +424,7 @@ pub fn period(text: &str, now: f64, tz: &str) -> Option<(f64, f64, String)> {
         let start = days_from_civil(y, mo, d, tz);
         return Some((start, start + 86_400.0, text.to_string()));
     }
-    let re = Regex::new(r"(\d{4})-(\d{2})(?:-(\d{2}))?").unwrap();
+    let re = stick_safety::re::new(r"(\d{4})-(\d{2})(?:-(\d{2}))?").unwrap();
     if let Some(c) = re.captures(text) {
         let yy: i64 = c[1].parse().ok()?;
         let mm: u32 = c[2].parse().ok()?;

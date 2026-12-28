@@ -9,6 +9,7 @@ description = "Web search chain, guarded page reading, URL policy, world facts, 
 async-trait.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 regex = "1"
+stick-safety.workspace = true
 reqwest = { workspace = true, features = ["json", "rustls-tls"] }
 serde.workspace = true
 serde_json.workspace = true

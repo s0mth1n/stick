@@ -7,19 +7,19 @@
 use crate::tools::{run_gated_tests, ApprovalBroker, ShellConfig};
 use crate::tools_approval::{clip_str, looks_secret, str_arg, wrap_untrusted, ApprovalNonces};
 use crate::tools_files::resolve_tool_path;
-use crate::{codepatch, editset, repo, unconfined};
+use crate::{codepatch, editset, repo};
 use async_trait::async_trait;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use stick_core::clock::Clock;
 use stick_core::{tz, AccessMode, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_media::zip_pure::write_bytes_atomic;
-use stick_safety::{carddisplay, deny, egress, redact as safe_redact, risk};
+use stick_safety::{carddisplay, redact as safe_redact};
 
 const MAX_LEARNED_SKILLS: usize = 40;
 const SKILL_BODY_CAP: usize = 6000;
@@ -166,7 +166,7 @@ fn dangers() -> &'static [(&'static str, Regex)] {
             ("a write into a system directory", r"(?i)\b(?:sudo\s+)?(?:tee|cp|mv|install)\b[^\n]{0,80}\s/(?:etc|usr|bin|sbin|boot)/"),
         ]
         .into_iter()
-        .map(|(why, pattern)| (why, Regex::new(pattern).expect("fixed pattern")))
+        .map(|(why, pattern)| (why, stick_safety::re::new(pattern).expect("fixed pattern")))
         .collect()
     })
 }

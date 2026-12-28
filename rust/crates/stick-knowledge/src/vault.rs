@@ -4,7 +4,6 @@
 //! SQLite index are ported.
 
 use crate::open_db;
-use regex::Regex;
 use std::fs;
 use std::path::{Path, PathBuf};
 use stick_core::Store;
@@ -12,7 +11,7 @@ use stick_core::Store;
 pub const KINDS: [&str; 5] = ["fact", "person", "project", "place", "topic"];
 
 pub fn slugify(text: &str) -> String {
-    let re = Regex::new(r"[^a-z0-9]+").unwrap();
+    let re = stick_safety::re::new(r"[^a-z0-9]+").unwrap();
     let low = text.to_lowercase();
     let s = re.replace_all(&low, "-");
     s.trim_matches('-').chars().take(60).collect()
@@ -338,7 +337,7 @@ pub fn scrub(store: &dyn Store, query: &str) -> usize {
 /// Search the vault index; returns bullets/pages matching the query.
 pub fn search(store: &dyn Store, query: &str, limit: usize) -> Vec<serde_json::Value> {
     let Ok(conn) = open_db(store) else { return Vec::new() };
-    let terms: Vec<String> = Regex::new(r"[A-Za-z0-9]{2,}")
+    let terms: Vec<String> = stick_safety::re::new(r"[A-Za-z0-9]{2,}")
         .unwrap()
         .find_iter(query)
         .map(|m| format!("\"{}\"*", m.as_str().replace('"', "")))
@@ -395,7 +394,7 @@ pub fn list_pages(store: &dyn Store, kind: Option<&str>) -> Vec<serde_json::Valu
 
 /// Pages mentioning the query in title or body; used for recall.
 pub fn page_recall(data_dir: &Path, query: &str, limit: usize) -> Vec<String> {
-    let terms: std::collections::HashSet<String> = Regex::new(r"(?i)[a-z0-9]{3,}")
+    let terms: std::collections::HashSet<String> = stick_safety::re::new(r"(?i)[a-z0-9]{3,}")
         .unwrap()
         .find_iter(query)
         .map(|m| m.as_str().to_lowercase())
@@ -463,7 +462,7 @@ pub fn subgraph(store: &dyn Store, kind: &str, slug: &str, limit: usize) -> Vec<
 pub fn route(text: &str) -> (&'static str, String) {
     let low = text.to_lowercase();
     for (kind, label) in [("person", "person"), ("project", "project"), ("topic", "topic")] {
-        let re = Regex::new(&format!(r"(?i)\b{label}\s+([A-Za-z][A-Za-z0-9 _-]{{1,40}})")).unwrap();
+        let re = stick_safety::re::new(&format!(r"(?i)\b{label}\s+([A-Za-z][A-Za-z0-9 _-]{{1,40}})")).unwrap();
         if let Some(c) = re.captures(text) {
             let slug = slugify(&c[1]);
             if !slug.is_empty() {

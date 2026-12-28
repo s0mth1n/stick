@@ -2,7 +2,6 @@
 //! from `backend/stick/dream.py`.
 
 use crate::open_db;
-use regex::Regex;
 use std::future::Future;
 use stick_core::{Message, MemoryWriteRequest, Role, Store};
 
@@ -51,7 +50,7 @@ fn evidence(entry: &serde_json::Value) -> Option<serde_json::Value> {
 /// Tolerant JSON read; ops without evidence never even parse.
 pub fn parse_proposal(text: &str) -> serde_json::Value {
     let empty = serde_json::json!({"add": [], "drop": [], "retire": [], "people": []});
-    let re = Regex::new(r"(?s)\{.*\}").unwrap();
+    let re = stick_safety::re::new(r"(?s)\{.*\}").unwrap();
     let Some(m) = re.find(text) else {
         return empty;
     };
@@ -400,7 +399,7 @@ pub fn recovery_note(store: &dyn Store, now: f64, tz: &str) -> String {
 
 /// Tolerant JSON list of probe questions, one per fact.
 pub fn parse_probe(text: &str, n: usize) -> Vec<String> {
-    let re = Regex::new(r"(?s)\[.*\]").unwrap();
+    let re = stick_safety::re::new(r"(?s)\[.*\]").unwrap();
     let Some(m) = re.find(text) else { return Vec::new() };
     let Ok(serde_json::Value::Array(arr)) = serde_json::from_str::<serde_json::Value>(m.as_str()) else {
         return Vec::new();

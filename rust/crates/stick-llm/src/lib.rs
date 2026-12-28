@@ -175,30 +175,12 @@ impl ProviderChain {
         keys::report_line(&rows)
     }
 
-    pub fn fallback_for(&self, name: &str) -> Option<String> {
-        let now = self.clock.now_unix();
-        let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        self.providers
-            .iter()
-            .find(|q| {
-                q.name != name
-                    && q.enabled
-                    && !st.parked.contains_key(&q.name)
-                    && q.has_usable_credential(&self.env_overrides, self.env.as_ref())
-                    && st.down_until.get(&q.name).copied().unwrap_or(0.0) <= now
-                    && st.setaside.get(&q.name).copied().unwrap_or(0.0) <= now
-            })
-            .map(|q| q.name.clone())
-    }
 
     pub fn drain_key_out_events(&self) -> Vec<KeyOutEvent> {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut st.key_out_events)
     }
 
-    pub fn provider_configs(&self) -> &[ProviderConfig] {
-        &self.providers
-    }
 
     /// Expose whether a provider entry is currently usable (used by tests and ops).
     pub fn available_names(&self, light: bool) -> Vec<String> {

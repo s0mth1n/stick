@@ -139,7 +139,7 @@ fn load_memory_vocab(c: &Connection) -> HashSet<String> {
     let mut vocab = HashSet::new();
     // Preferred path: FTS5 vocabulary table limited strictly to memory rows
     // (never `messages`, so typos in user chat do not suppress respelling).
-    if let Ok(mut stmt) = c.prepare("SELECT text FROM memory WHERE superseded_by IS NULL") {
+    if let Ok(mut stmt) = c.prepare_cached("SELECT text FROM memory WHERE superseded_by IS NULL") {
         if let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) {
             for r in rows.flatten() {
                 for tok in ftsquery::terms(&r, 0) {
@@ -281,7 +281,7 @@ fn insert_single_fact(
         let sql = format!(
             "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL AND pinned=0 ORDER BY id ASC"
         );
-        let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
         let rows = stmt
             .query_map([], map_memory_row)
             .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -483,7 +483,7 @@ impl SqliteStore {
             let sql = format!(
                 "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL ORDER BY id DESC LIMIT ?"
             );
-            let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([limit as i64], map_memory_row)
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -498,7 +498,7 @@ impl SqliteStore {
     pub(crate) fn memory_all_raw_impl(&self, limit: usize) -> Result<Vec<MemoryRow>, StoreError> {
         self.with_conn(|c| {
             let sql = format!("SELECT {MEM_COLS} FROM memory ORDER BY id ASC LIMIT ?");
-            let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([limit as i64], map_memory_row)
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -562,7 +562,7 @@ impl SqliteStore {
             let sql = format!(
                 "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL AND pinned=0"
             );
-            let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([], map_memory_row)
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -669,7 +669,7 @@ impl SqliteStore {
                      ORDER BY rank ASC LIMIT 60",
                     MEM_COLS.replace(", ", ", m.")
                 );
-                if let Ok(mut stmt) = c.prepare(&sql) {
+                if let Ok(mut stmt) = c.prepare_cached(&sql) {
                     if let Ok(rows) = stmt.query_map([&fts_q], |r| {
                         let row = map_memory_row(r)?;
                         let rank: f64 = r.get(16).unwrap_or(-1.0);
@@ -695,7 +695,7 @@ impl SqliteStore {
                 let sql = format!(
                     "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL ORDER BY id DESC"
                 );
-                let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 let rows = stmt
                     .query_map([], map_memory_row)
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -976,7 +976,7 @@ impl SqliteStore {
                     "SELECT {MEM_COLS} FROM memory WHERE superseded_by=? ORDER BY id DESC"
                 );
                 let mut stmt = c
-                    .prepare(&prev_sql)
+                    .prepare_cached(&prev_sql)
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 let rows = stmt
                     .query_map([target_id], map_memory_row)
@@ -1019,7 +1019,7 @@ impl SqliteStore {
         self.with_conn(|c| {
             let prev_ids: Vec<i64> = if let Some(ref ab) = about_s {
                 let mut stmt = c
-                    .prepare(
+                    .prepare_cached(
                         "SELECT id FROM decisions WHERE lower(about)=? AND superseded_by IS NULL ORDER BY id",
                     )
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -1083,7 +1083,7 @@ impl SqliteStore {
                 sql.push_str(&clauses.join(" AND "));
             }
             sql.push_str(" ORDER BY id ASC LIMIT ?");
-            let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let map_row = |r: &rusqlite::Row<'_>| {
                 Ok(DecisionRow {
                     id: r.get(0)?,
@@ -1148,7 +1148,7 @@ impl SqliteStore {
     pub(crate) fn audit_list_impl(&self, limit: usize) -> Result<Vec<AuditRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT id, ts, actor, action, detail, ok FROM audit ORDER BY id DESC LIMIT ?")
+                .prepare_cached("SELECT id, ts, actor, action, detail, ok FROM audit ORDER BY id DESC LIMIT ?")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([limit as i64], |r| {
@@ -1178,7 +1178,7 @@ impl SqliteStore {
     ) -> Result<Vec<(i64, String, String, f64)>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, role, content, ts FROM messages WHERE session=? AND id>? ORDER BY id ASC LIMIT ?",
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -1207,7 +1207,7 @@ impl SqliteStore {
             let _ = c.execute_batch("BEGIN IMMEDIATE");
             let res = (|| {
                 let mut stmt = c
-                    .prepare(
+                    .prepare_cached(
                         "SELECT id, role, content, ts, msg_id FROM messages WHERE session=? ORDER BY id ASC",
                     )
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -1303,7 +1303,7 @@ impl SqliteStore {
     ) -> Result<Vec<(i64, String, String)>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, role, content FROM messages WHERE session=?1 AND id > \
                      COALESCE((SELECT upto FROM summary_versions WHERE session=?1 \
                      ORDER BY id DESC LIMIT 1), 0) ORDER BY id",
@@ -1491,7 +1491,7 @@ pub(crate) fn forget_sentences(text: &str, phrases: &[String], words: &[String],
     let mut out = String::new();
     let mut changed = false;
     let mut last_gone = false;
-    let mut gone = |out: &mut String, piece: &str, last_gone: &mut bool| {
+    let gone = |out: &mut String, piece: &str, last_gone: &mut bool| {
         if !*last_gone {
             let lead: String = piece.chars().take_while(|c| c.is_whitespace()).collect();
             out.push_str(&lead);
@@ -1577,7 +1577,7 @@ fn scrub_said<'a>(
     let e = |e: rusqlite::Error| StoreError::Sqlite(e.to_string());
     for (table, key, col) in [("summary_versions", "id", "text"), ("messages", "id", "content")] {
         let rows: Vec<(i64, String)> = c
-            .prepare(&format!("SELECT {key}, {col} FROM {table}"))
+            .prepare_cached(&format!("SELECT {key}, {col} FROM {table}"))
             .map_err(e)?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(e)?

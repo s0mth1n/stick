@@ -22,7 +22,7 @@ pub fn wants_document(text: &str) -> Option<&'static str> {
             r"(?i)\bmake sense of\b|\bsave (?:this|that|the) file\b",
             r"(?i)\bpdf\b",
         ]
-        .map(|p| Regex::new(p).expect("fixed pattern"))
+        .map(|p| stick_safety::re::new(p).expect("fixed pattern"))
     });
     let t = text.trim();
     let asked = t.chars().count() <= 300

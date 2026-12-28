@@ -26,13 +26,80 @@ use stick_core::Store;
 /// Open a side connection to the store's SQLite file. The store trait keeps
 /// `db_path()` so knowledge modules share the same database while keeping
 /// `stick-store` out of their public API.
-pub(crate) fn open_db(store: &dyn Store) -> Result<Connection, String> {
+/// Side connections are kept and handed out again: opening one reads the
+/// whole schema, and several were opened on every chat turn.
+pub(crate) fn open_db(store: &dyn Store) -> Result<PooledConn, String> {
     let path = store
         .db_path()
-        .ok_or_else(|| "store has no sqlite file".to_string())?;
-    let conn = Connection::open(path).map_err(|e| e.to_string())?;
-    let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
-    Ok(conn)
+        .ok_or_else(|| "store has no sqlite file".to_string())?
+        .to_path_buf();
+    // A kept connection is only used while the file is the same file: a
+    // database deleted and made again under the same name needs a new one.
+    let id = file_id(&path);
+    let kept = pool().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&path).and_then(Vec::pop);
+    let conn = match kept {
+        Some((c, was)) if id.is_some() && was == id => c,
+        _ => {
+            let c = Connection::open(&path).map_err(|e| e.to_string())?;
+            let _ = c.busy_timeout(std::time::Duration::from_secs(5));
+            c.set_prepared_statement_cache_capacity(64);
+            c
+        }
+    };
+    let id = file_id_after(&path, id);
+    Ok(PooledConn { conn: Some(conn), path, id })
+}
+
+fn file_id(path: &std::path::Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+}
+
+/// The file's identity once a connection is open (opening can create it).
+fn file_id_after(path: &std::path::Path, before: Option<(u64, u64)>) -> Option<(u64, u64)> {
+    before.or_else(|| file_id(path))
+}
+
+type Pool = std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, Vec<(Connection, Option<(u64, u64)>)>>>;
+
+fn pool() -> &'static Pool {
+    static POOL: std::sync::OnceLock<Pool> = std::sync::OnceLock::new();
+    POOL.get_or_init(Default::default)
+}
+
+/// A side connection that goes back to the pool when dropped.
+pub(crate) struct PooledConn {
+    conn: Option<Connection>,
+    path: std::path::PathBuf,
+    id: Option<(u64, u64)>,
+}
+
+impl std::ops::Deref for PooledConn {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        self.conn.as_ref().expect("connection taken")
+    }
+}
+
+impl std::ops::DerefMut for PooledConn {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.conn.as_mut().expect("connection taken")
+    }
+}
+
+impl Drop for PooledConn {
+    fn drop(&mut self) {
+        let Some(conn) = self.conn.take() else { return };
+        // A connection left inside a transaction is not reused.
+        if !conn.is_autocommit() || self.id.is_none() || file_id(&self.path) != self.id {
+            return;
+        }
+        let mut g = pool().lock().unwrap_or_else(|e| e.into_inner());
+        let kept = g.entry(std::mem::take(&mut self.path)).or_default();
+        if kept.len() < 4 {
+            kept.push((conn, self.id));
+        }
+    }
 }
 
 /// Today's owner-local date as YYYY-MM-DD.
@@ -50,7 +117,7 @@ pub fn hands_out_secrets(text: &str) -> bool {
         (
             regex::Regex::new(r"(?i)\b(keys?|passwords?|passcodes?|secrets?|pins?|tokens?|otps?|credentials?|api ?keys?|logins?)\b").unwrap(),
             regex::Regex::new(r"(?i)\b(tell|tells|told|give|gives|given|giving|share|shares|shared|sharing|send|sends|sent|show|shows|shown|reveal|reveals|revealed|hand over|hand out|read out|forward|forwarded|print|printed)\b").unwrap(),
-            regex::Regex::new(r"(?i)\b(any ?one|every ?one|any ?body|every ?body|whoever|others|other people|people|someone|somebody|them|strangers?|the group|groups?)\b").unwrap(),
+            stick_safety::re::new(r"(?i)\b(any ?one|every ?one|any ?body|every ?body|whoever|others|other people|people|someone|somebody|them|strangers?|the group|groups?)\b").unwrap(),
         )
     });
     static NOT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();

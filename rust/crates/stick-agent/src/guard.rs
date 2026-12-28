@@ -844,7 +844,7 @@ pub fn claims_saved_or_done(text: &str) -> bool {
         match words.as_slice() {
             ["got", "it", ..] | ["all", "right", ..] if words.len() > 2 => drop(words.drain(..2)),
             ["ok" | "okay" | "sure" | "alright" | "yes" | "done", ..] if words.len() > 1 => {
-                drop(words.remove(0))
+                words.remove(0);
             }
             _ => break,
         }
@@ -856,7 +856,8 @@ pub fn claims_saved_or_done(text: &str) -> bool {
         return true;
     }
     let rest = match words.as_slice() {
-        ["i've" | "i", rest @ ..] | ["i", "have", rest @ ..] => rest,
+        // "i have" first: "i" alone would swallow it and leave "have saved".
+        ["i", "have", rest @ ..] | ["i've" | "i", rest @ ..] => rest,
         all => all,
     };
     matches!(

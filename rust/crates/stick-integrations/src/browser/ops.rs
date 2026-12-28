@@ -21,7 +21,7 @@ pub fn fill_js(selector: &str, value: &str, expected_origin: Option<&str>) -> St
     format!(
         "(() => {{\n\
          {guard}\
-         const el = document.querySelector({sel});\n\
+         const el = __sq({sel});\n\
          if (!el) return 'not_found';\n\
          el.focus();\n\
          el.value = {val};\n\
@@ -33,7 +33,7 @@ pub fn fill_js(selector: &str, value: &str, expected_origin: Option<&str>) -> St
 }
 
 pub fn wait_js(selector: &str) -> String {
-    format!("Boolean(document.querySelector({}))", js_str(selector))
+    format!("Boolean(__sq({}))", js_str(selector))
 }
 
 pub fn press_js(key: &str) -> String {
@@ -48,16 +48,13 @@ pub fn press_js(key: &str) -> String {
     )
 }
 
-pub fn scroll_js(delta_y: i32) -> String {
-    format!("window.scrollBy(0, {delta_y}); return window.scrollY;")
-}
 
 pub fn click_label_js(label: &str) -> String {
     let target = js_str(&label.trim().to_ascii_lowercase());
     format!(
         "(() => {{\n\
          const want = {target};\n\
-         const els = document.querySelectorAll('a, button, [role=\"button\"], input[type=\"submit\"]');\n\
+         const els = __sqa('a, button, [role=\"button\"], input[type=\"submit\"]');\n\
          for (const el of els) {{\n\
            const txt = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().toLowerCase();\n\
            if (txt === want || txt.includes(want)) {{ el.click(); return true; }}\n\
@@ -75,7 +72,7 @@ pub fn click_any_js(labels: &[&str]) -> String {
     format!(
         "(() => {{\n\
          const wants = {arr};\n\
-         const els = document.querySelectorAll('a, button, [role=\"button\"], input[type=\"submit\"]');\n\
+         const els = __sqa('a, button, [role=\"button\"], input[type=\"submit\"]');\n\
          for (const el of els) {{\n\
            const txt = (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().toLowerCase();\n\
            if (wants.some(w => txt === w || txt.includes(w))) {{ el.click(); return txt; }}\n\
@@ -85,34 +82,20 @@ pub fn click_any_js(labels: &[&str]) -> String {
     )
 }
 
-pub fn dismiss_js() -> String {
-    click_any_js(&[
-        "accept all",
-        "accept",
-        "agree",
-        "got it",
-        "dismiss",
-        "close",
-        "not now",
-    ])
-}
 
-pub fn state_js() -> &'static str {
-    "({ url: location.href, title: document.title, ready: document.readyState })"
-}
 
 // ---------------- full browser_ops.py parity helpers ----------------
 
 pub fn text_js() -> &'static str {
-    "document.body ? document.body.innerText : ''"
+    "__stext()"
 }
 
 pub fn links_js() -> &'static str {
-    "JSON.stringify(Array.from(document.querySelectorAll('a[href]')).slice(0,60).map(a=>[(a.innerText||'').trim().slice(0,80),a.href]))"
+    "JSON.stringify(Array.from(__sqa('a[href]')).slice(0,60).map(a=>[(a.innerText||'').trim().slice(0,80),a.href]))"
 }
 
 pub fn has_form_js() -> &'static str {
-    "!!document.querySelector('input:not([type=hidden]):not([type=search]):not([type=submit]),textarea,select')"
+    "!!__sq('input:not([type=hidden]):not([type=search]):not([type=submit]),textarea,select')"
 }
 
 const FIND_FIELDS_JS: &str = r#"
@@ -122,12 +105,12 @@ const TYPES={email:'email',mail:'email',tel:'tel',phone:'tel',telephone:'tel',mo
 const F0=(t)=>{
  if(!t)return null; const q=String(t).toLowerCase().trim(), n=NORM(t);
  const sub=(h)=>n.length>=3&&NORM(h).includes(n);
- for(const l of document.querySelectorAll('label')){
+ for(const l of __sqa('label')){
   const lt=(l.innerText||'').toLowerCase().trim();
   if(lt.replace(/[:*]/g,'').trim()===q||(n.length>=3&&(lt.includes(q)||sub(l.innerText)))){
    const c=l.control||(l.htmlFor&&document.getElementById(l.htmlFor))||l.querySelector('input,select,textarea');
    if(c)return c}}
- const all=Array.from(document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]),textarea,select,[contenteditable=true],[contenteditable=""]'));
+ const all=Array.from(__sqa('input:not([type=hidden]):not([type=submit]):not([type=button]),textarea,select,[contenteditable=true],[contenteditable=""]'));
  const attrs=e=>[e.placeholder,e.name,e.id,e.getAttribute('aria-label'),e.title];
  let hit=all.find(e=>attrs(e).some(v=>v&&String(v).toLowerCase()===q))
   ||(n.length>=3&&all.find(e=>attrs(e).some(v=>v&&String(v).toLowerCase().includes(q))))
@@ -136,12 +119,12 @@ const F0=(t)=>{
   const ok=all.filter(e=>(e.type||'').toLowerCase()===TYPES[n]);
   const first=ok.filter(e=>!/confirm|repeat|retype|again|verify/i.test(attrs(e).join(' ')));
   hit=first[0]||null}
- if(!hit&&n.length>=3){const p=Array.from(document.querySelectorAll('p,div,td,th,span,dt')).find(e=>e.children.length<4&&NORM(e.innerText)&&NORM(e.innerText).length<60&&NORM(e.innerText).includes(n));
+ if(!hit&&n.length>=3){const p=Array.from(__sqa('p,div,td,th,span,dt')).find(e=>e.children.length<4&&NORM(e.innerText)&&NORM(e.innerText).length<60&&NORM(e.innerText).includes(n));
   if(p){hit=p.querySelector('input,select,textarea')||(p.nextElementSibling&&p.nextElementSibling.querySelector&&p.nextElementSibling.querySelector('input,select,textarea'))}}
  return hit||null};
 const F=(s,t)=>{
  let e=null;
- if(s){try{e=document.querySelector(s)}catch(x){e=null}}
+ if(s){try{e=__sq(s)}catch(x){e=null}}
  if(e)return e;
  return F0(t)||(s?F0(HINT(s)):null)};
 const FIRE=(e,n)=>e.dispatchEvent(new Event(n,{bubbles:true}));
@@ -175,7 +158,7 @@ pub fn fill_fields_js(fields: &Value, submit: bool, expected_origin: Option<&str
     out.push_str(";const wantOrigin=");
     out.push_str(&want_origin);
     out.push_str(r#";if(wantOrigin&&location.origin!==wantOrigin){return JSON.stringify(items.map(it=>({k:it.selector||it.label,ok:false,why:'the page moved to another origin'})))}"#);
-    out.push_str(r#"let last=null;for(const it of items){const e=F(it.selector,it.label);if(!e){out.push({k:it.selector||it.label,ok:false,why:'not found'});continue}last=e;e.scrollIntoView({block:'center'});const tag=e.tagName,ty=(e.type||'').toLowerCase(),v=it.value;try{if(tag==='SELECT'){const want=String(v).toLowerCase();const o=Array.from(e.options).find(o=>o.value.toLowerCase()===want)||Array.from(e.options).find(o=>o.text.trim().toLowerCase()===want)||Array.from(e.options).find(o=>o.text.toLowerCase().includes(want));if(!o){out.push({k:it.selector||it.label,ok:false,why:'no such option'});continue}o.selected=true;e.selectedIndex=o.index;FIRE(e,'input');FIRE(e,'change');out.push({k:it.selector||it.label,ok:true,on:e.name||e.id||e.tagName,set:o.text.trim()});}else if(ty==='checkbox'){const want=!(v===false||/^(false|no|off|0|uncheck)$/i.test(String(v)));if(e.checked!==want)e.click();out.push({k:it.selector||it.label,ok:e.checked===want,set:e.checked});}else if(ty==='radio'){let r=e;if(e.name&&v!==undefined&&v!==true&&v!==''){const grp=Array.from(document.querySelectorAll('input[type=radio]')).filter(x=>x.name===e.name);const w=String(v).toLowerCase();r=grp.find(x=>x.value.toLowerCase()===w)||grp.find(x=>{const l=x.labels&&x.labels[0];return l&&l.innerText.trim().toLowerCase()===w})||e}if(!r.checked)r.click();out.push({k:it.selector||it.label,ok:r.checked,set:r.value});}else if(ty==='file'){out.push({k:it.selector||it.label,ok:false,why:'use the upload tool for files'});}else if(e.isContentEditable){e.focus();e.textContent=String(v);FIRE(e,'input');out.push({k:it.selector||it.label,ok:true});}else{e.focus();SET(e,String(v));out.push({k:it.selector||it.label,ok:true,on:(e.name||e.id||e.type||e.tagName)});}}catch(x){out.push({k:it.selector||it.label,ok:false,why:String(x).slice(0,60)})}}"#);
+    out.push_str(r#"let last=null;for(const it of items){const e=F(it.selector,it.label);if(!e){out.push({k:it.selector||it.label,ok:false,why:'not found'});continue}last=e;e.scrollIntoView({block:'center'});const tag=e.tagName,ty=(e.type||'').toLowerCase(),v=it.value;try{if(tag==='SELECT'){const want=String(v).toLowerCase();const o=Array.from(e.options).find(o=>o.value.toLowerCase()===want)||Array.from(e.options).find(o=>o.text.trim().toLowerCase()===want)||Array.from(e.options).find(o=>o.text.toLowerCase().includes(want));if(!o){out.push({k:it.selector||it.label,ok:false,why:'no such option'});continue}o.selected=true;e.selectedIndex=o.index;FIRE(e,'input');FIRE(e,'change');out.push({k:it.selector||it.label,ok:true,on:e.name||e.id||e.tagName,set:o.text.trim()});}else if(ty==='checkbox'){const want=!(v===false||/^(false|no|off|0|uncheck)$/i.test(String(v)));if(e.checked!==want)e.click();out.push({k:it.selector||it.label,ok:e.checked===want,set:e.checked});}else if(ty==='radio'){let r=e;if(e.name&&v!==undefined&&v!==true&&v!==''){const grp=Array.from(__sqa('input[type=radio]')).filter(x=>x.name===e.name);const w=String(v).toLowerCase();r=grp.find(x=>x.value.toLowerCase()===w)||grp.find(x=>{const l=x.labels&&x.labels[0];return l&&l.innerText.trim().toLowerCase()===w})||e}if(!r.checked)r.click();out.push({k:it.selector||it.label,ok:r.checked,set:r.value});}else if(ty==='file'){out.push({k:it.selector||it.label,ok:false,why:'use the upload tool for files'});}else if(e.isContentEditable){e.focus();e.textContent=String(v);FIRE(e,'input');out.push({k:it.selector||it.label,ok:true});}else{e.focus();SET(e,String(v));out.push({k:it.selector||it.label,ok:true,on:(e.name||e.id||e.type||e.tagName)});}}catch(x){out.push({k:it.selector||it.label,ok:false,why:String(x).slice(0,60)})}}"#);
     out.push_str(submit_js);
     out.push_str("return JSON.stringify(out)})()");
     out
@@ -187,7 +170,7 @@ pub fn vault_fill_js(origin: &str, selector: &str, value: &str) -> String {
     let sel = js_str(selector);
     let val = js_str(value);
     format!(
-        "(() => {{\n  const want = {want}, sel = {sel}, val = {val};\n  if (location.origin !== want) return \"origin-moved\";\n  const el = document.querySelector(sel);\n  if (!el) return \"no-field\";\n  el.focus();\n  el.value = val;\n  el.dispatchEvent(new Event(\"input\", {{bubbles: true}}));\n  el.dispatchEvent(new Event(\"change\", {{bubbles: true}}));\n  return el.value === val ? \"ok\" : \"not-set\";\n}})()"
+        "(() => {{\n  const want = {want}, sel = {sel}, val = {val};\n  if (location.origin !== want) return \"origin-moved\";\n  const el = __sq(sel);\n  if (!el) return \"no-field\";\n  el.focus();\n  el.value = val;\n  el.dispatchEvent(new Event(\"input\", {{bubbles: true}}));\n  el.dispatchEvent(new Event(\"change\", {{bubbles: true}}));\n  return el.value === val ? \"ok\" : \"not-set\";\n}})()"
     )
 }
 
@@ -196,7 +179,7 @@ pub fn wait_full_js(selector: &str, text: &str, gone: bool) -> String {
     let txt = js_str(&text.to_lowercase());
     let cond = if gone { "!hit" } else { "hit" };
     format!(
-        "(()=>{{const s={sel},t={txt};const vis=e=>{{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0}};let hit=true;if(s){{let e=null;try{{e=document.querySelector(s)}}catch(x){{}}hit=vis(e)}}if(hit&&t){{hit=((document.body&&document.body.innerText)||'').toLowerCase().includes(t)}}return {cond}}})()"
+        "(()=>{{const s={sel},t={txt};const vis=e=>{{if(!e)return false;const r=e.getBoundingClientRect();return r.width>0&&r.height>0}};let hit=true;if(s){{let e=null;try{{e=__sq(s)}}catch(x){{}}hit=vis(e)}}if(hit&&t){{hit=((typeof __stext==='function'?__stext():(document.body&&document.body.innerText))||'').toLowerCase().includes(t)}}return {cond}}})()"
     )
 }
 
@@ -207,6 +190,8 @@ const CONSENT=/^(accept( all)?( cookies)?|allow( all)?( cookies)?|agree|i agree|
 const COOKIE=/(cookie|consent|gdpr|privacy|banner)/i;
 const MODAL=/(modal|popup|pop-up|overlay|dialog|newsletter|subscribe|interstitial)/i;
 const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
+// Shown: nothing above it is hidden. Some pop-ups lay out their close text with no size of its own.
+const shown=e=>{for(let p=e;p&&p.nodeType===1;p=p.parentElement){const st=getComputedStyle(p);if(st.display==='none'||st.visibility==='hidden'||st.opacity==='0')return false}return true};
 const ctx=e=>{let c=false,m=false;for(let p=e;p&&p!==document.body;p=p.parentElement){
  const k=(p.id||'')+' '+(typeof p.className==='string'?p.className:'');
  if(COOKIE.test(k))c=true;
@@ -214,9 +199,9 @@ const ctx=e=>{let c=false,m=false;for(let p=e;p&&p!==document.body;p=p.parentEle
  return {c,m}};
 const done=[];
 for(let round=0;round<3;round++){
- const c=Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit],.modal-footer *,[class*=close],[id*=close],[aria-label=Close],[class*=modal] p,[class*=modal] span'))
-  .filter(e=>vis(e)&&e.children.length===0).map(e=>({e,t:(e.innerText||e.value||e.getAttribute('aria-label')||'').trim(),x:ctx(e)}))
-  .filter(o=>((o.x.c&&(CONSENT.test(o.t)||CLOSE.test(o.t)))||(o.x.m&&CLOSE.test(o.t))));
+ const c=Array.from(__sqa('button,a,[role=button],input[type=button],input[type=submit],.modal-footer *,[class*=close],[id*=close],[aria-label=Close],[class*=modal] p,[class*=modal] span'))
+  .filter(e=>e.children.length===0&&(vis(e)||shown(e))).map(e=>({e,v:vis(e),t:(e.innerText||e.value||e.getAttribute('aria-label')||e.textContent||'').trim(),x:ctx(e)}))
+  .filter(o=>(o.v&&o.x.c&&(CONSENT.test(o.t)||CLOSE.test(o.t)))||(o.x.m&&CLOSE.test(o.t)));
  if(!c.length)break;
  const pref=c.find(o=>o.x.c&&/accept|agree|allow|got it|ok/i.test(o.t))||c[0];
  done.push(pref.t.slice(0,30));
@@ -241,9 +226,9 @@ pub fn state_list_js(limit: usize) -> String {
 const vis=e=>{const r=e.getBoundingClientRect();const st=getComputedStyle(e);
  return r.width>0&&r.height>0&&st.visibility!=='hidden'&&st.display!=='none'};
 const sel='a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=checkbox],[role=tab],[onclick],[contenteditable=true],summary';
-document.querySelectorAll('[data-stick-id]').forEach(e=>e.removeAttribute('data-stick-id'));
+__sqa('[data-stick-id]').forEach(e=>e.removeAttribute('data-stick-id'));
 const out=[];let n=0;
-for(const e of document.querySelectorAll(sel)){
+for(const e of __sqa(sel)){
  if(!vis(e))continue; n++; if(n>__MAXN__)break;
  e.setAttribute('data-stick-id',String(n));
  const tag=e.tagName.toLowerCase(),ty=(e.type||'').toLowerCase();
@@ -267,7 +252,7 @@ pub fn click_label_full_js(text: &str) -> String {
     r#"(()=>{const t=__TXT__;
 const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
 const nm=e=>((e.innerText||e.textContent||'').trim().toLowerCase());
-const cands=Array.from(document.querySelectorAll('label,[role=radio],[role=checkbox],[role=option],[role=tab],[role=menuitem],option,summary,li')).filter(e=>e.tagName==='OPTION'||vis(e));
+const cands=Array.from(__sqa('label,[role=radio],[role=checkbox],[role=option],[role=tab],[role=menuitem],option,summary,li')).filter(e=>e.tagName==='OPTION'||vis(e));
 const hit=cands.find(e=>nm(e)===t)||cands.find(e=>nm(e).includes(t));
 if(!hit)return false;
 if(hit.tagName==='OPTION'){const s=hit.parentElement.closest('select');if(s){s.value=hit.value;s.dispatchEvent(new Event('input',{bubbles:true}));s.dispatchEvent(new Event('change',{bubbles:true}));return true}return false}
@@ -280,7 +265,7 @@ pub fn click_any_text_js(text: &str) -> String {
     r#"(()=>{const t=__TXT__;
 const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
 const nm=e=>((e.innerText||e.value||e.getAttribute('aria-label')||e.title||'').trim().toLowerCase().replace(/\s+/g,' '));
-const all=Array.from(document.querySelectorAll('a,button,input,summary,label,[role],[onclick],[tabindex],li,span,p,div,h1,h2,h3,h4')).filter(e=>vis(e)&&nm(e)&&nm(e).length<=Math.max(t.length*3,40));
+const all=Array.from(__sqa('a,button,input,summary,label,[role],[onclick],[tabindex],li,span,p,div,h1,h2,h3,h4')).filter(e=>vis(e)&&nm(e)&&nm(e).length<=Math.max(t.length*3,40));
 const top=l=>l.filter(e=>!l.some(o=>o!==e&&e.contains(o)));
 let ex=top(all.filter(e=>nm(e)===t));
 let hit=ex.find(e=>/^(a|button|input|summary)$/i.test(e.tagName))||ex[0];
@@ -290,4 +275,71 @@ const c=hit.closest('a,button')||hit;
 c.scrollIntoView({block:'center'});c.click();
 return 'clicked:'+nm(hit).slice(0,40)})()"#
         .replace("__TXT__", &js_str(&text.trim().to_lowercase()))
+}
+
+
+/// Page helpers installed before every script Stick runs on a page, so its
+/// finding, listing and reading reach inside same-origin frames and open
+/// shadow roots, as browser agents like browser-use do. `__sq(sel)` finds the
+/// first match anywhere, `__sqa(sel)` all of them, `__soff(e)` the offset of
+/// the element's frame in the top page, `__stext()` the visible words of the
+/// page, its frames and its shadow roots.
+pub const DEEP_PRELUDE: &str = r#"if(!window.__sq){
+window.__sroots=function(){const out=[];const seen=new Set();
+ const walk=(root)=>{if(!root||seen.has(root))return;seen.add(root);out.push(root);
+  let all=[];try{all=root.querySelectorAll('*')}catch(x){}
+  for(const e of all){if(e.shadowRoot)walk(e.shadowRoot);
+   if(e.tagName==='IFRAME'||e.tagName==='FRAME'){let d=null;try{d=e.contentDocument}catch(x){}if(d)walk(d)}}};
+ walk(document);return out};
+window.__sqa=function(sel){const out=[];for(const r of __sroots()){try{out.push(...r.querySelectorAll(sel))}catch(x){}}return out};
+window.__sq=function(sel){for(const r of __sroots()){try{const e=r.querySelector(sel);if(e)return e}catch(x){}}return null};
+window.__soff=function(e){let x=0,y=0;let w=e.ownerDocument.defaultView;
+ while(w&&w!==window&&w.frameElement){const f=w.frameElement;const r=f.getBoundingClientRect();
+  const cs=getComputedStyle(f);x+=r.left+(parseFloat(cs.borderLeftWidth)||0)+(parseFloat(cs.paddingLeft)||0);
+  y+=r.top+(parseFloat(cs.borderTopWidth)||0)+(parseFloat(cs.paddingTop)||0);w=w.parent}return [x,y]};
+window.__spoint=function(e){if(!e)return null;e.scrollIntoView({block:'center',inline:'center'});const r=e.getBoundingClientRect();const o=__soff(e);
+ return [o[0]+r.left+r.width/2,o[1]+r.top+r.height/2,r.width>0&&r.height>0]};
+window.__stext=function(){const parts=[];for(const r of __sroots()){
+  if(r.nodeType===9){if(r.body)parts.push(r.body.innerText||'')}
+  else{let t='';for(const n of r.childNodes){t+=(n.innerText!==undefined?n.innerText:n.textContent)||''}parts.push(t)}}
+ return parts.filter(t=>t&&t.trim()).join('\n')};
+}
+"#;
+
+
+/// Pick an option in a dropdown by its words (exact first, then a match
+/// inside) or by its value; says which option it picked.
+pub fn select_js(selector: &str, option: &str) -> String {
+    r#"(()=>{const e=__sq(__SEL__);if(!e)return 'notfound';
+if(e.tagName!=='SELECT')return 'notselect';
+const want=__OPT__.trim().toLowerCase();const opts=Array.from(e.options);
+const o=opts.find(o=>o.text.trim().toLowerCase()===want)||opts.find(o=>o.value.toLowerCase()===want)||opts.find(o=>want.length>=2&&o.text.toLowerCase().includes(want));
+if(!o)return 'nooption:'+opts.map(o=>o.text.trim()).slice(0,12).join(' | ');
+e.focus();e.value=o.value;o.selected=true;
+e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));
+return 'picked:'+o.text.trim()})()"#
+        .replace("__SEL__", &js_str(selector))
+        .replace("__OPT__", &js_str(option))
+}
+
+/// The centre of an element in the top page (frames counted), scrolled into
+/// view: [x, y, has_size], or null.
+pub fn point_js(selector: &str) -> String {
+    format!("__spoint(__sq({}))", js_str(selector))
+}
+
+/// Drag one element onto another with the page's own drag events, for pages
+/// that use HTML drag and drop (mouse moves alone do not start it there).
+pub fn html_drag_js(from: &str, to: &str) -> String {
+    r#"(()=>{const a=__sq(__FROM__),b=__sq(__TO__);if(!a||!b)return 'notfound';
+const dt=new DataTransfer();const ev=(t,el)=>{const r=el.getBoundingClientRect();
+ el.dispatchEvent(new DragEvent(t,{bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.left+r.width/2,clientY:r.top+r.height/2}))};
+ev('dragstart',a);ev('dragenter',b);ev('dragover',b);ev('drop',b);ev('dragend',a);return 'dragged'})()"#
+        .replace("__FROM__", &js_str(from))
+        .replace("__TO__", &js_str(to))
+}
+
+/// Whether an element takes HTML drag and drop.
+pub fn is_html_draggable_js(selector: &str) -> String {
+    format!("(()=>{{const e=__sq({});return !!e&&(e.draggable===true||e.getAttribute('draggable')==='true')}})()", js_str(selector))
 }

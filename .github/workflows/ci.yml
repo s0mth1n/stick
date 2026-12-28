@@ -44,6 +44,7 @@ jobs:
           nohup ollama serve > /tmp/ollama.log 2>&1 &
           for i in $(seq 1 60); do curl -s http://127.0.0.1:11434/api/tags && break; sleep 2; done
           ollama pull qwen2.5vl:3b
+          ollama pull qwen2.5:3b
       - name: A real speech model hears a voice note
         run: cargo test --locked -p stick-media --test real_speech -- --nocapture
         working-directory: rust
@@ -58,6 +59,14 @@ jobs:
         env:
           STICK_REAL_VISION_URL: http://127.0.0.1:11434/v1
           STICK_REAL_VISION_MODEL: qwen2.5vl:3b
+      - name: A real model browses the web in a chat by itself
+        if: success() || failure()
+        run: cargo test --locked -p stick-agent --test live_browser a_live_chat_with_a_real_model -- --nocapture
+        working-directory: rust
+        env:
+          STICK_LIVE_BROWSER: "1"
+          STICK_LIVE_MODEL_URL: http://127.0.0.1:11434/v1
+          STICK_LIVE_MODEL: qwen2.5:3b
       - if: failure()
         run: tail -n 60 /tmp/asr.log /tmp/ollama.log || true
 
@@ -74,3 +83,30 @@ jobs:
       - run: cargo run --locked -p stick-media --example write_samples -- /tmp/out
         working-directory: rust
       - run: dotnet run --project .github/office-check -- /tmp/out/report.docx /tmp/out/budget.xlsx /tmp/out/deck.pptx
+
+  # Hard browser jobs on a real Chromium and the real web: a practice site
+  # full of made-up data, and live-style chats that browse.
+  live-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked -p stick-agent --lib hard_browser_scenarios -- --nocapture
+        working-directory: rust
+        env:
+          STICK_LIVE_BROWSER: "1"
+          STICK_BROWSER_MUST: ${{ vars.STICK_BROWSER_MUST || 'all' }}
+      - if: success() || failure()
+        run: cargo test --locked -p stick-agent --test live_browser -- --nocapture
+        working-directory: rust
+        env:
+          STICK_LIVE_BROWSER: "1"
+
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install --locked kani-verifier && cargo kani setup
+      - run: cargo kani -p stick-core --harness adding_months_always_gives_a_real_date
+        working-directory: rust

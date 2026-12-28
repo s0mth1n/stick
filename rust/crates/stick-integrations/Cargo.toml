@@ -23,4 +23,5 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "ti
 url = "2"
 
 [dev-dependencies]
+proptest = "1"
 stick-store.workspace = true

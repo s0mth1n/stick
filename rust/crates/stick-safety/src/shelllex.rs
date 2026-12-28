@@ -255,9 +255,6 @@ pub fn scan_dollar_paren_end_public(command: &str, start: usize) -> Option<usize
         .and_then(|(c, _)| c)
 }
 
-pub fn scan_backtick_end_public(command: &str, start: usize) -> Option<usize> {
-    scan_backtick_end(command, start, command.len())
-}
 
 #[cfg(test)]
 mod tests {

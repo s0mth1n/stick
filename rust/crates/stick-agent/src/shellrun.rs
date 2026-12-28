@@ -138,9 +138,6 @@ fn state_cache() -> &'static Mutex<HashMap<(String, String), SandboxState>> {
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-pub fn reset_state_cache() {
-    state_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
 
 pub fn revive_scope(scope: &str) {
     registry()
@@ -657,9 +654,6 @@ pub fn network_when_unsandboxed(cfg_flag: Option<bool>) -> bool {
     cfg_flag == Some(true)
 }
 
-pub fn network_needs_a_sandbox(cfg_flag: Option<bool>) -> bool {
-    sandbox_state().state != "passed" && !network_when_unsandboxed(cfg_flag)
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequireSandboxState {

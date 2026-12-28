@@ -109,9 +109,6 @@ impl Recorder {
     pub fn push(&mut self, s: impl Into<String>) {
         self.parts.push(s.into());
     }
-    pub fn as_string(&self) -> String {
-        self.parts.concat()
-    }
 }
 
 pub fn assemble(

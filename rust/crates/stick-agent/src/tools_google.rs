@@ -16,7 +16,7 @@
 #![deny(unsafe_code)]
 
 use crate::tools::ApprovalBroker;
-use crate::tools_approval::{clip_str, percent_encode, str_arg, wrap_untrusted, ApprovalNonces};
+use crate::tools_approval::{percent_encode, str_arg, wrap_untrusted, ApprovalNonces};
 use crate::tools_files::resolve_tool_path;
 use async_trait::async_trait;
 use regex::Regex;

@@ -1,7 +1,6 @@
 //! POSIX path helpers mirroring the small subset of Python's `posixpath`
 //! and `os.path` used by the safety modules.
 
-use std::path::Path;
 
 /// `posixpath.normpath`.
 pub fn normpath(path: &str) -> String {
@@ -154,9 +153,3 @@ pub fn abspath_expand(path: &str) -> String {
     abspath(&expanduser(path))
 }
 
-/// `os.path.realpath` is not used by the port; Path is accepted to avoid an
-/// unused import when this module is embedded in a crate with path helpers.
-#[allow(dead_code)]
-pub fn display_path(p: &Path) -> String {
-    p.to_string_lossy().to_string()
-}

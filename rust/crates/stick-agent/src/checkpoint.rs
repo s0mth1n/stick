@@ -324,17 +324,3 @@ pub fn check_str(raw: &str, task_id: i64) -> Result<Checkpoint, String> {
     })
 }
 
-pub fn refused_text(title: &str) -> String {
-    let trimmed = title.trim();
-    let name: String = if trimmed.is_empty() {
-        "that task".to_string()
-    } else if trimmed.chars().count() > 50 {
-        let p: String = trimmed.chars().take(49).collect();
-        format!("{p}...")
-    } else {
-        trimmed.to_string()
-    };
-    format!(
-        "I couldn't pick \"{name}\" back up: its saved state did not check out, so I stopped it instead of guessing where it had got to. Nothing was replayed and nothing was sent twice. Say retry and I'll run it again from the top."
-    )
-}

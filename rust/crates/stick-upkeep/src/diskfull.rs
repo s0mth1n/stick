@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use stick_core::{Store, StoreError};
+use stick_core::Store;
 
 pub const KV_SPILL: &str = "diskfull_spill";
 pub const KV_SINCE: &str = "diskfull_since";
@@ -44,9 +44,6 @@ pub fn is_full_io(err: &io::Error) -> bool {
     is_full_errno(err.raw_os_error()) || is_full_msg(&err.to_string())
 }
 
-pub fn is_full_store(err: &StoreError) -> bool {
-    is_full_msg(&err.to_string())
-}
 
 fn load_json(store: &dyn Store, key: &str) -> Option<Value> {
     let raw = store.kv_get(key).ok().flatten()?;

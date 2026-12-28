@@ -239,7 +239,7 @@ impl SqliteStore {
         let lim = limit.clamp(1, 500) as i64;
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT seq, type, payload, ts FROM app_outbox WHERE seq > ? ORDER BY seq ASC LIMIT ?")
+                .prepare_cached("SELECT seq, type, payload, ts FROM app_outbox WHERE seq > ? ORDER BY seq ASC LIMIT ?")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map(params![since, lim], |r| {
@@ -295,7 +295,7 @@ impl SqliteStore {
             let mut rows = Vec::new();
             if let Some(b) = before {
                 let mut stmt = c
-                    .prepare(
+                    .prepare_cached(
                         "SELECT id, role, type, text, extra, ts FROM app_history \
                          WHERE id < ? ORDER BY id DESC LIMIT ?",
                     )
@@ -308,7 +308,7 @@ impl SqliteStore {
                 }
             } else {
                 let mut stmt = c
-                    .prepare(
+                    .prepare_cached(
                         "SELECT id, role, type, text, extra, ts FROM app_history \
                          ORDER BY id DESC LIMIT ?",
                     )
@@ -343,7 +343,7 @@ impl SqliteStore {
             let mut rows = Vec::new();
             if let Some(b) = before {
                 let mut stmt = c
-                    .prepare(
+                    .prepare_cached(
                         "SELECT h.id, h.role, h.type, h.text, h.extra, h.ts \
                          FROM app_history_fts JOIN app_history h ON h.id = app_history_fts.rowid \
                          WHERE app_history_fts MATCH ? AND h.id < ? ORDER BY h.id DESC LIMIT ?",
@@ -357,7 +357,7 @@ impl SqliteStore {
                 }
             } else {
                 let mut stmt = c
-                    .prepare(
+                    .prepare_cached(
                         "SELECT h.id, h.role, h.type, h.text, h.extra, h.ts \
                          FROM app_history_fts JOIN app_history h ON h.id = app_history_fts.rowid \
                          WHERE app_history_fts MATCH ? ORDER BY h.id DESC LIMIT ?",
@@ -402,7 +402,7 @@ impl SqliteStore {
     ) -> Result<Vec<AppHistoryRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, role, type, text, extra, ts FROM app_history \
                      WHERE ts >= ? AND ts < ? ORDER BY id ASC",
                 )
@@ -505,7 +505,7 @@ impl SqliteStore {
         let lim = limit.clamp(1, 200) as i64;
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, text, status, created, updated, steps_left, secs_left, task_id, run_started, note, full_tools \
                      FROM goals ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END, id DESC LIMIT ?",
                 )
@@ -524,7 +524,7 @@ impl SqliteStore {
     pub(crate) fn goals_active_impl(&self) -> Result<Vec<GoalRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, text, status, created, updated, steps_left, secs_left, task_id, run_started, note, full_tools \
                      FROM goals WHERE status='active' ORDER BY id ASC",
                 )
@@ -594,7 +594,7 @@ impl SqliteStore {
             let mut out = Vec::new();
             if status == "all" {
                 let mut stmt = c
-                    .prepare(
+                    .prepare_cached(
                         "SELECT id, text, due, source_message_id, status, created_at, origin \
                          FROM commitments ORDER BY CASE WHEN due IS NULL THEN 1 ELSE 0 END, due ASC, id DESC LIMIT 100",
                     )
@@ -607,7 +607,7 @@ impl SqliteStore {
                 }
             } else {
                 let mut stmt = c
-                    .prepare(
+                    .prepare_cached(
                         "SELECT id, text, due, source_message_id, status, created_at, origin \
                          FROM commitments WHERE status=? \
                          ORDER BY CASE WHEN due IS NULL THEN 1 ELSE 0 END, due ASC, id DESC LIMIT 100",
@@ -654,7 +654,7 @@ impl SqliteStore {
     pub(crate) fn constraints_list_impl(&self) -> Result<Vec<ConstraintRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, text, origin, created_at, active FROM constraints \
                      WHERE active=1 ORDER BY id ASC",
                 )
@@ -772,7 +772,7 @@ impl SqliteStore {
             sql.push_str(&conds.join(" AND "));
             sql.push_str(" ORDER BY m.pinned DESC, m.id DESC LIMIT ?");
             binds.push(rusqlite::types::Value::Integer(lim));
-            let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let it = stmt
                 .query_map(rusqlite::params_from_iter(binds), map_memory)
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -875,7 +875,7 @@ impl SqliteStore {
     pub(crate) fn memory_export_markdown_impl(&self) -> Result<String, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT kind, status, text, source, pinned, standing FROM memory \
                      WHERE superseded_by IS NULL ORDER BY kind ASC, pinned DESC, id ASC",
                 )
@@ -925,7 +925,7 @@ impl SqliteStore {
                 out.extend(lines);
             }
             let mut nstmt = c
-                .prepare("SELECT day, text FROM daily_notes ORDER BY day DESC, id ASC LIMIT 200")
+                .prepare_cached("SELECT day, text FROM daily_notes ORDER BY day DESC, id ASC LIMIT 200")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let notes: Vec<(String, String)> = nstmt
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -1004,7 +1004,7 @@ impl SqliteStore {
         let lim = limit.clamp(1, 200) as i64;
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, session, text, upto, ts, kind FROM summary_versions \
                      WHERE session=? ORDER BY id DESC LIMIT ?",
                 )
@@ -1061,7 +1061,7 @@ impl SqliteStore {
         let lim = limit.clamp(1, 200) as i64;
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT id, title, status, created, finished FROM tasks ORDER BY id DESC LIMIT ?")
+                .prepare_cached("SELECT id, title, status, created, finished FROM tasks ORDER BY id DESC LIMIT ?")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let it = stmt
                 .query_map([lim], |r| {
@@ -1085,7 +1085,7 @@ impl SqliteStore {
     pub(crate) fn todos_open_impl(&self) -> Result<Vec<TodoRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT id, text, done, created, task_id, project_id, priority \
                      FROM todos WHERE done=0 ORDER BY id DESC LIMIT 100",
                 )
@@ -1171,7 +1171,7 @@ impl SqliteStore {
     pub(crate) fn projects_summary_impl(&self) -> Result<Vec<ProjectRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare(
+                .prepare_cached(
                     "SELECT p.id, p.name, \
                      (SELECT COUNT(*) FROM todos t WHERE t.project_id=p.id AND t.done=0), \
                      (SELECT COUNT(DISTINCT t.task_id) FROM todos t WHERE t.project_id=p.id AND t.task_id IS NOT NULL) \

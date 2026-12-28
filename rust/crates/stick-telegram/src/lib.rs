@@ -184,9 +184,6 @@ impl TelegramClient {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).offset
     }
 
-    pub fn poll_failures(&self) -> u32 {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).fails
-    }
 
     fn url(&self, method: &str) -> String {
         format!("{}/bot{}/{method}", self.api_base, self.token)
@@ -663,7 +660,7 @@ impl Channel for TelegramClient {
         if let Some(thread) = thread_id {
             form = form.text("message_thread_id", thread.to_string());
         }
-        let failed = |e: reqwest::Error| ChannelError::Transport {
+        let _failed = |e: reqwest::Error| ChannelError::Transport {
             never_left: e.is_connect(),
             message: redact_literals(&e.without_url().to_string()),
         };

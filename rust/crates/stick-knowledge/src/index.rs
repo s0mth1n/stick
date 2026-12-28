@@ -4,7 +4,6 @@
 //! documents with no network calls.
 
 use crate::open_db;
-use regex::Regex;
 use stick_core::Store;
 use stick_safety::crypto::sha256;
 
@@ -142,7 +141,7 @@ pub struct Hit {
 }
 
 fn keyword_hits(conn: &rusqlite::Connection, query: &str, limit: usize) -> Vec<Hit> {
-    let terms: Vec<String> = Regex::new(r"[A-Za-z0-9]{2,}")
+    let terms: Vec<String> = stick_safety::re::new(r"[A-Za-z0-9]{2,}")
         .unwrap()
         .find_iter(query)
         .map(|m| format!("\"{}\"*", m.as_str().replace('"', "")))

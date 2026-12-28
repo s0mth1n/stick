@@ -21,6 +21,7 @@ stick-web.workspace = true
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
+proptest = "1"
 x11rb = "0.13"
 image = { version = "0.25", default-features = false, features = ["png"] }
 stick-llm.workspace = true

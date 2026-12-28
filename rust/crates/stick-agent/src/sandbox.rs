@@ -83,22 +83,8 @@ pub fn drop_failed() -> bool {
     drop_failed_flag().load(Ordering::SeqCst)
 }
 
-pub fn drop_why() -> String {
-    drop_why_slot()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-}
 
-pub fn reset_cache() {
-    probe_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
-    fj_cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
 
-pub fn reset_drop_latch() {
-    drop_failed_flag().store(false, Ordering::SeqCst);
-    *drop_why_slot().lock().unwrap_or_else(|e| e.into_inner()) = String::new();
-}
 
 fn names_the_drop(said: &str) -> bool {
     let low = said.to_lowercase();

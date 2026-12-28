@@ -21,4 +21,5 @@ lopdf = { version = "0.38", default-features = false }
 cfb = "0.10"
 
 [dev-dependencies]
+proptest = "1"
 stick-store.workspace = true

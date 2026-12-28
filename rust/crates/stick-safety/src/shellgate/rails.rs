@@ -175,7 +175,7 @@ fn fetch_re() -> &'static Vec<Regex> {
         FETCH
             .iter()
             .map(|name| {
-                Regex::new(&format!(r"(^|[\s|;(`]){}(\s|$|`)", regex::escape(name))).unwrap()
+                crate::re::new(&format!(r"(^|[\s|;(`]){}(\s|$|`)", regex::escape(name))).unwrap()
             })
             .collect()
     })

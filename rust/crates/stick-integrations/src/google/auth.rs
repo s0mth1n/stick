@@ -112,7 +112,7 @@ pub fn strip_code(text: &str) -> String {
 
 pub fn split_code(raw: &str) -> (String, Option<String>) {
     let code = find_code(raw).unwrap_or_else(|| raw.trim().to_string());
-    let state = Regex::new(r"[?&]state=([^&\s]+)")
+    let state = stick_safety::re::new(r"[?&]state=([^&\s]+)")
         .ok()
         .and_then(|r| r.captures(raw))
         .map(|c| c[1].to_string());
@@ -171,9 +171,6 @@ impl GoogleAuth {
         }
     }
 
-    pub fn can_write(&self) -> bool {
-        self.cfg.write_enabled
-    }
 
     pub fn write_refusal(&self, action: &str) -> Option<String> {
         if self.cfg.write_enabled {
@@ -185,23 +182,6 @@ impl GoogleAuth {
         }
     }
 
-    pub fn consent_url(&self, state: &str, include_write: bool) -> String {
-        let mut scopes: Vec<&str> = READ_SCOPES.to_vec();
-        if include_write {
-            scopes.extend_from_slice(WRITE_SCOPES);
-        }
-        let scope_s: String =
-            url::form_urlencoded::byte_serialize(scopes.join(" ").as_bytes()).collect();
-        let redir: String =
-            url::form_urlencoded::byte_serialize(self.cfg.redirect_uri.as_bytes()).collect();
-        let cid: String =
-            url::form_urlencoded::byte_serialize(self.cfg.client_id.as_bytes()).collect();
-        let st: String = url::form_urlencoded::byte_serialize(state.as_bytes()).collect();
-        format!(
-            "{}?client_id={cid}&redirect_uri={redir}&response_type=code&access_type=offline&prompt=consent&scope={scope_s}&state={st}",
-            self.cfg.auth_url
-        )
-    }
 
     fn save_token(&self, tok: &TokenRecord) {
         if !tok.access_token.is_empty() {

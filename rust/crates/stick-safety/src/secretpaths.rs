@@ -59,7 +59,7 @@ pub fn is_inside_secret(path: &str) -> bool {
         for f in FILE_PLACES {
             parts.push((*f).to_string());
         }
-        Regex::new(&parts.join("|")).unwrap()
+        crate::re::new(&parts.join("|")).unwrap()
     });
     if other_re.is_match(path) {
         return true;

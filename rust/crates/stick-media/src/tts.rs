@@ -5,7 +5,6 @@ use async_trait::async_trait;
 use regex::Regex;
 use serde_json::json;
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -187,17 +186,6 @@ pub fn chunks(text: &str, max_chars: usize, max_notes: usize) -> Vec<String> {
     out
 }
 
-pub fn one_liner(text: &str) -> String {
-    let clean = speakable(text);
-    clean
-        .split(['.', '!', '?', '\u{0964}'])
-        .next()
-        .unwrap_or(&clean)
-        .trim()
-        .chars()
-        .take(180)
-        .collect()
-}
 
 #[async_trait]
 pub trait TtsTransport: Send + Sync {
@@ -288,19 +276,3 @@ pub async fn synthesize(
     Ok(bytes)
 }
 
-/// Optional local `opusenc`/`ffmpeg` conversion helper (checked by PATH only).
-pub async fn convert_to_ogg_opus(src: &Path, dst: &Path) -> Result<(), String> {
-    let status = tokio::process::Command::new("ffmpeg")
-        .args(["-y", "-i"])
-        .arg(src)
-        .args(["-c:a", "libopus", "-b:a", "24k"])
-        .arg(dst)
-        .status()
-        .await
-        .map_err(|e| format!("ffmpeg unavailable: {e}"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(format!("ffmpeg exited with status {status}"))
-    }
-}

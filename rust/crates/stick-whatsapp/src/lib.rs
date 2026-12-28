@@ -39,7 +39,7 @@ use stick_core::log::log_line;
 use stick_core::redact::redact_literals;
 use stick_core::types::{Attachment, AttachmentKind};
 use stick_core::{
-    Button, Channel, ChannelError, Config, DeliveryRow, InboundEvent, InboundKind, OutboundMessage,
+    Button, Channel, ChannelError, Config, InboundEvent, InboundKind, OutboundMessage,
     SendReceipt, Store,
 };
 use stick_safety::crypto::hex_encode;
@@ -287,15 +287,7 @@ pub fn messages_of(payload: &Value) -> Vec<Value> {
     out
 }
 
-pub fn is_flood_error(error: &str) -> bool {
-    let low = error.to_ascii_lowercase();
-    FLOOD_SIGNS.iter().any(|s| low.contains(s))
-}
 
-pub fn is_window_error(error: &str) -> bool {
-    let low = error.to_ascii_lowercase();
-    WINDOW_SIGNS.iter().any(|s| low.contains(s))
-}
 
 /// Extract a stated wait duration in seconds (`"retry after 120"`, `"flood_wait: 60"`),
 /// returning `0.0` when none is present.
@@ -516,17 +508,6 @@ impl Credentials {
         self.missing().is_empty()
     }
 
-    /// Status string only (`"set"` or `"missing"`), never the secret value.
-    pub fn field_state(&self, key: &str) -> &'static str {
-        let v = match key {
-            "phone_number_id" => &self.phone_number_id,
-            "access_token" => &self.access_token,
-            "app_secret" => &self.app_secret,
-            "verify_token" => &self.verify_token,
-            _ => return "missing",
-        };
-        if v.is_empty() { "missing" } else { "set" }
-    }
 }
 
 /// Load WhatsApp credentials with env vars winning over `data/messaging.json`.
@@ -757,10 +738,6 @@ impl WhatsAppClient {
         })
     }
 
-    pub fn with_send_backoff(mut self, secs: f64) -> Self {
-        self.send_backoff_secs = secs.max(0.0);
-        self
-    }
 
     pub fn from_config(
         cfg: &Config,
@@ -861,16 +838,6 @@ impl WhatsAppClient {
             .contains_key(&message_id)
     }
 
-    pub fn set_recipient(&self, number: &str) {
-        let d = digits(number);
-        if d.is_empty() {
-            return;
-        }
-        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let cid = phone_to_chat_id_raw(&d);
-        st.id_to_phone.insert(cid, d.clone());
-        st.last_to = d;
-    }
 
     fn resolve_recipient(&self, chat_id: i64) -> String {
         let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -898,14 +865,6 @@ impl WhatsAppClient {
             .copied()
     }
 
-    /// True only when an inbound message from `number` arrived within the last 24 hours.
-    pub fn window_open(&self, number: &str) -> bool {
-        let Some(ts) = self.last_inbound_ts(number) else {
-            return false;
-        };
-        let elapsed = self.clock.now_unix() - ts;
-        elapsed < WINDOW_SECS
-    }
 
     /// True when we recorded an inbound message from `number` and 24 hours have passed.
     pub fn window_closed(&self, number: &str) -> bool {
@@ -915,11 +874,6 @@ impl WhatsAppClient {
         self.clock.now_unix() - ts >= WINDOW_SECS
     }
 
-    pub fn window_remaining_secs(&self, number: &str) -> Option<f64> {
-        let ts = self.last_inbound_ts(number)?;
-        let rem = WINDOW_SECS - (self.clock.now_unix() - ts);
-        Some(rem.max(0.0))
-    }
 
     fn record_inbound_ts(&self, number: &str) {
         let d = digits(number);
@@ -940,21 +894,11 @@ impl WhatsAppClient {
         }
     }
 
-    pub fn dead_target_info(&self, number: &str) -> Option<deadmark::DeadMark> {
-        deadmark::info(self.store.as_ref(), DEAD_KEY, &digits(number))
-    }
 
     pub fn target_dead(&self, number: &str) -> bool {
         deadmark::marked(self.store.as_ref(), DEAD_KEY, &digits(number))
     }
 
-    pub fn undelivered(&self) -> usize {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .outbox
-            .len()
-    }
 
     pub fn unconfirmed(&self) -> Vec<UnconfirmedRecord> {
         self.state
@@ -2264,9 +2208,6 @@ impl WhatsAppClient {
         self.save_outbox();
     }
 
-    pub fn delivery_row(&self, id: i64) -> Option<DeliveryRow> {
-        self.store.delivery_get(id).ok().flatten()
-    }
 }
 
 fn load_outbox(store: &dyn Store) -> Vec<OutboxItem> {

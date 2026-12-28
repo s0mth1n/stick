@@ -30,31 +30,31 @@ fn kind_patterns() -> &'static Vec<(&'static str, Regex)> {
         vec![
             (
                 "pem",
-                Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").unwrap(),
+                crate::re::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").unwrap(),
             ),
             (
                 "jwt",
-                Regex::new(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}")
+                crate::re::new(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}")
                     .unwrap(),
             ),
             (
                 "provider_key",
-                Regex::new(
+                crate::re::new(
                     r"\b(?:sk-ant-[A-Za-z0-9_-]{16,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|glpat-[A-Za-z0-9_-]{16,}|hf_[A-Za-z0-9]{20,}|(?:sk|rk)_live_[A-Za-z0-9]{16,}|gsk_[A-Za-z0-9]{20,}|nvapi-[A-Za-z0-9_-]{20,})\b",
                 )
                 .unwrap(),
             ),
             (
                 "connection_string",
-                Regex::new(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@[^\s/]+").unwrap(),
+                crate::re::new(r"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]+@[^\s/]+").unwrap(),
             ),
             (
                 "ssn",
-                Regex::new(r"(\d{3})-(\d{2})-(\d{4})").unwrap(),
+                crate::re::new(r"(\d{3})-(\d{2})-(\d{4})").unwrap(),
             ),
             (
                 "card",
-                Regex::new(r"(?:\d[ -]?){12,18}\d").unwrap(),
+                crate::re::new(r"(?:\d[ -]?){12,18}\d").unwrap(),
             ),
         ]
     })

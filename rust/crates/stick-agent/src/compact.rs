@@ -432,19 +432,6 @@ pub fn normalise_unverified(summary: &str) -> String {
         .replace("Unverified:", "UNVERIFIED:")
 }
 
-/// Check that a compacted summary preserves key tokens verbatim (never corrupts
-/// numbers/paths by rounding). Returns missing tokens.
-pub fn enforce_verbatim_tokens(source: &str, summary: &str) -> Vec<String> {
-    let mut missing = Vec::new();
-    for tok in source.split_whitespace() {
-        let clean = tok.trim_matches(|c: char| !c.is_alphanumeric() && !matches!(c, '-' | '_' | '/' | '.'));
-        let has_digit = clean.chars().any(|c| c.is_ascii_digit());
-        if has_digit && clean.len() >= 4 && !summary.contains(clean) && !missing.contains(&clean.to_string()) {
-            missing.push(clean.to_string());
-        }
-    }
-    missing
-}
 
 /// Build the checkpoint user message combining summary, recovery line, and
 /// verbatim owner words (carried across repeated compactions).
@@ -525,6 +512,3 @@ pub use stick_core::images::{
     TOOL_IMAGE_DECAY_TRIGGER_BYTES,
 };
 
-pub fn est_tokens_with_images(msgs: &[Message], image_count: usize) -> usize {
-    est_tokens(msgs).saturating_add(image_count.saturating_mul(IMAGE_TOKEN_COST))
-}
