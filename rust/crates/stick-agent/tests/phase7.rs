@@ -4629,3 +4629,96 @@ async fn a_published_page_is_served_sandboxed_until_it_expires() {
     api.stop();
     handle.abort();
 }
+
+/// A channel that serves one scanned PDF.
+struct ScanBox(FakeChannel);
+
+#[async_trait]
+impl Channel for ScanBox {
+    async fn setup(&self) -> Result<(), ChannelError> {
+        Ok(())
+    }
+    async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> {
+        self.0.poll().await
+    }
+    async fn fetch_file(&self, _: &str, _: usize) -> Result<Vec<u8>, ChannelError> {
+        Ok(fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../stick-media/tests/fixtures/scanned-jpeg-two-pages.pdf")).unwrap())
+    }
+    async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
+        self.0.send(msg).await
+    }
+    async fn react(&self, c: i64, m: i64, e: &str) -> Result<bool, ChannelError> {
+        self.0.react(c, m, e).await
+    }
+    async fn answer_callback(&self, id: &str, text: &str) -> Result<(), ChannelError> {
+        self.0.answer_callback(id, text).await
+    }
+    async fn edit_message(&self, c: i64, m: i64, t: &str, v: bool) -> Result<bool, ChannelError> {
+        self.0.edit_message(c, m, t, v).await
+    }
+    fn commit_offset(&self) {}
+    fn rollback_offset(&self) {}
+    fn allowed_users(&self) -> Vec<i64> {
+        vec![42]
+    }
+    fn owner_id(&self) -> Option<i64> {
+        Some(42)
+    }
+}
+
+async fn send_scan(vision: bool) -> Vec<ChatRequest> {
+    let dir = TempDir::new(if vision { "scan-seen" } else { "scan-blind" });
+    let path = dir.path().join("config.yaml");
+    fs::write(
+        &path,
+        format!(
+            "paths:\n  data: {}\nservices:\n  app_api: true\nproviders:\n  - name: local\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: \"\"\n    model: local\n    keyless: true\n    vision: {vision}\n",
+            dir.path().display()
+        ),
+    )
+    .unwrap();
+    let cfg = Config::load_with_env(&path, &MapEnv::default()).unwrap();
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let model = Arc::new(Recording(Mutex::default()));
+    let agent = Agent::new(
+        10,
+        store as Arc<dyn Store>,
+        Arc::clone(&model) as Arc<dyn Provider>,
+        Arc::new(ScanBox(FakeChannel::new(42))) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_config(cfg);
+    let mut ev = owner_says(5, "what's the total on this?");
+    ev.attachment = Some(stick_core::types::Attachment {
+        kind: stick_core::types::AttachmentKind::Document,
+        file_id: "d1".to_string(),
+        name: "invoice.pdf".to_string(),
+        mime: "application/pdf".to_string(),
+        size: 15337,
+        duration_s: 0,
+        note: String::new(),
+        image: String::new(),
+    });
+    agent.process_batch(vec![ev]).await;
+    let seen = model.0.lock().unwrap().clone();
+    seen
+}
+
+/// A scanned PDF has no letters to pull out, so its pages go to the picture
+/// model as one image; with no picture model he is told it can't be read.
+#[tokio::test]
+async fn a_scanned_pdf_is_read_through_the_picture_model() {
+    let seen = send_scan(true).await;
+    let first = seen.first().expect("the model was asked");
+    let asked = first.messages.iter().rev().find(|m| m.role == stick_core::Role::User).unwrap();
+    assert_eq!(asked.images.len(), 1, "the pages go as one picture");
+    assert!(asked.images[0].starts_with("data:image/jpeg;base64,"));
+    let all: String = first.messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
+    assert!(all.contains("scanned PDF, so its pages are attached as a picture"), "{all}");
+    let blind = send_scan(false).await;
+    let all: String = blind.iter().flat_map(|r| r.messages.iter().map(|m| m.content.clone())).collect::<Vec<_>>().join("\n");
+    assert!(blind.iter().all(|r| r.messages.iter().all(|m| m.images.is_empty())));
+    assert!(all.contains("OCR is required") || all.contains("could not be read"), "{all}");
+}

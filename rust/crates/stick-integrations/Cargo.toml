@@ -16,6 +16,8 @@ stick-core.workspace = true
 stick-media.workspace = true
 stick-safety.workspace = true
 stick-web.workspace = true
+x11rb = { version = "0.13", features = ["xtest"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "process", "fs"] }
 url = "2"

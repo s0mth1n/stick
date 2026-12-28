@@ -17,6 +17,7 @@ stick-safety.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "sync", "time", "process"] }
 pdf-extract = "0.10"
+lopdf = { version = "0.38", default-features = false }
 
 [dev-dependencies]
 stick-store.workspace = true

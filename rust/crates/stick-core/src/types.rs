@@ -183,6 +183,9 @@ impl ToolContext {
 pub struct ToolOutput {
     pub text: String,
     pub ok: bool,
+    /// Pictures the model should see after this result, as data URLs: a
+    /// screen after a step. Only the newest is kept in the conversation.
+    pub images: Vec<String>,
 }
 
 impl ToolOutput {
@@ -190,6 +193,7 @@ impl ToolOutput {
         Self {
             text: text.into(),
             ok: true,
+            images: Vec::new(),
         }
     }
 
@@ -197,7 +201,15 @@ impl ToolOutput {
         Self {
             text: text.into(),
             ok: false,
+            images: Vec::new(),
         }
+    }
+
+    /// The same result with a picture for the model to look at.
+    #[must_use]
+    pub fn with_image(mut self, data_url: String) -> Self {
+        self.images.push(data_url);
+        self
     }
 }
 
