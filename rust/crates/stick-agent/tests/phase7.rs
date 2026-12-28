@@ -4809,3 +4809,31 @@ async fn a_hand_over_link_works_the_browser_until_he_hands_it_back() {
     assert_eq!(status, 404, "the link closes when he hands it back");
     assert_eq!(*target.did.lock().unwrap(), ["tap 0.25 0.5", "type 482913", "key Enter", "done"]);
 }
+
+/// Another agent holding his app token asks Stick something over A2A, using
+/// Stick's own A2A client: the card is behind the token, the message reaches
+/// Stick marked as from an agent, and Stick's reply is the task's result.
+#[tokio::test]
+async fn another_agent_asks_stick_over_a2a_and_gets_its_reply() {
+    let dir = TempDir::new("a2a");
+    let clock = Arc::new(FakeClock::new(1_766_700_000.0));
+    let model = Arc::new(Scripted(std::sync::Mutex::new(std::collections::VecDeque::from(vec![ChatResponse {
+        content: "Your dentist visit is on Friday at 4pm.".to_string(),
+        ..ChatResponse::default()
+    }]))));
+    let (addr, tok, sqlite, _ch, _agent, api, handle) =
+        start_app_stack(dir.path(), Arc::clone(&model) as Arc<dyn Provider>, clock).await;
+    let client = stick_integrations::a2a::A2aClient::new();
+    let peer = stick_integrations::a2a::AgentPeer { name: "stick".into(), url: format!("http://{addr}"), token: tok.clone() };
+    let card = client.card(&peer).await.unwrap();
+    assert_eq!(card["name"], "Stick");
+    let stranger = stick_integrations::a2a::AgentPeer { token: "wrong-token-000000000000".into(), ..peer.clone() };
+    assert!(client.card(&stranger).await.is_err(), "the card is behind his token");
+    let got = client.ask(&peer, "When is my dentist visit?", Duration::from_secs(30)).await.unwrap();
+    assert_eq!(got.state, "completed");
+    assert_eq!(got.text, "Your dentist visit is on Friday at 4pm.");
+    let (rows, _) = sqlite.app_history_page(None, 20).unwrap();
+    assert!(rows.iter().any(|r| r.text.as_deref().is_some_and(|t| t.contains("from another agent") && t.contains("dentist"))), "marked as from an agent");
+    api.stop();
+    handle.abort();
+}
