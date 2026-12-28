@@ -125,3 +125,22 @@ jobs:
       - run: cargo install --locked kani-verifier && cargo kani setup
       - run: cargo kani -p stick-core --harness adding_months_always_gives_a_real_date
         working-directory: rust
+
+  # Advice that should follow what he said in old chats, measured on a free
+  # open model with no key, with the advice look-up on and then off.
+  taste-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start a free open model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:11434/api/tags && break; sleep 2; done
+          ollama pull qwen2.5:3b
+      - run: cargo test --locked --release -p stick-agent --test taste_eval -- --nocapture
+        working-directory: rust
+        env:
+          STICK_LIVE_MODEL_URL: http://127.0.0.1:11434/v1
+          STICK_LIVE_MODEL: qwen2.5:3b

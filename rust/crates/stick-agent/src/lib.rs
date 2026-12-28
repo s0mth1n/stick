@@ -4815,7 +4815,9 @@ async fn run_front_loop(
     // ("suggest accessories for my camera" after "I just got a Sony A7 III").
     // Memory systems that score well on such questions look this up before
     // answering rather than leave it to the model.
-    if !had_link && !ev.is_forwarded() && recollect::asks_for_advice(plain_text) {
+    // STICK_ADVICE_LOOKUP_OFF turns this look-up off, only so that its effect
+    // can be measured with and without it on a real model.
+    if !had_link && !ev.is_forwarded() && recollect::asks_for_advice(plain_text) && std::env::var_os("STICK_ADVICE_LOOKUP_OFF").is_none() {
         let args = json!({ "query": plain_text, "limit": 6 });
         let tool = {
             let reg = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
