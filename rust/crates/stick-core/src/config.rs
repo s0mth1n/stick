@@ -144,6 +144,9 @@ pub struct Config {
     pub mcp_server_port: u16,
     pub otlp_endpoint: String,
     pub home_base_url: String,
+    /// The screen of the computer Stick runs on (desktop.display, such as
+    /// ":0"); empty uses DISPLAY, and "off" turns computer control off.
+    pub desktop_display: String,
     pub home_token_env: String,
     pub home_entities: Vec<(String, String)>,
     pub app_api: bool,
@@ -203,6 +206,11 @@ pub struct Config {
     pub browser_endpoint: String,
     pub browser_max_contexts: usize,
     pub asr_engine: String,
+    /// A speech-to-text server of his own in the OpenAI shape
+    /// (`.../v1/audio/transcriptions`), such as a local whisper server: no
+    /// key needed, and the audio stays on his machines.
+    pub asr_url: String,
+    pub asr_model: String,
     pub asr_language: String,
     pub asr_prompt: String,
     pub voice_max_mb: u64,
@@ -471,6 +479,8 @@ impl Config {
         let asr_language = voice_cfg
             .map(|m| get_str(m, "asr_language", ""))
             .unwrap_or_default();
+        let asr_url = voice_cfg.map(|m| get_str(m, "asr_url", "")).unwrap_or_default();
+        let asr_model = voice_cfg.map(|m| get_str(m, "asr_model", "")).unwrap_or_default();
         let asr_prompt = voice_cfg
             .map(|m| get_str(m, "asr_prompt", ""))
             .unwrap_or_default();
@@ -551,6 +561,13 @@ impl Config {
             otlp_endpoint: obj
                 .get("telemetry")
                 .and_then(|m| m.get("otlp_endpoint"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string(),
+            desktop_display: obj
+                .get("desktop")
+                .and_then(|h| h.get("display"))
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .trim()
@@ -660,6 +677,8 @@ impl Config {
             browser_endpoint,
             browser_max_contexts,
             asr_engine,
+            asr_url,
+            asr_model,
             asr_language,
             asr_prompt,
             voice_max_mb,

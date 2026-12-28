@@ -71,19 +71,30 @@ pub fn doc_filename(title: &str, ext: &str) -> String {
 }
 
 /// Pipe-table lines as a bordered Word table; the `|---|` rule is left out.
+/// The format wants the column grid before the rows, and every row as wide
+/// as the grid, so short rows get empty cells.
 fn table_xml(rows: &[&str]) -> String {
+    let rows: Vec<Vec<&str>> = rows
+        .iter()
+        .filter(|row| !row.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')))
+        .map(|row| row.trim().trim_matches('|').split('|').map(str::trim).collect())
+        .collect();
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(1).max(1);
+    let width = 9000 / cols;
     let mut out = String::from(
-        r#"<w:tbl><w:tblPr><w:tblBorders><w:top w:val="single"/><w:left w:val="single"/><w:bottom w:val="single"/><w:right w:val="single"/><w:insideH w:val="single"/><w:insideV w:val="single"/></w:tblBorders></w:tblPr>"#,
+        r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders><w:top w:val="single"/><w:left w:val="single"/><w:bottom w:val="single"/><w:right w:val="single"/><w:insideH w:val="single"/><w:insideV w:val="single"/></w:tblBorders></w:tblPr><w:tblGrid>"#,
     );
-    for row in rows {
-        if row.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
-            continue;
-        }
+    for _ in 0..cols {
+        out.push_str(&format!(r#"<w:gridCol w:w="{width}"/>"#));
+    }
+    out.push_str("</w:tblGrid>");
+    for row in &rows {
         out.push_str("<w:tr>");
-        for cell in row.trim_matches('|').split('|') {
+        for i in 0..cols {
+            let cell = row.get(i).copied().unwrap_or("");
             out.push_str(&format!(
                 r#"<w:tc><w:p><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p></w:tc>"#,
-                xml_escape(cell.trim())
+                xml_escape(cell)
             ));
         }
         out.push_str("</w:tr>");
@@ -352,6 +363,16 @@ mod edge_tests {
             }
         }
         img
+    }
+
+    /// Microsoft's validator rejected a table with no column grid.
+    #[test]
+    fn a_word_table_has_its_column_grid_and_full_rows() {
+        let x = super::table_xml(&["| Item | Cost | Note |", "|---|---|---|", "| Train | 2,400 |"]);
+        let grid = x.find("<w:tblGrid>").expect("a grid");
+        assert!(grid < x.find("<w:tr>").unwrap(), "the grid comes before the rows");
+        assert_eq!(x.matches("<w:gridCol ").count(), 3);
+        assert_eq!(x.matches("<w:tc>").count(), 6, "the short row is filled out to three cells");
     }
 
     #[test]

@@ -143,7 +143,7 @@ impl Tool for McpTool {
             mgr.call_tool(&self.meta.server, &self.meta.tool_name, clean_args)
                 .await
         };
-        Ok(ToolOutput { text, ok })
+        Ok(ToolOutput { text, ok, images: Vec::new() })
     }
 }
 

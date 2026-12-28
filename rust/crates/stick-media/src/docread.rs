@@ -615,3 +615,103 @@ fn read_pdf_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
         Ok(page_texts)
     }
 }
+
+/// The pages of a scanned PDF as one picture a vision model can read: up to
+/// four page images, each shrunk to at most 1200 pixels across, stacked top to
+/// bottom, as JPEG, with how many pages are shown and how many it has.
+/// `None` when it holds no page-sized image.
+pub fn pdf_scan_picture(path: &Path) -> Option<(Vec<u8>, usize, usize)> {
+    let data = fs::read(path).ok()?;
+    let doc = std::panic::catch_unwind(|| lopdf::Document::load_mem(&data)).ok()?.ok()?;
+    let mut pages: Vec<image::DynamicImage> = Vec::new();
+    let mut found = 0usize;
+    for obj in doc.objects.values() {
+        let lopdf::Object::Stream(stream) = obj else { continue };
+        let is_image = stream.dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) == Some(b"Image".as_slice());
+        if !is_image {
+            continue;
+        }
+        let w = stream.dict.get(b"Width").ok().and_then(|o| o.as_i64().ok()).unwrap_or(0);
+        let h = stream.dict.get(b"Height").ok().and_then(|o| o.as_i64().ok()).unwrap_or(0);
+        if w < 300 || h < 150 {
+            continue;
+        }
+        found += 1;
+        if pages.len() >= 4 {
+            continue;
+        }
+        let filters: Vec<Vec<u8>> = stream.filters().map(|f| f.iter().map(|x| x.to_vec()).collect()).unwrap_or_default();
+        let img = if filters.iter().any(|f| f == b"DCTDecode") {
+            let raw = if filters.len() > 1 {
+                // ASCII85 or Flate in front of the JPEG: undo those first.
+                let mut s = stream.clone();
+                let keep: Vec<lopdf::Object> = filters.iter().filter(|f| f.as_slice() != b"DCTDecode").map(|f| lopdf::Object::Name(f.clone())).collect();
+                s.dict.set("Filter", lopdf::Object::Array(keep));
+                s.decompressed_content().ok()
+            } else {
+                Some(stream.content.clone())
+            };
+            raw.and_then(|r| image::load_from_memory(&r).ok())
+        } else {
+            let bpc = stream.dict.get(b"BitsPerComponent").ok().and_then(|o| o.as_i64().ok()).unwrap_or(8);
+            let space = stream.dict.get(b"ColorSpace").ok().and_then(|o| o.as_name().ok()).unwrap_or(b"DeviceRGB");
+            let raw = stream.decompressed_content().ok();
+            match (raw, bpc, space) {
+                (Some(r), 8, b"DeviceRGB") => image::RgbImage::from_raw(w as u32, h as u32, r).map(image::DynamicImage::ImageRgb8),
+                (Some(r), 8, b"DeviceGray") => image::GrayImage::from_raw(w as u32, h as u32, r).map(image::DynamicImage::ImageLuma8),
+                _ => None,
+            }
+        };
+        if let Some(img) = img {
+            let img = if img.width() > 1200 || img.height() > 1600 {
+                img.resize(1200, 1600, image::imageops::FilterType::Triangle)
+            } else {
+                img
+            };
+            pages.push(img);
+        }
+    }
+    if pages.is_empty() {
+        return None;
+    }
+    let width = pages.iter().map(|p| p.width()).max().unwrap_or(1200);
+    let height: u32 = pages.iter().map(|p| p.height()).sum();
+    let mut sheet = image::RgbImage::from_pixel(width, height, image::Rgb([255, 255, 255]));
+    let mut y = 0i64;
+    for p in &pages {
+        image::imageops::overlay(&mut sheet, &p.to_rgb8(), 0, y);
+        y += i64::from(p.height());
+    }
+    let mut out = Vec::new();
+    image::DynamicImage::ImageRgb8(sheet)
+        .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Jpeg)
+        .ok()?;
+    Some((out, pages.len(), doc.get_pages().len().max(found)))
+}
+
+
+#[cfg(test)]
+mod scan_tests {
+    use super::*;
+
+    fn fixture(name: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+    }
+
+    /// Both ways scanners store a page, raw pixels behind Flate and a JPEG,
+    /// come out as one picture; a PDF of plain text gives none.
+    #[test]
+    fn a_scanned_pdf_becomes_one_picture_of_its_pages() {
+        let (jpeg, shown, all) = pdf_scan_picture(&fixture("scanned-page.pdf")).expect("flate scan");
+        assert_eq!((shown, all), (1, 1));
+        let pic = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!(pic.width(), 900, "a page narrower than 1200 is kept at its size");
+        let (jpeg, shown, all) = pdf_scan_picture(&fixture("scanned-jpeg-two-pages.pdf")).expect("jpeg scan");
+        assert_eq!((shown, all), (2, 2));
+        let pic = image::load_from_memory(&jpeg).unwrap().to_luma8();
+        assert_eq!(pic.height(), 800, "two 400-pixel pages stacked");
+        let dark = |y0: u32, y1: u32| (y0..y1).flat_map(|y| (0..pic.width()).map(move |x| (x, y))).filter(|&(x, y)| pic.get_pixel(x, y)[0] < 100).count();
+        assert!(dark(0, 400) > 500 && dark(400, 800) > 500, "each page's words show in its half");
+        assert!(pdf_scan_picture(&fixture("reportlab-two-pages.pdf")).is_none());
+    }
+}

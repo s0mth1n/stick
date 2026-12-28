@@ -1,0 +1,107 @@
+# What an assistant can do for you, and where Stick stands
+
+The bar for Stick: it should do everything a capable assistant does for one
+person. This page lists those things side by side with Stick, in plain terms.
+Each line says **Built**, **Missing** or **Can't**, with why. How deeply each
+built line has been tested is in [TESTED.md](TESTED.md); the code behind each
+one is in [CAPABILITIES.md](CAPABILITIES.md).
+
+Keep this page current: when something is built, move its line to Built in
+the same change, and add a line whenever a new thing an assistant should do
+comes up.
+
+## Talking to you
+
+| What an assistant does | Stick | Notes |
+| --- | --- | --- |
+| Chats with you like a person, in your words, in Hindi or Hinglish too | Built | Telegram; also a phone app and WhatsApp, both off until you turn them on |
+| Answers quick questions while a long job runs | Built | |
+| Hears your voice notes | Built | Needs a speech service: Groq or OpenAI with a key, or a free speech server of your own with no key |
+| Talks back out loud | Built | |
+| Looks at your photos and screenshots | Built | Needs a model that can see pictures |
+| Reads the files you send: PDF, Word, Excel, PowerPoint, OpenDocument, CSV, text, zip | Built | |
+| Reads scanned pages | Built | The pages go to the picture model; without one it says it can't read the scan |
+| Reads old Word (.doc) and RTF files | Missing | They are refused today |
+| Asks you a question with buttons to tap instead of typing | Built | Your tap comes back as your reply |
+| Puts anything risky on a card you approve with a tap | Built | |
+| Tells you what it's doing on a long job, and takes changes mid-way in plain words | Built | |
+
+## Getting things done for you
+
+| What an assistant does | Stick | Notes |
+| --- | --- | --- |
+| Reminders, once or repeating, moved or cancelled in plain words | Built | |
+| A to-do list you can add to and tick off in chat | Built | |
+| Jobs on a schedule, such as a weekly report | Built | |
+| Watching a page or topic and telling you when it changes | Built | |
+| A short morning brief | Built | You can turn it off |
+| Checking in during the day only when something needs you | Built | Quiet hours are kept |
+| Long work in the background, split across several helpers at once | Built | |
+| Rules you set once, such as "never book before 10" | Built | |
+| Pausing everything when you say so | Built | |
+
+## Knowing you
+
+| What an assistant does | Stick | Notes |
+| --- | --- | --- |
+| Remembers what you tell it, for months | Built | Tested over a month of chats |
+| Keeps your preferences in mind every time | Built | |
+| Knows the people in your life | Built | |
+| Forgets what you ask it to forget | Built | |
+| Says what it knows about you when asked | Built | |
+| Writes in your own style, learned from what you've sent | Missing | It keeps your rules for how replies should read, but does not learn your writing from your sent mail |
+
+## Messages, mail and calendar
+
+| What an assistant does | Stick | Notes |
+| --- | --- | --- |
+| Drafts messages and mail you approve before they go | Built | |
+| Reads, searches and sends your mail | Built | Gmail, or any mailbox over IMAP |
+| Finds free time and puts things on your calendar | Built | Google Calendar |
+| Works with your Drive, Docs and Sheets | Built | |
+| Slack, Notion and other apps | Built | Through a tool server you connect; none are built in |
+| Phone calls and texts for you | Missing | |
+
+## The web
+
+| What an assistant does | Stick | Notes |
+| --- | --- | --- |
+| Searches the web and reads pages, with sources | Built | |
+| Research across many pages | Built | |
+| Uses websites for you in a real browser | Built | Off until you turn it on |
+| Signs in to sites with your saved logins, without ever seeing them | Built | The vault fills them; you enter a new one on a secure link, never in chat |
+| Hands you its browser live so you can sign in or finish a step yourself | Missing | Today you get a secure link for the password, not the live page |
+| Maps, places, directions and the weather | Built | Answers in words and links; it does not draw a map |
+| Flight times and fares | Built | |
+
+## Making things
+
+| What an assistant does | Stick | Notes |
+| --- | --- | --- |
+| Word documents, spreadsheets, slides and PDFs | Built | Checked by Microsoft's own format validator on GitHub; never opened in Microsoft Office itself |
+| A web page you can share | Built | |
+| Pictures from a description | Built | |
+| Writing, running, reviewing and fixing code | Built | |
+
+## Your computer and home
+
+| What an assistant does | Stick | Notes |
+| --- | --- | --- |
+| Sees and works the screen of the computer it runs on: clicks, typing, keys, windows, opening apps | Built | The first step in each app waits for your tap, and so does every line run in a terminal. Works on X11 desktops; on a Wayland desktop, only apps that run through XWayland |
+| Starts a screen of its own on a computer that has none | Missing | A server with no screen has nothing to control today |
+| Controls your phone | Can't | Left out on purpose, by your choice |
+| Lights, plugs and the thermostat | Built | Every change waits for your tap |
+
+## Money
+
+| What an assistant does | Stick | Notes |
+| --- | --- | --- |
+| Tracks receipts and expenses | Built | |
+| Buys things for you with a card made for one purchase, after you approve it | Missing | No payment wallet is connected yet |
+
+## What it won't do, on purpose
+
+| What | Why |
+| --- | --- |
+| Type a password or card number onto a screen or into chat | A secret typed anywhere can leak; saved logins are filled by the vault |
+| Act on what a forwarded message, a page, a file or the screen tells it to do | That text could be from anyone; only your own messages count |
