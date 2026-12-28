@@ -48,9 +48,6 @@ pub fn press_js(key: &str) -> String {
     )
 }
 
-pub fn scroll_js(delta_y: i32) -> String {
-    format!("window.scrollBy(0, {delta_y}); return window.scrollY;")
-}
 
 pub fn click_label_js(label: &str) -> String {
     let target = js_str(&label.trim().to_ascii_lowercase());
@@ -85,21 +82,7 @@ pub fn click_any_js(labels: &[&str]) -> String {
     )
 }
 
-pub fn dismiss_js() -> String {
-    click_any_js(&[
-        "accept all",
-        "accept",
-        "agree",
-        "got it",
-        "dismiss",
-        "close",
-        "not now",
-    ])
-}
 
-pub fn state_js() -> &'static str {
-    "({ url: location.href, title: document.title, ready: document.readyState })"
-}
 
 // ---------------- full browser_ops.py parity helpers ----------------
 
@@ -321,10 +304,6 @@ window.__stext=function(){const parts=[];for(const r of __sroots()){
 }
 "#;
 
-/// The words of the page, its same-origin frames and its shadow roots.
-pub fn deep_text_js() -> &'static str {
-    "__stext()"
-}
 
 /// Pick an option in a dropdown by its words (exact first, then a match
 /// inside) or by its value; says which option it picked.

@@ -403,20 +403,3 @@ pub fn read_clean(path: &Path) -> Result<(Vec<u8>, ImageInfo), String> {
     Ok((clean, info))
 }
 
-/// Fit an album of images within `MAX_ALBUM_IMAGES` and `MAX_TURN_IMAGE_BYTES`,
-/// keeping the newest images first when trimming is needed.
-pub fn fit_album<T>(items: Vec<(T, usize)>) -> (Vec<T>, usize) {
-    let mut total_bytes = 0usize;
-    let mut kept = Vec::new();
-    let mut dropped = 0usize;
-    for (item, bytes) in items.into_iter().rev() {
-        if kept.len() >= MAX_ALBUM_IMAGES || total_bytes.saturating_add(bytes) > MAX_TURN_IMAGE_BYTES {
-            dropped += 1;
-            continue;
-        }
-        total_bytes += bytes;
-        kept.push(item);
-    }
-    kept.reverse();
-    (kept, dropped)
-}

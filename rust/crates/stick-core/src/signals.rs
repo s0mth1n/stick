@@ -91,9 +91,6 @@ impl InterruptSignal {
         notified.await;
     }
 
-    pub fn same_instance(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.flag, &other.flag)
-    }
 }
 
 impl Default for InterruptSignal {

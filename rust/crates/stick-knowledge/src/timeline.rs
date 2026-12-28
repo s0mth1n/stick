@@ -2,7 +2,6 @@
 //! `backend/stick/timeline.py`.
 
 use crate::open_db;
-use regex::Regex;
 use stick_core::Store;
 
 pub const LIMIT: usize = 40;

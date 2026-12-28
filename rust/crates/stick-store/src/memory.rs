@@ -1491,7 +1491,7 @@ pub(crate) fn forget_sentences(text: &str, phrases: &[String], words: &[String],
     let mut out = String::new();
     let mut changed = false;
     let mut last_gone = false;
-    let mut gone = |out: &mut String, piece: &str, last_gone: &mut bool| {
+    let gone = |out: &mut String, piece: &str, last_gone: &mut bool| {
         if !*last_gone {
             let lead: String = piece.chars().take_while(|c| c.is_whitespace()).collect();
             out.push_str(&lead);

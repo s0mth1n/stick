@@ -93,14 +93,6 @@ fn tool_words(name: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-/// "... to {this}", for a tool that is about to be named to him.
-pub fn to_do(name: &str) -> String {
-    match tool_words(name) {
-        Some((_, doing)) => doing.to_string(),
-        None if name.starts_with("mcp__") => "use a connected service".to_string(),
-        None => format!("use my {} ability", name.replace('_', " ")),
-    }
-}
 
 fn did(name: &str) -> String {
     match tool_words(name) {

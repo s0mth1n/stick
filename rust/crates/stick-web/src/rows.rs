@@ -1348,26 +1348,6 @@ pub fn answer_check(text: &str, rows: &[Value], today: Option<&str>) -> Vec<Stri
     check_answer_tokens(text, &known_flights, &known_money, &dates, today)
 }
 
-pub fn answer_check_rows(text: &str, rows: &[Row], today: Option<&str>) -> Vec<String> {
-    if text.is_empty() || rows.is_empty() {
-        return Vec::new();
-    }
-    let mut known_flights = BTreeSet::new();
-    let mut known_money = BTreeSet::new();
-    let mut dates = BTreeSet::new();
-    for row in rows {
-        if !row.flight.is_empty() {
-            known_flights.insert(row.flight.replace(' ', "").to_ascii_uppercase());
-        }
-        if !row.date.is_empty() {
-            dates.insert(row.date.clone());
-        }
-        for v in cell_values(row).values() {
-            known_money.extend(amounts_in(v));
-        }
-    }
-    check_answer_tokens(text, &known_flights, &known_money, &dates, today)
-}
 
 fn check_answer_tokens(
     text: &str,

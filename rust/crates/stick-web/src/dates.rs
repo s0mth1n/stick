@@ -517,7 +517,3 @@ pub fn dur(seconds: f64) -> String {
     format!("{}d", (s / 86400.0) as i64)
 }
 
-/// The owner's calendar day, parsed from a `YYYY-MM-DD` key.
-pub fn day_from_key(key: &str) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(key, "%Y-%m-%d").ok()
-}

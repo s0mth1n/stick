@@ -1676,9 +1676,6 @@ impl Agent {
         tools_import::step(&self.shared).await
     }
 
-    pub async fn tick_reminders(&self) -> usize {
-        tick_reminders_inner(&self.shared).await
-    }
 
     /// Advance one tick of the schedule runner (clock skew guard, missed slot
     /// detection, quiet-hours hold, overlap skip, daily fire cap, silent deliver).
@@ -1706,26 +1703,6 @@ impl Agent {
         tick_schedules_inner(&self.shared).await
     }
 
-    /// Run one heartbeat review tick when due.
-    pub async fn tick_heartbeat(&self) -> heartbeat::HeartbeatOutcome {
-        let now = self.shared.clock.now_unix();
-        if budget_spent(&self.shared, now) {
-            return heartbeat::HeartbeatOutcome::Quiet;
-        }
-        let out = heartbeat::tick(
-            self.shared.store.as_ref(),
-            self.shared.provider.as_ref(),
-            &self.shared.timezone,
-            self.shared.quiet_start,
-            self.shared.quiet_end,
-            now,
-        )
-        .await;
-        if let heartbeat::HeartbeatOutcome::Sent(ref text) = out {
-            let _ = autonomous_say_inner(&self.shared, text, "heartbeat", None, None).await;
-        }
-        out
-    }
 
     /// Build and deliver the daily brief once per local day outside quiet hours.
     pub async fn tick_brief(&self) -> bool {
@@ -1774,29 +1751,7 @@ impl Agent {
         say_key_out_inner(&self.shared, events).await
     }
 
-    /// Mark an owner-initiated task/schedule run as in flight (overlap guard).
-    pub fn mark_schedule_running(&self, schedule_id: i64, running: bool) {
-        let mut g = self
-            .shared
-            .schedule_runs
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if running {
-            g.insert(schedule_id);
-        } else {
-            g.remove(&schedule_id);
-        }
-    }
 
-    /// Write `alive_ts` and flush the loop registry snapshot for `health`.
-    pub fn write_pulse(&self) {
-        let now = self.shared.clock.now_unix();
-        let _ = self.shared.store.kv_set("alive_ts", &format!("{now}"));
-        if let Some(ref reg) = self.shared.loop_registry {
-            reg.beat("alive", now);
-            reg.flush_to_store(self.shared.store.as_ref(), now);
-        }
-    }
 
     /// Spawn supervised maintenance loops (`alive`, `schedule`, `mempressure`,
     /// `heartbeat`) sharing the agent's `LoopRegistry` and `InterruptSignal`.
@@ -2160,9 +2115,6 @@ impl Agent {
         self.shared.stop_gen.load(Ordering::SeqCst)
     }
 
-    pub fn interrupt_signal(&self) -> InterruptSignal {
-        self.shared.interrupt.clone()
-    }
 
     pub fn soft_queue(&self) -> SoftInterruptQueue {
         Arc::clone(&self.shared.soft_queue)
@@ -2202,9 +2154,6 @@ impl Agent {
         idle_fold_once(&self.shared).await
     }
 
-    pub async fn expire_old_cards(&self) {
-        expire_cards(&self.shared).await;
-    }
 
     /// Deliver any finished tasks whose `delivered` flag is still `0`.
     pub async fn deliver_pending_results(&self) {
@@ -9202,6 +9151,7 @@ mod jobs_memory_tests {
             "Done - I've saved it to your notes.",
             "Saved that. Anything else?",
             "Done. Anything else I can do?",
+            "I have saved it to your notes.",
         ] {
             assert!(guard::claims_saved_or_done(said), "{said}");
         }

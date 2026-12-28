@@ -4,7 +4,7 @@
 //! contract: placeholders, registered literals, PEM blocks, stored secrets,
 //! assignment judgement, prose patterns, credential classes, cards.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::Path;
@@ -151,18 +151,6 @@ fn whole(pattern: &str) -> Rule {
         kind: RuleKind::Whole,
     }
 }
-fn group1(pattern: &str) -> Rule {
-    Rule {
-        re: rx(pattern),
-        kind: RuleKind::Group1,
-    }
-}
-fn group1_at(pattern: &str) -> Rule {
-    Rule {
-        re: rx(pattern),
-        kind: RuleKind::Group1At,
-    }
-}
 
 struct Patterns {
     pw_keyword: Regex,
@@ -174,7 +162,6 @@ struct Patterns {
     call_value: Regex,
     name_value: Regex,
     password_assign_re: Regex,
-    placeholder: Regex,
     held: Regex,
     pem_begin: Regex,
     pem_end: Regex,
@@ -184,10 +171,6 @@ struct Patterns {
     stamp: Regex,
     ingest_pass_re: Regex,
     ingest_key_extra: Regex,
-    generic_prefix: Regex,
-    named_prefixes: Regex,
-    generic_prefix_rule: Rule,
-    named_prefix_rule: Rule,
     patterns: Vec<Rule>,
     key_shapes: Vec<Rule>,
     chat_shapes: Vec<Rule>,
@@ -217,7 +200,6 @@ impl Patterns {
             r##"(?i)(\b(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?token|auth[_-]?token|credential)\b["']?\s*[:=]\s*["']?)(?P<val>[^\s"',;]{1,})"##,
         );
 
-        let placeholder = rx(r"\{\{\s*secret:[A-Za-z0-9_.-]{1,40}\s*\}\}");
         let held = rx(
             r"\{\{\s*secret:[A-Za-z0-9_.-]{1,40}\s*\}\}|\bdata:(?:image|audio|video|font)/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/]+={0,2}",
         );
@@ -497,7 +479,6 @@ impl Patterns {
             call_value,
             name_value,
             password_assign_re,
-            placeholder,
             held,
             pem_begin,
             pem_end,
@@ -507,10 +488,6 @@ impl Patterns {
             stamp,
             ingest_pass_re,
             ingest_key_extra,
-            generic_prefix,
-            named_prefixes,
-            generic_prefix_rule,
-            named_prefix_rule,
             patterns,
             key_shapes,
             chat_shapes,
@@ -986,7 +963,7 @@ fn ceil_boundary(s: &str, mut i: usize) -> usize {
 }
 
 fn apply_rule(text: &str, rule: &Rule, marker: &str) -> (String, usize) {
-    let p = patterns();
+    let _p = patterns();
     sub_captures(text, &rule.re, |caps, full| {
         let m = caps.get(0)?;
         match rule.kind {
@@ -1390,9 +1367,6 @@ pub fn luhn_ok(digits: &str) -> bool {
     tot % 10 == 0
 }
 
-pub fn _luhn_ok(digits: &str) -> bool {
-    luhn_ok(digits)
-}
 
 pub fn is_card_number(digits: &str) -> bool {
     let n = digits.chars().count();
@@ -1424,9 +1398,6 @@ pub fn is_stamp(text: &str) -> bool {
         && (0..=59).contains(&se)
 }
 
-pub fn _is_stamp(text: &str) -> bool {
-    is_stamp(text)
-}
 
 fn scrub_cards(text: &str) -> String {
     let p = patterns();
@@ -1780,9 +1751,6 @@ pub fn scrub_logs<P: AsRef<Path>>(data_dir: P) -> Result<usize, ScrubFailed> {
     Ok(changed)
 }
 
-pub fn scrub_log_file_default<P: AsRef<Path>>(path: P) -> Result<usize, ScrubFailed> {
-    scrub_log_file(path, 8 * 1024 * 1024)
-}
 
 pub fn cut<T: AsRef<str>>(text: T, n: usize) -> String {
     let red = redact(text.as_ref());

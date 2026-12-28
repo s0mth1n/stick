@@ -188,16 +188,6 @@ pub fn mime_for(path: &Path) -> &'static str {
     }
 }
 
-pub fn is_supported_ext(path: &Path) -> bool {
-    matches!(
-        path.extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .as_str(),
-        "ogg" | "oga" | "opus" | "mp3" | "wav" | "m4a" | "mp4" | "webm" | "flac"
-    )
-}
 
 pub fn looks_like_noise(text: &str) -> bool {
     let low = text

@@ -2587,10 +2587,11 @@ providers:
             step(&tools, &broker, &ctx, "browser_open", open("/entry_ad")).await;
             let w = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "This is a modal window", "seconds": 10})).await;
             let d = step(&tools, &broker, &ctx, "browser_dismiss", json!({})).await;
-            let d = format!("{d} / waited: {}", w.chars().take(160).collect::<String>());
+            let d = format!("{d} / waited: {}", w.chars().skip(100).take(200).collect::<String>());
             tokio::time::sleep(Duration::from_millis(800)).await;
             let shown = rt.session.lock().await.browser.as_ref().unwrap().eval_js("(()=>{const m=document.querySelector('#modal');return !!m&&getComputedStyle(m).display!=='none'})()").await.unwrap_or_default();
-            if shown == json!(false) { Ok(()) } else { Err(format!("the pop-up is still open: {d}")) }
+            let why = rt.session.lock().await.browser.as_ref().unwrap().eval_js("(()=>{const m=document.querySelector('#modal');const p=document.querySelector('.modal-footer p');const r=p?p.getBoundingClientRect():null;return JSON.stringify({display:m&&getComputedStyle(m).display,opacity:m&&getComputedStyle(m).opacity,footer:p&&p.outerHTML,rect:r&&[r.width,r.height],kids:p&&p.children.length,inner:p&&p.innerText,sqa:typeof __sqa,found:typeof __sqa==='function'?__sqa('.modal-footer *').length:-1})})()").await.unwrap_or_default();
+            if shown == json!(false) { Ok(()) } else { Err(format!("the pop-up is still open: {d} / page: {why}")) }
         });
         scenario!("controls turned on later", {
             step(&tools, &broker, &ctx, "browser_open", open("/dynamic_controls")).await;

@@ -2,7 +2,6 @@
 //! from `backend/stick/dream.py`.
 
 use crate::open_db;
-use regex::Regex;
 use std::future::Future;
 use stick_core::{Message, MemoryWriteRequest, Role, Store};
 

@@ -1,7 +1,7 @@
 //! Numbered SQLite schema migrations (`1..=7`) matching
 //! `backend/stick/migrations.py`.
 
-use crate::schema::{PHOTO_CACHE_DDL, SCHEMA};
+use crate::schema::PHOTO_CACHE_DDL;
 use rusqlite::{backup::Backup, Connection, OpenFlags};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -538,7 +538,3 @@ pub fn ensure_vault_triggers(conn: &Connection) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Helper used by `SqliteStore::open` for tests checking `SCHEMA` integrity.
-pub fn default_schema() -> &'static str {
-    SCHEMA
-}

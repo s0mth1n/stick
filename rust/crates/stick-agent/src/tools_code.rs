@@ -11,7 +11,7 @@ use crate::{codepatch, repo, AgentShared};
 use async_trait::async_trait;
 use regex::Regex;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};

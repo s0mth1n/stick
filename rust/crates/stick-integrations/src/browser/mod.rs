@@ -672,15 +672,7 @@ impl WebSocket {
             .map_err(|_| "ws connect timed out".to_string())?
     }
 
-    pub async fn send_text(&mut self, text: &str) -> Result<(), String> {
-        let frame = encode_frame(1, text.as_bytes(), true);
-        write_all_flush(&mut self.writer, &frame).await
-    }
 
-    pub async fn send_pong(&mut self, payload: &[u8]) -> Result<(), String> {
-        let frame = encode_frame(10, payload, true);
-        write_all_flush(&mut self.writer, &frame).await
-    }
 
     pub async fn recv(&mut self) -> Result<WsFrame, String> {
         read_frame(&mut self.reader).await
@@ -1127,10 +1119,6 @@ impl Browser {
         Ok((url, title))
     }
 
-    pub async fn goto(&self, url: &str) -> Result<String, String> {
-        let (final_url, _) = self.goto_inner(url, None).await?;
-        Ok(final_url)
-    }
 
     pub async fn goto_with_wait(&self, url: &str, wait: Duration) -> Result<(String, String), String> {
         self.goto_inner(url, Some(wait)).await
@@ -1386,22 +1374,6 @@ impl Browser {
         Ok(parsed.as_array().cloned().unwrap_or_default())
     }
 
-    pub async fn type_field(
-        &self,
-        selector: &str,
-        value: &str,
-        submit: bool,
-        expected_origin: Option<&str>,
-    ) -> Result<bool, String> {
-        let res = self
-            .fill(&json!([{"selector": selector, "value": value}]), submit, expected_origin)
-            .await?;
-        Ok(res
-            .first()
-            .and_then(|r| r.get("ok"))
-            .and_then(Value::as_bool)
-            .unwrap_or(false))
-    }
 
     pub async fn vault_fill(
         &self,

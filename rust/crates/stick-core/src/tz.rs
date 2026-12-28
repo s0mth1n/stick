@@ -481,11 +481,6 @@ pub fn format_ldt(d: &LocalDateTime, fmt: &str) -> String {
     out
 }
 
-/// Next UTC midnight strictly after `unix`.
-pub fn utc_midnight_after(unix: f64) -> f64 {
-    let days = (unix.floor() as i64).div_euclid(86_400) + 1;
-    (days * 86_400) as f64
-}
 
 fn read_u32_be(data: &[u8], off: usize) -> Option<u32> {
     let slice: [u8; 4] = data.get(off..off + 4)?.try_into().ok()?;

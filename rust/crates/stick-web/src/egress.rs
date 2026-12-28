@@ -26,7 +26,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Where the cloud metadata service lives: never reachable, declared or not.
 pub const METADATA_HOSTS: &[&str] = &[
@@ -906,7 +906,3 @@ impl Resolver for FlipResolver {
     }
 }
 
-/// A monotonic clock in seconds, for callers that time a fetch.
-pub fn elapsed_secs(start: Instant) -> f64 {
-    start.elapsed().as_secs_f64()
-}

@@ -3,7 +3,6 @@
 //! `backend/stick/curator.py` (hermes/github sync skipped).
 
 use crate::open_db;
-use regex::Regex;
 use std::fs;
 use stick_core::Store;
 

@@ -60,12 +60,6 @@ impl FakeClock {
         *g = unix;
     }
 
-    pub fn recorded_sleeps(&self) -> Vec<Duration> {
-        self.sleeps
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
 }
 
 #[async_trait]

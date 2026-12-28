@@ -7,7 +7,7 @@
 //! touches the network: the fetchers take the payloads they were given, so the
 //! parsing and the wording are testable with no socket open.
 
-use chrono::{Datelike, NaiveDate};
+use chrono::NaiveDate;
 use regex::Regex;
 use serde_json::Value;
 use std::sync::OnceLock;
@@ -676,10 +676,6 @@ pub fn date_math(op: &str, date: &str, date2: &str, days: i64, today: NaiveDate)
     }
 }
 
-/// The weekday index (Monday 0) of a date, for callers that compare days.
-pub fn weekday_index(d: NaiveDate) -> u32 {
-    d.weekday().num_days_from_monday()
-}
 
 /// A calendar date from its ISO form, or None.
 pub fn parse_iso_date(text: &str) -> Option<NaiveDate> {

@@ -4,7 +4,6 @@
 //! documents with no network calls.
 
 use crate::open_db;
-use regex::Regex;
 use stick_core::Store;
 use stick_safety::crypto::sha256;
 

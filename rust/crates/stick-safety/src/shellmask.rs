@@ -556,7 +556,7 @@ pub fn shell_outs(lang: &str, code: &str) -> (Vec<String>, bool) {
                     }
                 }
             }
-            let m_start = byte_to_char(&masked, m.start());
+            let _m_start = byte_to_char(&masked, m.start());
             let m_end = byte_to_char(&masked, m.end());
             let paren = m_end > 0 && masked_chars.get(m_end - 1) == Some(&'(');
             if !paren {

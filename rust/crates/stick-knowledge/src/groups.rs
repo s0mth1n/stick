@@ -2,7 +2,6 @@
 //! `backend/stick/groups.py`. WhatsApp-specific invite plumbing is skipped.
 
 use crate::open_db;
-use regex::Regex;
 use stick_core::Store;
 
 pub const MAX_MEMORY: usize = 40;

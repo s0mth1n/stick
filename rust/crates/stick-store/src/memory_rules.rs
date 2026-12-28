@@ -602,26 +602,12 @@ pub fn subject_key(text: &str) -> String {
     subj.join(" ")
 }
 
-pub fn fact_key(text: &str) -> String {
-    fact_norm(text)
-}
 
-pub fn pair_key(text: &str) -> String {
-    let (subj, vals) = subject_and_values(text);
-    let mut s = subj;
-    s.sort();
-    let mut v = vals;
-    v.sort();
-    format!("{}|{}", s.join(" "), v.join(" "))
-}
 
 pub fn value_words(text: &str) -> Vec<String> {
     subject_and_values(text).1
 }
 
-pub fn comparable_values(text: &str) -> Vec<String> {
-    value_words(text)
-}
 
 pub fn date_values(text: &str) -> Vec<String> {
     value_words(text)
@@ -748,9 +734,6 @@ pub fn value_swap(old_text: &str, new_text: &str) -> bool {
     ov.iter().any(|a| nv.iter().any(|b| same_value_kind(a, b)))
 }
 
-pub fn value_change(old_text: &str, new_text: &str) -> bool {
-    value_swap(old_text, new_text)
-}
 
 pub fn cued_word_change(old_text: &str, new_text: &str) -> bool {
     let low = new_text.to_ascii_lowercase();
@@ -886,26 +869,12 @@ pub fn says_less(old_text: &str, new_text: &str) -> bool {
     holds(&old, &new) && without_negation(&old).1 == without_negation(&new).1
 }
 
-pub fn event_same(old_text: &str, new_text: &str) -> bool {
-    let os = subject_key(old_text);
-    let ns = subject_key(new_text);
-    !os.is_empty() && os == ns && !value_words(old_text).is_empty() && !value_words(new_text).is_empty()
-}
 
 pub fn statement_value(text: &str) -> Option<String> {
     value_tokens(text).into_iter().next()
 }
 
-pub fn change_value(text: &str) -> Option<String> {
-    statement_value(text)
-}
 
-pub fn value_slot(text: &str) -> Option<String> {
-    value_words(text)
-        .into_iter()
-        .next()
-        .and_then(|v| v.split_once(':').map(|(k, _)| k.to_string()))
-}
 
 pub fn currency_only_diff(a: &str, b: &str) -> bool {
     let wa = normalize_words(a);
@@ -919,9 +888,6 @@ pub fn currency_only_diff(a: &str, b: &str) -> bool {
     wa != wb && filt(&wa) == filt(&wb)
 }
 
-pub fn numbered_set(text: &str) -> bool {
-    !id_numbers(text).is_empty()
-}
 
 /// Split `"X; Y"` or `"X and also Y"` into two facts when both halves are
 /// substantial declarative clauses.

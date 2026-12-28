@@ -1,7 +1,7 @@
 //! Tool risk tiers and smart approval.
 //! Ported from `backend/stick/risk.py`.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -970,10 +970,6 @@ pub fn cannot_see(cmd: &str, depth: usize) -> String {
     String::new()
 }
 
-/// Whether an answer for this command may be kept.
-pub fn may_be_remembered(cmd: &str) -> bool {
-    cannot_see(cmd, 0).is_empty()
-}
 
 fn launcher_table() -> &'static BTreeMap<&'static str, (&'static str, &'static [&'static str])> {
     static M: OnceLock<BTreeMap<&'static str, (&'static str, &'static [&'static str])>> =
@@ -1265,7 +1261,7 @@ pub fn deep_tier(cmd: &str, depth: usize, data_dir: &str) -> &'static str {
             return HIGH;
         }
     }
-    for (toks, sep) in &segs {
+    for (toks, _sep) in &segs {
         if toks.is_empty() {
             continue;
         }
@@ -1869,7 +1865,7 @@ fn embedded(c: &str, depth: usize) -> (Vec<String>, bool) {
     if depth > MAX_UNWRAP {
         return (cmds, dynamic);
     }
-    let mut add_code = |lang: &str, text: &str, cmds: &mut Vec<String>, dynamic: &mut bool| match lang {
+    let add_code = |lang: &str, text: &str, cmds: &mut Vec<String>, dynamic: &mut bool| match lang {
         "shell" => cmds.push(text.to_string()),
         "" => {}
         _ => {

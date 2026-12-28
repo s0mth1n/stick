@@ -33,12 +33,6 @@ pub fn kept(store: &dyn Store, conversation: &str) -> Vec<stick_core::PhotoCache
         .unwrap_or_default()
 }
 
-pub fn missing_line(path: &Path) -> String {
-    format!(
-        "The saved photo ({}) is no longer on disk.",
-        path.file_name().and_then(|s| s.to_str()).unwrap_or("photo")
-    )
-}
 
 pub fn still_referenced(store: &dyn Store, row: &stick_core::PhotoCacheRow) -> bool {
     match row.message_id.as_deref() {
@@ -47,20 +41,6 @@ pub fn still_referenced(store: &dyn Store, row: &stick_core::PhotoCacheRow) -> b
     }
 }
 
-/// Remove every cached photo belonging to one exact cleared conversation.
-pub fn forget_conversation(store: &dyn Store, conversation: &str) -> usize {
-    let rows = store
-        .photo_cache_list(Some(conversation))
-        .unwrap_or_default();
-    let mut removed = 0usize;
-    for r in rows {
-        let _ = fs::remove_file(&r.path);
-        if store.photo_cache_delete(&r.path).unwrap_or(false) {
-            removed += 1;
-        }
-    }
-    removed
-}
 
 /// Sweep unreferenced backlog older than 7 days or beyond 40 photos / 40 MB per
 /// conversation. Live-referenced photos are NEVER deleted.

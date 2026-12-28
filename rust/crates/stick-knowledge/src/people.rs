@@ -3,7 +3,6 @@
 //! `commitments` tables.
 
 use crate::open_db;
-use regex::Regex;
 use stick_core::Store;
 
 pub fn clean_name(name: &str) -> String {

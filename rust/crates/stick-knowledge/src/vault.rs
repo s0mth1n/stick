@@ -4,7 +4,6 @@
 //! SQLite index are ported.
 
 use crate::open_db;
-use regex::Regex;
 use std::fs;
 use std::path::{Path, PathBuf};
 use stick_core::Store;

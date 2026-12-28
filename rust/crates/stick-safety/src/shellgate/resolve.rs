@@ -181,9 +181,6 @@ pub struct Resolved {
 }
 
 impl Resolved {
-    pub fn literal_args(&self) -> Vec<String> {
-        self.args.iter().filter_map(|a| a.clone()).collect()
-    }
 
     pub fn has_dynamic_args(&self) -> bool {
         self.words.iter().any(|w| w.dynamic)

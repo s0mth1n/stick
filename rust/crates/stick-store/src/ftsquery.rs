@@ -6,7 +6,6 @@
 //! Short numeric tokens (e.g. `"41"`, `"7"`) are preserved; 1-char
 //! non-numeric tokens are dropped.
 
-const RESERVED: &[&str] = &["OR", "AND", "NOT", "NEAR"];
 
 /// Extract searchable word tokens in order of appearance.
 /// Short numeric tokens survive (a code is a code); single non-numeric chars drop.
@@ -73,7 +72,3 @@ pub fn query(text: &str, most: usize, mode: &str) -> String {
         .join(sep)
 }
 
-/// True when `word` is an FTS5 reserved operator keyword.
-pub fn is_reserved(word: &str) -> bool {
-    RESERVED.iter().any(|r| r.eq_ignore_ascii_case(word))
-}
