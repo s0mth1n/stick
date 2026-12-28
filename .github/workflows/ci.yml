@@ -60,3 +60,17 @@ jobs:
           STICK_REAL_VISION_MODEL: moondream
       - if: failure()
         run: tail -n 60 /tmp/asr.log /tmp/ollama.log || true
+
+  # Stick's Word, Excel and slides files checked against the Office format's
+  # rules by Microsoft's own Open XML SDK validator.
+  office-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - run: cargo run --locked -p stick-media --example write_samples -- /tmp/out
+        working-directory: rust
+      - run: dotnet run --project .github/office-check -- /tmp/out/report.docx /tmp/out/budget.xlsx /tmp/out/deck.pptx
