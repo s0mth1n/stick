@@ -931,6 +931,10 @@ impl Browser {
         browser.install_dialog_handler().await;
         let _ = browser.cdp.call("Page.enable", json!({})).await;
         let _ = browser.cdp.call("Runtime.enable", json!({})).await;
+        // Every page and frame gets the helpers that reach into frames and
+        // shadow roots; the page open now gets them at once.
+        let _ = browser.cdp.call("Page.addScriptToEvaluateOnNewDocument", json!({"source": ops::DEEP_PRELUDE})).await;
+        let _ = browser.cdp.call("Runtime.evaluate", json!({"expression": ops::DEEP_PRELUDE})).await;
         Ok(browser)
     }
 
@@ -1074,6 +1078,17 @@ impl Browser {
     }
 
     pub async fn eval_js_timeout(&self, expr: &str, timeout: Duration) -> Result<Value, String> {
+        match self.eval_raw(expr, timeout).await {
+            // A page that loaded before the helpers were set up gets them now.
+            Err(e) if e == "helpers missing" => {
+                let _ = self.eval_raw(ops::DEEP_PRELUDE, timeout).await;
+                self.eval_raw(expr, timeout).await.map_err(|_| "page script failed".to_string())
+            }
+            other => other,
+        }
+    }
+
+    async fn eval_raw(&self, expr: &str, timeout: Duration) -> Result<Value, String> {
         let res = self
             .cdp
             .call_with_timeout(
@@ -1082,7 +1097,11 @@ impl Browser {
                 timeout,
             )
             .await?;
-        if res.get("exceptionDetails").is_some() {
+        if let Some(ex) = res.get("exceptionDetails") {
+            let said = ex.to_string();
+            if said.contains("__s") && said.contains("is not defined") {
+                return Err("helpers missing".to_string());
+            }
             return Err("page script failed".to_string());
         }
         Ok(res
@@ -1278,18 +1297,17 @@ impl Browser {
 
     pub async fn click(&self, selector: &str, text: &str) -> Result<ClickOutcome, String> {
         let find = if !selector.is_empty() {
-            format!("document.querySelector({})", json!(selector))
+            format!("__sq({})", json!(selector))
         } else if !text.is_empty() {
             format!(
-                "Array.from(document.querySelectorAll('a,button,input[type=submit],input[type=button],[role=button]')).find(x=>((x.innerText||x.value||'').toLowerCase()).includes({}))",
+                "Array.from(__sqa('a,button,input[type=submit],input[type=button],[role=button]')).find(x=>((x.innerText||x.value||'').toLowerCase()).includes({}))",
                 json!(text.to_lowercase())
             )
         } else {
             return Err("give a selector or text to click".to_string());
         };
-        let probe = format!(
-            "(()=>{{let e=null;try{{e={find}}}catch(x){{}}if(!e)return null;e.scrollIntoView({{block:'center'}});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,r.width>0&&r.height>0]}})()"
-        );
+        // The centre in the top page, counting the frames the element sits in.
+        let probe = format!("(()=>{{let e=null;try{{e={find}}}catch(x){{}}return __spoint(e)}})()");
         let box_val = self.eval_js(&probe).await?;
         if box_val.is_null() {
             if !text.is_empty() && selector.is_empty() {
@@ -1570,6 +1588,54 @@ impl Browser {
             return Err("empty screenshot".to_string());
         }
         Ok(data)
+    }
+
+    /// The centre of an element in the top page, scrolled into view.
+    pub async fn point(&self, selector: &str) -> Result<Option<(f64, f64)>, String> {
+        let v = self.eval_js(&ops::point_js(selector)).await?;
+        let Some(a) = v.as_array() else { return Ok(None) };
+        if !a.get(2).and_then(Value::as_bool).unwrap_or(false) {
+            return Ok(None);
+        }
+        Ok(Some((a[0].as_f64().unwrap_or(0.0), a[1].as_f64().unwrap_or(0.0))))
+    }
+
+    /// Rest the mouse on an element, for menus and cards that open on hover.
+    pub async fn hover(&self, selector: &str) -> Result<bool, String> {
+        let Some((x, y)) = self.point(selector).await? else { return Ok(false) };
+        self.cdp.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x, "y": y})).await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        Ok(true)
+    }
+
+    /// Pick a dropdown option by its words or value: "picked:<option>",
+    /// "nooption:<the options>", "notselect" or "notfound".
+    pub async fn select_option(&self, selector: &str, option: &str) -> Result<String, String> {
+        let v = self.eval_js(&ops::select_js(selector, option)).await?;
+        Ok(v.as_str().unwrap_or("notfound").to_string())
+    }
+
+    /// Drag one element onto another: the page's own drag events where it
+    /// uses HTML drag and drop, otherwise the mouse pressed, moved in steps
+    /// and let go, as a hand would.
+    pub async fn drag(&self, from: &str, to: &str) -> Result<String, String> {
+        let html = self.eval_js(&ops::is_html_draggable_js(from)).await?.as_bool().unwrap_or(false);
+        if html {
+            let v = self.eval_js(&ops::html_drag_js(from, to)).await?;
+            return Ok(v.as_str().unwrap_or("notfound").to_string());
+        }
+        let Some((x0, y0)) = self.point(from).await? else { return Ok("notfound".to_string()) };
+        let Some((x1, y1)) = self.point(to).await? else { return Ok("notfound".to_string()) };
+        let mouse = |kind: &str, x: f64, y: f64| json!({"type": kind, "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1});
+        self.cdp.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x0, "y": y0})).await?;
+        self.cdp.call("Input.dispatchMouseEvent", mouse("mousePressed", x0, y0)).await?;
+        for i in 1..=12 {
+            let t = f64::from(i) / 12.0;
+            self.cdp.call("Input.dispatchMouseEvent", mouse("mouseMoved", x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)).await?;
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        self.cdp.call("Input.dispatchMouseEvent", mouse("mouseReleased", x1, y1)).await?;
+        Ok("dragged".to_string())
     }
 
     /// The visible page as a small JPEG, for his live hand-over page.

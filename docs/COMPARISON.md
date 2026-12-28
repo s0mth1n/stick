@@ -142,7 +142,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 66 | Reading a page | Built | A link he asks about is read before the model answers | `the_article_is_read_and_the_chrome_is_gone` `a_linked_page_is_read_before_the_model_answers` | Hermes |
 | 67 | Documents in and out (PDF, Word, Excel, slides) | Built |  | `docs_pdf_xlsx_pptx_roundtrip_and_docedit` `edit_document_appends_slide_to_pptx` | Hermes, Agent Zero |
 | 68 | Skills it writes and reuses | Built |  | `skills_save_read_manage_and_lint_secrets` `real_work_is_drafted_once_and_trivial_work_is_not` | Hermes skills hub is far larger |
-| 69 | Browser | Built | Needs Chromium on the box | `browser_registers_all_18_tools_and_blocks_ssrf_redirects_and_consent` `browser_tabs_downloads_links_and_low_ram_guard` | Hermes, OpenClaw go further |
+| 69 | Browser | Built | Needs Chromium on the box | `browser_registers_all_21_tools_and_blocks_ssrf_redirects_and_consent` `browser_tabs_downloads_links_and_low_ram_guard` | Hermes, OpenClaw go further |
 | 70 | Phone and desktop control | Left out | His decision | `test_v08_no_phone_or_desktop_control_tools_in_live_agent` | Mika, OpenClaw nodes |
 | 71 | Running and editing code | Built |  | `test_codepatch_editset_checkpoints_and_codeexec` `a_script_runs_on_a_copy_and_a_broken_one_stops_at_three` | Hermes has Docker and remote backends |
 | 72 | Image generation and reading pictures | Built | Needs a provider that does it | `image_generate_writes_file_waits_on_limit_and_refuses_empty` `a_refused_picture_is_taken_out_and_the_call_retried` | Hermes, nanobot |

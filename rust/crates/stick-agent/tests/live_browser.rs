@@ -181,7 +181,7 @@ async fn a_live_chat_with_a_real_model_browses_by_itself() {
     let cfg_dir = std::env::temp_dir().join(format!("stick-live-real-cfg-{}", std::process::id()));
     fs::create_dir_all(&cfg_dir).unwrap();
     let cfg_path = cfg_dir.join("c.yaml");
-    fs::write(&cfg_path, format!("paths:\n  data: {}\nproviders:\n{yaml}", cfg_dir.display())).unwrap();
+    fs::write(&cfg_path, format!("paths:\n  data: {}\ntelegram:\n  allowed_users: [42]\nproviders:\n{yaml}", cfg_dir.display())).unwrap();
     let cfg = Config::load_with_env(&cfg_path, &MapEnv::default()).unwrap();
     let chain = stick_llm::ProviderChain::new(
         cfg.providers.clone(),

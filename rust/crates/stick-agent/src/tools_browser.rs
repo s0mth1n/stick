@@ -67,6 +67,9 @@ const BROWSER_TOOL_NAMES: &[&str] = &[
     "browser_vault",
     "browser_screenshot",
     "browser_handover",
+    "browser_hover",
+    "browser_select",
+    "browser_drag",
 ];
 
 // ---------------- config & enablement ----------------
@@ -1122,6 +1125,51 @@ impl BrowserRuntime {
                 ))
             }
             "browser_vault" => self.run_vault(&args).await,
+            "browser_hover" | "browser_select" | "browser_drag" => {
+                let mut s = self.session.lock().await;
+                if let Err(e) = self.ensure_started(&mut s).await {
+                    return Ok(ToolOutput::err(format!("error: browser: {e}")));
+                }
+                let b = s.browser.as_ref().unwrap();
+                let target = |v: Option<&Value>| -> String {
+                    match v {
+                        Some(Value::Number(_)) => by_id(v.unwrap()),
+                        Some(Value::String(t)) if t.trim().parse::<i64>().is_ok() => by_id(&json!(t.trim().parse::<i64>().unwrap_or(0))),
+                        Some(Value::String(t)) => t.clone(),
+                        _ => String::new(),
+                    }
+                };
+                let out = match name {
+                    "browser_hover" => {
+                        let sel = str_arg(&args, "selector");
+                        match b.hover(sel).await {
+                            Ok(true) => ToolOutput::ok("The mouse is resting on it. Read the page again to see what opened."),
+                            Ok(false) => ToolOutput::err("error: no such element on the page, or it has no size. Call browser_state."),
+                            Err(e) => ToolOutput::err(format!("error: browser: {e}")),
+                        }
+                    }
+                    "browser_select" => {
+                        let sel = str_arg(&args, "selector");
+                        match b.select_option(sel, str_arg(&args, "option")).await {
+                            Ok(r) if r.starts_with("picked:") => ToolOutput::ok(format!("Picked {}.", &r[7..])),
+                            Ok(r) if r.starts_with("nooption:") => ToolOutput::err(format!("error: no such option. The options are: {}", &r[9..])),
+                            Ok(r) if r == "notselect" => ToolOutput::err("error: that is not a dropdown; click it and pick from what opens instead."),
+                            Ok(_) => ToolOutput::err("error: no such element on the page. Call browser_state."),
+                            Err(e) => ToolOutput::err(format!("error: browser: {e}")),
+                        }
+                    }
+                    _ => {
+                        let (from, to) = (target(args.get("from")), target(args.get("to")));
+                        match b.drag(&from, &to).await {
+                            Ok(r) if r == "dragged" => ToolOutput::ok("Dragged. Read the page again to check where it landed."),
+                            Ok(_) => ToolOutput::err("error: one of the two elements is not on the page. Call browser_state."),
+                            Err(e) => ToolOutput::err(format!("error: browser: {e}")),
+                        }
+                    }
+                };
+                s.invalidate_state();
+                Ok(out)
+            }
             "browser_screenshot" => {
                 let mut s = self.session.lock().await;
                 if let Some(why) = s.screenshot_refusal() {
@@ -1749,6 +1797,18 @@ fn tool_spec(name: &str) -> ToolSpec {
                 "required": ["action"]
             }),
         ),
+        "browser_hover" => (
+            "Rest the mouse on an element (id from browser_state, or a selector), for menus, tooltips and cards that only show on hover.",
+            json!({"type": "object", "properties": {"id": {"type": "integer"}, "selector": {"type": "string"}}, "required": []}),
+        ),
+        "browser_select" => (
+            "Pick an option in a dropdown (id from browser_state, or a selector) by its words or value.",
+            json!({"type": "object", "properties": {"id": {"type": "integer"}, "selector": {"type": "string"}, "option": {"type": "string"}}, "required": ["option"]}),
+        ),
+        "browser_drag" => (
+            "Drag one element onto another: from and to are ids from browser_state or selectors. Works for lists, boards, sliders and drop zones.",
+            json!({"type": "object", "properties": {"from": {"type": ["integer", "string"]}, "to": {"type": ["integer", "string"]}}, "required": ["from", "to"]}),
+        ),
         "browser_handover" => (
             "Hand him the browser live, on a link that shows the page and takes his taps and typing, for a step that is his: signing in, a code, a password, a check that he is human, or anything he wants to finish himself. You keep your hands off the browser until he taps Done; then carry on from the page as it is. The link works for 15 minutes. Put it in your reply to him.",
             json!({"type": "object", "properties": {}, "required": []}),
@@ -2016,13 +2076,13 @@ mod tests {
                             json!(st.url)
                         } else if expr == "document.title" {
                             json!(st.title)
-                        } else if expr.contains("document.body.innerText") && !expr.contains("const s=") {
+                        } else if (expr.contains("document.body.innerText") || expr.contains("__stext()")) && !expr.contains("const s=") {
                             json!(st.text)
-                        } else if expr.contains("querySelectorAll('a[href]')") {
+                        } else if expr.contains("('a[href]')") {
                             json!(json!([["Example Link", "https://example.com/next"]]).to_string())
                         } else if expr.contains("data-stick-id") {
                             json!(serde_json::to_string(&st.state_rows).unwrap())
-                        } else if expr.starts_with("!!document.querySelector") {
+                        } else if expr.starts_with("!!document.querySelector") || expr.starts_with("!!__sq(") {
                             json!(st.has_form)
                         } else if expr.contains("const want =") && expr.contains("origin-moved") {
                             st.typed_scripts.push(expr.to_string());
@@ -2030,7 +2090,7 @@ mod tests {
                         } else if expr.contains("wantOrigin") && expr.contains("const items=") {
                             st.typed_scripts.push(expr.to_string());
                             json!(json!([{"k": "#pw", "ok": true}]).to_string())
-                        } else if expr.contains("getBoundingClientRect") && expr.contains("scrollIntoView") {
+                        } else if (expr.contains("getBoundingClientRect") && expr.contains("scrollIntoView")) || expr.contains("__spoint(") {
                             json!([10.0, 20.0, true])
                         } else if expr.contains("window.scrollY") {
                             json!(400)
@@ -2168,7 +2228,7 @@ providers:
     }
 
     #[tokio::test]
-    async fn browser_registers_all_18_tools_and_blocks_ssrf_redirects_and_consent() {
+    async fn browser_registers_all_21_tools_and_blocks_ssrf_redirects_and_consent() {
         let dir = tmp_dir("ssrf");
         let srv = FakeCdpServer::start(FakePageState {
             title: "Hello".to_string(),
@@ -2178,7 +2238,7 @@ providers:
         .await;
         let rt = make_runtime(srv.endpoint.clone(), &dir);
         let (tools, _) = tool_map(Arc::clone(&rt), Some(CaptureBroker::new()));
-        assert_eq!(tools.len(), 18, "17 page tools and the hand-over");
+        assert_eq!(tools.len(), 21, "page tools, hover, select, drag and the hand-over");
         for name in BROWSER_TOOL_NAMES {
             assert!(tools.contains_key(*name), "missing tool {name}");
         }
@@ -2457,11 +2517,11 @@ providers:
         scenario!("checkboxes", {
             step(&tools, &broker, &ctx, "browser_open", open("/checkboxes")).await;
             let st = page_text(&tools, &ctx).await;
-            let first = st.lines().find(|l| l.contains("checkbox")).unwrap_or("").to_string();
+            let first = st.lines().find(|l| l.starts_with('[') && l.contains("] checkbox")).unwrap_or("").to_string();
             let id: i64 = first.trim_start_matches('[').split(']').next().unwrap_or("0").parse().unwrap_or(0);
             step(&tools, &broker, &ctx, "browser_click", json!({"id": id})).await;
             let after = page_text(&tools, &ctx).await;
-            if after.lines().find(|l| l.contains("checkbox")).is_some_and(|l| l.contains("[checked]")) { Ok(()) } else { Err(format!("{first} / {after}")) }
+            if after.lines().find(|l| l.starts_with(&format!("[{id}]"))).is_some_and(|l| l.contains("[checked]")) { Ok(()) } else { Err(format!("{first} / {after}")) }
         });
         scenario!("hover", {
             step(&tools, &broker, &ctx, "browser_open", open("/hovers")).await;
