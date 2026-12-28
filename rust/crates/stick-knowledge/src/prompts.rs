@@ -95,7 +95,7 @@ pub fn capabilities(cfg: &Config, tools: &[String]) -> String {
         on(
             has("shell"),
             "Shell",
-            "shell for a quick command; start_command for one that takes more than a few seconds, so his next message is not kept waiting.",
+            "commands run in background jobs, so anything that needs one (a disk check, a script) goes to delegate_task and his next message is not kept waiting.",
             "a command cannot run; say so plainly.",
         ),
         on(

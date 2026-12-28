@@ -605,7 +605,7 @@ impl HisThingsTool {
             if !chunks.is_empty() {
                 let body = chunks
                     .iter()
-                    .map(|c| format!("[{} p.{}] {}", c.document, c.page, clip_str(c.text.trim(), 300)))
+                    .map(|c| format!("[{} p.{}] {}", c.document, c.page, matching_lines(c.text.trim(), words, 600)))
                     .collect::<Vec<_>>()
                     .join("\n");
                 return wrap_untrusted("DOCUMENT", &body);
@@ -2890,8 +2890,44 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     crate::tools_device::register(shared);
 }
 
+
+/// The lines of a passage that hold the words he asked about, not its first
+/// few hundred characters: a sandbox run asked for "sunscreen hat" in a
+/// packing list and got its opening lines, cut before either.
+pub(crate) fn matching_lines(text: &str, asked: &str, cap: usize) -> String {
+    let words: Vec<String> = asked
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 3)
+        .map(str::to_string)
+        .collect();
+    let hits: Vec<&str> = text
+        .lines()
+        .filter(|l| {
+            let low = l.to_lowercase();
+            words.iter().any(|w| low.contains(w.as_str()))
+        })
+        .collect();
+    if hits.is_empty() {
+        return clip_str(text, cap.min(300));
+    }
+    clip_str(&hits.join("\n"), cap)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_document_search_shows_the_lines_that_hold_his_words() {
+        let mut list = String::from("# Goa packing list\n## Clothes\n");
+        for i in 0..30 {
+            list.push_str(&format!("- shirt number {i}\n"));
+        }
+        list.push_str("- Sunhat or cap\n## Sun care\n- Sunscreen (SPF 30+)\n");
+        let got = super::matching_lines(&list, "sunscreen hat", 600);
+        assert!(got.contains("Sunhat or cap") && got.contains("Sunscreen (SPF 30+)"), "{got}");
+        assert!(!got.contains("shirt number 3"), "{got}");
+    }
+
     use super::*;
     use crate::tools::ApprovalRequest;
     use crate::tools_everyday::MutexConfigAccess;
