@@ -290,6 +290,32 @@ impl TelegramClient {
         self.allowed.contains(&user_id)
     }
 
+    /// Someone not allowed wrote in private. Nothing they said is read or
+    /// kept: only their id, the first name Telegram shows and when, so that
+    /// when he says "my sister Meera just messaged you" a message to her can
+    /// be offered on a card he taps (a sandbox run had no way to reach her).
+    fn note_knock(&self, user_id: i64, first_name: &str) {
+        let now = self.clock.now_unix();
+        let mut list: Vec<Value> = self
+            .store
+            .kv_get("tg_knocks")
+            .ok()
+            .flatten()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        list.retain(|k| {
+            k.get("id").and_then(Value::as_i64) != Some(user_id)
+                && k.get("ts").and_then(Value::as_f64).is_some_and(|t| now - t < 7.0 * 86_400.0)
+        });
+        let name: String = first_name.chars().filter(|c| !c.is_control()).take(40).collect();
+        list.push(json!({"id": user_id, "name": name, "ts": now}));
+        let keep = list.len().saturating_sub(20);
+        let list: Vec<Value> = list.into_iter().skip(keep).collect();
+        if let Ok(js) = serde_json::to_string(&list) {
+            let _ = self.store.kv_set("tg_knocks", &js);
+        }
+    }
+
     fn note_stranger(&self, user_id: i64) {
         // Log only id and timestamp, never message text.
         let mut fields = serde_json::Map::new();
@@ -472,6 +498,10 @@ impl Channel for TelegramClient {
             // nothing of his). Anywhere else, strangers are ignored.
             if !in_group && !self.is_allowed(from_id) {
                 self.note_stranger(from_id);
+                if chat_type == "private" && from_id > 0 {
+                    let first = m.pointer("/from/first_name").and_then(Value::as_str).unwrap_or("");
+                    self.note_knock(from_id, first);
+                }
                 continue;
             }
             let chat_title = m

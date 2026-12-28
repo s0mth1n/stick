@@ -36,8 +36,9 @@ use stick_safety::{approvals, crypto, redact};
 use stick_web::egress::{Egress, GetOptions};
 use stick_web::netpolicy::Policy;
 
-const CHANGE_KINDS: &[&str] = &["unschedule", "restore", "memory_restore", "update", "delete_file"];
+const CHANGE_KINDS: &[&str] = &["unschedule", "restore", "memory_restore", "update", "delete_file", "delete_key"];
 const HIS_KINDS: &[&str] = &[
+    "keys",
     "docs",
     "backups",
     "archives",
@@ -492,6 +493,76 @@ impl ChangeTool {
         }
     }
 
+    /// Deletes a saved key or password after his tap: it cannot be put back.
+    async fn change_delete_key(
+        &self,
+        clean_args: Value,
+        approved: bool,
+        ctx: &ToolContext,
+    ) -> Result<ToolOutput, ToolError> {
+        let _ = stick_safety::secrets::configure(&ctx.data_dir.to_string_lossy());
+        let asked = {
+            let n = str_arg(&clean_args, "name");
+            if n.is_empty() { str_arg(&clean_args, "query") } else { n }
+        };
+        let norm = |s: &str| s.to_ascii_lowercase().replace(['_', '-', ' '], "");
+        let want = norm(asked);
+        if want.is_empty() {
+            return Ok(ToolOutput::err("error: name the key in 'name'; nothing was deleted."));
+        }
+        // "the openweather key" finds OPENWEATHER_API_KEY: every word he
+        // used, less the generic ones, is in the name.
+        let words: Vec<String> = asked
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| w.len() >= 2 && !["my", "the", "key", "keys", "api", "password", "secret", "saved"].contains(w))
+            .map(ToString::to_string)
+            .collect();
+        let names = stick_safety::secrets::names();
+        let hits: Vec<&String> = names
+            .iter()
+            .filter(|n| {
+                let have = norm(n);
+                have == want || (!words.is_empty() && words.iter().all(|w| have.contains(w.as_str())))
+            })
+            .collect();
+        let name = match hits.as_slice() {
+            [one] => (*one).clone(),
+            [] => {
+                return Ok(ToolOutput::err(format!(
+                    "no saved key matches '{asked}'; nothing was deleted. Saved: {}",
+                    if names.is_empty() { "none".to_string() } else { names.join(", ") }
+                )))
+            }
+            many => {
+                return Ok(ToolOutput::err(format!(
+                    "more than one saved key matches '{asked}': {}. Ask which; nothing was deleted.",
+                    many.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                )))
+            }
+        };
+        if !approved {
+            let mut args = clean_args.clone();
+            args["name"] = Value::String(name.clone());
+            return self
+                .nonces
+                .ask_card(
+                    self.broker.as_deref(),
+                    ctx,
+                    "change",
+                    args,
+                    format!("delete the saved key {name} (it cannot be put back)"),
+                    String::new(),
+                )
+                .await;
+        }
+        match stick_safety::secrets::delete(&name) {
+            Ok(true) => Ok(ToolOutput::ok(format!("Deleted the saved key {name}; nothing can use it now."))),
+            Ok(false) => Ok(ToolOutput::err(format!("{name} was already gone."))),
+            Err(e) => Ok(ToolOutput::err(format!("could not delete {name}: {}", e.0))),
+        }
+    }
+
     /// Takes away a file made or sent to him, found by his words among the
     /// files on record. It moves to the bin in his data folder, so a wrong
     /// pick can be put back by hand. A sandbox run found no way to do this:
@@ -574,13 +645,13 @@ impl Tool for ChangeTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "change".to_string(),
-            description: "Change something he already has, in his own words. kind 'unschedule': cancel a scheduled job, named in 'query' the way he says it ('the water filter one', 'the 7am news'), not by id. kind 'restore': put back an earlier copy of his data, named in 'name'. kind 'memory_restore': restore one memory page from its history, given in 'ref' as kind/slug or in the words it is about, with 'rev' for which version. kind 'update': how to update the installed version. kind 'delete_file': take away a file I made or sent him, named in 'query' the way he says it ('the disk usage list'); it goes to the bin, not gone for good, so this needs no card. The other kinds are destructive and is shown to him on a card first: nothing changes until he taps it, and a denial, an expired card or a second tap changes nothing. An ambiguous name comes back to ask about; nothing changes then either.".to_string(),
+            description: "Change something he already has, in his own words. kind 'unschedule': cancel a scheduled job, named in 'query' the way he says it ('the water filter one', 'the 7am news'), not by id. kind 'restore': put back an earlier copy of his data, named in 'name'. kind 'memory_restore': restore one memory page from its history, given in 'ref' as kind/slug or in the words it is about, with 'rev' for which version. kind 'update': how to update the installed version. kind 'delete_file': take away a file I made or sent him, named in 'query' the way he says it ('the disk usage list'); it goes to the bin, not gone for good, so this needs no card. kind 'delete_key': delete a saved key or password, named in 'name' as his_things keys lists it. The other kinds are destructive and is shown to him on a card first: nothing changes until he taps it, and a denial, an expired card or a second tap changes nothing. An ambiguous name comes back to ask about; nothing changes then either.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["unschedule", "restore", "memory_restore", "update", "delete_file"]
+                        "enum": ["unschedule", "restore", "memory_restore", "update", "delete_file", "delete_key"]
                     },
                     "query": {"type": "string"},
                     "name": {"type": "string"},
@@ -607,7 +678,7 @@ impl Tool for ChangeTool {
         let kind = str_arg(&clean_args, "kind").to_ascii_lowercase();
         if !CHANGE_KINDS.contains(&kind.as_str()) {
             return Ok(ToolOutput::err(
-                "error: kind must be unschedule, restore, memory_restore, update or delete_file",
+                "error: kind must be unschedule, restore, memory_restore, update, delete_file or delete_key",
             ));
         }
         match kind.as_str() {
@@ -616,6 +687,7 @@ impl Tool for ChangeTool {
             "memory_restore" => self.change_memory_restore(clean_args, approved, ctx).await,
             "update" => Ok(self.change_update()),
             "delete_file" => Ok(self.change_delete_file(&clean_args, ctx)),
+            "delete_key" => self.change_delete_key(clean_args, approved, ctx).await,
             _ => unreachable!(),
         }
     }
@@ -965,14 +1037,14 @@ impl Tool for HisThingsTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "his_things".to_string(),
-            description: "His own things, read only: docs (files he sent and files sent to him; words find a passage in his), backups (copies he can go back to; 'all' for older), archives (archived chats; a page number or 'search <words>'), skills, memory (what is remembered, with ids), memory-log (memory change history), rules (standing approvals), todo, project, goal, help (what this build can do). Nothing is changed.".to_string(),
+            description: "His own things, read only: keys (the names of keys and passwords he saved through a secure link, and the sites each is for; never a value), docs (files he sent and files sent to him; words find a passage in his), backups (copies he can go back to; 'all' for older), archives (archived chats; a page number or 'search <words>'), skills, memory (what is remembered, with ids), memory-log (memory change history), rules (standing approvals), todo, project, goal, help (what this build can do). Nothing is changed.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "kind": {
                         "type": "string",
                         "enum": [
-                            "docs", "backups", "archives", "skills", "memory",
+                            "keys", "docs", "backups", "archives", "skills", "memory",
                             "memory-log", "rules", "todo", "project", "goal", "help"
                         ]
                     },
@@ -1003,6 +1075,7 @@ impl Tool for HisThingsTool {
             "projects" => "project",
             "goals" => "goal",
             "capabilities" | "commands" => "help",
+            "secrets" | "passwords" | "key" | "vault" => "keys",
             other => other,
         };
         if !HIS_KINDS.contains(&kind) {
@@ -1013,6 +1086,7 @@ impl Tool for HisThingsTool {
         }
         let words = str_arg(&args, "words");
         let text = match kind {
+            "keys" => his_keys(&ctx.data_dir),
             "docs" => self.his_docs(words),
             "backups" => self.his_backups(&ctx.data_dir, words),
             "archives" => self.his_archives(words),
@@ -1035,6 +1109,33 @@ impl Tool for HisThingsTool {
         };
         Ok(ToolOutput::ok(text))
     }
+}
+
+/// The names of saved keys and the sites each is for, never a value (a
+/// sandbox run found no way to answer "which keys do you have for me?").
+fn his_keys(data_dir: &Path) -> String {
+    let _ = stick_safety::secrets::configure(&data_dir.to_string_lossy());
+    let rows = stick_safety::secrets::listing();
+    if rows.is_empty() {
+        return "No keys or passwords are saved.".to_string();
+    }
+    let lines: Vec<String> = rows
+        .iter()
+        .map(|r| {
+            let name = r.get("name").and_then(Value::as_str).unwrap_or("?");
+            let hosts: Vec<&str> = r
+                .get("hosts")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            if hosts.is_empty() {
+                format!("- {name}")
+            } else {
+                format!("- {name}, for {}", hosts.join(", "))
+            }
+        })
+        .collect();
+    format!("Saved keys and passwords (names only, values never shown):\n{}", lines.join("\n"))
 }
 
 // ---------------- Shared skills curator, lint, ledger, provenance, hub helpers ----------------
@@ -3049,6 +3150,32 @@ mod tests {
         let done = tool.call(tap, &ctx).await.unwrap();
         assert!(done.ok, "{}", done.text);
         assert!(vault::read(&dir, "person", "asha").unwrap().body.contains("likes tea"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Seen in a sandbox run: he asked which keys were saved and to delete
+    /// one, and there was no tool for either.
+    #[tokio::test]
+    async fn saved_keys_are_listed_by_name_and_deleted_after_his_tap() {
+        let dir = std::env::temp_dir().join(format!("stick-keys-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
+        stick_safety::secrets::configure(&dir.to_string_lossy()).unwrap();
+        stick_safety::secrets::save("OPENWEATHER_API_KEY", "FAKEKEY-owm-9f3a7c21", &["api.openweathermap.org".to_string()], None).unwrap();
+        let ctx = ToolContext::front(dir.clone(), 7, None, None);
+        let things = HisThingsTool::new(Arc::clone(&store), Arc::new(MutexConfigAccess::default()), "UTC".to_string());
+        let listed = things.call(json!({"kind": "keys"}), &ctx).await.unwrap().text;
+        assert!(listed.contains("OPENWEATHER_API_KEY") && listed.contains("api.openweathermap.org"), "{listed}");
+        assert!(!listed.contains("FAKEKEY"), "a value leaked: {listed}");
+
+        let broker = CaptureBroker::new();
+        let tool = ChangeTool::new(Arc::clone(&store), Arc::new(FakeClock::new(10.0)), "UTC".to_string(), Arc::new(ApprovalNonces::new()), Some(broker.clone() as Arc<dyn ApprovalBroker>));
+        tool.call(json!({"kind": "delete_key", "name": "openweather key"}), &ctx).await.unwrap();
+        assert!(stick_safety::secrets::names().contains(&"OPENWEATHER_API_KEY".to_string()), "deleted before the tap");
+        let done = tool.call(broker.take().args, &ctx).await.unwrap();
+        assert!(done.ok, "{}", done.text);
+        assert!(!stick_safety::secrets::names().contains(&"OPENWEATHER_API_KEY".to_string()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

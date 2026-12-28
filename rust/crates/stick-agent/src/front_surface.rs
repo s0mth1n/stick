@@ -11,7 +11,7 @@ const CORE: &[&str] = &[
     "manage_schedule", "maps", "mark_new_topic", "memory_update", "note_task", "person", "recall",
     "redirect_task", "remember", "request_secret", "resume_task", "schedule_task", "send_person",
     "set_reminder", "speak", "standing_rules", "stop_task", "task_status", "todo", "tool_search",
-    "watch", "watch_stop", "weather", "web_search",
+    "watch", "watch_list", "watch_stop", "weather", "web_search",
     // offered only when the message is about them (filtered by the caller)
     "chat_import", "group_chats",
     // registered only once he has connected the account or server they need
@@ -61,6 +61,8 @@ mod tests {
             assert!(super::core(name), "{name}");
         }
         // his mail, calendar and sign-ins were registered on the front but never offered
+        // "what am I watching?" had no tool to answer it (sandbox run)
+        assert!(super::core("watch_list"));
         for name in ["google_connect", "connect_tool_server", "mail_search", "calendar_list", "mailbox_search", "home_turn_on"] {
             assert!(super::core(name), "{name}");
         }
