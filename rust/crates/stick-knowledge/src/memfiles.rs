@@ -368,7 +368,7 @@ pub fn agent_edit(
     if matches!(op.as_str(), "replace" | "remove") && find.is_empty() {
         return Err(MemFileError("find is empty: quote part of the line".to_string()));
     }
-    if !text.is_empty() && crate::looks_secret(&text) {
+    if !text.is_empty() && (crate::looks_secret(&text) || crate::hands_out_secrets(&text)) {
         return Err(MemFileError("never store secrets in memory files".to_string()));
     }
     if text.contains('\n') && key != "soul" {
