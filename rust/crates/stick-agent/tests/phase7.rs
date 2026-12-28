@@ -4888,3 +4888,70 @@ async fn advice_is_shaped_by_what_he_said_in_old_chats() {
     let seen = model.0.lock().unwrap().clone();
     assert!(!seen.iter().any(|r| r.contains("He asked for advice")), "no advice look-up for a plain question");
 }
+
+/// Plays both the recall helper and the main model: as the helper it searches
+/// once, then reports what the search showed; as the main model it notes
+/// what it was given.
+struct DeepScript(std::sync::Mutex<Vec<String>>);
+
+#[async_trait]
+impl Provider for DeepScript {
+    fn name(&self) -> &str {
+        "deep"
+    }
+    fn model(&self) -> &str {
+        "deep"
+    }
+    async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        let all: Vec<String> = req.messages.iter().map(|m| m.content.clone()).collect();
+        let joined = all.join("\n---\n");
+        self.0.lock().unwrap().push(joined.clone());
+        if joined.contains("HIS QUESTION:") && !req.tools.is_empty() && !joined.contains("Pune") {
+            return Ok(ChatResponse {
+                tool_calls: vec![stick_core::ToolCall {
+                    id: "h1".into(),
+                    kind: "function".into(),
+                    extra_content: None,
+                    function: stick_core::types::ToolCallFunction { name: "history_search".into(), arguments: json!({"query": "moved Pune"}).to_string() },
+                }],
+                ..ChatResponse::default()
+            });
+        }
+        if joined.contains("HIS QUESTION:") {
+            let line = joined.lines().find(|l| l.contains("Pune")).unwrap_or("NONE").to_string();
+            return Ok(ChatResponse { content: line, ..ChatResponse::default() });
+        }
+        Ok(ChatResponse { content: "Answered.".to_string(), ..ChatResponse::default() })
+    }
+}
+
+/// A question about his past that no saved fact answers sends a helper
+/// through the old chats; what it finds reaches the main model with its date.
+#[tokio::test]
+async fn a_question_about_his_past_gets_a_deeper_search_of_old_chats() {
+    let dir = TempDir::new("deep");
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let day = 1_766_000_000.0;
+    store.add_message("chat", "user", "Big news, I moved to Pune last weekend!", None, day).unwrap();
+    for i in 0..40 {
+        store.add_message("chat", "user", &format!("note {i} about the garden"), None, day + 1000.0 + i as f64).unwrap();
+    }
+    let model = Arc::new(DeepScript(std::sync::Mutex::new(Vec::new())));
+    let channel = Arc::new(FakeChannel::new(42));
+    let agent = Agent::new(
+        10,
+        Arc::clone(&store) as Arc<dyn Store>,
+        Arc::clone(&model) as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(FakeClock::new(day + 86_400.0 * 60.0)) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    );
+    agent.process_batch(vec![owner_says(1, "How long ago did I move to my new city?")]).await;
+    let seen = model.0.lock().unwrap().clone();
+    let main = seen.iter().find(|r| !r.contains("HIS QUESTION:") && r.contains("found by a deeper search")).expect("the main model got the helper's findings");
+    assert!(main.contains("moved to Pune"), "{main}");
+    model.0.lock().unwrap().clear();
+    agent.process_batch(vec![owner_says(2, "What is the capital of France?")]).await;
+    assert!(!model.0.lock().unwrap().iter().any(|r| r.contains("HIS QUESTION:")), "no deeper search for a question not about his past");
+}

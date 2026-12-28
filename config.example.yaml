@@ -120,6 +120,17 @@ providers:
   #   reasoning_levels: [low, medium, high]
   #   timeout: 300
 
+  # LOCAL (free, no key): a model served on this computer by Ollama. Start
+  # Ollama with a window big enough for Stick's instructions, for example
+  # OLLAMA_CONTEXT_LENGTH=32768 ollama serve; its default of 4,096 tokens
+  # silently cuts the start of the prompt off, and replies stop making sense.
+  # - name: local
+  #   base_url: http://127.0.0.1:11434/v1
+  #   api_key_env: ""
+  #   keyless: true
+  #   model: qwen2.5:7b
+  #   context: 32000
+
   # FRONT + WORKERS + BACKGROUND: NIM two-account pool (~80 RPM combined).
   # 429s move on to the other account and cool down per key, honoring
   # Retry-After.
