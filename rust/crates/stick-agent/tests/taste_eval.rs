@@ -344,7 +344,7 @@ async fn everyday_behaviour_on_a_real_model() {
     let (reply, store, dir) = run_turns(
         6,
         |_, _| {},
-        vec![ev(1, "Remind me at 7 pm today to water the plants."), ev(2, "Actually make it 8 pm.")],
+        vec![ev(1, "Remind me tomorrow at 7 pm to water the plants."), ev(2, "Actually make it 8 pm.")],
         Arc::clone(&model),
         &yaml,
     )

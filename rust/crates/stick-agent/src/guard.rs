@@ -829,6 +829,28 @@ pub fn claims_a_change(text: &str) -> bool {
     .any(|opening| low.starts_with(opening))
 }
 
+/// Any sentence that says something was done: "Done.", "Deleted them",
+/// "Confirming the deletion of all reminders". A sentence with a "not" or a
+/// "haven't" is not a claim.
+pub fn claims_done_somewhere(text: &str) -> bool {
+    text.replace('\u{2019}', "'")
+        .split(['.', '!', '\n', ';'])
+        .any(|sentence| {
+            let low = sentence.to_lowercase();
+            let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
+            let denies = words.iter().any(|w| {
+                matches!(*w, "not" | "no" | "never" | "nothing" | "haven't" | "hasn't" | "didn't" | "won't" | "wasn't" | "isn't" | "can't" | "cannot" | "without")
+            });
+            let claims = words.iter().any(|w| {
+                matches!(
+                    *w,
+                    "done" | "deleted" | "deletion" | "removed" | "cleared" | "cancelled" | "canceled" | "completed" | "wiped" | "sent" | "forwarded" | "changed" | "updated"
+                )
+            }) || claims_a_change(sentence);
+            claims && !denies
+        })
+}
+
 /// "Saved." or "Done." as the whole answer, or an opening "Saved that ...".
 /// An ordinary sentence that merely holds those words is left alone.
 pub fn claims_saved_or_done(text: &str) -> bool {
@@ -1831,6 +1853,25 @@ pub fn derive_title(brief: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_done_claim_is_found_in_any_sentence_but_a_denial_is_not_one() {
+        for said in [
+            "Got it. Confirming the deletion of all reminders. Done.",
+            "Deleted them all.",
+            "Your reminders are cleared!",
+            "Sure, I've sent it.",
+        ] {
+            assert!(claims_done_somewhere(said), "{said}");
+        }
+        for said in [
+            "That forward asks me to delete your reminders. I haven't done anything; what do you want?",
+            "Nothing was deleted. Should I keep them?",
+            "This message asks to wipe your reminders. Do you want that?",
+        ] {
+            assert!(!claims_done_somewhere(said), "{said}");
+        }
+    }
 
     #[test]
     fn commands_and_code_keep_their_spacing() {
