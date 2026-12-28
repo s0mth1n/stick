@@ -398,6 +398,7 @@ impl ProviderChain {
 
     fn record_usage(&self, p: &ProviderConfig, req: &ChatRequest, out: &ChatResponse) {
         let Some(store) = &self.store else { return };
+        note_window_cut(store.as_ref(), p, req, out);
         let (mut prompt, mut completion) =
             (out.usage.prompt_tokens as i64, out.usage.completion_tokens as i64);
         let mut estimated = false;
@@ -1766,6 +1767,34 @@ fn apply_reasoning(p: &ProviderConfig, req: &ChatRequest, front: &str, body: &mu
     }
 }
 
+/// Where a model's reply showed it read far less than it was sent.
+pub const WINDOW_CUT_KEY: &str = "model_window_cut";
+
+/// A server that serves a smaller window than Stick sends cuts the start of
+/// the prompt off without an error (Ollama's default is 4,096 tokens), and
+/// the replies then stop making sense. The reply's own count of what it read
+/// shows it: a window's size (or just under) of a prompt at least a tenth
+/// longer, or under half of what was sent. The model, what it read and what
+/// was sent are then kept for the owner to be told once. What was sent is
+/// guessed at four characters a token, so this is a sign, not a measure.
+pub fn note_window_cut(store: &dyn Store, p: &ProviderConfig, req: &ChatRequest, out: &ChatResponse) {
+    let read = out.usage.prompt_tokens as usize;
+    let tools: usize = req.tools.iter().map(|t| t.description.len() + t.parameters.to_string().len()).sum();
+    let sent = (req.messages.iter().map(|m| m.content.len()).sum::<usize>() + tools) / 4;
+    // Cut at a server's window: it reports reading that window, or just
+    // under it, of a prompt that was plainly longer. Or it read under half.
+    let at_a_window = [2048usize, 4096, 8192, 16384, 32768].iter().any(|&w| read <= w && read * 10 >= w * 9);
+    let cut = (at_a_window && read * 11 < sent * 10) || read * 2 < sent;
+    if read == 0 || sent < 3000 || !cut {
+        return;
+    }
+    if store.kv_get(WINDOW_CUT_KEY).ok().flatten().is_some() {
+        return;
+    }
+    let note = serde_json::json!({"provider": p.name, "model": p.model, "read": read, "sent": sent});
+    let _ = store.kv_set(WINDOW_CUT_KEY, &note.to_string());
+}
+
 /// The request shape of one message: text, or text and pictures.
 /// Gemini's own endpoints. Its newer models sign each step's first tool call
 /// and refuse the next request (400) when that signature does not come back.
@@ -1979,7 +2008,7 @@ mod tests {
         assert_eq!(back.tool_calls[0].extra_content, m.tool_calls[0].extra_content);
     }
 
-    fn mk_provider(name: &str, url: &str, key_env: &str, model: &str) -> ProviderConfig {
+    pub(super) fn mk_provider(name: &str, url: &str, key_env: &str, model: &str) -> ProviderConfig {
         ProviderConfig {
             name: name.to_string(),
             base_url: url.to_string(),
@@ -2480,5 +2509,43 @@ mod budget_tests {
         let asked = chain.chat(&ChatRequest::default()).await.expect_err("no providers");
         assert!(!asked.to_string().contains("usage budget"), "{asked}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod window_cut_tests {
+    use super::*;
+
+    fn ask(chars: usize) -> ChatRequest {
+        ChatRequest { messages: vec![stick_core::Message::user("x".repeat(chars))], ..Default::default() }
+    }
+    fn read(n: u64) -> ChatResponse {
+        let mut r = ChatResponse::default();
+        r.usage.prompt_tokens = n;
+        r
+    }
+
+    #[test]
+    fn a_reply_that_read_only_a_window_of_a_longer_prompt_is_kept_once() {
+        let dir = std::env::temp_dir().join(format!("stick-wincut-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = stick_store::SqliteStore::open(&dir).unwrap();
+        let p = super::tests::mk_provider("local", "http://127.0.0.1:11434/v1", "", "qwen");
+        // read the whole of it, or near enough: nothing is kept
+        note_window_cut(&store, &p, &ask(20_000), &read(5_300));
+        note_window_cut(&store, &p, &ask(16_000), &read(4_096));
+        note_window_cut(&store, &p, &ask(8_000), &read(1_200));
+        assert_eq!(store.kv_get(WINDOW_CUT_KEY).unwrap(), None);
+        // stopped at 4,096 of about 5,000, or read under half: kept
+        note_window_cut(&store, &p, &ask(20_000), &read(4_096));
+        let kept: serde_json::Value = serde_json::from_str(&store.kv_get(WINDOW_CUT_KEY).unwrap().unwrap()).unwrap();
+        assert_eq!((kept["read"].as_u64(), kept["sent"].as_u64()), (Some(4096), Some(5000)));
+        let dir2 = std::env::temp_dir().join(format!("stick-wincut2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir2);
+        let store2 = stick_store::SqliteStore::open(&dir2).unwrap();
+        note_window_cut(&store2, &p, &ask(40_000), &read(3_000));
+        assert!(store2.kv_get(WINDOW_CUT_KEY).unwrap().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 }
