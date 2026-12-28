@@ -2041,3 +2041,22 @@ async fn a_question_in_the_handoff_reply_reaches_him() {
     assert!(texts[0].contains("Interview prep"), "{texts:?}");
     assert!(texts[0].contains("Which company is it, and what day?"), "{texts:?}");
 }
+
+/// Seen in a sandbox run: a reply naming the job in its own words was
+/// replaced by the template.
+#[tokio::test]
+async fn a_handoff_reply_in_its_own_words_is_kept() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![(
+            "d1",
+            "delegate_task",
+            json!({"title": "Delete the disk usage list file", "brief": "delete it"}),
+        )])),
+        ScriptAction::Reply(text_resp("Deleting the disk usage list now, the git cheat sheet stays put.")),
+        ScriptAction::Reply(text_resp("Deleted it.\nSTATUS: DONE")),
+    ]));
+    let (_dir, _store, tg, agent) = make_harness("ackown", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "delete the disk usage file")]).await;
+    let texts = tg.lock().unwrap().texts();
+    assert_eq!(texts[0], "Deleting the disk usage list now, the git cheat sheet stays put.", "{texts:?}");
+}

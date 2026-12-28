@@ -683,6 +683,31 @@ pub fn needs_bounce(text: &str) -> Option<BounceReason> {
     None
 }
 
+/// The reply names a job when it holds most of the words of its title, in
+/// any order or form ("Deleting the disk usage list now" names "Delete the
+/// disk usage list file"). A sandbox run had a good reply replaced by the
+/// template because it did not repeat the title word for word.
+pub fn names_task(reply_low: &str, title: &str) -> bool {
+    let stem = |w: &str| w.chars().take(5).collect::<String>();
+    let filler = ["the", "and", "for", "with", "file", "make", "made", "from", "into", "about"];
+    let said: std::collections::HashSet<String> = reply_low
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| stem(&w.to_lowercase()))
+        .collect();
+    let words: Vec<String> = title
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 3 && !filler.contains(w))
+        .map(stem)
+        .collect();
+    if words.is_empty() {
+        return reply_low.contains(&title.to_lowercase());
+    }
+    let hit = words.iter().filter(|w| said.contains(*w)).count();
+    hit * 3 >= words.len() * 2
+}
+
 /// The questions a reply asks him, in order, as one string; None when it
 /// asks none.
 pub fn questions_in(reply: &str) -> Option<String> {
@@ -2046,5 +2071,17 @@ mod sign_off_tests {
         for no in ["thanks, can you also remind me at 6", "thanks what's the weather", "remind me tomorrow", ""] {
             assert!(!is_sign_off(no), "{no}");
         }
+    }
+}
+
+#[cfg(test)]
+mod names_task_tests {
+    use super::names_task;
+
+    #[test]
+    fn a_reply_names_a_job_in_its_own_words() {
+        assert!(names_task("deleting the disk usage list now, the git cheat sheet stays put.", "Delete the disk usage list file"));
+        assert!(names_task("on it: rust interview prep, back soon", "Rust startup interview prep"));
+        assert!(!names_task("on it, back soon", "Rust startup interview prep"));
     }
 }

@@ -5159,9 +5159,10 @@ async fn run_front_loop(
     // it is taking on (even if the model returned empty or a generic "on it").
     if !delegated.is_empty() {
         let low = reply.to_ascii_lowercase();
-        let names_all = delegated
-            .iter()
-            .all(|t| low.contains(&t.to_ascii_lowercase()));
+        // A handoff reply only says what it is taking on: a figure in it is a
+        // result nobody has fetched yet, so it gets the template instead.
+        let names_all = !reply.chars().any(|c| c.is_ascii_digit())
+            && delegated.iter().all(|t| guard::names_task(&low, t));
         if reply.trim().is_empty() || needs_bounce(&reply).is_some() || !names_all {
             let original_reply = reply.clone();
             if delegated.len() == 1 {
@@ -7767,6 +7768,24 @@ fn auto_remember_apply_inner(
                     now,
                     &tz,
                 );
+            }
+        }
+    }
+    // A fact a tool saved this same turn, in one line, is now said again by
+    // the facts he stated: keep his, retire the tool's copy (a sandbox run
+    // kept one fact three times, and forgetting part of it then took the
+    // rest along).
+    if let (Some(mid), Some((first_id, _))) = (msg_id, stored.first()) {
+        let now = shared.clock.now_unix();
+        let facts: Vec<String> = stored.iter().map(|(_, t)| t.clone()).collect();
+        for row in shared.store.memory_all_live(500).unwrap_or_default() {
+            if row.source_message_id == Some(mid)
+                && row.status == "tentative"
+                && row.trust.as_deref() != Some("owner")
+                && !stored.iter().any(|(id, _)| *id == row.id)
+                && memorize::covered_by(&row.text, &facts)
+            {
+                let _ = shared.store.memory_supersede(row.id, *first_id, now);
             }
         }
     }

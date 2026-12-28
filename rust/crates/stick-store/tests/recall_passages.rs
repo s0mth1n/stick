@@ -185,3 +185,18 @@ fn a_fact_saved_by_a_tool_and_said_by_him_is_one_fact() {
     assert_eq!(peanuts.len(), 1, "{peanuts:?}");
     assert_eq!(peanuts[0].status, "confirmed", "his own words confirm it");
 }
+
+/// Seen in a sandbox run: one saved line held her birthday and her pottery;
+/// "forget that she loves pottery" cut the birthday out of an old reply too.
+#[test]
+fn forgetting_part_of_a_fact_leaves_the_rest_where_it_was_said() {
+    let store = SqliteStore::open(folder("forget-part")).unwrap();
+    say(&store, "assistant", "She's your sister, her birthday's 14 March, and she loves pottery.", 1_700_000_001.0);
+    store
+        .remember(&stick_core::MemoryWriteRequest::owner_fact("His sister Meera's birthday is 14 March, and she loves pottery", 1_700_000_003.0))
+        .unwrap();
+    store.memory_forget("she loves pottery", 1_700_000_100.0).unwrap();
+    let all = store.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect::<Vec<_>>().join(" | ");
+    assert!(!all.contains("pottery"), "{all}");
+    assert!(all.contains("14 March"), "the birthday was cut too: {all}");
+}
