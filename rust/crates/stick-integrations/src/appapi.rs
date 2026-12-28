@@ -1325,6 +1325,17 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             let _ = write_json(sock, 200, &h).await;
             return Ok(());
         }
+        if path == "/.well-known/agent-card.json" || path == "/.well-known/agent.json" {
+            let host = headers.get("host").cloned().unwrap_or_else(|| "127.0.0.1".to_string());
+            let _ = write_json(sock, 200, &crate::a2a::stick_card(&format!("http://{host}/a2a"))).await;
+            return Ok(());
+        }
+        if path == "/a2a" {
+            if method != "POST" {
+                return Err(HttpErr::new(405, "method not allowed"));
+            }
+            return self.handle_a2a(sock, body).await;
+        }
         if path == "/v1/message" {
             if method != "POST" {
                 return Err(HttpErr::new(405, "method not allowed"));
@@ -1934,6 +1945,84 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             hooks.on_message(msg_text, hid).await;
         });
         Ok(())
+    }
+
+    /// Another agent, holding his app token, talking to Stick over A2A. Its
+    /// words reach Stick as a message marked as coming from an agent, and
+    /// Stick's replies come back as the task's result.
+    async fn handle_a2a(self: &Arc<Self>, sock: &mut TcpStream, body: &[u8]) -> Result<(), HttpErr> {
+        use crate::a2a;
+        let req = Self::parse_json(body)?;
+        let id = req.get("id").cloned().unwrap_or(Value::Null);
+        let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+        let v1 = matches!(method, "SendMessage" | "GetTask");
+        let params = req.get("params").cloned().unwrap_or(Value::Null);
+        let answer = |result: Value| json!({"jsonrpc": "2.0", "id": id, "result": result});
+        let fail = |code: i64, msg: &str| json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": msg}});
+        let since = match method {
+            "message/send" | "SendMessage" => {
+                let text = a2a::text_of_message(params.get("message").unwrap_or(&Value::Null));
+                if text.trim().is_empty() || text.chars().count() > MAX_TEXT {
+                    let _ = write_json(sock, 200, &fail(-32602, "the message needs some text")).await;
+                    return Ok(());
+                }
+                let marked = format!("[A message from another agent, sent with your app token]\n{}", text.trim());
+                let hid = self.store.app_history_add_user(&marked, None, self.clock.now_unix()).ok();
+                let preview: String = marked.chars().take(200).collect();
+                let seq = self.emit_event("queued", json!({ "msg_id": hid, "text": preview }));
+                let hooks = Arc::clone(&self.hooks);
+                tokio::spawn(async move { hooks.on_message(marked, hid).await });
+                seq
+            }
+            "tasks/get" | "GetTask" => {
+                let tid = params.get("id").and_then(Value::as_str).unwrap_or("");
+                match tid.strip_prefix("stick-").and_then(|n| n.parse::<i64>().ok()) {
+                    Some(n) => n,
+                    None => {
+                        let _ = write_json(sock, 200, &fail(-32001, "no such task")).await;
+                        return Ok(());
+                    }
+                }
+            }
+            _ => {
+                let _ = write_json(sock, 200, &fail(-32601, "Method not found")).await;
+                return Ok(());
+            }
+        };
+        let wait = if matches!(method, "tasks/get" | "GetTask") { Duration::from_secs(2) } else { Duration::from_secs(45) };
+        let replies = self.replies_after(since, wait).await;
+        let task = a2a::task_json(&format!("stick-{since}"), &replies, v1);
+        let _ = write_json(sock, 200, &answer(task)).await;
+        Ok(())
+    }
+
+    /// Stick's replies after event `since`: waits up to `wait` for the first,
+    /// then a moment more for any that follow it.
+    async fn replies_after(&self, since: i64, wait: Duration) -> Vec<String> {
+        let started = std::time::Instant::now();
+        let mut got: Vec<String> = Vec::new();
+        let mut quiet_since: Option<std::time::Instant> = None;
+        loop {
+            let texts: Vec<String> = self
+                .events_since(since, 200)
+                .into_iter()
+                .filter(|e| e.get("type").and_then(Value::as_str) == Some("reply"))
+                .filter_map(|e| e.get("text").and_then(Value::as_str).map(str::to_string))
+                .collect();
+            if texts.len() > got.len() {
+                got = texts;
+                quiet_since = Some(std::time::Instant::now());
+            }
+            match quiet_since {
+                Some(t) if t.elapsed() > Duration::from_millis(1500) => return got,
+                None if started.elapsed() > wait => return got,
+                _ => {}
+            }
+            if started.elapsed() > wait + Duration::from_secs(5) {
+                return got;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
     }
 
     async fn handle_secret(

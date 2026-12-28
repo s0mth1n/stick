@@ -175,6 +175,59 @@ impl A2aClient {
     }
 }
 
+/// The words of an incoming message, in either version's part shape.
+pub fn text_of_message(m: &Value) -> String {
+    let mut out = Vec::new();
+    texts_in(m.get("parts"), &mut out);
+    out.join("\n")
+}
+
+/// A task holding Stick's replies: completed with them, or still working.
+pub fn task_json(id: &str, replies: &[String], v1: bool) -> Value {
+    let done = !replies.is_empty();
+    let state = match (done, v1) {
+        (true, false) => "completed",
+        (false, false) => "working",
+        (true, true) => "TASK_STATE_COMPLETED",
+        (false, true) => "TASK_STATE_WORKING",
+    };
+    let parts: Vec<Value> = replies
+        .iter()
+        .map(|t| if v1 { json!({"text": t, "mediaType": "text/plain"}) } else { json!({"kind": "text", "text": t}) })
+        .collect();
+    let mut task = json!({"id": id, "contextId": "stick", "status": {"state": state}});
+    if !v1 {
+        task["kind"] = json!("task");
+    }
+    if done {
+        task["artifacts"] = json!([{"artifactId": "reply", "parts": parts}]);
+    }
+    if v1 {
+        json!({"task": task})
+    } else {
+        task
+    }
+}
+
+/// Stick's own card, for agents that hold his app token.
+pub fn stick_card(endpoint: &str) -> Value {
+    json!({
+        "name": "Stick",
+        "description": "A personal assistant that chats, remembers, sets reminders, researches and does jobs for its owner.",
+        "url": endpoint,
+        "version": env!("CARGO_PKG_VERSION"),
+        "protocolVersion": "0.3.0",
+        "preferredTransport": "JSONRPC",
+        "supportedInterfaces": [{"url": endpoint, "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
+        "capabilities": {"streaming": false, "pushNotifications": false},
+        "defaultInputModes": ["text/plain"],
+        "defaultOutputModes": ["text/plain"],
+        "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}},
+        "security": [{"bearer": []}],
+        "skills": [{"id": "chat", "name": "Ask Stick", "description": "Ask a question or hand over a job, in plain words.", "tags": ["assistant"]}]
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
