@@ -19,3 +19,37 @@ jobs:
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: cargo test --locked --no-fail-fast
         working-directory: rust
+
+  # Free open models that need no key: a small speech model and a small
+  # vision model, run on the runner, checked through Stick's own calls.
+  real-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y espeak-ng ffmpeg
+      - run: pip install faster-whisper==1.1.1 fastapi uvicorn python-multipart
+      - name: Start a speech server
+        run: |
+          nohup python3 .github/real-models/asr_server.py tiny.en > /tmp/asr.log 2>&1 &
+          for i in $(seq 1 120); do curl -s -o /dev/null http://127.0.0.1:8000/docs && break; sleep 2; done
+      - name: Speak a reminder
+        run: |
+          espeak-ng -s 140 -w /tmp/clip.wav "Remind me tomorrow at seven to call Ravi."
+          ffmpeg -loglevel error -y -i /tmp/clip.wav -c:a libopus /tmp/clip.ogg
+      - name: Start a vision model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:11434/api/tags && break; sleep 2; done
+          ollama pull moondream
+      - run: cargo test --locked -p stick-media --test real_speech -- --nocapture && cargo test --locked -p stick-llm --test real_vision -- --nocapture
+        working-directory: rust
+        env:
+          STICK_REAL_ASR_URL: http://127.0.0.1:8000/v1
+          STICK_REAL_ASR_CLIP: /tmp/clip.ogg
+          STICK_REAL_ASR_MODEL: whisper-tiny.en
+          STICK_REAL_VISION_URL: http://127.0.0.1:11434/v1
+          STICK_REAL_VISION_MODEL: moondream
+      - if: failure()
+        run: tail -50 /tmp/asr.log /tmp/ollama.log || true

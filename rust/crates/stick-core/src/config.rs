@@ -203,6 +203,11 @@ pub struct Config {
     pub browser_endpoint: String,
     pub browser_max_contexts: usize,
     pub asr_engine: String,
+    /// A speech-to-text server of his own in the OpenAI shape
+    /// (`.../v1/audio/transcriptions`), such as a local whisper server: no
+    /// key needed, and the audio stays on his machines.
+    pub asr_url: String,
+    pub asr_model: String,
     pub asr_language: String,
     pub asr_prompt: String,
     pub voice_max_mb: u64,
@@ -471,6 +476,8 @@ impl Config {
         let asr_language = voice_cfg
             .map(|m| get_str(m, "asr_language", ""))
             .unwrap_or_default();
+        let asr_url = voice_cfg.map(|m| get_str(m, "asr_url", "")).unwrap_or_default();
+        let asr_model = voice_cfg.map(|m| get_str(m, "asr_model", "")).unwrap_or_default();
         let asr_prompt = voice_cfg
             .map(|m| get_str(m, "asr_prompt", ""))
             .unwrap_or_default();
@@ -660,6 +667,8 @@ impl Config {
             browser_endpoint,
             browser_max_contexts,
             asr_engine,
+            asr_url,
+            asr_model,
             asr_language,
             asr_prompt,
             voice_max_mb,

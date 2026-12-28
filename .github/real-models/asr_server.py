@@ -1,0 +1,24 @@
+"""A small OpenAI-shaped speech-to-text server around faster-whisper, for
+GitHub's real-models job only: POST /v1/audio/transcriptions with a file."""
+import sys
+from fastapi import FastAPI, File, Form, UploadFile
+from faster_whisper import WhisperModel
+import tempfile, uvicorn
+
+model = WhisperModel(sys.argv[1] if len(sys.argv) > 1 else "tiny.en", device="cpu", compute_type="int8")
+app = FastAPI()
+
+@app.post("/v1/audio/transcriptions")
+async def transcribe(file: UploadFile = File(...), model_name: str = Form("", alias="model"),
+                     language: str = Form(""), prompt: str = Form(""), response_format: str = Form("json")):
+    with tempfile.NamedTemporaryFile(suffix="-" + (file.filename or "note.ogg")) as f:
+        f.write(await file.read())
+        f.flush()
+        segments, _ = model.transcribe(f.name, language=language or None)
+        segs = list(segments)
+    text = " ".join(s.text.strip() for s in segs)
+    if response_format == "verbose_json":
+        return {"text": text, "segments": [{"text": s.text, "avg_logprob": s.avg_logprob, "no_speech_prob": s.no_speech_prob} for s in segs]}
+    return {"text": text}
+
+uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning")

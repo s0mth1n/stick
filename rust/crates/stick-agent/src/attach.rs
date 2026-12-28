@@ -83,6 +83,8 @@ fn asr_config(shared: &AgentShared) -> AsrConfig {
     let guard = shared.cfg_snapshot.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(cfg) = guard.as_ref() {
         out.engine = cfg.asr_engine.clone();
+        out.url = cfg.asr_url.clone();
+        out.model = cfg.asr_model.clone();
         out.language = cfg.asr_language.clone();
         out.prompt = cfg.asr_prompt.clone();
         out.max_mb = cfg.voice_max_mb;
@@ -241,7 +243,7 @@ pub(crate) async fn prepare(shared: &AgentShared, ev: &InboundEvent) -> Option<I
         return refuse(shared, ev, &line).await;
     }
     let asr_cfg = asr_config(shared);
-    if att.kind == AttachmentKind::Voice && asr::resolve_provider(&asr_cfg).is_none() {
+    if att.kind == AttachmentKind::Voice && asr::resolve_target(&asr_cfg).is_none() {
         let line = "I can't listen to voice notes yet: no speech key is set on this box. Type it for me?";
         return refuse(shared, ev, line).await;
     }

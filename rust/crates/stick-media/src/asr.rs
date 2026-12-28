@@ -38,6 +38,9 @@ pub const PROVIDERS: &[AsrProvider] = &[
 #[derive(Debug, Clone)]
 pub struct AsrConfig {
     pub engine: String,
+    /// His own server's transcription address; used before any cloud one.
+    pub url: String,
+    pub model: String,
     pub language: String,
     pub prompt: String,
     pub max_mb: u64,
@@ -49,6 +52,8 @@ impl Default for AsrConfig {
     fn default() -> Self {
         Self {
             engine: String::new(),
+            url: String::new(),
+            model: String::new(),
             language: String::new(),
             prompt: DEFAULT_HINGLISH_PROMPT.to_string(),
             max_mb: 25,
@@ -331,6 +336,36 @@ fn is_transient_status(status: u16) -> bool {
     status == 408 || status == 429 || (500..600).contains(&status)
 }
 
+/// Where a note goes: his own server when one is set, else the first cloud
+/// service with a key.
+#[derive(Debug, Clone)]
+pub struct AsrTarget {
+    pub name: String,
+    pub url: String,
+    pub model: String,
+    pub key: String,
+}
+
+pub fn resolve_target(cfg: &AsrConfig) -> Option<AsrTarget> {
+    let url = cfg.url.trim();
+    if url.starts_with("http://") || url.starts_with("https://") {
+        let url = if url.ends_with("/audio/transcriptions") {
+            url.to_string()
+        } else {
+            format!("{}/audio/transcriptions", url.trim_end_matches('/'))
+        };
+        let model = if cfg.model.trim().is_empty() { "whisper-1".to_string() } else { cfg.model.trim().to_string() };
+        let key = cfg.env.get("STICK_ASR_KEY").cloned().unwrap_or_default();
+        return Some(AsrTarget { name: "own".to_string(), url, model, key });
+    }
+    resolve_provider(cfg).map(|(p, key)| AsrTarget {
+        name: p.name.to_string(),
+        url: p.url.to_string(),
+        model: p.model.to_string(),
+        key,
+    })
+}
+
 pub fn resolve_provider(cfg: &AsrConfig) -> Option<(&'static AsrProvider, String)> {
     let want = cfg.engine.trim().to_ascii_lowercase();
     for p in PROVIDERS {
@@ -453,19 +488,19 @@ pub async fn transcribe_bytes(
             return Err(format!("voice note exceeds {}s limit", cfg.max_seconds));
         }
     }
-    let (provider, key) =
-        resolve_provider(cfg).ok_or_else(|| "no speech-to-text API key configured".to_string())?;
+    let target = resolve_target(cfg).ok_or_else(|| "no speech-to-text API key configured".to_string())?;
+    let key = target.key.clone();
     let mut last_err = String::new();
     // Whisper says how sure it was of each part; ask where that is offered.
     let mut verbose =
-        matches!(provider.name, "groq" | "openai") && provider.model.contains("whisper");
+        matches!(target.name.as_str(), "groq" | "openai" | "own") && target.model.contains("whisper");
     let mut attempt = 0;
     while attempt <= retry_delays.len() {
         let res = transport
             .post_audio(
-                provider.url,
+                &target.url,
                 &key,
-                provider.model,
+                &target.model,
                 filename,
                 mime,
                 audio.clone(),
@@ -497,16 +532,16 @@ pub async fn transcribe_bytes(
             Ok(resp) if !is_transient_status(resp.status) => {
                 return Err(format!(
                     "{} rejected audio (HTTP {}): {}",
-                    provider.name,
+                    target.name,
                     resp.status,
                     resp.body.chars().take(160).collect::<String>()
                 ));
             }
             Ok(resp) => {
-                last_err = format!("{} transient HTTP {}", provider.name, resp.status);
+                last_err = format!("{} transient HTTP {}", target.name, resp.status);
             }
             Err(e) => {
-                last_err = format!("{} transport error: {e}", provider.name);
+                last_err = format!("{} transport error: {e}", target.name);
             }
         }
         if attempt < retry_delays.len() {
@@ -515,4 +550,24 @@ pub async fn transcribe_bytes(
         attempt += 1;
     }
     Err(last_err)
+}
+
+#[cfg(test)]
+mod own_server_tests {
+    use super::*;
+
+    /// A speech server of his own needs no key and comes before any cloud one.
+    #[test]
+    fn his_own_speech_server_is_used_with_no_key() {
+        let mut cfg = AsrConfig::default();
+        assert!(resolve_target(&cfg).is_none(), "nothing set, no key: no target");
+        cfg.url = "http://127.0.0.1:8000/v1".to_string();
+        let t = resolve_target(&cfg).unwrap();
+        assert_eq!(t.url, "http://127.0.0.1:8000/v1/audio/transcriptions");
+        assert_eq!(t.name, "own");
+        cfg.env.insert("GROQ_API_KEY".to_string(), "gsk-made-up".to_string());
+        assert_eq!(resolve_target(&cfg).unwrap().name, "own", "his own server wins over a cloud key");
+        cfg.url = "not a url".to_string();
+        assert_eq!(resolve_target(&cfg).unwrap().name, "groq");
+    }
 }
