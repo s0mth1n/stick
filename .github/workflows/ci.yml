@@ -101,3 +101,12 @@ jobs:
         working-directory: rust
         env:
           STICK_LIVE_BROWSER: "1"
+
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install --locked kani-verifier && cargo kani setup
+      - run: cargo kani -p stick-core --harness adding_months_always_gives_a_real_date
+        working-directory: rust

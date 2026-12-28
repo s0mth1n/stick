@@ -190,6 +190,8 @@ const CONSENT=/^(accept( all)?( cookies)?|allow( all)?( cookies)?|agree|i agree|
 const COOKIE=/(cookie|consent|gdpr|privacy|banner)/i;
 const MODAL=/(modal|popup|pop-up|overlay|dialog|newsletter|subscribe|interstitial)/i;
 const vis=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
+// Shown: nothing above it is hidden. Some pop-ups lay out their close text with no size of its own.
+const shown=e=>{for(let p=e;p&&p.nodeType===1;p=p.parentElement){const st=getComputedStyle(p);if(st.display==='none'||st.visibility==='hidden'||st.opacity==='0')return false}return true};
 const ctx=e=>{let c=false,m=false;for(let p=e;p&&p!==document.body;p=p.parentElement){
  const k=(p.id||'')+' '+(typeof p.className==='string'?p.className:'');
  if(COOKIE.test(k))c=true;
@@ -198,8 +200,8 @@ const ctx=e=>{let c=false,m=false;for(let p=e;p&&p!==document.body;p=p.parentEle
 const done=[];
 for(let round=0;round<3;round++){
  const c=Array.from(__sqa('button,a,[role=button],input[type=button],input[type=submit],.modal-footer *,[class*=close],[id*=close],[aria-label=Close],[class*=modal] p,[class*=modal] span'))
-  .filter(e=>vis(e)&&e.children.length===0).map(e=>({e,t:(e.innerText||e.value||e.getAttribute('aria-label')||'').trim(),x:ctx(e)}))
-  .filter(o=>((o.x.c&&(CONSENT.test(o.t)||CLOSE.test(o.t)))||(o.x.m&&CLOSE.test(o.t))));
+  .filter(e=>e.children.length===0&&(vis(e)||shown(e))).map(e=>({e,v:vis(e),t:(e.innerText||e.value||e.getAttribute('aria-label')||e.textContent||'').trim(),x:ctx(e)}))
+  .filter(o=>(o.v&&o.x.c&&(CONSENT.test(o.t)||CLOSE.test(o.t)))||(o.x.m&&CLOSE.test(o.t)));
  if(!c.length)break;
  const pref=c.find(o=>o.x.c&&/accept|agree|allow|got it|ok/i.test(o.t))||c[0];
  done.push(pref.t.slice(0,30));
