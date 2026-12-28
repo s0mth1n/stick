@@ -59,7 +59,10 @@ pub(crate) fn guides_for(data_dir: &Path, task: &str) -> String {
     static PRODUCT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let product = PRODUCT.get_or_init(|| {
         regex::Regex::new(
-            r"(?i)\b(prices?|pricing|costs?|specs?|specifications?|launch(?:ed)?|release[ds]?|compare|comparison|vs\.?|versus|review|iphone|galaxy|pixel|oneplus|phone|laptop|tv|buy)\b",
+            // Something to buy, by name or by its price or specs. "compare",
+            // "vs" or "review" alone are not: a sandbox run sent the
+            // phone-price rules to a comparison of web frameworks.
+            r"(?i)\b(prices?|pricing|costs?|specs?|specifications?|iphone|galaxy|pixel|oneplus|phones?|smartphones?|laptops?|tvs?|headphones|earbuds|cameras?|buy|buying)\b",
         )
         .expect("fixed pattern")
     });
@@ -1172,6 +1175,11 @@ mod bundled_tests {
         assert!(plain.contains("- research: Research a question with real sources"), "{plain}");
         assert!(!plain.contains("Your own memory of products"), "{plain}");
         assert!(super::guides_for(&dir, "what is the iphone price").contains("Your own memory of products"));
+        assert!(super::guides_for(&dir, "compare the pixel 9 vs galaxy s24").contains("Your own memory of products"));
+        assert!(
+            !super::guides_for(&dir, "Rust vs Go web frameworks comparison: compare axum and gin").contains("Your own memory of products"),
+            "a comparison of software is not shopping"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }
