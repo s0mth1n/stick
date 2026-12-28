@@ -4837,3 +4837,54 @@ async fn another_agent_asks_stick_over_a2a_and_gets_its_reply() {
     api.stop();
     handle.abort();
 }
+
+/// Remembers what each request held, and answers "ok".
+struct Seeing(std::sync::Mutex<Vec<String>>);
+
+#[async_trait]
+impl Provider for Seeing {
+    fn name(&self) -> &str {
+        "seeing"
+    }
+    fn model(&self) -> &str {
+        "seeing"
+    }
+    async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        let all: Vec<String> = req.messages.iter().map(|m| m.content.clone()).collect();
+        self.0.lock().unwrap().push(all.join("\n---\n"));
+        Ok(ChatResponse { content: "Here are a few ideas.".to_string(), ..ChatResponse::default() })
+    }
+}
+
+/// An ask for advice is answered from what he said in old chats about his
+/// own gear, even though no saved fact holds it and the ask shares only one
+/// word with it; a question that asks no advice gets no such look-up.
+#[tokio::test]
+async fn advice_is_shaped_by_what_he_said_in_old_chats() {
+    let dir = TempDir::new("advice");
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let day = 1_766_000_000.0;
+    store.add_message("chat", "user", "I finally bought a Sony A7 III camera and I mostly shoot landscapes at sunrise.", None, day).unwrap();
+    store.add_message("chat", "assistant", "Congratulations on the new camera!", None, day + 5.0).unwrap();
+    for i in 0..40 {
+        store.add_message("chat", "user", &format!("note {i} about the garden and the weather"), None, day + 100.0 + i as f64).unwrap();
+    }
+    let model = Arc::new(Seeing(std::sync::Mutex::new(Vec::new())));
+    let channel = Arc::new(FakeChannel::new(42));
+    let agent = Agent::new(
+        10,
+        Arc::clone(&store) as Arc<dyn Store>,
+        Arc::clone(&model) as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(FakeClock::new(day + 86_400.0 * 30.0)) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    );
+    agent.process_batch(vec![owner_says(1, "Can you suggest some accessories for my camera setup?")]).await;
+    let seen = model.0.lock().unwrap().clone();
+    assert!(seen.iter().any(|r| r.contains("Sony A7 III") && r.contains("He asked for advice")), "the old chat line reached the model");
+    model.0.lock().unwrap().clear();
+    agent.process_batch(vec![owner_says(2, "What is the capital of France?")]).await;
+    let seen = model.0.lock().unwrap().clone();
+    assert!(!seen.iter().any(|r| r.contains("He asked for advice")), "no advice look-up for a plain question");
+}
