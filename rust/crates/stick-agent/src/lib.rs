@@ -14,6 +14,7 @@
 #![deny(unsafe_code)]
 
 pub mod quicklane;
+pub mod hooks;
 mod helpers;
 mod pages;
 pub mod access;
@@ -224,6 +225,7 @@ struct AgentShared {
     auto_remember_enabled: bool,
     // Phase 4: sandbox, deny paths, approval mode, secret form base URL.
     deny_cfg: Option<deny::DenyConfig>,
+    hooks: std::sync::OnceLock<Arc<hooks::Hooks>>,
     approval_mode: String,
     shell_sandbox: bool,
     shell_network_unsandboxed: Option<bool>,
@@ -514,6 +516,7 @@ impl Agent {
             trust_state,
             last_reading: Mutex::new(None),
             auto_remember_enabled: false,
+            hooks: std::sync::OnceLock::new(),
             deny_cfg: Some(deny::DenyConfig {
                 data_dir: data_dir_s,
                 ..deny::DenyConfig::default()
@@ -744,6 +747,20 @@ impl Agent {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .register(tool);
+        self
+    }
+
+    /// Commands he set up to run before and after tools and when a message
+    /// arrives (`hooks:` in the config).
+    pub fn with_hooks(self, specs: Vec<stick_core::config::HookSpec>) -> Self {
+        if specs.is_empty() {
+            return self;
+        }
+        let h = Arc::new(hooks::Hooks::new(specs, Some(self.shared.store.data_dir().to_path_buf())));
+        let _ = self.shared.hooks.set(Arc::clone(&h));
+        for reg in [&self.shared.front_tools, &self.shared.worker_tools] {
+            reg.lock().unwrap_or_else(|e| e.into_inner()).with_hooks(Some(Arc::clone(&h)));
+        }
         self
     }
 
@@ -2773,6 +2790,10 @@ impl Agent {
     }
 
     async fn handle_event(&self, ev: &InboundEvent) {
+        if let (Some(h), InboundKind::Message) = (self.shared.hooks.get(), &ev.kind) {
+            let (h, chat, text) = (Arc::clone(h), ev.chat_id.to_string(), ev.text.clone());
+            tokio::spawn(async move { h.on_message(&chat, &text).await });
+        }
         match &ev.kind {
             InboundKind::Message => self.handle_once(ev).await,
             InboundKind::Callback { callback_id, data } if data.starts_with("pick:") => {

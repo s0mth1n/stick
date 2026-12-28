@@ -38,6 +38,7 @@ comes up.
 | Checking in during the day only when something needs you | Built | Quiet hours are kept |
 | Long work in the background, split across several helpers at once | Built | |
 | Rules you set once, such as "never book before 10" | Built | |
+| Runs your own commands before and after its steps, and lets one stop a step | Built | Set in `hooks:` in the config; each command gets what is happening with keys blanked, and none of Stick's keys |
 | Pausing everything when you say so | Built | |
 
 ## Knowing you

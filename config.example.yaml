@@ -278,3 +278,15 @@ jobs_poll_s: 60
 # mcp_server:
 #   port: 8792
 #   tools: [recall, history_search]
+
+# Your own commands at moments in Stick's work. Each gets one JSON object on
+# standard input, with keys redacted, and runs without a shell or Stick's
+# environment. Before a tool, exit code 2 (reason on standard error) or
+# printing {"decision": "block", "reason": "..."} stops the tool.
+# hooks:
+#   before_tool:
+#     - match: "shell|send_.*"
+#       run: ["/home/you/bin/stick-check"]
+#       timeout: 10
+#   after_tool: "/home/you/bin/stick-log"
+#   on_message: "/home/you/bin/stick-notify"

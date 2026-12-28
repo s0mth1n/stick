@@ -23,6 +23,58 @@ pub enum ConfigError {
     Invalid(String),
 }
 
+/// One command to run at one moment in Stick's work. `event` is one of
+/// `before_tool` (can stop the tool), `after_tool` or `on_message`;
+/// `matcher` is a regex on the tool name (or `.*`); `command` is the program
+/// and its arguments, run without a shell.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HookSpec {
+    pub event: String,
+    pub matcher: String,
+    pub command: Vec<String>,
+    pub timeout_s: u64,
+}
+
+pub const HOOK_EVENTS: &[&str] = &["before_tool", "after_tool", "on_message"];
+
+/// `hooks: {before_tool: [{match: "shell", run: ["/path/check", "--x"], timeout: 10}]}`.
+/// `run` may also be one string, split on spaces. Unknown events and entries
+/// with nothing to run are skipped.
+pub fn parse_hooks(v: Option<&Value>) -> Vec<HookSpec> {
+    let mut out = Vec::new();
+    let Some(map) = v.and_then(Value::as_object) else { return out };
+    for (event, list) in map {
+        if !HOOK_EVENTS.contains(&event.as_str()) {
+            continue;
+        }
+        let items: Vec<&Value> = match list {
+            Value::Array(a) => a.iter().collect(),
+            other => vec![other],
+        };
+        for item in items {
+            let (matcher, run, timeout) = match item {
+                Value::String(s) => (".*".to_string(), Value::String(s.clone()), 10),
+                Value::Object(o) => (
+                    o.get("match").and_then(Value::as_str).unwrap_or(".*").to_string(),
+                    o.get("run").cloned().unwrap_or(Value::Null),
+                    o.get("timeout").and_then(Value::as_u64).unwrap_or(10).clamp(1, 120),
+                ),
+                _ => continue,
+            };
+            let command: Vec<String> = match run {
+                Value::String(s) => s.split_whitespace().map(str::to_string).collect(),
+                Value::Array(a) => a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect(),
+                _ => Vec::new(),
+            };
+            if command.is_empty() {
+                continue;
+            }
+            out.push(HookSpec { event: event.clone(), matcher, command, timeout_s: timeout });
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProviderConfig {
     pub name: String,
@@ -196,6 +248,8 @@ pub struct Config {
     pub net_allow: Vec<String>,
     pub net_deny: Vec<String>,
     pub tool_deny: Vec<String>,
+    /// Commands he set up to run at moments in Stick's work (`hooks:`).
+    pub hooks: Vec<HookSpec>,
     pub public_base_url: String,
     pub approval_mode: String,
     // Phase 6: web search, browser, voice, and MCP config paths (all optional).
@@ -435,6 +489,7 @@ impl Config {
             tools_cfg.and_then(|t| t.get("policy")).and_then(Value::as_object),
             "deny",
         );
+        let hooks = parse_hooks(obj.get("hooks"));
         let public_base_url = obj
             .get("public_base_url")
             .and_then(Value::as_str)
@@ -668,6 +723,7 @@ impl Config {
             net_allow,
             net_deny,
             tool_deny,
+            hooks,
             public_base_url,
             approval_mode,
             search_chain,
