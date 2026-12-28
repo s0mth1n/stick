@@ -363,10 +363,18 @@ fn open_program(program: &str, display: &str) -> Result<(), String> {
 }
 
 /// The screen to work, from the setting or the environment; `None` when
-/// there is none or he turned it off.
+/// there is none or he turned it off. "virtual" starts a screen of Stick's
+/// own, for a computer that has none.
 pub(crate) fn display_from(setting: &str, env_display: Option<String>) -> Option<String> {
     match setting.trim() {
         "off" | "false" | "no" => None,
+        "virtual" => match stick_integrations::desktop::start_virtual() {
+            Ok(name) => Some(name),
+            Err(e) => {
+                eprintln!("computer control is off: {e}");
+                None
+            }
+        },
         "" => env_display.filter(|d| !d.trim().is_empty()),
         s => Some(s.to_string()),
     }

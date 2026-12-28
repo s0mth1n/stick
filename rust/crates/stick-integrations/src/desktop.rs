@@ -360,6 +360,57 @@ impl Desktop {
     }
 }
 
+/// Start a screen of Stick's own (Xvfb, 1280x800) on a computer that has
+/// none, and give its name, such as ":601". The screen lives as long as
+/// Stick does. Fails plainly when Xvfb is not installed.
+pub fn start_virtual() -> Result<String, String> {
+    use std::process::{Command, Stdio};
+    static SCREEN: std::sync::OnceLock<std::sync::Mutex<Option<(std::process::Child, String)>>> = std::sync::OnceLock::new();
+    let slot = SCREEN.get_or_init(|| std::sync::Mutex::new(None));
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((child, name)) = slot.as_mut() {
+        if child.try_wait().ok().flatten().is_none() {
+            return Ok(name.clone());
+        }
+    }
+    // A screen of ours left from before a restart is used again.
+    if let Some(name) = (600..800).map(|n| format!(":{n}")).find(|name| our_screen_pid(name).is_some()) {
+        if x11rb::connect(Some(&name)).is_ok() {
+            return Ok(name);
+        }
+    }
+    let n = (600..800)
+        .find(|n| !std::path::Path::new(&format!("/tmp/.X{n}-lock")).exists())
+        .ok_or("no free screen number")?;
+    let name = format!(":{n}");
+    let child = Command::new("Xvfb")
+        .args([name.as_str(), "-screen", "0", "1280x800x24", "-nolisten", "tcp", "-noreset"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("could not start a screen of my own (is Xvfb installed?): {e}"))?;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while std::time::Instant::now() < until {
+        if x11rb::connect(Some(&name)).is_ok() {
+            *slot = Some((child, name.clone()));
+            return Ok(name);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Err("the screen of my own did not start".to_string())
+}
+
+/// The process id of a running 1280x800 Xvfb on `name`, the size Stick
+/// starts its own at, from the screen's lock file.
+pub fn our_screen_pid(name: &str) -> Option<u32> {
+    let n = name.trim_start_matches(':');
+    let pid: u32 = std::fs::read_to_string(format!("/tmp/.X{n}-lock")).ok()?.trim().parse().ok()?;
+    let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let cmd = String::from_utf8_lossy(&cmd).replace('\0', " ");
+    (cmd.starts_with("Xvfb ") && cmd.contains("1280x800x24") && cmd.contains(&format!(":{n} "))).then_some(pid)
+}
+
 /// The X keysym that types `ch`.
 pub fn char_keysym(ch: char) -> u32 {
     match ch {

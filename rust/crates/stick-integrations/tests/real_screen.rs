@@ -118,3 +118,20 @@ fn stick_sees_clicks_and_types_on_a_real_screen() {
     assert!(ctrl_s, "ctrl+s arrived as one combination");
     assert_eq!(presses, 7 + 1 + 2 + 1, "seven letters, Shift for the H, Ctrl and s, and the Hindi letter on a lent key");
 }
+
+/// On a computer with no screen, Stick starts one of its own and works it.
+#[test]
+fn a_computer_with_no_screen_gets_one_of_stick_s_own() {
+    if Command::new("Xvfb").arg("-help").stdout(Stdio::null()).stderr(Stdio::null()).status().is_err() {
+        eprintln!("skipped: no Xvfb here");
+        return;
+    }
+    let name = stick_integrations::desktop::start_virtual().unwrap();
+    assert_eq!(stick_integrations::desktop::start_virtual().unwrap(), name, "one screen, started once");
+    let desk = Desktop::connect(&name).unwrap();
+    assert_eq!(desk.size(), (1280, 800));
+    desk.click(10, 10, 1, 1).unwrap();
+    assert!(desk.windows().unwrap().is_empty());
+    let pid = stick_integrations::desktop::our_screen_pid(&name).expect("it is ours");
+    let _ = Command::new("kill").arg(pid.to_string()).status();
+}
