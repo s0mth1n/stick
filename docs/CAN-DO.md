@@ -70,7 +70,7 @@ comes up.
 | Research across many pages | Built | |
 | Uses websites for you in a real browser | Built | Off until you turn it on |
 | Signs in to sites with your saved logins, without ever seeing them | Built | The vault fills them; you enter a new one on a secure link, never in chat |
-| Hands you its browser live so you can sign in or finish a step yourself | Missing | Today you get a secure link for the password, not the live page |
+| Hands you its browser live so you can sign in or finish a step yourself | Built | A link shows the page as it is and takes your taps and typing; Stick keeps off it until you tap Done, and the link closes after 15 minutes. Needs the public address set, so your phone can reach it |
 | Maps, places, directions and the weather | Built | Answers in words and links; it does not draw a map |
 | Flight times and fares | Built | |
 
@@ -97,7 +97,7 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Tracks receipts and expenses | Built | |
-| Buys things for you with a card made for one purchase, after you approve it | Missing | No payment wallet is connected yet |
+| Buys things for you with a card made for one purchase, after you approve it | Missing | Needs a payment wallet account of yours; waiting on your choice |
 
 ## What it won't do, on purpose
 

@@ -10,6 +10,7 @@ pub mod base64;
 pub mod browser;
 pub mod filelinks;
 pub mod google;
+pub mod handover;
 pub mod hook;
 pub mod home;
 pub mod imap;

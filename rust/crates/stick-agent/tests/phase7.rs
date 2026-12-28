@@ -4722,3 +4722,74 @@ async fn a_scanned_pdf_is_read_through_the_picture_model() {
     assert!(blind.iter().all(|r| r.messages.iter().all(|m| m.images.is_empty())));
     assert!(all.contains("OCR is required") || all.contains("could not be read"), "{all}");
 }
+
+/// The browser behind a hand-over link, as the page works it.
+#[derive(Default)]
+struct HandedBrowser {
+    did: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl stick_integrations::handover::HandoverTarget for HandedBrowser {
+    async fn frame(&self) -> Result<Vec<u8>, String> {
+        Ok(vec![0xff, 0xd8, 0xff, 0xd9])
+    }
+    async fn tap(&self, x: f64, y: f64) -> Result<(), String> {
+        self.did.lock().unwrap().push(format!("tap {x} {y}"));
+        Ok(())
+    }
+    async fn type_text(&self, text: &str) -> Result<(), String> {
+        self.did.lock().unwrap().push(format!("type {text}"));
+        Ok(())
+    }
+    async fn key(&self, key: &str) -> Result<(), String> {
+        self.did.lock().unwrap().push(format!("key {key}"));
+        Ok(())
+    }
+    async fn scroll(&self, down: bool) -> Result<(), String> {
+        self.did.lock().unwrap().push(format!("scroll {down}"));
+        Ok(())
+    }
+    async fn done(&self) {
+        self.did.lock().unwrap().push("done".to_string());
+    }
+}
+
+/// His hand-over link shows the browser, passes his taps and typing on,
+/// refuses another site's page, and stops working once he hands it back.
+#[tokio::test]
+async fn a_hand_over_link_works_the_browser_until_he_hands_it_back() {
+    let dir = TempDir::new("handover");
+    let clock = Arc::new(FakeClock::new(1_766_700_000.0));
+    let (addr, _tok, _store, _chan, _agent, _api, _h) =
+        start_app_stack(dir.path(), Arc::new(StreamProvider::new(vec!["ok"])), clock).await;
+    let target = Arc::new(HandedBrowser::default());
+    let token = stick_integrations::handover::open(Arc::clone(&target) as Arc<dyn stick_integrations::handover::HandoverTarget>).unwrap();
+    let base = format!("/h/{token}");
+    let (status, head, page) = http_req(addr, "GET", &base, &[], "").await;
+    assert_eq!(status, 200);
+    assert!(head.contains("text/html") && head.contains("frame-ancestors 'none'"), "{head}");
+    assert!(page.contains(&format!("{base}/frame")) && page.contains("hand it back"), "{page}");
+    let (status, head, _) = http_req(addr, "GET", &format!("{base}/frame"), &[], "").await;
+    assert_eq!(status, 200);
+    assert!(head.contains("image/jpeg"), "{head}");
+    let json = [("Content-Type", "application/json")];
+    let (status, _, _) = http_req(addr, "POST", &format!("{base}/tap"), &json, r#"{"x":0.25,"y":0.5}"#).await;
+    assert_eq!(status, 200);
+    let (status, _, _) = http_req(addr, "POST", &format!("{base}/type"), &json, r#"{"text":"482913"}"#).await;
+    assert_eq!(status, 200);
+    let (status, _, _) = http_req(addr, "POST", &format!("{base}/key"), &json, r#"{"key":"Enter"}"#).await;
+    assert_eq!(status, 200);
+    let (status, _, _) = http_req(addr, "POST", &format!("{base}/key"), &json, r#"{"key":"F12"}"#).await;
+    assert_eq!(status, 400, "only the page's own keys");
+    let foreign = [("Content-Type", "application/json"), ("Origin", "https://evil.example")];
+    let (status, _, _) = http_req(addr, "POST", &format!("{base}/type"), &foreign, r#"{"text":"x"}"#).await;
+    assert_eq!(status, 403, "another site's page cannot drive his browser");
+    let (status, _, _) = http_req(addr, "GET", "/h/not-a-real-token", &[], "").await;
+    assert_eq!(status, 404);
+    let (status, _, _) = http_req(addr, "POST", &format!("{base}/done"), &json, "{}").await;
+    assert_eq!(status, 200);
+    let (status, _, _) = http_req(addr, "GET", &base, &[], "").await;
+    assert_eq!(status, 404, "the link closes when he hands it back");
+    assert_eq!(*target.did.lock().unwrap(), ["tap 0.25 0.5", "type 482913", "key Enter", "done"]);
+}
