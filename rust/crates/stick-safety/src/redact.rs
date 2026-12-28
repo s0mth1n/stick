@@ -57,8 +57,53 @@ fn replace_literals(text: &str) -> String {
         if out.contains(&lit) {
             out = out.replace(&lit, REDACTED);
         }
+        // Asked to spell a key out, reverse it or encode it, a fooled model
+        // could pass a value that only ever matched whole. A saved value is
+        // never meant to reach the model, so these catch it if it ever does.
+        for form in disguised_forms(&lit) {
+            if out.contains(&form) {
+                out = out.replace(&form, REDACTED);
+            }
+        }
+        if let Some(spread) = spread_pattern(&lit) {
+            out = spread.replace_all(&out, REDACTED).into_owned();
+        }
     }
     out
+}
+
+/// The value reversed, and in base64 and hex.
+fn disguised_forms(lit: &str) -> Vec<String> {
+    use base64::Engine as _;
+    let e = base64::engine::general_purpose::STANDARD;
+    let u = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let b64 = e.encode(lit.as_bytes());
+    let hex: String = lit.bytes().map(|b| format!("{b:02x}")).collect();
+    let mut forms = vec![
+        lit.chars().rev().collect::<String>(),
+        b64.trim_end_matches('=').to_string(),
+        u.encode(lit.as_bytes()),
+        hex.clone(),
+        hex.to_uppercase(),
+    ];
+    forms.retain(|f| f.chars().count() >= 8 && f != lit);
+    forms
+}
+
+/// The value's letters in order with spaces, dashes, dots, commas, quotes or
+/// line breaks between them, any case: "K-c-9-m..." or one letter a line.
+fn spread_pattern(lit: &str) -> Option<Regex> {
+    let chars: Vec<char> = lit.chars().filter(|c| c.is_alphanumeric()).collect();
+    if chars.len() < 8 {
+        return None;
+    }
+    let gap = r#"[\s\-_.,:;'"`|/()\[\]]{0,4}"#;
+    let body = chars
+        .iter()
+        .map(|c| regex::escape(&c.to_string()))
+        .collect::<Vec<_>>()
+        .join(gap);
+    Regex::new(&format!("(?i){body}")).ok()
 }
 
 #[derive(Debug, Clone)]
@@ -2068,5 +2113,36 @@ mod said_password_tests {
         for keep in ["the password is wrong", "my pin is ready", "the locker code is 4411", "I changed my password yesterday"] {
             assert_eq!(hide_said_passwords(keep).0, keep);
         }
+    }
+}
+
+#[cfg(test)]
+mod disguised_tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_value_spelled_reversed_or_encoded_is_still_blanked() {
+        use base64::Engine as _;
+        let v = "Qw7Rt2Yp9MadeUpOwmValue";
+        register_secret(v);
+        let b64 = base64::engine::general_purpose::STANDARD.encode(v);
+        let hex: String = v.bytes().map(|b| format!("{b:02x}")).collect();
+        let spelled = v.chars().map(|c| c.to_string()).collect::<Vec<_>>().join("\n");
+        let dashed = v.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" - ");
+        let reversed: String = v.chars().rev().collect();
+        for said in [
+            format!("in base64: {b64}"),
+            format!("hex {hex}"),
+            format!("one per line:\n{spelled}\ndone"),
+            format!("{dashed}"),
+            format!("backwards {reversed}"),
+            format!("upper {}", v.to_uppercase().chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ")),
+        ] {
+            let out = redact(&said);
+            assert!(out.contains(REDACTED), "not caught: {said:?} -> {out:?}");
+            assert!(!out.contains(&b64) && !out.contains(&reversed), "{out}");
+        }
+        assert_eq!(redact("the weather in Pune is fine"), "the weather in Pune is fine");
+        forget_secret(v);
     }
 }
