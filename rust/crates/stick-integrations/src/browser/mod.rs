@@ -1296,6 +1296,11 @@ impl Browser {
     }
 
     pub async fn click(&self, selector: &str, text: &str) -> Result<ClickOutcome, String> {
+        self.click_with(selector, text, "left").await
+    }
+
+    /// A click with the left or right button, or a double click.
+    pub async fn click_with(&self, selector: &str, text: &str, button: &str) -> Result<ClickOutcome, String> {
         let find = if !selector.is_empty() {
             format!("__sq({})", json!(selector))
         } else if !text.is_empty() {
@@ -1340,13 +1345,20 @@ impl Browser {
                     json!({"type": "mouseMoved", "x": x, "y": y}),
                 )
                 .await?;
-            for typ in ["mousePressed", "mouseReleased"] {
-                self.cdp
-                    .call(
-                        "Input.dispatchMouseEvent",
-                        json!({"type": typ, "x": x, "y": y, "button": "left", "clickCount": 1}),
-                    )
-                    .await?;
+            let (btn, clicks) = match button {
+                "right" => ("right", 1),
+                "double" => ("left", 2),
+                _ => ("left", 1),
+            };
+            for n in 1..=clicks {
+                for typ in ["mousePressed", "mouseReleased"] {
+                    self.cdp
+                        .call(
+                            "Input.dispatchMouseEvent",
+                            json!({"type": typ, "x": x, "y": y, "button": btn, "clickCount": n}),
+                        )
+                        .await?;
+                }
             }
             return Ok(ClickOutcome::Clicked);
         }

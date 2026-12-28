@@ -495,7 +495,12 @@ impl BrowserRuntime {
                 if let Err(e) = self.ensure_started(&mut s).await {
                     return Ok(ToolOutput::err(format!("error: browser: {e}")));
                 }
-                let outcome = match s.browser.as_ref().unwrap().click(selector, text).await {
+                let button = match str_arg(&args, "button") {
+                    "right" => "right",
+                    "double" => "double",
+                    _ => "left",
+                };
+                let outcome = match s.browser.as_ref().unwrap().click_with(selector, text, button).await {
                     Ok(o) => o,
                     Err(e) => return Ok(ToolOutput::err(format!("error: browser: {e}"))),
                 };
@@ -1657,13 +1662,14 @@ fn tool_spec(name: &str) -> ToolSpec {
             }),
         ),
         "browser_click" => (
-            "Click an element on the open page by CSS selector or visible text, then return the new page text.",
+            "Click an element on the open page by CSS selector or visible text, then return the new page text. button: right for a right click (context menus), double for a double click.",
             json!({
                 "type": "object",
                 "properties": {
                     "selector": {"type": "string"},
                     "text": {"type": "string"},
-                    "id": {"type": "integer"}
+                    "id": {"type": "integer"},
+                    "button": {"type": "string", "enum": ["left", "right", "double"]}
                 },
                 "required": []
             }),
@@ -2560,6 +2566,49 @@ providers:
             step(&tools, &broker, &ctx, "browser_open", open("/shadowdom")).await;
             let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
             if txt.contains("Let's have some different text!") && txt.contains("In a list!") { Ok(()) } else { Err("words inside shadow roots not read".into()) }
+        });
+
+        scenario!("pop-up ad", {
+            step(&tools, &broker, &ctx, "browser_open", open("/entry_ad")).await;
+            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "This is a modal window", "seconds": 10})).await;
+            let d = step(&tools, &broker, &ctx, "browser_dismiss", json!({})).await;
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            let shown = rt.session.lock().await.browser.as_ref().unwrap().eval_js("(()=>{const m=document.querySelector('#modal');return !!m&&getComputedStyle(m).display!=='none'})()").await.unwrap_or_default();
+            if shown == json!(false) { Ok(()) } else { Err(format!("the pop-up is still open: {d}")) }
+        });
+        scenario!("controls turned on later", {
+            step(&tools, &broker, &ctx, "browser_open", open("/dynamic_controls")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Enable"})).await;
+            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "It's enabled!", "seconds": 15})).await;
+            let t = step(&tools, &broker, &ctx, "browser_type", json!({"selector": "#input-example input", "text": "made-up words"})).await;
+            let v = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelector('#input-example input').value").await.unwrap_or_default();
+            if v == json!("made-up words") { Ok(()) } else { Err(format!("{t} / value {v}")) }
+        });
+        scenario!("slider", {
+            step(&tools, &broker, &ctx, "browser_open", open("/horizontal_slider")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"selector": "input[type=range]"})).await;
+            for _ in 0..2 { step(&tools, &broker, &ctx, "browser_press", json!({"key": "ArrowRight"})).await; }
+            let v = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelector('#range').innerText").await.unwrap_or_default();
+            if v.as_str().is_some_and(|x| x != "0" && !x.is_empty()) { Ok(()) } else { Err(format!("slider shows {v}")) }
+        });
+        scenario!("redirect", {
+            step(&tools, &broker, &ctx, "browser_open", open("/redirector")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "here"})).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let url = rt.session.lock().await.browser.as_ref().unwrap().current_url().await.unwrap_or_default();
+            if url.contains("/status_codes") { Ok(()) } else { Err(url) }
+        });
+        scenario!("very large page", {
+            step(&tools, &broker, &ctx, "browser_open", open("/large")).await;
+            let st = step(&tools, &broker, &ctx, "browser_state", json!({})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("50.50") && !st.starts_with("error") { Ok(()) } else { Err(format!("{} letters read", txt.len())) }
+        });
+        scenario!("right click", {
+            step(&tools, &broker, &ctx, "browser_open", open("/context_menu")).await;
+            let out = step(&tools, &broker, &ctx, "browser_click", json!({"selector": "#hot-spot", "button": "right"})).await;
+            let dialogs = rt.session.lock().await.browser.as_ref().unwrap().drain_dialogs().await;
+            if dialogs.iter().any(|d| d.contains("context menu")) || out.contains("context menu") { Ok(()) } else { Err(format!("{out} / pop-ups seen: {dialogs:?}")) }
         });
 
         let passed = results.iter().filter(|r| r.1.is_ok()).count();
