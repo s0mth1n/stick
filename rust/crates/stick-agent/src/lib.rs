@@ -15,6 +15,7 @@
 
 pub mod quicklane;
 mod helpers;
+mod pages;
 pub mod access;
 mod turnreview;
 mod why;
@@ -584,6 +585,8 @@ impl Agent {
             worker.register(Arc::new(UndoTaskTool));
             worker.register(Arc::new(ExplainCommandTool));
             worker.register(Arc::new(helpers::HelpersTool::new(Arc::clone(&ops))));
+        worker.register(Arc::new(pages::PublishPageTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock), shared.public_base_url.clone())));
+            worker.register(Arc::new(pages::PublishPageTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock), shared.public_base_url.clone())));
         }
         {
             let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
@@ -5173,11 +5176,17 @@ async fn run_front_loop(
     // it is taking on (even if the model returned empty or a generic "on it").
     if !delegated.is_empty() {
         let low = reply.to_ascii_lowercase();
-        // A handoff reply only says what it is taking on: a figure in it is a
-        // result nobody has fetched yet, so it gets the template instead.
-        let names_all = !reply.chars().any(|c| c.is_ascii_digit())
-            && delegated.iter().all(|t| guard::names_task(&low, t));
-        if reply.trim().is_empty() || needs_bounce(&reply).is_some() || !names_all {
+        // His own words are kept when he starts a job: a sandbox run had a
+        // good reply swapped for a stock line because it named the job
+        // loosely. The stock line stands in only when the reply is empty, a
+        // bare promise, or holds a figure nobody has looked up yet (a number
+        // that is in neither his message nor the job's title).
+        let said_numbers = format!("{plain_text} {}", delegated.join(" "));
+        let unlooked_figure = reply
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|n| !n.is_empty())
+            .any(|n| !said_numbers.contains(n));
+        if reply.trim().is_empty() || needs_bounce(&reply).is_some() || unlooked_figure {
             let original_reply = reply.clone();
             if delegated.len() == 1 {
                 reply = format!(
@@ -5194,6 +5203,15 @@ async fn run_front_loop(
             // lost "Which company is it?" this way.
             if let Some(q) = guard::questions_in(&original_reply) {
                 reply = format!("{reply} {q}");
+            }
+        } else {
+            let unnamed: Vec<&str> = delegated
+                .iter()
+                .filter(|t| !guard::names_task(&low, t))
+                .map(String::as_str)
+                .collect();
+            if !unnamed.is_empty() {
+                reply = format!("{} (Started: {}.)", reply.trim_end(), unnamed.join(", "));
             }
         }
         return (reply, "answered");

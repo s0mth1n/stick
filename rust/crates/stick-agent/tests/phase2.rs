@@ -2095,3 +2095,24 @@ async fn a_job_splits_into_helpers_and_answers_from_their_reports() {
     let texts = tg.lock().unwrap().texts();
     assert!(texts.iter().all(|t| !t.contains("FOUND-")), "a helper spoke to him: {texts:?}");
 }
+
+/// Seen in a sandbox run: "Started it: Rust and Go halves done in parallel"
+/// was swapped for a stock line because it did not repeat the job's title.
+/// His reply is kept, and the job is named after it when the reply did not.
+#[tokio::test]
+async fn a_handoff_reply_that_names_the_job_loosely_is_kept() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![(
+            "d1",
+            "delegate_task",
+            json!({"title": "Rust vs Go web frameworks comparison (markdown)", "brief": "compare them"}),
+        )])),
+        ScriptAction::Reply(text_resp("Started it, the halves are being done side by side.")),
+        ScriptAction::Reply(text_resp("Done.\nSTATUS: DONE")),
+    ]));
+    let (_dir, _store, tg, agent) = make_harness("ackloose", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "compare rust and go web frameworks in one file")]).await;
+    let first = tg.lock().unwrap().texts()[0].clone();
+    assert!(first.starts_with("Started it, the halves are being done side by side."), "{first}");
+    assert!(first.contains("Rust vs Go web frameworks comparison"), "{first}");
+}

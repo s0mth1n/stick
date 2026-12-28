@@ -4601,3 +4601,31 @@ async fn what_he_said_is_dated_in_his_own_day() {
     let out = tool.call(json!({"query": "plumber"}), &ctx).await.unwrap();
     assert!(out.text.contains("[2026-12-28,"), "{}", out.text);
 }
+
+/// A page a job publishes is shown at its link for a month, sandboxed so it
+/// can reach nothing on this server and load nothing from outside.
+#[tokio::test]
+async fn a_published_page_is_served_sandboxed_until_it_expires() {
+    let dir = TempDir::new("pages");
+    let clock = Arc::new(FakeClock::new(1_766_700_000.0));
+    let (addr, _tok, store, _channel, _agent, api, handle) =
+        start_app_stack(dir.path(), Arc::new(StreamProvider::new(vec!["ok"])), Arc::clone(&clock)).await;
+    let page = dir.path().join("plan.html");
+    fs::write(&page, "<h1>Week plan</h1><script>1+1</script>").unwrap();
+    let url = stick_integrations::filelinks::page_url(store.as_ref(), "https://box.example/", &page, "Week plan", 1_766_700_000.0)
+        .unwrap();
+    let path = url.strip_prefix("https://box.example").unwrap();
+    assert!(path.starts_with("/p/"), "{path}");
+    let (status, head, body) = http_req(addr, "GET", path, &[], "").await;
+    assert_eq!(status, 200);
+    assert!(body.contains("Week plan"), "{body}");
+    let head = format!("{head:?}").to_ascii_lowercase();
+    assert!(head.contains("text/html"), "{head}");
+    assert!(head.contains("content-security-policy") && head.contains("sandbox") && head.contains("default-src 'none'"), "{head}");
+    assert!(!head.contains("allow-same-origin"), "{head}");
+    assert_eq!(http_req(addr, "GET", "/p/nope", &[], "").await.0, 404);
+    let later = 1_766_700_000.0 + stick_integrations::filelinks::PAGE_TTL_S + 1.0;
+    assert!(stick_integrations::filelinks::resolve_page(store.as_ref(), path.trim_start_matches("/p/"), later).is_none());
+    api.stop();
+    handle.abort();
+}
