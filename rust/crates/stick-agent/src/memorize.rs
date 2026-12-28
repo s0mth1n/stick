@@ -279,3 +279,45 @@ mod tests {
         assert_eq!(chosen("9", 3), Vec::<usize>::new());
     }
 }
+
+/// Every clause of `text` is said by one of `facts`: it shares at least two
+/// of the clause's words (or all of them, when it has fewer).
+pub fn covered_by(text: &str, facts: &[String]) -> bool {
+    let stop = ["the", "and", "his", "her", "she", "him", "has", "was", "are", "owner", "with", "that", "for"];
+    let words = |t: &str| -> std::collections::HashSet<String> {
+        t.to_lowercase()
+            .replace("'s", "")
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| (w.len() >= 3 || w.chars().all(|c| c.is_ascii_digit())) && !w.is_empty() && !stop.contains(w))
+            .map(|w| w.chars().take(5).collect())
+            .collect()
+    };
+    let fact_words: Vec<_> = facts.iter().map(|f| words(f)).collect();
+    let clauses: Vec<&str> = text
+        .split([',', ';'])
+        .flat_map(|c| c.split(" and "))
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .collect();
+    !clauses.is_empty()
+        && clauses.iter().all(|c| {
+            let cw = words(c);
+            cw.is_empty()
+                || fact_words.iter().any(|fw| cw.intersection(fw).count() >= cw.len().min(2))
+        })
+}
+
+#[cfg(test)]
+mod covered_tests {
+    use super::covered_by;
+
+    #[test]
+    fn a_tool_line_said_again_by_his_facts_is_covered() {
+        let facts = vec![
+            "Meera is the owner's sister and her birthday is 14 March".to_string(),
+            "Meera, the owner's sister, loves pottery".to_string(),
+        ];
+        assert!(covered_by("His sister Meera's birthday is 14 March, and she loves pottery.", &facts));
+        assert!(!covered_by("His sister Meera's birthday is 14 March, and she lives in Pune.", &facts));
+    }
+}

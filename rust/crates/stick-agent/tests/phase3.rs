@@ -954,3 +954,34 @@ fn test_v38_checked_claim_without_check_is_removed_and_marked_unverified() {
     assert!(dropped.contains(&ResultWord::Completed));
     assert!(!cleaned.to_ascii_lowercase().contains("completed"), "{cleaned:?}");
 }
+
+/// Seen in a sandbox run: the remember tool saved one line holding two
+/// facts, the extractor saved both again, and all three stayed live.
+#[tokio::test]
+async fn a_tool_copy_of_facts_he_stated_does_not_stay_beside_them() {
+    let provider = Arc::new(MockProvider::scripted(vec![]));
+    let (_dir, store, _ch, agent) = make_agent("toolcopy", provider);
+    let said = "my sister Meera's birthday is on 14 March, and she loves pottery";
+    store
+        .remember(&stick_core::MemoryWriteRequest {
+            kind: "person".to_string(),
+            text: "His sister Meera's birthday is 14 March, and she loves pottery.".to_string(),
+            status: "tentative".to_string(),
+            source: Some("tool".to_string()),
+            trust: Some("agent".to_string()),
+            source_message_id: Some(7),
+            ts: Some(1.0),
+            chat_id: None,
+            words: None,
+            now: 1.0,
+        })
+        .unwrap();
+    agent.auto_remember_apply(
+        said,
+        Some(7),
+        "fact: Meera is the owner's sister and her birthday is 14 March\npreference: Meera, the owner's sister, loves pottery",
+    );
+    let live: Vec<String> = store.memory_all_live(10).unwrap().into_iter().map(|r| r.text).collect();
+    assert_eq!(live.len(), 2, "{live:?}");
+    assert!(live.iter().all(|t| !t.starts_with("His sister")), "{live:?}");
+}

@@ -1502,13 +1502,43 @@ pub(crate) fn forget_sentences(text: &str, phrases: &[String], words: &[String],
 
 /// Takes the forgotten thing out of every summary version, every chat line
 /// and the search index of chat lines.
+/// The clauses of a forgotten fact that hold a word of what he asked to
+/// forget; the whole fact when none does. "forget that she loves pottery"
+/// on "her birthday is 14 March, and she loves pottery" scrubs the pottery
+/// and leaves the birthday where it was said (a sandbox run cut both).
+fn only_what_he_named(fact: &str, query: &str) -> String {
+    let stem = |w: &str| w.to_lowercase().chars().take(5).collect::<String>();
+    let filler = ["forget", "that", "the", "about", "she", "her", "his", "him", "they", "and", "please", "what", "said"];
+    let asked: HashSet<String> = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 3 && !filler.contains(&w.to_lowercase().as_str()))
+        .map(stem)
+        .collect();
+    let clauses: Vec<&str> = fact
+        .split([',', ';'])
+        .flat_map(|c| c.split(" and "))
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .collect();
+    let named: Vec<&str> = clauses
+        .iter()
+        .copied()
+        .filter(|c| c.split(|ch: char| !ch.is_alphanumeric()).any(|w| asked.contains(&stem(w))))
+        .collect();
+    if named.is_empty() || named.len() == clauses.len() {
+        fact.to_string()
+    } else {
+        named.join(", ")
+    }
+}
+
 fn scrub_said<'a>(
     c: &rusqlite::Connection,
     query: &str,
     words: &[String],
     facts: impl Iterator<Item = &'a str>,
 ) -> Result<(), StoreError> {
-    let facts: Vec<String> = facts.map(|f| f.trim().to_string()).collect();
+    let facts: Vec<String> = facts.map(|f| only_what_he_named(f.trim(), query)).collect();
     let mut phrases: Vec<String> = vec![query.trim().to_lowercase()];
     phrases.extend(facts.iter().map(|f| f.to_lowercase()).filter(|f| f.chars().count() >= 3));
     phrases.retain(|p| p.chars().count() >= 3);

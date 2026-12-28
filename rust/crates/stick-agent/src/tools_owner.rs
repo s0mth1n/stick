@@ -36,7 +36,7 @@ use stick_safety::{approvals, crypto, redact};
 use stick_web::egress::{Egress, GetOptions};
 use stick_web::netpolicy::Policy;
 
-const CHANGE_KINDS: &[&str] = &["unschedule", "restore", "memory_restore", "update"];
+const CHANGE_KINDS: &[&str] = &["unschedule", "restore", "memory_restore", "update", "delete_file"];
 const HIS_KINDS: &[&str] = &[
     "docs",
     "backups",
@@ -492,6 +492,72 @@ impl ChangeTool {
         }
     }
 
+    /// Takes away a file made or sent to him, found by his words among the
+    /// files on record. It moves to the bin in his data folder, so a wrong
+    /// pick can be put back by hand. A sandbox run found no way to do this:
+    /// a job's shell could not see a file another job had made.
+    fn change_delete_file(&self, args: &Value, ctx: &ToolContext) -> ToolOutput {
+        let query = {
+            let q = str_arg(args, "query");
+            if q.is_empty() { str_arg(args, "name") } else { q }
+        };
+        let generic = [
+            "the", "file", "files", "you", "made", "make", "for", "that", "this", "one", "list",
+            "doc", "document", "delete", "remove", "sent", "me", "my", "it", "and", "of",
+        ];
+        let words: Vec<String> = query
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| w.len() >= 3 && !generic.contains(w))
+            .map(ToString::to_string)
+            .collect();
+        if words.is_empty() {
+            return ToolOutput::err("error: name the file in his words in 'query'; nothing was deleted.");
+        }
+        let data_root = std::fs::canonicalize(&ctx.data_dir).unwrap_or_else(|_| ctx.data_dir.clone());
+        let rows = self.store.recent_sent_files(200).unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        let mut best: Vec<(usize, &stick_core::SentFileRow)> = Vec::new();
+        for r in &rows {
+            if !seen.insert(r.path.clone()) || !std::path::Path::new(&r.path).is_file() {
+                continue;
+            }
+            let name = r.name.to_ascii_lowercase();
+            let score = words.iter().filter(|w| name.contains(w.as_str())).count();
+            if score == 0 {
+                continue;
+            }
+            match best.first().map(|b| b.0) {
+                Some(top) if score < top => {}
+                Some(top) if score == top => best.push((score, r)),
+                _ => best = vec![(score, r)],
+            }
+        }
+        match best.as_slice() {
+            [] => ToolOutput::err(format!("error: no file I made or sent matches '{query}'; nothing was deleted.")),
+            [(_, r)] => {
+                let src = std::fs::canonicalize(&r.path).unwrap_or_else(|_| std::path::PathBuf::from(&r.path));
+                if !src.starts_with(&data_root) {
+                    return ToolOutput::err("error: that file is not in his data folder, so I leave it; nothing was deleted.");
+                }
+                let bin = data_root.join("bin");
+                let _ = std::fs::create_dir_all(&bin);
+                let dest = bin.join(format!("{}-{}", self.clock.now_unix() as i64, r.name));
+                match std::fs::rename(&src, &dest) {
+                    Ok(()) => ToolOutput::ok(format!(
+                        "Deleted {}: it is in the bin now, not gone for good, if he wants it back.",
+                        r.name
+                    )),
+                    Err(e) => ToolOutput::err(format!("error: could not delete {}: {e}; nothing changed.", r.name)),
+                }
+            }
+            many => ToolOutput::err(format!(
+                "more than one file matches '{query}': {}. Ask him which; nothing was deleted.",
+                many.iter().map(|(_, r)| r.name.as_str()).collect::<Vec<_>>().join(", ")
+            )),
+        }
+    }
+
     /// There is no release to fetch and no privileged upgrade path yet, so
     /// this says how to update and shows no card: a tap that does nothing
     /// teaches him to tap without reading.
@@ -508,13 +574,13 @@ impl Tool for ChangeTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "change".to_string(),
-            description: "Change something he already has, in his own words. kind 'unschedule': cancel a scheduled job, named in 'query' the way he says it ('the water filter one', 'the 7am news'), not by id. kind 'restore': put back an earlier copy of his data, named in 'name'. kind 'memory_restore': restore one memory page from its history, given in 'ref' as kind/slug or in the words it is about, with 'rev' for which version. kind 'update': how to update the installed version. The others are destructive and is shown to him on a card first: nothing changes until he taps it, and a denial, an expired card or a second tap changes nothing. An ambiguous name comes back to ask about; nothing changes then either.".to_string(),
+            description: "Change something he already has, in his own words. kind 'unschedule': cancel a scheduled job, named in 'query' the way he says it ('the water filter one', 'the 7am news'), not by id. kind 'restore': put back an earlier copy of his data, named in 'name'. kind 'memory_restore': restore one memory page from its history, given in 'ref' as kind/slug or in the words it is about, with 'rev' for which version. kind 'update': how to update the installed version. kind 'delete_file': take away a file I made or sent him, named in 'query' the way he says it ('the disk usage list'); it goes to the bin, not gone for good, so this needs no card. The other kinds are destructive and is shown to him on a card first: nothing changes until he taps it, and a denial, an expired card or a second tap changes nothing. An ambiguous name comes back to ask about; nothing changes then either.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "kind": {
                         "type": "string",
-                        "enum": ["unschedule", "restore", "memory_restore", "update"]
+                        "enum": ["unschedule", "restore", "memory_restore", "update", "delete_file"]
                     },
                     "query": {"type": "string"},
                     "name": {"type": "string"},
@@ -541,7 +607,7 @@ impl Tool for ChangeTool {
         let kind = str_arg(&clean_args, "kind").to_ascii_lowercase();
         if !CHANGE_KINDS.contains(&kind.as_str()) {
             return Ok(ToolOutput::err(
-                "error: kind must be unschedule, restore, memory_restore or update",
+                "error: kind must be unschedule, restore, memory_restore, update or delete_file",
             ));
         }
         match kind.as_str() {
@@ -549,6 +615,7 @@ impl Tool for ChangeTool {
             "restore" => self.change_restore(clean_args, approved, ctx).await,
             "memory_restore" => self.change_memory_restore(clean_args, approved, ctx).await,
             "update" => Ok(self.change_update()),
+            "delete_file" => Ok(self.change_delete_file(&clean_args, ctx)),
             _ => unreachable!(),
         }
     }
@@ -2982,6 +3049,29 @@ mod tests {
         let done = tool.call(tap, &ctx).await.unwrap();
         assert!(done.ok, "{}", done.text);
         assert!(vault::read(&dir, "person", "asha").unwrap().body.contains("likes tea"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_file_i_made_is_deleted_by_his_words_into_the_bin() {
+        let dir = std::env::temp_dir().join(format!("stick-del-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("out/t1")).unwrap();
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
+        let disk = dir.join("out/t1/linux-disk-usage.md");
+        let git = dir.join("out/t1/git-rebase-cheatsheet.md");
+        std::fs::write(&disk, "df -h").unwrap();
+        std::fs::write(&git, "git rebase").unwrap();
+        store.sent_file_add("document", "linux-disk-usage.md", disk.to_str().unwrap(), None, Some(1), 1.0).unwrap();
+        store.sent_file_add("document", "git-rebase-cheatsheet.md", git.to_str().unwrap(), None, Some(2), 2.0).unwrap();
+        let tool = ChangeTool::new(Arc::clone(&store), Arc::new(FakeClock::new(10.0)), "UTC".to_string(), Arc::new(ApprovalNonces::new()), None);
+        let ctx = ToolContext::front(dir.clone(), 7, None, None);
+        let out = tool.call(json!({"kind": "delete_file", "query": "the file you made for the disk usage list"}), &ctx).await.unwrap();
+        assert!(out.ok, "{}", out.text);
+        assert!(!disk.exists() && git.exists());
+        assert!(std::fs::read_dir(dir.join("bin")).unwrap().count() == 1, "kept in the bin");
+        let none = tool.call(json!({"kind": "delete_file", "query": "the spreadsheet"}), &ctx).await.unwrap();
+        assert!(!none.ok && git.exists(), "{}", none.text);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
