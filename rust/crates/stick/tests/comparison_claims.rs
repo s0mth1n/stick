@@ -137,3 +137,26 @@ fn every_ticked_vision_rule_names_tests_that_exist() {
     assert!(ticked > 0, "the checklist was not read");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// The page of what has been tested may only name tests that exist, so it
+/// cannot claim a check that was renamed or taken out.
+#[test]
+fn every_test_the_tested_page_names_exists() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+    let page = std::fs::read_to_string(crates.join("../../docs/TESTED.md")).unwrap();
+    let mut files = Vec::new();
+    sources(&crates, &mut files);
+    let mut known = HashSet::new();
+    for file in files {
+        tests_in(&std::fs::read_to_string(file).unwrap(), &mut known);
+    }
+    let named: Vec<&str> = page
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|t| t.matches('_').count() >= 2 && t.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
+        .collect();
+    assert!(named.len() >= 20, "the page names only {} tests", named.len());
+    let missing: Vec<&&str> = named.iter().filter(|t| !known.contains(**t)).collect();
+    assert!(missing.is_empty(), "no such tests: {missing:?}");
+}
