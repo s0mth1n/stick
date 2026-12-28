@@ -46,7 +46,10 @@ fn save(data_dir: &Path, update_id: i64, now: f64, name: &str, bytes: &[u8]) -> 
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let inbox = data_dir.join("inbox");
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&inbox)?;
-    let path = inbox.join(format!("{}-{update_id}-{}", now as i64, safe_name(name)));
+    // Letters between the numbers: "1798449559-20010" reads as a phone number
+    // to the redaction of what the model sees, which blanked the path and
+    // left the job unable to open the file.
+    let path = inbox.join(format!("u{update_id}-t{:x}-{}", now as i64, safe_name(name)));
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -377,6 +380,11 @@ mod tests {
     #[test]
     fn a_long_file_shows_its_end_and_says_what_is_missing() {
         assert_eq!(excerpt("short"), "short");
+        let dir = std::env::temp_dir().join(format!("stick-inbox-{}", std::process::id()));
+        let saved = super::save(&dir, 20010, 1_798_449_559.0, "hindi.txt", b"x").unwrap();
+        let shown = saved.display().to_string();
+        assert_eq!(stick_safety::redact::redact(&shown), shown, "the saved path must reach the model whole");
+        let _ = std::fs::remove_dir_all(&dir);
         let full = format!("FIRST\n{}LAST", "é filler\n".repeat(20_000));
         let shown = excerpt(&full);
         assert!(shown.starts_with("FIRST") && shown.ends_with("LAST"), "{shown:.80}");

@@ -17,9 +17,15 @@ pub fn has_devanagari(text: &str) -> bool {
 }
 
 /// Convert common Unicode punctuation to WinAnsi/ASCII equivalents for core PDF fonts.
+/// The core fonts have no Devanagari: Hindi is written in Latin letters
+/// instead of coming out as a row of '?', and emoji are left out.
 pub fn pdf_safe(text: &str) -> String {
+    let text = if has_devanagari(text) { crate::translit::to_latin(text) } else { text.to_string() };
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
+        if is_emoji(ch) {
+            continue;
+        }
         match ch {
             '\u{2018}' | '\u{2019}' => out.push('\''),
             '\u{201c}' | '\u{201d}' => out.push('"'),
@@ -37,6 +43,16 @@ pub fn pdf_safe(text: &str) -> String {
         }
     }
     out
+}
+
+fn is_emoji(c: char) -> bool {
+    matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0xFE0F | 0x200D | 0x1F1E6..=0x1F1FF)
+}
+
+/// Letters a PDF made with the core fonts cannot show at all, even after
+/// Hindi is written in Latin letters: they come out as '?'.
+pub fn pdf_loses_letters(text: &str) -> bool {
+    pdf_safe(text).matches('?').count() > text.matches('?').count()
 }
 
 /// Strip internal worker markers (`STATUS: DONE`, `[plan checkpoint]`, etc.).
@@ -180,6 +196,11 @@ pub fn build_pdf(title: &str, body: &str, kind: &str, sources: &[String]) -> Vec
         let line = raw.trim();
         if line.is_empty() {
             y -= 8.0;
+            continue;
+        }
+        // The dashes under a table's header mean nothing printed as a line:
+        // a photographed table came out with a "| --- | --- |" row.
+        if line.contains("---") && line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
             continue;
         }
         if std::mem::take(&mut first)
@@ -399,5 +420,21 @@ mod tests {
         let text = String::from_utf8_lossy(&pdf).to_ascii_lowercase();
         assert_eq!(text.matches("(goa packing list) tj").count(), 1);
         assert!(text.contains("(socks) tj"));
+    }
+}
+
+#[cfg(test)]
+mod script_tests {
+    use super::*;
+
+    #[test]
+    fn hindi_in_a_pdf_is_written_in_latin_letters_and_emoji_are_left_out() {
+        let safe = pdf_safe("नमस्ते Meera 🎉 – “hi”");
+        assert!(!safe.contains('?'), "{safe}");
+        assert!(safe.to_lowercase().contains("namaste"), "{safe}");
+        assert!(!pdf_loses_letters("नमस्ते and 🎉"));
+        assert!(pdf_loses_letters("வணக்கம்"), "Tamil has no Latin form here yet");
+        let pdf = String::from_utf8_lossy(&build_pdf("T", "| a | b |\n| --- | --- |\n| 1 | 2 |", "prose", &[])).into_owned();
+        assert!(!pdf.contains("---"), "the table's dash row was printed");
     }
 }
