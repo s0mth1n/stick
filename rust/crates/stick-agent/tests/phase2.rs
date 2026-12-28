@@ -2116,3 +2116,82 @@ async fn a_handoff_reply_that_names_the_job_loosely_is_kept() {
     assert!(first.starts_with("Started it, the halves are being done side by side."), "{first}");
     assert!(first.contains("Rust vs Go web frameworks comparison"), "{first}");
 }
+
+/// Seen in a sandbox run: the page address is set after the job tools are
+/// built, so publish_page always said no address was set up and he got a
+/// file instead of a link.
+#[tokio::test]
+async fn a_job_publishes_a_page_once_the_address_is_set() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![(
+            "w1",
+            "write_file",
+            json!({"path": "tip.html", "content": "<h1>Tip calculator</h1>"}),
+        )])),
+        ScriptAction::Reply(call_resp(vec![("p1", "publish_page", json!({"path": "tip.html", "title": "Tip calculator"}))])),
+        ScriptAction::Reply(text_resp("Here it is.\nSTATUS: DONE")),
+    ]));
+    let (_dir, _store, _tg, agent) = make_harness("pagebase", Arc::clone(&provider)).await;
+    let agent = agent.with_public_base_url("https://box.example");
+    agent
+        .delegate_task_direct("Tip calculator page", "a tip calculator page", Some(1), OWNER, None, false)
+        .unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    let reqs = provider.requests();
+    let last = reqs.last().unwrap();
+    let tool_out = last.messages.iter().rev().find(|m| m.role == stick_core::Role::Tool).map(|m| m.content.clone()).unwrap_or_default();
+    assert!(tool_out.contains("https://box.example/p/"), "{tool_out}");
+}
+
+/// Seen in a sandbox run: "stop that one, I don't need it anymore" was
+/// folded into the running job as an addition ("Added that to ..."), because
+/// the judge could only say AMEND, QUESTION or NEW. Now it can say STOP, and
+/// the one running job stops.
+#[tokio::test]
+async fn stop_that_one_mid_run_stops_the_job() {
+    let gate = InterruptSignal::new();
+    let started = InterruptSignal::new();
+    let gate_c = gate.clone();
+    let started_c = started.clone();
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if is_judge_req(&req) {
+            return ScriptAction::Reply(text_resp("STOP"));
+        }
+        if is_worker_req(&req) {
+            return ScriptAction::Hold { gate: gate_c.clone(), started: started_c.clone(), then: text_resp("draft") };
+        }
+        ScriptAction::Reply(text_resp("ok"))
+    }));
+    let (_dir, store, tg, agent) = make_harness("steerstop", Arc::clone(&provider)).await;
+    let tid = agent
+        .delegate_task_direct("Compare Linux terminal emulators", "compare the 3 best", Some(1), OWNER, None, false)
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), started.notified()).await.unwrap();
+    agent.process_batch(vec![msg(2, "stop that one, I don't need it anymore")]).await;
+    let said = tg.lock().unwrap().texts().last().cloned().unwrap_or_default();
+    assert!(said.starts_with("Stopped Compare Linux terminal emulators"), "{said}");
+    let status = store.task_get(tid).unwrap().unwrap().status;
+    assert_ne!(status, "running", "the job is still running");
+    assert!(store.task_notes_of(tid, "owner").unwrap().is_empty(), "the stop was added to the job as a note");
+    gate.fire();
+}
+
+/// Seen in a sandbox run: "Started the terminal emulator comparison, I'll
+/// send the file once it's done" was swapped for a stock line because it was
+/// a promise. A promise is what a reply that starts a job should be.
+#[tokio::test]
+async fn a_promise_when_a_job_starts_is_kept() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![(
+            "d1",
+            "delegate_task",
+            json!({"title": "Compare top Linux terminal emulators", "brief": "compare them"}),
+        )])),
+        ScriptAction::Reply(text_resp("Started the terminal emulator comparison, I'll send the file once it's done.")),
+        ScriptAction::Reply(text_resp("Done.\nSTATUS: DONE")),
+    ]));
+    let (_dir, _store, tg, agent) = make_harness("ackpromise", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "compare the best linux terminal emulators in a file")]).await;
+    let first = tg.lock().unwrap().texts()[0].clone();
+    assert_eq!(first, "Started the terminal emulator comparison, I'll send the file once it's done.");
+}

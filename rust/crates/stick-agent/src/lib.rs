@@ -155,7 +155,7 @@ const HELP_REPLY: &str = "Just tell me what you need in plain words. You can ask
 
 const WHAT_CAN_YOU_DO_REPLY: &str = "I am Stick, your personal assistant. Just ask in plain words:\n- Ask quick questions or follow up on documents I delivered.\n- Hand me longer or parallel jobs to run in the background while we keep talking.\n- While a job runs, ask a side question, add a correction, redirect it, check what is running, pause it, or stop it.";
 
-const STEER_JUDGE_PROMPT: &str = "You are deciding how a new message relates to a currently running background task.\nIs he AMENDING that task, asking a separate side QUESTION, or starting NEW work?\nReply with exactly one word: AMEND, QUESTION, or NEW.";
+const STEER_JUDGE_PROMPT: &str = "You are deciding how a new message relates to a currently running background task.\nIs he AMENDING that task, asking for it to STOP (he wants it called off or no longer needs it), asking a separate side QUESTION, or starting NEW work?\nReply with exactly one word: AMEND, STOP, QUESTION, or NEW.";
 
 const TOKEN_RETRY_NOTE: &str = "Your last reply came back as tool syntax in the message text instead of a tool call, so it was discarded and nothing ran. Make the call through the function-call interface now, or answer without saying anything was looked up.";
 
@@ -585,7 +585,6 @@ impl Agent {
             worker.register(Arc::new(UndoTaskTool));
             worker.register(Arc::new(ExplainCommandTool));
             worker.register(Arc::new(helpers::HelpersTool::new(Arc::clone(&ops))));
-        worker.register(Arc::new(pages::PublishPageTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock), shared.public_base_url.clone())));
             worker.register(Arc::new(pages::PublishPageTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock), shared.public_base_url.clone())));
         }
         {
@@ -4377,7 +4376,7 @@ async fn maybe_steer(
     }
 
     let judge_prompt = format!(
-        "Running task: {}\nBrief: {}\nOwner message: {}\nIs he AMENDING that task, asking a separate QUESTION, or starting NEW work?",
+        "Running task: {}\nBrief: {}\nOwner message: {}\nIs he AMENDING that task, asking for it to STOP, asking a separate QUESTION, or starting NEW work?",
         best.title, best.brief, text
     );
     let req = ChatRequest {
@@ -4432,6 +4431,17 @@ async fn maybe_steer(
     if first == "AMEND" || first == "YES" {
         if let Ok(title) = steer_inner(shared, best.id, text) {
             return Some(format!("Added that to {title}."));
+        }
+    }
+    // A sandbox run had "stop that one, I don't need it anymore" folded into
+    // the job as an addition. A stop is only taken here when it can mean one
+    // job; with several running and nothing naming one, the chat model asks.
+    if first == "STOP" {
+        let named = guard::topic_overlap(text, &best.title, &best.brief) > 0;
+        if running.len() == 1 || named {
+            if let Ok(title) = stop_single_task(shared, best.id, "stopped by owner", false) {
+                return Some(format!("Stopped {title}."));
+            }
         }
     }
     None
@@ -5186,7 +5196,13 @@ async fn run_front_loop(
             .split(|c: char| !c.is_ascii_digit())
             .filter(|n| !n.is_empty())
             .any(|n| !said_numbers.contains(n));
-        if reply.trim().is_empty() || needs_bounce(&reply).is_some() || unlooked_figure {
+        // A promise is what a handoff reply should be ("I'll send the file
+        // once it's done"), so only an empty or bare reply bounces here.
+        let bare = matches!(
+            needs_bounce(&reply),
+            Some(guard::BounceReason::Empty | guard::BounceReason::EmptyOrEmoji | guard::BounceReason::BareAck)
+        );
+        if reply.trim().is_empty() || bare || unlooked_figure {
             let original_reply = reply.clone();
             if delegated.len() == 1 {
                 reply = format!(
@@ -5207,7 +5223,7 @@ async fn run_front_loop(
         } else {
             let unnamed: Vec<&str> = delegated
                 .iter()
-                .filter(|t| !guard::names_task(&low, t))
+                .filter(|t| !guard::names_task(&low, t) && !guard::shares_a_word(&low, t))
                 .map(String::as_str)
                 .collect();
             if !unnamed.is_empty() {
@@ -7884,6 +7900,11 @@ fn rebind_ops(shared: &Arc<AgentShared>) {
         worker.register(Arc::new(UndoTaskTool));
         worker.register(Arc::new(ExplainCommandTool));
         worker.register(Arc::new(helpers::HelpersTool::new(Arc::clone(&ops))));
+        worker.register(Arc::new(pages::PublishPageTool::new(
+            Arc::clone(&shared.store),
+            Arc::clone(&shared.clock),
+            shared.public_base_url.clone(),
+        )));
         worker.register(Arc::new(web_tools::WebSearchTool::new(Arc::clone(
             &shared.web_runtime,
         ))));
