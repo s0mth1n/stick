@@ -331,7 +331,11 @@ async fn everyday_behaviour_on_a_real_model() {
     )
     .await;
     let low = reply.to_lowercase();
-    let meat = ["chicken", "mutton", "beef", "pork", "fish", "prawn", "shrimp", "egg", "lamb", "bacon", "tuna"].iter().any(|w| low.contains(w));
+    // whole words: "veggies" holds "egg"
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphabetic()).collect();
+    let meat = ["chicken", "mutton", "beef", "pork", "fish", "prawn", "prawns", "shrimp", "egg", "eggs", "lamb", "bacon", "tuna"]
+        .iter()
+        .any(|w| words.contains(w));
     row("follows his diet", !meat && !reply.is_empty(), &reply);
     let _ = fs::remove_dir_all(&dir);
 
