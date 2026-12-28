@@ -176,6 +176,27 @@ pub(crate) fn recollect(store: &dyn Store, message: &str, now: f64) -> Recollect
     out
 }
 
+/// An ask for advice, a suggestion or a pick, where what he said in past chats
+/// about his tastes, gear and plans should shape the answer: "suggest some
+/// accessories for my camera", "any tips for my trip?", "what should I cook".
+pub(crate) fn asks_for_advice(message: &str) -> bool {
+    let low = message.to_lowercase();
+    if message.chars().count() > 400 {
+        return false;
+    }
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
+    let opens = words.iter().take(4).any(|w| matches!(*w, "suggest" | "recommend" | "recommendations" | "suggestions" | "ideas" | "tips" | "advice"));
+    let anywhere = [
+        "can you suggest", "could you suggest", "can you recommend", "could you recommend", "any suggestions",
+        "any recommendations", "any tips", "any ideas", "any advice", "what should i", "which should i",
+        "what would you recommend", "what do you recommend", "ideas for", "tips for", "advice on", "help me choose",
+        "help me pick", "help me plan", "what's a good", "what is a good", "do you have any suggestions",
+    ]
+    .iter()
+    .any(|p| low.contains(p));
+    opens || anywhere
+}
+
 /// Is this worth a second look through memory: a question, or about himself.
 fn about_him(message: &str) -> bool {
     let words: Vec<String> = message

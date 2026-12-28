@@ -4777,6 +4777,7 @@ async fn run_front_loop(
     // "open this link and tell me ..." is read here, not left to the model,
     // which may answer about a page it never opened.
     let link = (!ev.is_forwarded()).then(|| guard::link_to_read(plain_text)).flatten();
+    let had_link = link.is_some();
     if let Some(url) = link {
         let args = json!({ "url": url });
         let (tool, denied) = {
@@ -4805,6 +4806,41 @@ async fn run_front_loop(
                     last_tool_outcome = Some(("web_fetch".to_string(), first_clause(&out.text)));
                     messages.push(Message::assistant_with_tools(String::new(), vec![call]));
                     messages.push(Message::tool("prefetch1".to_string(), out.text));
+                }
+            }
+        }
+    }
+    // An ask for advice is answered from what he said before about his tastes,
+    // gear and plans, which often sits in old chats and not in saved facts
+    // ("suggest accessories for my camera" after "I just got a Sony A7 III").
+    // Memory systems that score well on such questions look this up before
+    // answering rather than leave it to the model.
+    if !had_link && !ev.is_forwarded() && recollect::asks_for_advice(plain_text) {
+        let args = json!({ "query": plain_text, "limit": 6 });
+        let tool = {
+            let reg = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
+            reg.get("history_search").filter(|_| reg.deny_match("history_search").is_none())
+        };
+        if let Some(tool) = tool {
+            if let Ok(out) = tool.call(args.clone(), &ctx).await {
+                if out.ok && !out.text.starts_with("Nothing said") {
+                    let call = stick_core::ToolCall {
+                        id: "prefetch2".to_string(),
+                        kind: "function".to_string(),
+                        extra_content: None,
+                        function: stick_core::types::ToolCallFunction {
+                            name: "history_search".to_string(),
+                            arguments: args.to_string(),
+                        },
+                    };
+                    turn_ev.observe("history_search", &args, true, &out.text);
+                    tools_called.push("history_search".to_string());
+                    any_tool_ok = true;
+                    messages.push(Message::assistant_with_tools(String::new(), vec![call]));
+                    messages.push(Message::tool(
+                        "prefetch2".to_string(),
+                        format!("{}\n\nHe asked for advice: shape it to what he said above about his own tastes, gear, plans and limits, and say in a few words which of them you went by. Leave out what does not bear on it.", out.text),
+                    ));
                 }
             }
         }

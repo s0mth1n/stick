@@ -38,7 +38,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 
 | Gap | Why it matters | Read first |
 |---|---|---|
-| Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above | Hindsight, MemMachine |
+| Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above. Since 28 December an ask for advice looks up his old chats first; not yet measured on a live model | Hindsight, MemMachine |
 | Scored runs on live free models (row 107) | Prompt changes are unproven until a real model is asked | Nod's evals |
 
 ## Features
@@ -69,7 +69,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 15 | Saying it twice does not store it twice | Built |  | `a_bare_restatement_adds_no_row` `another_wording_of_a_saved_fact_is_the_same` | ZeroClaw token-set dedupe |
 | 16 | A changed fact replaces the old one, which is kept as history | Built | By rules, no model call; a change worded unlike the old fact can still leave both | `a_changed_fact_replaces_the_old_one` `two_things_that_are_both_true_are_both_kept` | ZeroClaw conflict marking; Zep bi-temporal |
 | 17 | Remembering from what he says, without being asked | Built | Questions and passwords are not stored | `test_v36_tag_question_never_writes_via_auto_remember` `a_password_said_in_passing_is_never_kept` | Hermes forks a review after every turn |
-| 18 | Recall | Built | Saved facts by full-text; a light model picks when there are many. Earlier conversation by words and, with a small local model, by meaning, put in front of the model each turn | `something_said_long_ago_reaches_the_chat_prompt` `with_a_model_a_puppy_answers_a_question_about_a_dog` `recall_on_the_fixed_set` | OpenMausBot recalls before every turn; Hindsight fuses four searches |
+| 18 | Recall | Built | Saved facts by full-text; a light model picks when there are many. Earlier conversation by words and, with a small local model, by meaning, put in front of the model each turn. An ask for advice first looks up what he said in old chats about his own tastes, gear and plans, and the advice is told to follow them | `something_said_long_ago_reaches_the_chat_prompt` `advice_is_shaped_by_what_he_said_in_old_chats` `with_a_model_a_puppy_answers_a_question_about_a_dog` `recall_on_the_fixed_set` | OpenMausBot recalls before every turn; Hindsight fuses four searches |
 | 19 | Relative dates stay right later | Built |  | `a_relative_date_is_pinned_and_a_second_weekday_is_not_a_correction` | Not seen tested elsewhere |
 | 20 | Nightly consolidation that must quote its source | Built |  | `dream_parse_and_apply_evidence_gate_and_fold_and_recovery` `the_night_pass_runs_once_a_day_after_three` | nanobot dream; Hermes curator |
 | 21 | Memory as readable pages with history | Built | Markdown pages per person and topic. Each overwrite keeps the page as it was (20 versions), one can be put back after his tap, and forgetting reaches the old versions too | `vault_slug_render_parse_write_facts_search_scrub_archive` `a_page_keeps_its_earlier_versions_and_one_can_be_put_back` `a_memory_page_is_put_back_after_his_tap` | nanobot commits every consolidation to git |
