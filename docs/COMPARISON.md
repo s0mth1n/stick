@@ -39,7 +39,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | Gap | Why it matters | Read first |
 |---|---|---|
 | Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above. Since 28 December an ask for advice looks up his old chats first, and a question about his past that saved facts miss gets a deeper search of the old chats. On a small free model with no key (Qwen2.5 3B, made-up cases): past questions 4 of 4 with the deeper search against 2 of 4 without; advice 1 of 6 against 0 of 6, so the advice look-up is barely shown to help on a model that small. Not yet measured on a bigger model or the public test set | Hindsight, MemMachine |
-| Scored runs on live free models (row 107) | Prompt changes are unproven until a real model is asked | Nod's evals |
+| Scored runs on bigger live models (row 107) | A small free model now runs behaviour checks on every GitHub run; a bigger one needs a key, left for now by his choice | Nod's evals |
 
 ## Features
 
@@ -194,7 +194,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 104 | A broken config is rolled back | Built |  | `snapshots_rolls_back_broken_yaml_and_reads_note_once` `loads_repo_config_example_yaml` | Hermes, OpenClaw |
 | 105 | Setting up from the chat | Built |  | `a_fresh_install_without_a_model_key_asks_for_one` | Hermes setup wizards |
 | 106 | Small always-on server | Built | One process with a memory limit | `test_v06_rust_unit_is_one_bounded_process_for_a_small_vps` | NanoClaw, IronClaw use containers |
-| 107 | Tests and evals | Partial | Tests against fake models and services, and a fixed recall set. One scored memory run on a live model; none of behaviour | `recall_on_the_fixed_set` | Nod publishes evals |
+| 107 | Tests and evals | Partial | Tests against fake models and services, and a fixed recall set. One scored memory run on a live model. On every GitHub run a small free model, with no key, answers advice, past-question and five everyday behaviour checks; it found a false "sent" claim, now fixed. No scored behaviour run on a bigger model | `recall_on_the_fixed_set` | Nod publishes evals |
 | 109 | Several users or profiles | Left out | One owner | `test_v04_one_owner_no_team_profiles_or_plugin_marketplace` | Hermes |
 | 110 | Web app | Built | Off by default | `test_v84_app_is_present_but_off_by_default_and_never_steals_chat` | Hermes, AstrBot dashboards |
 | 141 | An update waits for running jobs | Built | After his tap it waits for running jobs, up to 30 minutes, then restarts; a job still running then is resumed | `an_update_waits_for_a_running_job` `jobs_cut_off_by_a_restart_are_resumed_or_said_v63` | Hermes waits |

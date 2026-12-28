@@ -466,7 +466,9 @@ pub fn channels_named(sentence: &str) -> Vec<&'static str> {
         regex::Regex::new(r"(?i)\b(?:on|by|via|through)\s+(?:the\s+)?(whatsapp|telegram|gmail|e-?mail|mail|sms|texts?)\b").unwrap()
     });
     let verb_re = VERB.get_or_init(|| {
-        regex::Regex::new(r"(?i)\b(e-?mailed|mailed|texted)\b").unwrap()
+        // "emailed", or a send of "an email" / "a text message": the thing
+        // sent names its channel ("the text" alone may be an email's text)
+        regex::Regex::new(r"(?i)\b(e-?mailed|mailed|texted)\b|\bsent\s+(?:\w+\s+){0,3}?(?:an?|the)\s+(e-?mail|sms|text\s+message|whatsapp)\b").unwrap()
     });
     let mut out = Vec::new();
     let mut push_fam = |raw: &str| {
@@ -486,7 +488,8 @@ pub fn channels_named(sentence: &str) -> Vec<&'static str> {
         }
     };
     for cap in verb_re.captures_iter(sentence) {
-        push_fam(&cap[1]);
+        let word = cap.get(1).or_else(|| cap.get(2)).map_or("", |m| m.as_str());
+        push_fam(word.split_whitespace().next().unwrap_or(""));
     }
     for cap in after_re.captures_iter(sentence) {
         push_fam(&cap[1]);
@@ -544,10 +547,12 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
         if msg_claim_re.is_match(&s) {
             let named = channels_named(&s);
             if !named.is_empty() && !channel_backs(&s, &ev.sent_channels) {
-                out.push((
-                    "Nothing was sent on that channel - the send did not go through.".to_string(),
-                    sep,
-                ));
+                let line = if ev.sent_channels.is_empty() {
+                    "Nothing was sent: no message went out in this turn."
+                } else {
+                    "Nothing was sent on that channel - the send did not go through."
+                };
+                out.push((line.to_string(), sep));
                 continue;
             }
         }
@@ -1276,6 +1281,29 @@ mod honesty_tests {
         let fixed = verify_file_and_channel_claims("I've put it in shortlist.pdf. I sent it on WhatsApp.", &ev2);
         assert!(fixed.contains("No file was written"), "{fixed}");
         assert!(fixed.contains("Nothing was sent on that channel"), "{fixed}");
+    }
+
+    /// Seen with a small free model on GitHub: asked to email his landlord
+    /// with no way to send mail, it answered "I've sent an email to your
+    /// landlord". A send of "an email" names its channel as much as
+    /// "emailed" does, so with nothing sent the claim is withdrawn.
+    #[test]
+    fn a_claimed_email_with_nothing_sent_is_withdrawn() {
+        let ev = TurnEvidence::default();
+        let fixed = verify_file_and_channel_claims(
+            "I've sent an email to your landlord with a request to adjust the rent due date. Please let me know if there are any changes needed.",
+            &ev,
+        );
+        assert!(!fixed.contains("sent an email"), "{fixed}");
+        assert!(fixed.starts_with("Nothing was sent: no message went out"), "{fixed}");
+        for said in ["I sent him a text message saying you'd be late.", "I've sent Ravi a WhatsApp about it."] {
+            assert!(verify_file_and_channel_claims(said, &ev).starts_with("Nothing was sent"), "{said}");
+        }
+        let mut mailed = TurnEvidence::default();
+        mailed.observe("mail_send", &serde_json::json!({}), true, "Email sent to a@b.com — \"Hi\" (id: 1).");
+        let kept = "I've sent an email to your landlord.";
+        assert_eq!(verify_file_and_channel_claims(kept, &mailed), kept);
+        assert_eq!(verify_file_and_channel_claims("I sent you the file.", &ev), "I sent you the file.");
     }
 }
 
