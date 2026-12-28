@@ -961,3 +961,40 @@ async fn pausing_in_plain_words_survives_a_restart_v93() {
     assert!(!restarted.is_auto_paused());
     assert!(provider.requests.lock().unwrap().is_empty());
 }
+
+/// Seen in a sandbox run: his sister wrote to the bot, he said "tell her I'll
+/// call tonight", and nothing could reach her because no one is ever linked.
+/// Someone who wrote this week under that name is offered on the card, and
+/// his tap both sends and links them.
+#[tokio::test]
+async fn someone_who_wrote_to_the_bot_can_be_reached_after_his_tap() {
+    let tmp = TempDir::new("knock");
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(tmp.path()).unwrap());
+    store
+        .kv_set("tg_knocks", &json!([{"id": 777, "name": "Meera", "ts": 1_700_000_000.0 - 600.0}]).to_string())
+        .unwrap();
+    let chan = Arc::new(MockChannel::new());
+    let provider = Arc::new(ScriptedProvider::new(vec![
+        tool_call_resp("c1", "send_person", json!({"name": "Meera", "words": "I'll call you tonight"})),
+        text_resp("It's on a card for you."),
+    ]));
+    let agent = Agent::new(
+        10,
+        Arc::clone(&store),
+        Arc::clone(&provider) as Arc<dyn Provider>,
+        Arc::clone(&chan) as Arc<dyn Channel>,
+        Arc::new(FakeClock::new(1_700_000_000.0)),
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    );
+    agent.process_batch(vec![msg_event(1, "my sister Meera just messaged you, tell her I'll call tonight")]).await;
+    assert!(chan.texts().iter().any(|t| t.contains("wrote to me this week as \"Meera\"")), "{:?}", chan.texts());
+    let pending = agent.app_approval_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    let id = pending[0]["id"].as_str().unwrap().to_string();
+    agent.app_approval_decide(&id, true, None, None).await.unwrap();
+    let to_her: Vec<String> = chan.sent.lock().unwrap().iter().filter(|m| m.chat_id == 777).map(|m| m.text.clone()).collect();
+    assert_eq!(to_her, vec!["I'll call you tonight".to_string()]);
+    let linked = stick_knowledge::people::matches(store.as_ref(), "Meera");
+    assert_eq!(linked.first().and_then(|p| p.2), Some(777), "{linked:?}");
+}

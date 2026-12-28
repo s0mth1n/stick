@@ -57,6 +57,28 @@ fn may_have_landed_err(err: &stick_core::ChannelError) -> bool {
     )
 }
 
+/// The one person who wrote to the bot in the last week under this first
+/// name and was not answered, as (chat id, the name Telegram showed).
+fn knocked(store: &dyn Store, name: &str, now: f64) -> Option<(i64, String)> {
+    let want = name.split_whitespace().next()?.to_lowercase();
+    let list: Vec<Value> = store
+        .kv_get("tg_knocks")
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let hits: Vec<(i64, String)> = list
+        .iter()
+        .filter(|k| k.get("ts").and_then(Value::as_f64).is_some_and(|t| now - t < 7.0 * 86_400.0))
+        .filter_map(|k| Some((k.get("id")?.as_i64()?, k.get("name")?.as_str()?.to_string())))
+        .filter(|(_, n)| n.split_whitespace().next().map(str::to_lowercase).as_deref() == Some(want.as_str()))
+        .collect();
+    match hits.as_slice() {
+        [one] => Some(one.clone()),
+        _ => None,
+    }
+}
+
 pub(crate) struct SendPersonTool {
     store: Arc<dyn Store>,
     channel: Arc<dyn Channel>,
@@ -70,7 +92,7 @@ impl Tool for SendPersonTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "send_person".to_string(),
-            description: "Send his words to another person. The exact words go on a card with the recipient named, and nothing leaves without his tap. Draft from what he said; if you had to add anything, put it in 'added' verbatim and the card says so. Only for other people: telling him something is a reply.".to_string(),
+            description: "Send his words to another person. The exact words go on a card with the recipient named, and nothing leaves without his tap. Draft from what he said; if you had to add anything, put it in 'added' verbatim and the card says so. Someone who wrote to me this week under that name can be reached even with no record of them: try it, and the card says who it goes to. Only for other people: telling him something is a reply.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -110,8 +132,18 @@ impl Tool for SendPersonTool {
             ));
         }
         let found = people::matches(self.store.as_ref(), name);
+        let now0 = self.clock.now_unix();
+        // Someone of that name who wrote to the bot this week and was not
+        // answered: offered on the card, and linked only once he taps it.
+        let knock = knocked(self.store.as_ref(), name, now0);
+        let mut via_knock = None;
         let (id, name, chat) = match found.as_slice() {
             [one] => one.clone(),
+            [] if knock.is_some() => {
+                let (kid, kname) = knock.clone().unwrap_or_default();
+                via_knock = Some(kname);
+                (0, name.to_string(), Some(kid))
+            }
             [] => {
                 return Ok(ToolOutput::err(format!(
                     "error: I have no record of anyone called {name}, so nothing was sent. Ask him who they are."
@@ -125,6 +157,14 @@ impl Tool for SendPersonTool {
                 )));
             }
         };
+        let chat = match (chat, &knock) {
+            (Some(c), _) => Some(c),
+            (None, Some((kid, kname))) => {
+                via_knock = Some(kname.clone());
+                Some(*kid)
+            }
+            (None, None) => None,
+        };
         let Some(chat) = chat else {
             return Ok(ToolOutput::err(format!(
                 "error: I have no way to reach {name}: there is no Telegram chat on their record, so they have not started the bot. Nothing was sent and no card was shown."
@@ -136,7 +176,12 @@ impl Tool for SendPersonTool {
             )));
         }
         if approved.is_none() {
-            let mut head = format!("Send this to {name} on Telegram?");
+            let mut head = match &via_knock {
+                Some(shown) => format!(
+                    "Send this to {name} on Telegram? It goes to the person who wrote to me this week as \"{shown}\"; tapping Send also keeps them as {name}."
+                ),
+                None => format!("Send this to {name} on Telegram?"),
+            };
             if !added.is_empty() {
                 head.push_str(&format!(" I added: {added}"));
             }
@@ -182,6 +227,16 @@ impl Tool for SendPersonTool {
                     telegram_says(&raw),
                 )
             }
+        };
+        // His tap on a card that named who wrote in links them from now on.
+        let id = if via_knock.is_some() && status != "failed" {
+            let pid = if id > 0 { id } else { people::ensure(self.store.as_ref(), &name, None, now).unwrap_or(0) };
+            if pid > 0 {
+                let _ = people::set_telegram(self.store.as_ref(), pid, chat);
+            }
+            pid
+        } else {
+            id
         };
         let _ = people::ledger_add(
             self.store.as_ref(),

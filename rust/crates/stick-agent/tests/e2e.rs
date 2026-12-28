@@ -876,7 +876,7 @@ async fn others_in_a_group_reach_the_group_turn_and_private_strangers_do_not() {
     let env = MapEnv::from_pairs([("STICK_TG_API", tg_url.as_str()), ("STICK_TG_TOKEN", "123456:FAKE_TOKEN"), ("K", "sk-fake-123456")]);
     let cfg = Config::load_with_env(&cfg_path, &env).unwrap();
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&cfg.data_dir).unwrap());
-    let channel = TelegramClient::from_config(&cfg, store, Arc::new(FakeClock::new(1_700_000_000.0)), &env).unwrap();
+    let channel = TelegramClient::from_config(&cfg, Arc::clone(&store), Arc::new(FakeClock::new(1_700_000_000.0)), &env).unwrap();
     channel.setup().await.unwrap();
     let events = channel.poll().await.unwrap();
     let got: Vec<(i64, i64, bool, String)> = events.iter().map(|e| (e.chat_id, e.from_id, e.mentioned, e.text.clone())).collect();
@@ -888,4 +888,10 @@ async fn others_in_a_group_reach_the_group_turn_and_private_strangers_do_not() {
         ],
         "{got:?}"
     );
+    // The private stranger is kept by id and first name only, never words,
+    // so he can later choose to reach them on a card.
+    let knocks = store.kv_get("tg_knocks").unwrap().unwrap_or_default();
+    assert!(knocks.contains("888") && knocks.contains("Stranger"), "{knocks}");
+    assert!(!knocks.contains("hello"), "their words were kept: {knocks}");
+    assert!(!knocks.contains("777"), "group members are not strangers: {knocks}");
 }
