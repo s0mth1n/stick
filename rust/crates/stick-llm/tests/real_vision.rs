@@ -16,7 +16,7 @@ async fn a_real_vision_model_sees_the_picture_stick_sends() {
         eprintln!("skipped: no real vision model here");
         return;
     };
-    let model = std::env::var("STICK_REAL_VISION_MODEL").unwrap_or_else(|_| "moondream".to_string());
+    let model = std::env::var("STICK_REAL_VISION_MODEL").unwrap_or_else(|_| "qwen2.5vl:3b".to_string());
     let dir = std::env::temp_dir().join(format!("stick-vision-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let yaml = format!(
@@ -29,6 +29,6 @@ async fn a_real_vision_model_sees_the_picture_stick_sends() {
     ask.images.push(RED_SQUARE.to_string());
     let req = ChatRequest { messages: vec![ask], ..Default::default() };
     let resp = chain.chat(&req).await.unwrap();
-    println!("the model said: {}", resp.content);
+    println!("the model said: {:?}", resp.content);
     assert!(resp.content.to_lowercase().contains("red"), "{}", resp.content);
 }

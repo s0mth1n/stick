@@ -3,7 +3,8 @@ GitHub's real-models job only: POST /v1/audio/transcriptions with a file."""
 import sys
 from fastapi import FastAPI, File, Form, UploadFile
 from faster_whisper import WhisperModel
-import tempfile, traceback, uvicorn
+import subprocess, tempfile, traceback, uvicorn
+import numpy as np
 from fastapi.responses import JSONResponse
 
 model = WhisperModel(sys.argv[1] if len(sys.argv) > 1 else "tiny.en", device="cpu", compute_type="int8")
@@ -16,7 +17,11 @@ async def transcribe(file: UploadFile = File(...), model_name: str = Form("", al
         with tempfile.NamedTemporaryFile(suffix="-" + (file.filename or "note.ogg")) as f:
             f.write(await file.read())
             f.flush()
-            segments, _ = model.transcribe(f.name, language=language or None)
+            # ffmpeg decodes the clip, so the audio library's version never matters.
+            pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f.name, "-f", "s16le", "-ac", "1", "-ar", "16000", "-"],
+                                 check=True, capture_output=True).stdout
+            audio = np.frombuffer(pcm, np.int16).astype(np.float32) / 32768.0
+            segments, _ = model.transcribe(audio, language=language or None)
             segs = list(segments)
     except Exception as e:  # say what broke, for the job's log
         traceback.print_exc()

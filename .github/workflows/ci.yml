@@ -43,7 +43,7 @@ jobs:
           curl -fsSL https://ollama.com/install.sh | sh
           nohup ollama serve > /tmp/ollama.log 2>&1 &
           for i in $(seq 1 60); do curl -s http://127.0.0.1:11434/api/tags && break; sleep 2; done
-          ollama pull moondream
+          ollama pull qwen2.5vl:3b
       - name: A real speech model hears a voice note
         run: cargo test --locked -p stick-media --test real_speech -- --nocapture
         working-directory: rust
@@ -57,7 +57,7 @@ jobs:
         working-directory: rust
         env:
           STICK_REAL_VISION_URL: http://127.0.0.1:11434/v1
-          STICK_REAL_VISION_MODEL: moondream
+          STICK_REAL_VISION_MODEL: qwen2.5vl:3b
       - if: failure()
         run: tail -n 60 /tmp/asr.log /tmp/ollama.log || true
 

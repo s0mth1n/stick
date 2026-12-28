@@ -2,7 +2,8 @@
 //! chat turn, on a virtual screen (Xvfb): the first step in an app waits for
 //! his tap, a line run in a terminal waits for his tap every time, a
 //! forwarded message cannot make it act, and a secret is never typed. Skips
-//! where Xvfb is not installed.
+//! where Xvfb is not installed. Also here: a tap on an answer button is his
+//! reply.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs;
@@ -312,5 +313,80 @@ async fn stick_works_its_own_screen_only_as_far_as_his_taps_allow() {
     typed(&conn, &mut seen);
     assert_eq!(seen.get(&term).map(String::as_str), Some("ls -la\n"), "the second line waits too");
     assert!(chat.newest_card().unwrap().text.contains("rm -rf ~"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Asked with buttons, his tap comes back as his own reply.
+#[tokio::test]
+async fn a_tap_on_an_answer_button_is_his_reply() {
+    struct Asks(Mutex<Vec<ChatRequest>>);
+    #[async_trait]
+    impl Provider for Asks {
+        fn name(&self) -> &str {
+            "asks"
+        }
+        fn model(&self) -> &str {
+            "asks"
+        }
+        async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+            let mut seen = self.0.lock().unwrap();
+            seen.push(req.clone());
+            if seen.len() == 1 {
+                return Ok(ChatResponse {
+                    tool_calls: vec![ToolCall {
+                        id: "a1".to_string(),
+                        kind: "function".to_string(),
+                        function: ToolCallFunction {
+                            name: "ask_buttons".to_string(),
+                            arguments: json!({"question": "When should I remind you?", "options": ["Tonight", "Tomorrow morning"]}).to_string(),
+                        },
+                    }],
+                    ..ChatResponse::default()
+                });
+            }
+            Ok(ChatResponse { content: "I'll remind you tomorrow at 9 to call the bank.".to_string(), ..ChatResponse::default() })
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("stick-buttons-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.yaml");
+    fs::write(
+        &path,
+        format!(
+            "paths:\n  data: {}\ntelegram:\n  allowed_users: [42]\nproviders:\n  - name: local\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: \"\"\n    model: local\n    keyless: true\n",
+            dir.display()
+        ),
+    )
+    .unwrap();
+    let cfg = Config::load_with_env(&path, &MapEnv::default()).unwrap();
+    let chat = Arc::new(Chat::default());
+    let model = Arc::new(Asks(Mutex::default()));
+    let agent = Agent::new(
+        10,
+        Arc::new(SqliteStore::open(&dir).unwrap()) as Arc<dyn Store>,
+        Arc::clone(&model) as Arc<dyn Provider>,
+        Arc::clone(&chat) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_config(cfg);
+    agent.process_batch(vec![says(1, "remind me to call the bank")]).await;
+    let card = chat.newest_card().expect("the question with buttons");
+    assert_eq!(card.text, "When should I remind you?");
+    let labels: Vec<&str> = card.buttons.iter().map(|b| b.label.as_str()).collect();
+    assert_eq!(labels, ["Tonight", "Tomorrow morning"]);
+    let mut press = tap(&card);
+    press.kind = InboundKind::Callback { callback_id: "cb".to_string(), data: card.buttons[1].callback_data.clone() };
+    press.update_id = 2;
+    agent.process_batch(vec![press.clone()]).await;
+    let seen = model.0.lock().unwrap().clone();
+    let reached = seen.iter().skip(1).any(|r| r.messages.iter().any(|m| m.role == stick_core::Role::User && m.content.contains("Tomorrow morning")));
+    assert!(reached, "his tap reached the model as his reply");
+    let calls = seen.len();
+    press.update_id = 3;
+    agent.process_batch(vec![press]).await;
+    assert_eq!(model.0.lock().unwrap().len(), calls, "a second tap on the same question does nothing");
     let _ = fs::remove_dir_all(&dir);
 }

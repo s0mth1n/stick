@@ -84,6 +84,7 @@ mod beside;
 mod tools_send;
 mod tools_files;
 mod tools_google;
+mod tools_choice;
 mod tools_desktop;
 mod tools_home;
 mod tools_mcp;
@@ -601,6 +602,7 @@ impl Agent {
             )));
             front.register(Arc::new(ExplainCommandTool));
             front.register(Arc::new(StandingRulesTool::new(Arc::clone(&shared.store))));
+            front.register(Arc::new(tools_choice::AskButtonsTool::new(Arc::clone(&shared.channel))));
             front.register(Arc::new(RequestSecretTool::new(
                 Arc::clone(&shared.channel),
                 shared.public_base_url.clone(),
@@ -2824,6 +2826,20 @@ impl Agent {
     async fn handle_event(&self, ev: &InboundEvent) {
         match &ev.kind {
             InboundKind::Message => self.handle_once(ev).await,
+            InboundKind::Callback { callback_id, data } if data.starts_with("pick:") => {
+                // A tap on an answer button is his reply, as if typed.
+                let Some(answer) = tools_choice::resolve(data) else {
+                    let _ = self.shared.channel.answer_callback(callback_id, "That question has passed.").await;
+                    return;
+                };
+                let _ = self.shared.channel.answer_callback(callback_id, &answer).await;
+                let mut reply = ev.clone();
+                reply.kind = InboundKind::Message;
+                reply.text = answer;
+                reply.message_id = ev.message_id.or(Some(ev.update_id));
+                reply.reply_to_bot = true;
+                self.handle_once(&reply).await;
+            }
             InboundKind::Callback { callback_id, data } => {
                 handle_callback(&self.shared, ev, callback_id, data).await;
             }
@@ -7993,6 +8009,7 @@ fn rebind_ops(shared: &Arc<AgentShared>) {
         Arc::clone(&shared.store),
         Some(Arc::clone(&broker)),
     )));
+    front.register(Arc::new(tools_choice::AskButtonsTool::new(Arc::clone(&shared.channel))));
     front.register(Arc::new(RequestSecretTool::new(
         Arc::clone(&shared.channel),
         shared.public_base_url.clone(),
