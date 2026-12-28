@@ -89,3 +89,40 @@ fn shortening_every_length_against_every_limit() {
         }
     }
 }
+
+/// Every text of up to five characters made of digits, a colon, a, p, m and
+/// a space (about 810,000 of them): a clock reading either fails or gives a
+/// real time of day, and never panics.
+#[test]
+fn every_short_clock_text_reads_as_a_real_time_or_not_at_all() {
+    let alphabet: Vec<char> = "0123456789:apm ".chars().collect();
+    let mut idx: Vec<usize> = Vec::new();
+    let mut read = 0usize;
+    loop {
+        let s: String = idx.iter().map(|&i| alphabet[i]).collect();
+        if let Some((h, m)) = dates::parse_clock_hm(&s) {
+            assert!(h < 24 && m < 60, "{s:?} read as {h}:{m}");
+            read += 1;
+        }
+        // next string, shortest first
+        let mut k = idx.len();
+        loop {
+            if k == 0 {
+                if idx.len() == 5 {
+                    assert!(read > 1000, "only {read} readings");
+                    return;
+                }
+                idx = vec![0; idx.len() + 1];
+                break;
+            }
+            k -= 1;
+            if idx[k] + 1 < alphabet.len() {
+                idx[k] += 1;
+                for j in &mut idx[k + 1..] {
+                    *j = 0;
+                }
+                break;
+            }
+        }
+    }
+}

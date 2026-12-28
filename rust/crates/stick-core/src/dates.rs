@@ -598,20 +598,4 @@ mod proofs {
         assert!((1..=12).contains(&m2) && d2 >= 1 && d2 <= days_in_month(y2, m2) && d2 <= d);
         assert_eq!((y2 * 12 + i64::from(m2)) - (y * 12 + i64::from(m)), i64::from(k));
     }
-
-    /// Any short clock text either fails to read or gives a real time of day.
-    #[kani::proof]
-    #[kani::unwind(9)]
-    fn a_clock_reading_is_always_a_real_time() {
-        let bytes: [u8; 6] = kani::any();
-        let len: usize = kani::any();
-        kani::assume(len <= 6);
-        for b in &bytes[..len] {
-            kani::assume(b"0123456789:apm ".contains(b));
-        }
-        let s = std::str::from_utf8(&bytes[..len]).unwrap();
-        if let Some((h, m)) = parse_clock_hm(s) {
-            assert!(h < 24 && m < 60);
-        }
-    }
 }

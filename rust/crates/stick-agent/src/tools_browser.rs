@@ -2591,7 +2591,7 @@ providers:
             tokio::time::sleep(Duration::from_millis(800)).await;
             let shown = rt.session.lock().await.browser.as_ref().unwrap().eval_js("(()=>{const m=document.querySelector('#modal');return !!m&&getComputedStyle(m).display!=='none'})()").await.unwrap_or_default();
             let why = rt.session.lock().await.browser.as_ref().unwrap().eval_js("(()=>{const m=document.querySelector('#modal');const p=document.querySelector('.modal-footer p');const r=p?p.getBoundingClientRect():null;return JSON.stringify({display:m&&getComputedStyle(m).display,opacity:m&&getComputedStyle(m).opacity,footer:p&&p.outerHTML,rect:r&&[r.width,r.height],kids:p&&p.children.length,inner:p&&p.innerText,sqa:typeof __sqa,found:typeof __sqa==='function'?__sqa('.modal-footer *').length:-1})})()").await.unwrap_or_default();
-            if shown == json!(false) { Ok(()) } else { Err(format!("the pop-up is still open: {d} / page: {why}")) }
+            if shown == json!(false) { Ok(()) } else { Err(format!("the pop-up is still open; page: {why} / {d}")) }
         });
         scenario!("controls turned on later", {
             step(&tools, &broker, &ctx, "browser_open", open("/dynamic_controls")).await;
