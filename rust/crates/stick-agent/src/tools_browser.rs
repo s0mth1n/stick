@@ -2248,6 +2248,19 @@ providers:
     }
 
     #[tokio::test]
+    async fn the_page_is_brought_to_the_front_so_it_animates() {
+        let dir = tmp_dir("front");
+        let srv = FakeCdpServer::start(FakePageState { title: "Ad".to_string(), text: "A page.".to_string(), ..Default::default() }).await;
+        let rt = make_runtime(srv.endpoint.clone(), &dir);
+        let (tools, _) = tool_map(Arc::clone(&rt), Some(CaptureBroker::new()));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let _ = tools["browser_open"].call(json!({"url": "https://example.com/"}), &ctx).await.unwrap();
+        let methods = srv.state.lock().await.methods.clone();
+        assert!(methods.iter().any(|m| m == "Page.bringToFront"), "{methods:?}");
+        assert!(methods.iter().any(|m| m == "Emulation.setFocusEmulationEnabled"), "{methods:?}");
+    }
+
+    #[tokio::test]
     async fn browser_registers_all_21_tools_and_blocks_ssrf_redirects_and_consent() {
         let dir = tmp_dir("ssrf");
         let srv = FakeCdpServer::start(FakePageState {

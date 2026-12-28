@@ -940,6 +940,12 @@ impl Browser {
         browser.install_dialog_handler().await;
         let _ = browser.cdp.call("Page.enable", json!({})).await;
         let _ = browser.cdp.call("Runtime.enable", json!({})).await;
+        // A tab opened over CDP starts behind the first one, so the page counts
+        // as hidden: its animations stay on their first frame (a pop-up that
+        // grows in stays at zero size) and its timers slow. Bring it to the
+        // front and let it think it has focus, as Playwright does.
+        let _ = browser.cdp.call("Page.bringToFront", json!({})).await;
+        let _ = browser.cdp.call("Emulation.setFocusEmulationEnabled", json!({"enabled": true})).await;
         // Every page and frame gets the helpers that reach into frames and
         // shadow roots; the page open now gets them at once.
         let _ = browser.cdp.call("Page.addScriptToEvaluateOnNewDocument", json!({"source": ops::DEEP_PRELUDE})).await;
