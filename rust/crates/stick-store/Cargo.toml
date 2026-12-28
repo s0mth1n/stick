@@ -10,3 +10,6 @@ serde.workspace = true
 serde_json.workspace = true
 stick-core.workspace = true
 stick-web.workspace = true
+
+[dev-dependencies]
+proptest = "1"
