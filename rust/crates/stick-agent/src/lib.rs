@@ -14,6 +14,7 @@
 #![deny(unsafe_code)]
 
 pub mod quicklane;
+mod helpers;
 pub mod access;
 mod turnreview;
 mod why;
@@ -147,7 +148,7 @@ const MAX_ERROR_STREAK: usize = 5;
 
 const SYSTEM_PROMPT: &str = "You are Stick, a concise personal assistant living on your owner's small VPS. Answer directly in plain words. Never tell the owner to type slash commands. If work needs multiple steps, research, or a file, call delegate_task to run it in the background and immediately acknowledge in words what you are taking on. When a delivered document answers a follow-up question, answer from those passages instead of asking the owner for something the document already holds. The owner's word wins over any stored record, and verify stored records against the live world before relying on them.";
 
-const WORKER_TOOL_HINTS: &str = "If you need missing access, call need_access and explain what is missing and what unblocks it. If you are stuck or waiting, call wait_note with the cause. If your role lacks a power, call handback to pass that step to the front role. If the ask is genuinely ambiguous, you may end with a single clarifying question.";
+const WORKER_TOOL_HINTS: &str = "If you need missing access, call need_access and explain what is missing and what unblocks it. If you are stuck or waiting, call wait_note with the cause. If your role lacks a power, call handback to pass that step to the front role. If the ask is genuinely ambiguous, you may end with a single clarifying question. When the work splits into independent parts that each take real work, the helpers tool runs them at the same time and brings their reports back to you.";
 
 const HELP_REPLY: &str = "Just tell me what you need in plain words. You can ask questions, give me background jobs to work on, check what is running, add a note while a job runs, redirect or pause work, or say stop or pause everything to halt running work.";
 
@@ -338,6 +339,18 @@ impl bgjob::JobNotice for WeakAgentOps {
 
 #[async_trait]
 impl AgentOps for WeakAgentOps {
+    async fn run_helpers(
+        &self,
+        lead: i64,
+        lead_dir: &std::path::Path,
+        chat_id: i64,
+        role_restricted: bool,
+        jobs: Vec<(String, String)>,
+    ) -> Result<Vec<String>, String> {
+        let shared = self.0.upgrade().ok_or_else(|| "Stick is shutting down".to_string())?;
+        Ok(helpers::run(shared, lead, lead_dir, chat_id, role_restricted, jobs).await)
+    }
+
     fn waiting_reason(&self, task_id: i64) -> Option<String> {
         let row = self.0.upgrade()?.store.task_get(task_id).ok()??;
         (row.status == "waiting").then_some(row.result).flatten()
@@ -570,6 +583,7 @@ impl Agent {
             worker.register(Arc::new(EditSetTool::new(shared.shell_config())));
             worker.register(Arc::new(UndoTaskTool));
             worker.register(Arc::new(ExplainCommandTool));
+            worker.register(Arc::new(helpers::HelpersTool::new(Arc::clone(&ops))));
         }
         {
             let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
@@ -7851,6 +7865,7 @@ fn rebind_ops(shared: &Arc<AgentShared>) {
         worker.register(Arc::new(EditSetTool::new(shared.shell_config())));
         worker.register(Arc::new(UndoTaskTool));
         worker.register(Arc::new(ExplainCommandTool));
+        worker.register(Arc::new(helpers::HelpersTool::new(Arc::clone(&ops))));
         worker.register(Arc::new(web_tools::WebSearchTool::new(Arc::clone(
             &shared.web_runtime,
         ))));

@@ -2060,3 +2060,38 @@ async fn a_handoff_reply_in_its_own_words_is_kept() {
     let texts = tg.lock().unwrap().texts();
     assert_eq!(texts[0], "Deleting the disk usage list now, the git cheat sheet stays put.", "{texts:?}");
 }
+
+/// Asked for in plain words: a job can split its work across helpers that
+/// run at once and report back, and it writes one answer from what they bring.
+#[tokio::test]
+async fn a_job_splits_into_helpers_and_answers_from_their_reports() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![(
+            "h1",
+            "helpers",
+            json!({"helpers": [
+                {"title": "Rust jobs", "brief": "list three Rust systems roles"},
+                {"title": "Go jobs", "brief": "list three Go backend roles"}
+            ]}),
+        )])),
+        ScriptAction::Reply(text_resp("FOUND-ONE: three roles")),
+        ScriptAction::Reply(text_resp("FOUND-TWO: three roles")),
+        ScriptAction::Reply(text_resp("Six roles in all, from both lists.\nSTATUS: DONE")),
+    ]));
+    let (_dir, store, tg, agent) = make_harness("helpers", Arc::clone(&provider)).await;
+    let task = agent
+        .delegate_task_direct("Job hunt", "find roles in Rust and Go", Some(1), OWNER, None, false)
+        .unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    let reqs = provider.requests();
+    assert_eq!(reqs.len(), 4, "the job, two helpers, then the job again");
+    let helper_reqs = reqs.iter().filter(|r| r.messages[0].content.contains("helper on one part")).count();
+    assert_eq!(helper_reqs, 2, "both helpers asked the model");
+    assert!(reqs.iter().filter(|r| r.messages[0].content.contains("helper on one part")).all(|r| !r.tools.iter().any(|t| t.name == "helpers")), "a helper cannot start helpers");
+    let last = reqs.last().unwrap();
+    let tool_out = last.messages.iter().rev().find(|m| m.role == stick_core::Role::Tool).map(|m| m.content.clone()).unwrap_or_default();
+    assert!(tool_out.contains("FOUND-ONE") && tool_out.contains("FOUND-TWO"), "{tool_out}");
+    assert_eq!(store.task_get(task).unwrap().unwrap().status, "done");
+    let texts = tg.lock().unwrap().texts();
+    assert!(texts.iter().all(|t| !t.contains("FOUND-")), "a helper spoke to him: {texts:?}");
+}
