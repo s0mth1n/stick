@@ -2284,6 +2284,17 @@ async fn a_month_of_chats_is_remembered_right_at_the_end() {
                 MONTH_FACTS.iter().find(|(m, _)| *m == said).map(|(_, f)| f.to_string()).unwrap_or_else(|| "NOTHING".to_string()),
             ));
         }
+        if sys.starts_with("Below are notes an assistant saved about its owner") {
+            // A stand-in for the light model's pick by meaning: the links a
+            // model draws that share no word.
+            let (notes, message) = last.split_once("\nHIS MESSAGE:\n").unwrap_or((&last, ""));
+            let links = [("dinner", "vegetarian"), ("train", "gym")];
+            let picks: Vec<&str> = notes
+                .lines()
+                .filter(|n| links.iter().any(|(k, v)| message.contains(k) && n.contains(v)))
+                .collect();
+            return ScriptAction::Reply(text_resp(if picks.is_empty() { "NONE".to_string() } else { picks.join("\n") }));
+        }
         if last.starts_with("A new fact was just remembered") {
             let new_fact = last.split("New fact: ").nth(1).and_then(|s| s.lines().next()).unwrap_or("").to_string();
             let said = last.split("He said: ").nth(1).and_then(|s| s.lines().next()).unwrap_or("");
@@ -2337,7 +2348,7 @@ async fn a_month_of_chats_is_remembered_right_at_the_end() {
         }
         // Everyday things he mentions, which pile up into many saved facts
         // and push the early ones far down any list of the newest.
-        let extra: Vec<String> = (0..3)
+        let extra: Vec<String> = (0..6)
             .map(|i| format!("I tried {} at {} on day {day}", ["a new ramen place", "bouldering", "a pottery class", "a podcast on databases", "a sourdough recipe"][(day as usize + i) % 5], ["Indiranagar", "Koramangala", "HSR", "Jayanagar"][i % 4]))
             .collect();
         todays.extend(extra.iter().map(String::as_str));
