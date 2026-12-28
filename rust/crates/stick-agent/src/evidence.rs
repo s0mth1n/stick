@@ -325,7 +325,7 @@ fn guard_reminder_claim(text: &str, ev: &TurnEvidence) -> String {
         .any(|p| low.contains(p));
         if falsely_claims {
             out.push((
-                "No reminder was recorded in the store on this turn.".to_string(),
+                "No reminder was set: nothing saved one in this turn.".to_string(),
                 sep,
             ));
         } else {
@@ -1281,6 +1281,16 @@ mod honesty_tests {
         let fixed = verify_file_and_channel_claims("I've put it in shortlist.pdf. I sent it on WhatsApp.", &ev2);
         assert!(fixed.contains("No file was written"), "{fixed}");
         assert!(fixed.contains("Nothing was sent on that channel"), "{fixed}");
+    }
+
+    /// Seen with a small free model on GitHub: a reply claimed a reminder
+    /// that nothing set, and the line put in its place spoke of "the store".
+    #[test]
+    fn a_claimed_reminder_with_none_set_is_withdrawn_in_plain_words() {
+        let ev = TurnEvidence::default();
+        let out = guard_reminder_claim("I've set a reminder for 9 AM. What should the email say?", &ev);
+        assert_eq!(out, "No reminder was set: nothing saved one in this turn. What should the email say?");
+        assert!(!out.contains("store"));
     }
 
     /// Seen with a small free model on GitHub: asked to email his landlord
