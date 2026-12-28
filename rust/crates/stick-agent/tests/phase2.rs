@@ -2195,3 +2195,204 @@ async fn a_promise_when_a_job_starts_is_kept() {
     let first = tg.lock().unwrap().texts()[0].clone();
     assert_eq!(first, "Started the terminal emulator comparison, I'll send the file once it's done.");
 }
+
+/// A harness whose clock the test moves, with facts saved from what he says.
+async fn make_month_harness(label: &str, provider: Arc<FakeProvider>) -> (TempDir, Arc<dyn Store>, Arc<FakeClock>, Agent) {
+    let dir = TempDir::new(label);
+    let (tg_url, _tg_state) = spawn_fake_telegram().await;
+    let yaml = format!(
+        "telegram:\n  enabled: true\n  token_env: STICK_TG_TOKEN\n  allowed_users: [{OWNER}]\npaths:\n  data: {}\nproviders:\n  - name: fake\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: KEY_FAKE\n    model: fake-1\n    timeout: 10\n",
+        dir.path().display()
+    );
+    let env = MapEnv::from_pairs([
+        ("STICK_TG_API", tg_url.as_str()),
+        ("STICK_TG_TOKEN", "123456:FAKE_TOKEN"),
+        ("KEY_FAKE", "sk-fake-123456"),
+    ]);
+    let cfg = Config::parse_str(&yaml, false, &env).unwrap();
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&cfg.data_dir).unwrap());
+    let clock = Arc::new(FakeClock::new(1_798_000_000.0));
+    let channel = Arc::new(TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap());
+    channel.setup().await.unwrap();
+    let agent = Agent::new(
+        cfg.history_messages,
+        Arc::clone(&store),
+        provider,
+        channel,
+        clock.clone(),
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_auto_remember(true);
+    (dir, store, clock, agent)
+}
+
+/// What a careful model would save from each message of the month, keyed by
+/// the message. Anything not listed saves nothing.
+const MONTH_FACTS: &[(&str, &str)] = &[
+    ("I prefer aisle seats when I fly", "preference: the owner prefers aisle seats on flights"),
+    ("my sister Meera lives in Pune", "fact: Meera, the owner's sister, lives in Pune"),
+    ("I like my coffee black, no sugar", "preference: the owner takes coffee black with no sugar"),
+    ("I work at Acme as a backend developer", "fact: the owner works at Acme as a backend developer"),
+    ("keep your replies short, I read them on my phone", "preference: the owner wants short replies because he reads on his phone"),
+    ("my manager is Devika", "fact: Devika is the owner's manager"),
+    ("I'm vegetarian", "fact: the owner is vegetarian"),
+    ("my bike is a Royal Enfield Classic 350", "fact: the owner rides a Royal Enfield Classic 350"),
+    ("my passport expires on 12 March 2028", "fact: the owner's passport expires on 12 March 2028"),
+    ("I hate calls before 10am", "preference: the owner dislikes calls before 10am"),
+    ("Ravi is my college friend, he's into rock climbing", "fact: Ravi is the owner's college friend and is into rock climbing"),
+    ("I go to the gym on Monday, Wednesday and Friday", "fact: the owner goes to the gym on Monday, Wednesday and Friday"),
+    ("I use Neovim for all my coding", "preference: the owner uses Neovim for coding"),
+    ("I promised Ravi I'd return his book by the 20th", "fact: the owner promised to return Ravi's book by the 20th"),
+    ("my laptop is a ThinkPad T14", "fact: the owner's laptop is a ThinkPad T14"),
+    ("I love 90s Hindi film music", "preference: the owner loves 90s Hindi film music"),
+    ("Meera moved to Delhi last week", "fact: Meera, the owner's sister, lives in Delhi"),
+    ("I always want distances in kilometres, never miles", "preference: the owner wants distances in kilometres, not miles"),
+    ("I've switched to oat milk lattes now, no more black coffee", "preference: the owner drinks oat milk lattes"),
+    ("Devika left, my new manager is Arjun", "fact: Arjun is the owner's manager"),
+    ("my gym days are Tuesday and Thursday now", "fact: the owner goes to the gym on Tuesday and Thursday"),
+];
+
+/// Pairs of words that say two facts are about the same thing, so the newer
+/// replaces the older, as a careful model judging them would say.
+const SAME_THING: &[&str] = &["Meera", "coffee", "manager", "gym"];
+
+/// Filler that a month of real chat holds between the facts.
+const FILLER: &[&str] = &[
+    "what's 15% of 2400?", "thanks", "explain what a mutex is in one line", "ok cool",
+    "give me a name for a grey cat", "how do I undo a git commit?", "lol", "what day is it?",
+    "translate good morning into Hindi", "suggest a quick breakfast", "nice", "what is a monad, briefly",
+    "write a haiku about rain", "how many seconds in a day?", "got it", "is tomato a fruit?",
+];
+
+/// He asked for a month of chats to show what Stick still recalls at the end:
+/// preferences above all, then facts, people and promises, with the things he
+/// corrected showing only their new value and the things he had forgotten
+/// gone. Facts are saved by the same path real chats use, and the month runs
+/// far past the recent history the model sees, so only memory can carry them.
+#[tokio::test]
+async fn a_month_of_chats_is_remembered_right_at_the_end() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        let sys = req.messages.first().map(|m| m.content.clone()).unwrap_or_default();
+        let last = req.messages.last().map(|m| m.content.clone()).unwrap_or_default();
+        if sys.starts_with("From this one message, extract durable facts") {
+            let said = last.trim();
+            if let Some(rest) = said.strip_prefix("I tried ") {
+                return ScriptAction::Reply(text_resp(format!("fact: the owner tried {rest}")));
+            }
+            return ScriptAction::Reply(text_resp(
+                MONTH_FACTS.iter().find(|(m, _)| *m == said).map(|(_, f)| f.to_string()).unwrap_or_else(|| "NOTHING".to_string()),
+            ));
+        }
+        if last.starts_with("A new fact was just remembered") {
+            let new_fact = last.split("New fact: ").nth(1).and_then(|s| s.lines().next()).unwrap_or("").to_string();
+            let said = last.split("He said: ").nth(1).and_then(|s| s.lines().next()).unwrap_or("");
+            let new_fact = format!("{new_fact} {said}");
+            let mut picks = Vec::new();
+            for line in last.split("Remembered facts:\n").nth(1).unwrap_or("").lines() {
+                let (n, old) = line.split_once(". ").unwrap_or(("", ""));
+                if SAME_THING.iter().any(|k| new_fact.contains(k) && old.contains(k)) && !new_fact.starts_with(old) {
+                    picks.push(n.to_string());
+                }
+            }
+            return ScriptAction::Reply(text_resp(if picks.is_empty() { "NONE".to_string() } else { picks.join(", ") }));
+        }
+        if !req.tools.is_empty() && !req.background {
+            let wants_forget = last.starts_with("forget ");
+            let answered = req.messages.iter().any(|m| m.role == stick_core::Role::Tool);
+            if wants_forget && !answered {
+                let q = last.trim_start_matches("forget ").trim_start_matches("about ").trim_start_matches("what ").to_string();
+                return ScriptAction::Reply(call_resp(vec![("f1", "forget", json!({"query": q}))]));
+            }
+            return ScriptAction::Reply(text_resp("Noted."));
+        }
+        ScriptAction::Reply(text_resp("NOTHING"))
+    }));
+    let (_dir, _store, clock, agent) = make_month_harness("month", Arc::clone(&provider)).await;
+
+    // Day by day: the facts in the order he said them, with chat in between.
+    let plan: Vec<(u32, &str)> = vec![
+        (1, "I prefer aisle seats when I fly"), (1, "my sister Meera lives in Pune"),
+        (2, "I like my coffee black, no sugar"), (3, "I work at Acme as a backend developer"),
+        (4, "keep your replies short, I read them on my phone"), (5, "my manager is Devika"),
+        (6, "I'm vegetarian"), (7, "my bike is a Royal Enfield Classic 350"),
+        (8, "my passport expires on 12 March 2028"), (9, "I hate calls before 10am"),
+        (10, "Ravi is my college friend, he's into rock climbing"),
+        (11, "I go to the gym on Monday, Wednesday and Friday"), (12, "I use Neovim for all my coding"),
+        (13, "I promised Ravi I'd return his book by the 20th"), (14, "my laptop is a ThinkPad T14"),
+        (15, "I love 90s Hindi film music"), (18, "Meera moved to Delhi last week"),
+        (20, "I always want distances in kilometres, never miles"),
+        (22, "I've switched to oat milk lattes now, no more black coffee"),
+        (25, "Devika left, my new manager is Arjun"), (26, "forget what bike I have"),
+        (27, "my gym days are Tuesday and Thursday now"), (28, "forget about my laptop"),
+    ];
+    let start = 1_798_000_000.0_f64;
+    let mut mid = 1;
+    let mut filler = FILLER.iter().cycle();
+    for day in 1..=30u32 {
+        clock.set(start + f64::from(day) * 86_400.0 + 9.0 * 3600.0);
+        let mut todays: Vec<&str> = plan.iter().filter(|(d, _)| *d == day).map(|(_, t)| *t).collect();
+        for _ in 0..5 {
+            todays.push(filler.next().unwrap());
+        }
+        // Everyday things he mentions, which pile up into many saved facts
+        // and push the early ones far down any list of the newest.
+        let extra: Vec<String> = (0..3)
+            .map(|i| format!("I tried {} at {} on day {day}", ["a new ramen place", "bouldering", "a pottery class", "a podcast on databases", "a sourdough recipe"][(day as usize + i) % 5], ["Indiranagar", "Koramangala", "HSR", "Jayanagar"][i % 4]))
+            .collect();
+        todays.extend(extra.iter().map(String::as_str));
+        for text in todays {
+            agent.process_batch(vec![msg(mid, text)]).await;
+            mid += 1;
+            clock.advance(Duration::from_secs(900));
+        }
+    }
+    clock.set(start + 31.0 * 86_400.0 + 10.0 * 3600.0);
+
+    // (question, must be in his saved memory this turn, must not be)
+    let probes: &[(&str, &[&str], &[&str])] = &[
+        ("book me a flight to Delhi next Friday", &["aisle"], &[]),
+        ("what should I order at the cafe?", &["oat milk"], &["black with no sugar"]),
+        ("suggest a dinner place for tonight", &["vegetarian"], &[]),
+        ("can we set up a call with the team tomorrow?", &["10am"], &[]),
+        ("where does my sister live?", &["Delhi"], &["lives in Pune"]),
+        ("who's my manager?", &["Arjun"], &["Devika is the owner's manager"]),
+        ("set up a plugin in my editor for Rust", &["Neovim"], &[]),
+        ("when does my passport expire?", &["12 March 2028"], &[]),
+        ("what do I owe Ravi?", &["book"], &[]),
+        ("which days do I train?", &["Tuesday and Thursday"], &["Monday, Wednesday and Friday"]),
+        ("how long is a 10k run?", &["kilometres"], &[]),
+        ("play something I'd like", &["90s Hindi"], &[]),
+        ("where do I work?", &["Acme"], &[]),
+        ("what bike do I ride?", &[], &["Royal Enfield"]),
+        ("what laptop do I have?", &[], &["ThinkPad"]),
+    ];
+    let mut misses = Vec::new();
+    for (q, want, gone) in probes {
+        let before = provider.requests().len();
+        agent.process_batch(vec![msg(mid, q)]).await;
+        mid += 1;
+        let reqs = provider.requests();
+        let front = reqs[before..]
+            .iter()
+            .find(|r| !r.tools.is_empty() && !r.background)
+            .map(|r| r.messages.iter().filter(|m| m.role == stick_core::Role::System).map(|m| m.content.clone()).collect::<Vec<_>>().join("\n"))
+            .unwrap_or_default();
+        for w in *want {
+            if !front.contains(w) {
+                misses.push(format!("{q}: missing {w:?}"));
+            }
+        }
+        for g in *gone {
+            // A line from the chat record may still say it, marked as changed.
+            let unmarked = front.lines().any(|l| l.contains(g) && !l.contains("(since changed:"));
+            if unmarked {
+                let at = front.lines().find(|l| l.contains(g) && !l.contains("(since changed:")).and_then(|l| front.find(l)).unwrap();
+                let head = front[..at].rfind("\n\n").unwrap_or(0);
+                let hdr: String = front[head..].trim_start().lines().next().unwrap_or("").chars().take(80).collect();
+                misses.push(format!("{q}: still shows {g:?} under {hdr:?}"));
+            }
+        }
+    }
+    assert!(misses.is_empty(), "{} of {} checks fell short:\n{}", misses.len(), probes.len(), misses.join("\n"));
+}

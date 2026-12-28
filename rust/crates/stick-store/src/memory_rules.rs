@@ -66,6 +66,10 @@ pub const QUERY_STOP: &[&str] = &[
     "at", "to", "for", "of", "from", "with", "by", "about", "as", "into", "over", "after", "and",
     "or", "but", "if", "so", "than", "then", "also", "very", "just", "still", "tell", "say",
     "said", "know", "remember", "please", "did", "does", "there", "here", "any", "some", "all",
+    // Saved facts call him "the owner", so the word is in nearly every one and
+    // finds nothing: a month of facts made it fill every recall with the
+    // newest lines, pushing the one that mattered off the list.
+    "owner", "owners",
     // Hinglish filler words
     "kya", "hai", "hain", "tha", "thi", "kab", "kaun", "kahan", "kitna", "kitni", "kitne", "mera",
     "meri", "mere", "ka", "ki", "ke", "ko", "se", "mein", "aur", "bhi",

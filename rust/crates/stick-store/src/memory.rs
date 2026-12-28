@@ -575,6 +575,35 @@ impl SqliteStore {
                     && q_words.iter().all(|w| low.contains(w));
                 if matches_sub || matches_words {
                     hits.push(row);
+                    continue;
+                }
+                // "forget what bike I have" has to reach "the owner rides a
+                // Royal Enfield", saved from "my bike is a Royal Enfield":
+                // the words he used are in the message the fact came from.
+                // Only when that message gave this one fact: a message that
+                // gave several cannot say which of them he means.
+                let one_fact = row.source_message_id.is_some_and(|id| {
+                    c.query_row(
+                        "SELECT COUNT(*) FROM memory WHERE source_message_id=? AND superseded_by IS NULL",
+                        params![id],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .map(|n| n == 1)
+                    .unwrap_or(false)
+                });
+                let said: Option<String> = row.source_message_id.filter(|_| one_fact).and_then(|id| {
+                    c.query_row(
+                        "SELECT content FROM messages WHERE msg_id=? AND role='user' ORDER BY id DESC LIMIT 1",
+                        params![id],
+                        |r| r.get(0),
+                    )
+                    .ok()
+                });
+                if let Some(said) = said {
+                    let said = said.to_ascii_lowercase();
+                    if !q_words.is_empty() && q_words.iter().all(|w| said.contains(w)) {
+                        hits.push(row);
+                    }
                 }
             }
             let count = hits.len();
