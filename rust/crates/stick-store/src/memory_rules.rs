@@ -924,9 +924,13 @@ pub fn numbered_set(text: &str) -> bool {
 pub fn split_two_facts(text: &str) -> Vec<String> {
     for sep in ["; ", " and also "] {
         if let Some((a, b)) = text.split_once(sep) {
+            // a separator inside brackets or quotes is part of one fact
+            // ("an interview (date not given; next week)", seen in a run)
+            let open = a.matches(['(', '[']).count() != a.matches([')', ']']).count()
+                || a.matches('"').count() % 2 == 1;
             let a = a.trim().trim_end_matches('.');
             let b = b.trim().trim_end_matches('.');
-            if a.split_whitespace().count() >= 3 && b.split_whitespace().count() >= 3 {
+            if !open && a.split_whitespace().count() >= 3 && b.split_whitespace().count() >= 3 {
                 return vec![a.to_string(), b.to_string()];
             }
         }
@@ -1509,5 +1513,16 @@ mod tests {
         assert!(!is_instruction("Start date is 3 Jan"));
         assert!(!is_instruction("the plumber said to call on friday"));
         assert!(!is_instruction("if it rains, cancel the gym"));
+    }
+}
+
+#[cfg(test)]
+mod split_inside_brackets_tests {
+    #[test]
+    fn a_semicolon_inside_brackets_does_not_split_a_fact() {
+        let one = super::split_two_facts("The owner has a job interview at a Rust startup (company and exact date not given; he said it is next week).");
+        assert_eq!(one.len(), 1, "{one:?}");
+        let two = super::split_two_facts("His sister lives in Pune; his brother works at Infosys");
+        assert_eq!(two.len(), 2, "{two:?}");
     }
 }

@@ -2005,3 +2005,39 @@ async fn a_job_that_says_blocked_but_asks_for_nothing_is_closed_as_failed() {
     let status = store.task_get(task).unwrap().unwrap().status;
     assert_eq!(status, "failed");
 }
+
+/// Seen in a sandbox run: "Anytime, I'll be here." to his "thanks, that's
+/// all for now" was bounced as a bare promise and rewritten.
+#[tokio::test]
+async fn a_warm_answer_to_his_goodbye_is_sent_as_it_is() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(text_resp("Anytime. I'll be here.")),
+        ScriptAction::Reply(text_resp("Cool")),
+    ]));
+    let (_dir, _store, tg, agent) = make_harness("signoff", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "thanks, that's all for now")]).await;
+    agent.process_batch(vec![msg(2, "ok bye")]).await;
+    let texts = tg.lock().unwrap().texts();
+    assert_eq!(texts, vec!["Anytime. I'll be here.".to_string(), "Cool".to_string()]);
+    assert_eq!(provider.requests().len(), 2, "nothing was bounced");
+}
+
+/// Seen in a sandbox run: the job acknowledgement replaced the model's
+/// reply and dropped the question it asked him.
+#[tokio::test]
+async fn a_question_in_the_handoff_reply_reaches_him() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![(
+            "d1",
+            "delegate_task",
+            json!({"title": "Interview prep", "brief": "make a prep pack"}),
+        )])),
+        ScriptAction::Reply(text_resp("On it. Which company is it, and what day?")),
+        ScriptAction::Reply(text_resp("A general prep pack is ready.\nSTATUS: DONE")),
+    ]));
+    let (_dir, _store, tg, agent) = make_harness("ackq", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "help me prep for my interview")]).await;
+    let texts = tg.lock().unwrap().texts();
+    assert!(texts[0].contains("Interview prep"), "{texts:?}");
+    assert!(texts[0].contains("Which company is it, and what day?"), "{texts:?}");
+}
