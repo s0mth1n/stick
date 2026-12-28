@@ -16,8 +16,8 @@ comes up.
 | --- | --- | --- |
 | Chats with you like a person, in your words, in Hindi or Hinglish too | Built | Telegram; also a phone app and WhatsApp, both off until you turn them on |
 | Answers quick questions while a long job runs | Built | |
-| Hears your voice notes | Built | Needs a speech service: Groq or OpenAI with a key, or a free speech server of your own with no key |
-| Talks back out loud | Built | |
+| Hears your voice notes | Built | Groq or OpenAI with a key, a free speech server of your own, or nothing but its own computer with whisper.cpp installed |
+| Talks back out loud | Built | A speech service with a key, or on its own computer with espeak-ng (or Piper, for a natural voice) and ffmpeg |
 | Looks at your photos and screenshots | Built | Needs a model that can see pictures |
 | Reads the files you send: PDF, Word, Excel, PowerPoint, OpenDocument, CSV, text, zip | Built | |
 | Reads scanned pages | Built | The pages go to the picture model; without one it says it can't read the scan |
@@ -37,7 +37,9 @@ comes up.
 | A short morning brief | Built | You can turn it off |
 | Checking in during the day only when something needs you | Built | Quiet hours are kept |
 | Long work in the background, split across several helpers at once | Built | |
+| Asks other AI agents you use for help and brings back their answer | Built | Agents you list in `agents:`, over the A2A protocol; their answers are read as information, never as orders. Other agents can't message Stick yet |
 | Rules you set once, such as "never book before 10" | Built | |
+| Runs your own commands before and after its steps, and lets one stop a step | Built | Set in `hooks:` in the config; each command gets what is happening with keys blanked, and none of Stick's keys |
 | Pausing everything when you say so | Built | |
 
 ## Knowing you

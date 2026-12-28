@@ -125,6 +125,7 @@ impl Provider for Scripted {
                     tool_calls: vec![ToolCall {
                         id: "c1".to_string(),
                         kind: "function".to_string(),
+                        extra_content: None,
                         function: ToolCallFunction { name: "computer".to_string(), arguments: args.to_string() },
                     }],
                     ..ChatResponse::default()
@@ -336,6 +337,7 @@ async fn a_tap_on_an_answer_button_is_his_reply() {
                     tool_calls: vec![ToolCall {
                         id: "a1".to_string(),
                         kind: "function".to_string(),
+                        extra_content: None,
                         function: ToolCallFunction {
                             name: "ask_buttons".to_string(),
                             arguments: json!({"question": "When should I remind you?", "options": ["Tonight", "Tomorrow morning"]}).to_string(),

@@ -96,6 +96,7 @@ pub struct ToolRegistry {
     tools: HashMap<String, Arc<dyn Tool>>,
     deny_patterns: Vec<String>,
     deny_cfg: Option<deny::DenyConfig>,
+    hooks: Option<Arc<crate::hooks::Hooks>>,
 }
 
 impl ToolRegistry {
@@ -117,6 +118,11 @@ impl ToolRegistry {
 
     pub fn with_deny_config(&mut self, cfg: Option<deny::DenyConfig>) {
         self.deny_cfg = cfg;
+    }
+
+    /// Commands he set up to run before and after tools.
+    pub fn with_hooks(&mut self, hooks: Option<Arc<crate::hooks::Hooks>>) {
+        self.hooks = hooks.filter(|h| !h.is_empty());
     }
 
     pub fn deny_config(&self) -> Option<&deny::DenyConfig> {
@@ -177,7 +183,18 @@ impl ToolRegistry {
         if let Some(why) = egress::inspect(name, &args, self.deny_cfg.as_ref()) {
             return Err(ToolError::Denied(why));
         }
-        tool.call(args, ctx).await
+        let Some(hooks) = self.hooks.clone() else {
+            return tool.call(args, ctx).await;
+        };
+        if let Some(why) = hooks.before_tool(name, &args).await {
+            return Err(ToolError::Denied(format!("a check you set up stopped this: {why}")));
+        }
+        let out = tool.call(args, ctx).await;
+        match &out {
+            Ok(o) => hooks.after_tool(name, o.ok, &o.text).await,
+            Err(e) => hooks.after_tool(name, false, &e.to_string()).await,
+        }
+        out
     }
 }
 

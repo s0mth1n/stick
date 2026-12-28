@@ -14,6 +14,8 @@
 #![deny(unsafe_code)]
 
 pub mod quicklane;
+pub mod hooks;
+pub mod tools_agents;
 mod helpers;
 mod pages;
 pub mod access;
@@ -224,6 +226,7 @@ struct AgentShared {
     auto_remember_enabled: bool,
     // Phase 4: sandbox, deny paths, approval mode, secret form base URL.
     deny_cfg: Option<deny::DenyConfig>,
+    hooks: std::sync::OnceLock<Arc<hooks::Hooks>>,
     approval_mode: String,
     shell_sandbox: bool,
     shell_network_unsandboxed: Option<bool>,
@@ -514,6 +517,7 @@ impl Agent {
             trust_state,
             last_reading: Mutex::new(None),
             auto_remember_enabled: false,
+            hooks: std::sync::OnceLock::new(),
             deny_cfg: Some(deny::DenyConfig {
                 data_dir: data_dir_s,
                 ..deny::DenyConfig::default()
@@ -745,6 +749,37 @@ impl Agent {
             .unwrap_or_else(|e| e.into_inner())
             .register(tool);
         self
+    }
+
+    /// Commands he set up to run before and after tools and when a message
+    /// arrives (`hooks:` in the config).
+    pub fn with_hooks(self, specs: Vec<stick_core::config::HookSpec>) -> Self {
+        if specs.is_empty() {
+            return self;
+        }
+        let h = Arc::new(hooks::Hooks::new(specs, Some(self.shared.store.data_dir().to_path_buf())));
+        let _ = self.shared.hooks.set(Arc::clone(&h));
+        for reg in [&self.shared.front_tools, &self.shared.worker_tools] {
+            reg.lock().unwrap_or_else(|e| e.into_inner()).with_hooks(Some(Arc::clone(&h)));
+        }
+        self
+    }
+
+    /// Other agents he set up (`agents:`), reached with `ask_agent`.
+    pub fn with_agents(self, agents: &[(String, String, String)], env: &std::collections::BTreeMap<String, String>) -> Self {
+        if agents.is_empty() {
+            return self;
+        }
+        let peers: Vec<stick_integrations::a2a::AgentPeer> = agents
+            .iter()
+            .map(|(name, url, token_env)| stick_integrations::a2a::AgentPeer {
+                name: name.clone(),
+                url: url.clone(),
+                token: if token_env.is_empty() { String::new() } else { env.get(token_env).cloned().or_else(|| std::env::var(token_env).ok()).unwrap_or_default() },
+            })
+            .collect();
+        let tool: Arc<dyn Tool> = Arc::new(tools_agents::AskAgentTool::new(peers));
+        self.with_front_tool(Arc::clone(&tool)).with_worker_tool(tool)
     }
 
     pub fn with_tool_deny(self, patterns: Vec<String>) -> Self {
@@ -2773,6 +2808,10 @@ impl Agent {
     }
 
     async fn handle_event(&self, ev: &InboundEvent) {
+        if let (Some(h), InboundKind::Message) = (self.shared.hooks.get(), &ev.kind) {
+            let (h, chat, text) = (Arc::clone(h), ev.chat_id.to_string(), ev.text.clone());
+            tokio::spawn(async move { h.on_message(&chat, &text).await });
+        }
         match &ev.kind {
             InboundKind::Message => self.handle_once(ev).await,
             InboundKind::Callback { callback_id, data } if data.starts_with("pick:") => {
@@ -3863,7 +3902,7 @@ async fn speak_reply(shared: &AgentShared, ev: &InboundEvent, reply: &str) -> bo
     }
     let how = tts::policy(reply, "", true);
     let cfg = shared.speech_config();
-    if how == ReplyMode::Text || cfg.base_url.is_empty() || cfg.api_key.is_empty() {
+    if how == ReplyMode::Text || !tts::can_speak(&cfg) {
         return false;
     }
     let made = tts::synthesize(&cfg, &tts::ReqwestTtsTransport::new(), reply, "alloy").await;
@@ -3979,6 +4018,7 @@ fn salvage_call(resp: &mut stick_core::ChatResponse, specs: &[ToolSpec], used: &
     resp.tool_calls.push(stick_core::ToolCall {
         id: format!("salvage{used}"),
         kind: "function".to_string(),
+        extra_content: None,
         function: stick_core::types::ToolCallFunction { name, arguments },
     });
 }
@@ -4752,6 +4792,7 @@ async fn run_front_loop(
                     let call = stick_core::ToolCall {
                         id: "prefetch1".to_string(),
                         kind: "function".to_string(),
+                        extra_content: None,
                         function: stick_core::types::ToolCallFunction {
                             name: "web_fetch".to_string(),
                             arguments: args.to_string(),
@@ -8853,6 +8894,7 @@ mod jobs_memory_tests {
             tool_calls: vec![ToolCall {
                 id: id.to_string(),
                 kind: "function".to_string(),
+                extra_content: None,
                 function: ToolCallFunction {
                     name: name.to_string(),
                     arguments: args.to_string(),

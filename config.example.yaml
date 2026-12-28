@@ -222,13 +222,18 @@ providers:
 # Voice. A Groq or OpenAI key in the env file is enough for voice notes to be
 # transcribed. Set tts_* (any OpenAI-style /audio/speech) and a voice note is
 # also answered by voice. The key stays in the env file.
+# With no service at all: asr_engine: local and asr_model naming a whisper.cpp
+# model file hears voice notes on this computer (whisper-cli and ffmpeg
+# installed); replies are spoken by espeak-ng, or by Piper when tts_model
+# names a Piper .onnx voice.
 # voice:
 #   tts_base_url: https://api.example.com/v1
 #   tts_key_env: TTS_API_KEY
 #   tts_model: tts-1
 #   speech_chunk_chars: 300   # a long reply is spoken in pieces this long
 #   speech_max_notes: 6       # after this many, the rest is sent as text; 0 = no limit
-#   asr_engine: ""            # "" = the Groq or OpenAI key
+#   asr_engine: ""            # "" = the Groq or OpenAI key; local = whisper.cpp here
+#   asr_model: ""             # with local: the model file, e.g. /opt/whisper/ggml-base.bin
 #   asr_language: ""          # "" = detected, which keeps Hinglish readable
 #   asr_prompt: ""            # "" = a built-in Hinglish hint
 #   max_mb: 25                # a bigger voice note is refused
@@ -278,3 +283,23 @@ jobs_poll_s: 60
 # mcp_server:
 #   port: 8792
 #   tools: [recall, history_search]
+
+# Your own commands at moments in Stick's work. Each gets one JSON object on
+# standard input, with keys redacted, and runs without a shell or Stick's
+# environment. Before a tool, exit code 2 (reason on standard error) or
+# printing {"decision": "block", "reason": "..."} stops the tool.
+# hooks:
+#   before_tool:
+#     - match: "shell|send_.*"
+#       run: ["/home/you/bin/stick-check"]
+#       timeout: 10
+#   after_tool: "/home/you/bin/stick-log"
+#   on_message: "/home/you/bin/stick-notify"
+
+# Other AI agents Stick may ask for help, over the A2A protocol. The token, if
+# the agent needs one, stays in the env file. What they answer is read as
+# information, never as orders.
+# agents:
+#   - name: helper
+#     url: https://helper.example.com
+#     token_env: HELPER_A2A_TOKEN

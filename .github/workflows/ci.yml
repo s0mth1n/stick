@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y bubblewrap xvfb
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap xvfb ffmpeg
       # Ubuntu 24.04 blocks the namespaces bubblewrap needs.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: cargo test --locked --no-fail-fast
@@ -52,6 +52,21 @@ jobs:
           STICK_REAL_ASR_URL: http://127.0.0.1:8000/v1
           STICK_REAL_ASR_CLIP: /tmp/clip.ogg
           STICK_REAL_ASR_MODEL: whisper-tiny.en
+      - name: Build whisper.cpp and fetch its smallest English model
+        if: success() || failure()
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/whisper.cpp /tmp/whisper
+          cmake -S /tmp/whisper -B /tmp/whisper/build -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF
+          cmake --build /tmp/whisper/build -j 4 --target whisper-cli
+          curl -fsSL -o /tmp/ggml-tiny.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin
+      - name: Speech heard on the computer itself, with no service
+        if: success() || failure()
+        run: cargo test --locked -p stick-media --test real_speech -- --nocapture a_local_whisper a_reply_spoken
+        working-directory: rust
+        env:
+          STICK_LOCAL_WHISPER_MODEL: /tmp/ggml-tiny.en.bin
+          STICK_WHISPER_BIN: /tmp/whisper/build/bin/whisper-cli
+          STICK_REAL_ASR_CLIP: /tmp/clip.ogg
       - name: A real vision model sees a picture
         if: success() || failure()
         run: cargo test --locked -p stick-llm --test real_vision -- --nocapture

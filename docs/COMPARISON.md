@@ -12,11 +12,11 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**119 rows: 106 built, 3 partial, 3 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**119 rows: 108 built, 3 partial, 1 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
-Where others are clearly ahead: reach (channels, plugins, native model protocols), the depth of the browser and skills, offline speech, and memory scores, and published evals on live models.
+Where others are clearly ahead: reach (channels, native model protocols), the depth of skills, and memory scores, and published evals on live models.
 
 ## Memory, measured
 
@@ -146,13 +146,13 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 70 | Phone and desktop control | Left out | His decision | `test_v08_no_phone_or_desktop_control_tools_in_live_agent` | Mika, OpenClaw nodes |
 | 71 | Running and editing code | Built |  | `test_codepatch_editset_checkpoints_and_codeexec` `a_script_runs_on_a_copy_and_a_broken_one_stops_at_three` | Hermes has Docker and remote backends |
 | 72 | Image generation and reading pictures | Built | Needs a provider that does it | `image_generate_writes_file_waits_on_limit_and_refuses_empty` `a_refused_picture_is_taken_out_and_the_call_retried` | Hermes, nanobot |
-| 73 | Voice notes in and out | Partial | Through a Groq, OpenAI or compatible endpoint. No offline engine | `a_voice_note_is_shown_back_read_in_latin_and_answered_by_voice` `a_long_voice_note_is_heard_in_pieces` | Hermes streams speech; Iva uses Deepgram |
+| 73 | Voice notes in and out | Built | Through a Groq, OpenAI or compatible endpoint, or on Stick's own computer with no service: whisper.cpp hears, espeak-ng or Piper speaks | `a_voice_note_is_shown_back_read_in_latin_and_answered_by_voice` `a_long_voice_note_is_heard_in_pieces` `a_voice_note_is_heard_on_this_computer_with_no_service_or_key` `a_reply_is_spoken_on_this_computer_with_no_service_or_key` | Hermes streams speech; Iva uses Deepgram |
 | 74 | Mail, calendar, drive, docs | Built | Google sign-in, or any IMAP mailbox | `google_workspace_units_and_loopback_mocks` `imap_read_only_invariants_rfc2047_and_approval_gate` `mutating_google_tools_require_approval_card_before_sending` | OpenClaw, Iva |
-| 75 | Plugins and lifecycle hooks | Not built | MCP and WASM are the ways to extend it |  | OpenClaw, Hermes |
+| 75 | Plugins and lifecycle hooks | Built | His own commands run before a tool (and can stop it), after it, and when a message arrives, set in `hooks:`; MCP and WASM remain the ways to add tools | `a_check_he_set_up_stops_a_tool_before_it_writes_anything` `a_hook_sees_no_keys_neither_from_the_environment_nor_in_what_it_is_sent` | OpenClaw, Hermes, Claude Code |
 | 76 | Undoing a file change | Built |  | `what_a_job_changed_can_be_undone` `restore_file_guards_external_edits_and_send_download_rejects_traversal` | Hermes checkpoints |
 | 77 | Todos and a board | Built | The board is in the app | `a_todo_can_be_added_and_finished_from_the_chat` | Hermes kanban |
 | 78 | Questions about his own documents | Built |  | `read_document_and_documents_grounding_work` `named_doc_warns_when_silent_and_marks_other_file` | AstrBot knowledge base |
-| 79 | Agent-to-agent protocols | Not built |  |  | goose ACP, NullClaw A2A |
+| 79 | Agent-to-agent protocols | Partial | Stick asks other agents he lists in `agents:` over A2A (v0.3 and v1.0), waits for their task and keeps their answer as data; other agents cannot call Stick yet | `stick_asks_another_agent_and_waits_for_its_answer` `a_newer_agent_is_reached_with_the_new_method_and_its_words_stay_data` | goose ACP, NullClaw A2A |
 | 80 | Saved workflows with parameters | Built |  | `commitment_constraint_plan_and_recipes_work` | goose recipes |
 | 81 | Home devices (Home Assistant) | Built | Listed devices only, each change after his tap | `reads_and_writes_only_what_is_configured` `a_home_device_changes_only_after_his_tap` | Moltis; NullClaw also drives hardware |
 
@@ -165,7 +165,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 84 | Racing a slow provider | Built | A second one starts after 5 s of silence | `a_silent_front_provider_is_raced_by_the_second` `a_server_with_no_first_byte_is_dropped_for_the_next_one` | Not found in the others |
 | 85 | A light model for side tasks | Built |  | `a_side_task_goes_to_the_light_model_and_does_not_think` | PicoClaw routing |
 | 86 | Daily caps and usage | Built |  | `quiet_jobs_stop_at_the_daily_cap` `a_daily_budget_he_set_is_kept` `usage_caps_unpriced_notices_digest_and_yesterday_fix_v66` | ZeroClaw, goose |
-| 87 | Native Anthropic, Gemini, Bedrock protocols | Partial | Claude through its own API with the official SDK, tried against a stand-in server only. Gemini and Bedrock through OpenAI-style endpoints only | `a_tool_step_goes_back_to_claude_with_its_thinking` `thinking_it_will_not_take_back_is_left_out_and_sent_again` `a_busy_or_declining_claude_is_an_error_the_chain_acts_on` | Hermes, ZeroClaw |
+| 87 | Native Anthropic, Gemini, Bedrock protocols | Partial | Claude through its own API with the official SDK, tried against a stand-in server only. Gemini and Bedrock through OpenAI-style endpoints only; Gemini's tool-call signatures are kept and sent back, with the documented stand-in for steps another model took, so its newer models can take more than one tool step | `gemini_signatures_come_back_as_sent_and_a_missing_one_gets_the_stand_in` `a_tool_step_goes_back_to_claude_with_its_thinking` `thinking_it_will_not_take_back_is_left_out_and_sent_again` `a_busy_or_declining_claude_is_an_error_the_chain_acts_on` | Hermes, ZeroClaw |
 | 88 | Finding out what a model can do | Built | Prices, context window and whether it sees pictures come from the models.dev catalogue, found by the provider's name or the address it is served from; what he wrote in the config always wins | `parse_lookup_cache_and_preserve_on_bad_response` `the_catalogue_fills_what_the_config_left_out_and_never_overrides_it` `a_model_window_left_out_of_the_config_comes_from_the_catalogue` | Hermes uses models.dev |
 | 89 | Several keys per provider | Built |  | `groups_key_pool_and_formats_exhaustion_report_with_date` `daily_exhaustion_benches_key_and_emits_single_event_even_as_only_key` | Hermes credential pool |
 
