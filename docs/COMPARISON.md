@@ -12,11 +12,11 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**119 rows: 107 built, 3 partial, 2 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**119 rows: 108 built, 2 partial, 2 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
-Where others are clearly ahead: reach (channels, plugins, native model protocols), the depth of the browser and skills, offline speech, and memory scores, and published evals on live models.
+Where others are clearly ahead: reach (channels, native model protocols), the depth of skills, and memory scores, and published evals on live models.
 
 ## Memory, measured
 
@@ -146,7 +146,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 70 | Phone and desktop control | Left out | His decision | `test_v08_no_phone_or_desktop_control_tools_in_live_agent` | Mika, OpenClaw nodes |
 | 71 | Running and editing code | Built |  | `test_codepatch_editset_checkpoints_and_codeexec` `a_script_runs_on_a_copy_and_a_broken_one_stops_at_three` | Hermes has Docker and remote backends |
 | 72 | Image generation and reading pictures | Built | Needs a provider that does it | `image_generate_writes_file_waits_on_limit_and_refuses_empty` `a_refused_picture_is_taken_out_and_the_call_retried` | Hermes, nanobot |
-| 73 | Voice notes in and out | Partial | Through a Groq, OpenAI or compatible endpoint. No offline engine | `a_voice_note_is_shown_back_read_in_latin_and_answered_by_voice` `a_long_voice_note_is_heard_in_pieces` | Hermes streams speech; Iva uses Deepgram |
+| 73 | Voice notes in and out | Built | Through a Groq, OpenAI or compatible endpoint, or on Stick's own computer with no service: whisper.cpp hears, espeak-ng or Piper speaks | `a_voice_note_is_shown_back_read_in_latin_and_answered_by_voice` `a_long_voice_note_is_heard_in_pieces` `a_voice_note_is_heard_on_this_computer_with_no_service_or_key` `a_reply_is_spoken_on_this_computer_with_no_service_or_key` | Hermes streams speech; Iva uses Deepgram |
 | 74 | Mail, calendar, drive, docs | Built | Google sign-in, or any IMAP mailbox | `google_workspace_units_and_loopback_mocks` `imap_read_only_invariants_rfc2047_and_approval_gate` `mutating_google_tools_require_approval_card_before_sending` | OpenClaw, Iva |
 | 75 | Plugins and lifecycle hooks | Built | His own commands run before a tool (and can stop it), after it, and when a message arrives, set in `hooks:`; MCP and WASM remain the ways to add tools | `a_check_he_set_up_stops_a_tool_before_it_writes_anything` `a_hook_sees_no_keys_neither_from_the_environment_nor_in_what_it_is_sent` | OpenClaw, Hermes, Claude Code |
 | 76 | Undoing a file change | Built |  | `what_a_job_changed_can_be_undone` `restore_file_guards_external_edits_and_send_download_rejects_traversal` | Hermes checkpoints |

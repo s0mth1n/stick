@@ -243,7 +243,7 @@ pub(crate) async fn prepare(shared: &AgentShared, ev: &InboundEvent) -> Option<I
         return refuse(shared, ev, &line).await;
     }
     let asr_cfg = asr_config(shared);
-    if att.kind == AttachmentKind::Voice && asr::resolve_target(&asr_cfg).is_none() {
+    if att.kind == AttachmentKind::Voice && !asr::can_hear(&asr_cfg) {
         let line = "I can't listen to voice notes yet: no speech key is set on this box. Type it for me?";
         return refuse(shared, ev, line).await;
     }

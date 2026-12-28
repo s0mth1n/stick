@@ -3884,7 +3884,7 @@ async fn speak_reply(shared: &AgentShared, ev: &InboundEvent, reply: &str) -> bo
     }
     let how = tts::policy(reply, "", true);
     let cfg = shared.speech_config();
-    if how == ReplyMode::Text || cfg.base_url.is_empty() || cfg.api_key.is_empty() {
+    if how == ReplyMode::Text || !tts::can_speak(&cfg) {
         return false;
     }
     let made = tts::synthesize(&cfg, &tts::ReqwestTtsTransport::new(), reply, "alloy").await;

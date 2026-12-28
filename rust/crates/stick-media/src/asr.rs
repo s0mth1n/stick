@@ -356,6 +356,12 @@ pub fn resolve_target(cfg: &AsrConfig) -> Option<AsrTarget> {
     })
 }
 
+/// True when Stick has some way to hear a voice note: on this computer, his
+/// own server, or a cloud service with a key.
+pub fn can_hear(cfg: &AsrConfig) -> bool {
+    cfg.engine.trim().eq_ignore_ascii_case("local") || resolve_target(cfg).is_some()
+}
+
 pub fn resolve_provider(cfg: &AsrConfig) -> Option<(&'static AsrProvider, String)> {
     let want = cfg.engine.trim().to_ascii_lowercase();
     for p in PROVIDERS {
@@ -478,6 +484,9 @@ pub async fn transcribe_bytes(
             return Err(format!("voice note exceeds {}s limit", cfg.max_seconds));
         }
     }
+    if cfg.engine.trim().eq_ignore_ascii_case("local") {
+        return transcribe_locally(cfg, audio, duration_s).await;
+    }
     let target = resolve_target(cfg).ok_or_else(|| "no speech-to-text API key configured".to_string())?;
     let key = target.key.clone();
     let mut last_err = String::new();
@@ -542,8 +551,133 @@ pub async fn transcribe_bytes(
     Err(last_err)
 }
 
+/// The whisper.cpp programs Stick looks for, newest name first.
+const LOCAL_WHISPER: &[&str] = &["whisper-cli", "whisper-cpp", "whisper"];
+
+fn on_path(name: &str, env: &HashMap<String, String>) -> Option<std::path::PathBuf> {
+    if name.contains('/') {
+        let p = std::path::PathBuf::from(name);
+        return p.is_file().then_some(p);
+    }
+    let path = env.get("PATH").cloned().or_else(|| std::env::var("PATH").ok()).unwrap_or_default();
+    std::env::split_paths(&path).map(|d| d.join(name)).find(|p| p.is_file())
+}
+
+/// Speech to text on this computer, with no service and no key: the note is
+/// turned into 16 kHz mono WAV by ffmpeg, then read by whisper.cpp with the
+/// model file named in `asr_model`. `STICK_WHISPER_BIN` names the program
+/// when it is not one of the usual names on the PATH.
+pub async fn transcribe_locally(cfg: &AsrConfig, audio: Vec<u8>, duration_s: Option<f64>) -> Result<String, String> {
+    let model = cfg.model.trim();
+    if model.is_empty() || !std::path::Path::new(model).is_file() {
+        return Err("local speech needs asr_model set to a whisper.cpp model file (for example ggml-base.bin)".to_string());
+    }
+    let wanted = cfg.env.get("STICK_WHISPER_BIN").map(String::as_str).filter(|s| !s.trim().is_empty());
+    let bin = match wanted {
+        Some(w) => on_path(w.trim(), &cfg.env),
+        None => LOCAL_WHISPER.iter().find_map(|n| on_path(n, &cfg.env)),
+    }
+    .ok_or_else(|| "local speech needs whisper.cpp installed (whisper-cli)".to_string())?;
+    let ffmpeg = on_path("ffmpeg", &cfg.env).ok_or_else(|| "local speech needs ffmpeg installed".to_string())?;
+    let dir = std::env::temp_dir().join(format!("stick-asr-{}-{}", std::process::id(), rand_suffix()));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("local speech: {e}"))?;
+    let result = async {
+        let input = dir.join("note.audio");
+        let wav = dir.join("note.wav");
+        std::fs::write(&input, &audio).map_err(|e| format!("local speech: {e}"))?;
+        let limit = Duration::from_secs(60 + duration_s.unwrap_or(60.0).max(0.0) as u64 * 4);
+        let run = |mut cmd: tokio::process::Command| async move {
+            cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+            match tokio::time::timeout(limit, cmd.output()).await {
+                Err(_) => Err("took too long".to_string()),
+                Ok(Err(e)) => Err(e.to_string()),
+                Ok(Ok(o)) if o.status.success() => Ok(()),
+                Ok(Ok(o)) => Err(String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("").to_string()),
+            }
+        };
+        let mut conv = tokio::process::Command::new(&ffmpeg);
+        conv.args(["-nostdin", "-loglevel", "error", "-y", "-i"]).arg(&input).args(["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"]).arg(&wav);
+        run(conv).await.map_err(|e| format!("ffmpeg could not read the voice note: {e}"))?;
+        let out_base = dir.join("heard");
+        let mut w = tokio::process::Command::new(&bin);
+        w.arg("-m").arg(model).arg("-f").arg(&wav).args(["-nt", "-np", "-otxt", "-of"]).arg(&out_base);
+        let lang = cfg.language.trim();
+        w.args(["-l", if lang.is_empty() { "auto" } else { lang }]);
+        if !cfg.prompt.trim().is_empty() {
+            w.arg("--prompt").arg(cfg.prompt.trim());
+        }
+        run(w).await.map_err(|e| format!("whisper.cpp could not read the voice note: {e}"))?;
+        let text = std::fs::read_to_string(out_base.with_extension("txt")).map_err(|e| format!("whisper.cpp wrote nothing: {e}"))?;
+        Ok(text.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+    .await;
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+fn rand_suffix() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as u64).unwrap_or(0);
+    t ^ (N.fetch_add(1, Ordering::Relaxed) << 32)
+}
+
 #[cfg(test)]
 mod own_server_tests {
+    fn local_rig(tag: &str) -> (std::path::PathBuf, AsrConfig) {
+        let dir = std::env::temp_dir().join(format!("stick-local-asr-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let bin = dir.join("whisper-cli");
+        std::fs::write(&bin, "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/args.txt\"\nwhile [ $# -gt 0 ]; do case \"$1\" in -of) shift; out=\"$1\";; -f) shift; wav=\"$1\";; esac; shift; done\n[ -s \"$wav\" ] || { echo no audio >&2; exit 1; }\nprintf ' Remind me tomorrow\\n at seven.\\n' > \"$out.txt\"\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let model = dir.join("ggml-tiny.bin");
+        std::fs::write(&model, b"stand-in model").unwrap();
+        let mut cfg = AsrConfig { engine: "local".into(), model: model.to_string_lossy().into(), prompt: String::new(), ..AsrConfig::default() };
+        cfg.env.insert("PATH".into(), format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default()));
+        (dir, cfg)
+    }
+
+    fn a_clip(dir: &std::path::Path) -> Option<Vec<u8>> {
+        let out = dir.join("clip.ogg");
+        let ok = std::process::Command::new("ffmpeg")
+            .args(["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "libopus"])
+            .arg(&out)
+            .status()
+            .is_ok_and(|s| s.success());
+        ok.then(|| std::fs::read(&out).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_voice_note_is_heard_on_this_computer_with_no_service_or_key() {
+        let (dir, cfg) = local_rig("ok");
+        assert!(can_hear(&cfg), "a local engine needs no key");
+        let Some(clip) = a_clip(&dir) else {
+            eprintln!("skipped: ffmpeg is not installed");
+            return;
+        };
+        let heard = transcribe_bytes(&cfg, &ReqwestAsrTransport::new(), "note.ogg", "audio/ogg", clip, Some(1.0), &[]).await.unwrap();
+        assert_eq!(heard, "Remind me tomorrow at seven.");
+        let args = std::fs::read_to_string(dir.join("args.txt")).unwrap();
+        assert!(args.contains("-m ") && args.contains("ggml-tiny.bin") && args.contains("-l auto"), "{args}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn local_speech_says_plainly_what_is_missing() {
+        let (dir, mut cfg) = local_rig("missing");
+        let clip = b"OggS stand-in".to_vec();
+        let mut no_model = cfg.clone();
+        no_model.model = dir.join("nope.bin").to_string_lossy().into();
+        let e = transcribe_bytes(&no_model, &ReqwestAsrTransport::new(), "n.ogg", "audio/ogg", clip.clone(), Some(1.0), &[]).await.unwrap_err();
+        assert!(e.contains("asr_model"), "{e}");
+        cfg.env.insert("STICK_WHISPER_BIN".into(), "/no/such/whisper".into());
+        let e = transcribe_bytes(&cfg, &ReqwestAsrTransport::new(), "n.ogg", "audio/ogg", clip, Some(1.0), &[]).await.unwrap_err();
+        assert!(e.contains("whisper.cpp installed"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     /// A speech server of his own needs no key and comes before any cloud one.
