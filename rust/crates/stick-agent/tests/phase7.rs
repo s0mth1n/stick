@@ -1007,6 +1007,15 @@ async fn settings_firstrun_offline_and_access_v53_v76_v77_v78_v79() {
     settings::undo(&mut cfg, store.as_ref()).unwrap();
     assert_eq!(cfg.quiet_start, 23);
 
+    // "use London time" (a sandbox run had no way): a city is read as its
+    // zone, written to config.yaml, and a restart is asked for to apply it.
+    let res = settings::apply(&mut cfg, store.as_ref(), "timezone", "London").unwrap();
+    assert_eq!(res["new"], json!("Europe/London"), "{res}");
+    assert!(fs::read_to_string(&cfg_path).unwrap().contains("timezone: Europe/London"));
+    assert_eq!(store.kv_get("restart_requested").unwrap().as_deref(), Some("timezone"));
+    assert!(settings::apply(&mut cfg, store.as_ref(), "timezone", "Narnia").is_err());
+    assert_eq!(settings::zone_named("india").as_deref(), Some("Asia/Kolkata"));
+
     settings::apply(&mut cfg, store.as_ref(), "shell", "on").unwrap();
     assert!(dir.path().join("services.json").exists());
     settings::apply(&mut cfg, store.as_ref(), "cap", "2.50").unwrap();

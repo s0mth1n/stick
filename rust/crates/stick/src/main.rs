@@ -736,6 +736,28 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
         }
         shutdown_sig.fire();
     });
+    // A setting that needs a restart (his time zone) asks for one in the
+    // store; it is done here as a clean stop, and the service manager starts
+    // it again with the new setting read from config.yaml.
+    let _ = store.kv_del("restart_requested");
+    {
+        let store = Arc::clone(&store);
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                if shutdown.is_set() {
+                    break;
+                }
+                if let Ok(Some(why)) = store.kv_get("restart_requested") {
+                    let _ = store.kv_del("restart_requested");
+                    eprintln!("[stick] restarting to apply a changed setting ({why})");
+                    shutdown.fire();
+                    break;
+                }
+            }
+        });
+    }
     if setting_up {
         onboard(&mut cfg, &store, &clock, &shutdown).await?;
         if shutdown.is_set() {

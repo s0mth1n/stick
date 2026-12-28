@@ -39,7 +39,7 @@ impl Tool for PersonTool {
         ToolSpec {
             name: "person".to_string(),
             description: concat!(
-                "His people: what he knows about one person, a promise he made them, ",
+                "His people: what he knows about one person, a promise he made them (op followup, with text and due), ",
                 "a correction, or the open threads. A person is recorded only because ",
                 "he named them; an ambiguous name asks instead of guessing."
             )
@@ -86,6 +86,15 @@ impl Tool for PersonTool {
             ));
         }
         let op = crate::tools_approval::str_arg(&args, "op").to_ascii_lowercase();
+        // The description speaks of "a promise he made them": the words a
+        // model reaches for are taken as the ops that do it (a sandbox run had
+        // "promise", "owe" and "open" all refused).
+        let op = match op.as_str() {
+            "promise" | "promised" | "owe" | "owes" | "commitment" | "todo" => "followup".to_string(),
+            "open" | "owed" | "owing" | "promises" | "list" => "threads".to_string(),
+            "about" | "who" | "info" | "get" => "ask".to_string(),
+            _ => op,
+        };
         let name = crate::tools_approval::str_arg(&args, "name").trim().to_string();
         let now = self.clock.now_unix();
         match op.as_str() {
@@ -382,7 +391,7 @@ impl Tool for PersonTool {
                 )))
             }
             other => Err(ToolError::InvalidArgs(format!(
-                "unknown op '{other}'"
+                "unknown op '{other}'; the ops are ask, remember, correct, threads, merge, split, followup (a promise he made, with text and due), done, due, phone, reach"
             ))),
         }
     }
@@ -932,6 +941,26 @@ mod tests {
 
     fn nowf() -> f64 {
         1_800_000_000.0
+    }
+
+    /// Seen in a sandbox run: "promise", "owe" and "open" were all refused,
+    /// so a promise he made Ravi could not be kept under Ravi.
+    #[tokio::test]
+    async fn a_promise_is_kept_under_the_person_in_the_words_a_model_uses() {
+        let dir = tmp_dir();
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
+        let tool = PersonTool::new(Arc::clone(&store), Arc::new(FakeClock::new(nowf())), "UTC".to_string());
+        let ctx = ctx_for(&dir);
+        let out = tool
+            .call(json!({"op": "promise", "name": "Ravi", "text": "send the lecture notes", "due": "friday"}), &ctx)
+            .await
+            .unwrap();
+        assert!(out.ok, "{}", out.text);
+        let open = tool.call(json!({"op": "open"}), &ctx).await.unwrap();
+        assert!(open.text.contains("lecture notes"), "{}", open.text);
+        let bad = tool.call(json!({"op": "frobnicate"}), &ctx).await.unwrap_err().to_string();
+        assert!(bad.contains("followup"), "{bad}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
