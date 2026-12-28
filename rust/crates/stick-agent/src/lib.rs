@@ -5159,7 +5159,10 @@ async fn run_front_loop(
     // it is taking on (even if the model returned empty or a generic "on it").
     if !delegated.is_empty() {
         let low = reply.to_ascii_lowercase();
-        let names_all = delegated.iter().all(|t| guard::names_task(&low, t));
+        // A handoff reply only says what it is taking on: a figure in it is a
+        // result nobody has fetched yet, so it gets the template instead.
+        let names_all = !reply.chars().any(|c| c.is_ascii_digit())
+            && delegated.iter().all(|t| guard::names_task(&low, t));
         if reply.trim().is_empty() || needs_bounce(&reply).is_some() || !names_all {
             let original_reply = reply.clone();
             if delegated.len() == 1 {
