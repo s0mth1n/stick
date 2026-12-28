@@ -123,8 +123,57 @@ pub fn read_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
         "pptx" => read_pptx_pages(path),
         "xlsx" => read_xlsx_pages(path),
         "pdf" => read_pdf_pages(path),
+        "odt" | "ods" | "odp" => read_odf_pages(path),
+        "zip" => read_zip_listing(path),
         _ => read_text_pages(path),
     }
+}
+
+/// OpenDocument text, sheets and slides (LibreOffice's own formats): the
+/// words of content.xml, a paragraph, heading or cell to a line. A sandbox
+/// test got an .odt as raw zip bytes.
+fn read_odf_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
+    let entries = load_zip(path)?;
+    let xml = entries
+        .get("content.xml")
+        .ok_or_else(|| Unreadable::new("(could not read the OpenDocument file: no content.xml)"))?;
+    let xml = String::from_utf8_lossy(xml);
+    static BLOCK: OnceLock<Regex> = OnceLock::new();
+    let re = BLOCK.get_or_init(|| Regex::new(r"(?s)<text:(?:p|h)\b[^>]*>(.*?)</text:(?:p|h)>").unwrap());
+    let lines: Vec<String> = re
+        .captures_iter(&xml)
+        .map(|c| strip_xml_tags(&c[1].replace("<text:tab/>", "\t").replace("<text:line-break/>", "\n")).trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    Ok(vec![lines.join("\n")])
+}
+
+/// What is in a zip: its file names, and the words of the small text files
+/// in it. A sandbox test passed the archive's raw bytes on as text.
+fn read_zip_listing(path: &Path) -> Result<Vec<String>, Unreadable> {
+    let entries = load_zip(path)?;
+    let mut out = vec![format!("A zip with {} files:", entries.len())];
+    for (name, bytes) in entries.iter().take(200) {
+        out.push(format!("- {name} ({} bytes)", bytes.len()));
+    }
+    let texty = ["txt", "md", "csv", "json", "html", "htm", "xml", "yaml", "yml", "log"];
+    for (name, bytes) in entries.iter().take(50) {
+        let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        if texty.contains(&ext.as_str()) && bytes.len() <= 200_000 && !looks_binary(bytes) {
+            out.push(format!("\n[{name}]\n{}", String::from_utf8_lossy(bytes)));
+        }
+    }
+    Ok(vec![out.join("\n")])
+}
+
+/// Bytes that are not text: NULs, or many control characters.
+fn looks_binary(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(8192)];
+    if head.contains(&0) {
+        return true;
+    }
+    let odd = head.iter().filter(|b| **b < 0x09 || (**b > 0x0d && **b < 0x20)).count();
+    !head.is_empty() && odd * 20 > head.len()
 }
 
 fn read_text_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
@@ -138,6 +187,10 @@ fn read_text_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
     let bytes = fs::read(path).map_err(|e| Unreadable::new(e.to_string()))?;
     if bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"MZ") {
         return Err(Unreadable::new("(refused: binary executable file)"));
+    }
+    // Any other file that is not text would reach the model as noise.
+    if looks_binary(&bytes) {
+        return Err(Unreadable::new("(this file is not text and not a kind I can open, so nothing was read from it)"));
     }
     let text = String::from_utf8_lossy(&bytes).into_owned();
     Ok(vec![text])
@@ -475,6 +528,26 @@ fn extract_pdf_stream_text(stream: &[u8]) -> String {
         .join("\n")
 }
 
+/// Pages of text from pdf-extract, or `None` when it fails, panics or finds
+/// no text (a scan), so the plain reader can try.
+fn pdf_extract_pages(data: &[u8]) -> Option<Vec<String>> {
+    let owned = data.to_vec();
+    let pages = std::panic::catch_unwind(move || pdf_extract::extract_text_from_mem_by_pages(&owned)).ok()?.ok()?;
+    let pages: Vec<String> = pages
+        .into_iter()
+        .take(MAX_PAGES)
+        .map(|p| {
+            p.lines()
+                .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect();
+    let letters: usize = pages.iter().map(|p| p.chars().filter(|c| c.is_alphanumeric()).count()).sum();
+    (letters >= 10).then_some(pages)
+}
+
 /// Extract text streams from PDF 1.x files (uncompressed or `/FlateDecode`).
 /// shortcut: does not interpret CMap/ToUnicode or cross-reference object streams;
 /// scanned image-only PDFs are detected cleanly (< 10 chars/page) and reported.
@@ -482,6 +555,14 @@ fn read_pdf_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
     let data = fs::read(path).map_err(|e| Unreadable::new(e.to_string()))?;
     if !data.starts_with(b"%PDF-") {
         return Err(Unreadable::new("(could not read pdf: missing %PDF- header)"));
+    }
+    // Most PDFs (from Word, LibreOffice, browsers, ReportLab) write text in
+    // glyph codes with font maps or behind chained filters, which the plain
+    // reader below cannot follow: a sandbox test read a Word-style export as
+    // font bytes and a ReportLab report as "scanned". pdf-extract reads them;
+    // the plain reader stays for anything it gives up on.
+    if let Some(pages) = pdf_extract_pages(&data) {
+        return Ok(pages);
     }
     let mut page_texts = Vec::new();
     let mut pos = 0usize;
@@ -515,6 +596,11 @@ fn read_pdf_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
         } else {
             raw.to_vec()
         };
+        // Only page content draws text; a font or image stream read as text
+        // is noise.
+        if find_subslice(&decoded, b"BT", 0).is_none() {
+            continue;
+        }
         let txt = extract_pdf_stream_text(&decoded);
         if !txt.trim().is_empty() {
             page_texts.push(txt);

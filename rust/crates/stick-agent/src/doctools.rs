@@ -360,6 +360,13 @@ impl Tool for DocTool {
                 let path = target(ctx, &args, "pdf")?;
                 docgen::write_pdf(&path, &title, &final_body, kind, &cite)
                     .map_err(ToolError::Failed)?;
+                if docgen::pdf_loses_letters(&format!("{title}\n{final_body}")) {
+                    extra_note.push_str(
+                        " Some letters in it cannot be shown in a PDF and came out as '?'. Tell him, and offer a Word file, which keeps them.",
+                    );
+                } else if stick_media::translit::has_devanagari(&format!("{title}\n{final_body}")) {
+                    extra_note.push_str(" Its Hindi is written in Latin letters, since a PDF here cannot show Devanagari; a Word file keeps the script. Tell him.");
+                }
                 let fname = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
