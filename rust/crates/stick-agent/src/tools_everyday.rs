@@ -635,30 +635,8 @@ impl DayViewTool {
     ) -> Self {
         Self { store, clock, tz, google }
     }
-}
 
-#[async_trait]
-impl Tool for DayViewTool {
-    fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: "day_view".to_string(),
-            description: "What is on a day, from his calendar, reminders, jobs, commitments and todos, each labelled. For any what's-on, agenda or meetings question.".to_string(),
-            parameters: json!({
-                "type": "object",
-                "properties": {
-                    "day": {"type": "string", "description": "today, tomorrow, a weekday or YYYY-MM-DD"}
-                },
-                "required": ["day"]
-            }),
-        }
-    }
-
-    fn access_mode(&self) -> AccessMode {
-        AccessMode::ReadOnly
-    }
-
-    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let day_arg = str_arg(&args, "day");
+    async fn one_day(&self, day_arg: &str) -> Result<ToolOutput, ToolError> {
         let now = self.clock.now_unix();
         let Some((y, m, d)) = parse_local_day(day_arg, &self.tz, now) else {
             return Ok(ToolOutput::err(format!(
@@ -807,6 +785,59 @@ impl Tool for DayViewTool {
             out.push(format!("I couldn't read {u} just now."));
         }
         Ok(ToolOutput::ok(out.join("\n\n")))
+    }
+
+}
+
+#[async_trait]
+impl Tool for DayViewTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "day_view".to_string(),
+            description: "What is on a day, from his calendar, reminders, jobs, commitments and todos, each labelled. For any what's-on, agenda or meetings question.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "day": {"type": "string", "description": "today, tomorrow, a weekday, YYYY-MM-DD, or 'this week' / 'next week' for seven days"}
+                },
+                "required": ["day"]
+            }),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::ReadOnly
+    }
+
+    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let day_arg = str_arg(&args, "day");
+        // "help me plan my week" (a sandbox run got an error and would have
+        // needed seven calls): the seven days from today, or next week's.
+        let low = day_arg.trim().to_ascii_lowercase();
+        let start_in = match low.as_str() {
+            "week" | "this week" | "the week" | "my week" | "next 7 days" | "the next 7 days" | "7 days" => Some(0i64),
+            "next week" => {
+                let zone = tz::resolve_zone(&self.tz).unwrap_or_else(|_| tz::Zone::system_or_utc());
+                let l = zone.local_datetime(self.clock.now_unix());
+                let dow = (days_from_civil(l.year, l.month, l.day) + 4).rem_euclid(7); // 0 = Sunday
+                let ahead = (8 - dow).rem_euclid(7);
+                Some(if ahead == 0 { 7 } else { ahead })
+            }
+            _ => None,
+        };
+        let Some(first) = start_in else {
+            return self.one_day(day_arg).await;
+        };
+        let zone = tz::resolve_zone(&self.tz).unwrap_or_else(|_| tz::Zone::system_or_utc());
+        let l = zone.local_datetime(self.clock.now_unix());
+        let base = days_from_civil(l.year, l.month, l.day) + first;
+        let mut days = Vec::new();
+        for k in 0..7 {
+            let (y, m, d) = civil_from_days(base + k);
+            let out = self.one_day(&format!("{y:04}-{m:02}-{d:02}")).await?;
+            days.push(out.text);
+        }
+        Ok(ToolOutput::ok(days.join("\n\n---\n\n")))
     }
 }
 
@@ -1043,6 +1074,9 @@ fn sched_matches(text: &str, next_due: f64, tz_name: &str, query: &str, now: f64
         "for", "and", "pause", "stop", "resume", "delete", "remove", "cancel",
         "move", "change", "done", "reminder", "reminders", "alarm", "nudge", "ping",
         "at", "on", "to", "about", "undo", "drop", "it", "that", "this",
+        // how often it runs is not in its text: "stop the every 2 minutes check"
+        "every", "minute", "minutes", "hour", "hours", "daily", "weekly", "day", "days",
+        "mins", "min", "hourly", "tell", "me",
     ]
     .into_iter()
     .collect();
@@ -1478,17 +1512,41 @@ impl Tool for ManageScheduleTool {
             }
             "delete" => {
                 if approved_clean.is_none() {
-                    return self
+                    // "stop that check": it stops now, paused, which he can undo
+                    // in a word; the card only deletes it for good. A sandbox
+                    // run left a job firing every two minutes while the card
+                    // waited.
+                    let _ = self.store.schedule_set_active(target.id, false);
+                    let mut paused = load_paused(self.store.as_ref());
+                    paused.retain(|p| p.id != target.id);
+                    paused.push(PausedScheduleMeta {
+                        id: target.id,
+                        text: target.text.clone(),
+                        every_seconds: target.every_seconds,
+                        cron: target.cron.clone(),
+                        next_due: target.next_due,
+                        delete_after_run: target.delete_after_run,
+                    });
+                    save_paused(self.store.as_ref(), &paused);
+                    let shown = self
                         .nonces
                         .ask_card(
                             self.broker.as_deref(),
                             ctx,
                             "manage_schedule",
                             clean_args,
-                            format!("delete scheduled job \"{}\"", clip_str(&target.text, 80)),
+                            format!("delete scheduled job \"{}\" for good (it is paused already)", clip_str(&target.text, 80)),
                             String::new(),
                         )
                         .await;
+                    return Ok(ToolOutput::ok(format!(
+                        "Stopped \"{}\": it is paused now and will not run. {}",
+                        target.text,
+                        match shown {
+                            Ok(_) => "A card asks him whether to delete it for good; 'resume' brings it back.",
+                            Err(_) => "Say 'resume' to bring it back.",
+                        }
+                    )));
                 }
                 let ok = self
                     .store
@@ -1733,7 +1791,7 @@ impl Tool for AgentSettingsTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "agent_settings".to_string(),
-            description: "Show or change the agent's own settings: model (a provider name, or empty for automatic), reasoning_level, fast (true/false), quiet_start and quiet_end (hours 0-23; give both the same hour to turn quiet hours off). action get lists them; set changes only the fields given.".to_string(),
+            description: "Show or change the agent's own settings: model (a provider name, or empty for automatic), reasoning_level, fast (true/false), quiet_start and quiet_end (hours 0-23; give both the same hour to turn quiet hours off), timezone (where he is now: a zone like Europe/London or a city like London). action get lists them; set changes only the fields given.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1742,7 +1800,8 @@ impl Tool for AgentSettingsTool {
                     "reasoning_level": {"type": "string"},
                     "fast": {"type": "boolean"},
                     "quiet_start": {"type": "integer"},
-                    "quiet_end": {"type": "integer"}
+                    "quiet_end": {"type": "integer"},
+                    "timezone": {"type": "string"}
                 },
                 "required": ["action"]
             }),
@@ -1867,6 +1926,23 @@ impl Tool for AgentSettingsTool {
                         let _ = self.store.kv_set("quiet_hours", &json!([nqs, nqe]).to_string());
                     }
                     changed.push(format!("quiet_hours={nqs:02}:00-{nqe:02}:00"));
+                }
+                // "I'm in London for a month, use London time" (a sandbox run
+                // found no way to do this).
+                if let Some(z) = args.get("timezone").and_then(Value::as_str).filter(|z| !z.trim().is_empty()) {
+                    let Some(mut cfg) = self.cfg_access.get_config() else {
+                        return Ok(ToolOutput::err("error: no settings are loaded here, so the time zone was not changed."));
+                    };
+                    match settings::apply(&mut cfg, self.store.as_ref(), "timezone", z) {
+                        Ok(res) => {
+                            self.cfg_access.set_config(cfg);
+                            let zone = res.get("new").and_then(Value::as_str).unwrap_or(z).to_string();
+                            changed.push(format!(
+                                "timezone={zone} (I restart in about a minute to use it; reminders set for a clock time, like every day at 9pm, then follow {zone}, and one-off reminders keep the moment they were set for)"
+                            ));
+                        }
+                        Err(e) => return Ok(ToolOutput::err(format!("error: {e}"))),
+                    }
                 }
                 if changed.is_empty() {
                     return Ok(ToolOutput::ok("No fields supplied; nothing changed."));
@@ -2189,11 +2265,13 @@ mod tests {
         assert!(!out.ok);
         assert!(out.text.contains("refused"));
 
-        // Front delete without broker denies instead of deleting silently.
+        // Front delete stops it at once (paused, not deleted); deleting for
+        // good waits for his tap, and with nobody to ask it is never deleted.
         let fctx = ToolContext::front(tmp.clone(), 1, None, None);
-        let res = tool.call(json!({"action": "delete", "query": "inbox"}), &fctx).await;
-        assert!(res.is_err());
-        assert_eq!(store.schedules_active().unwrap().len(), 1);
+        let out = tool.call(json!({"action": "delete", "query": "stop the every hour inbox check"}), &fctx).await.unwrap();
+        assert!(out.ok && out.text.contains("paused"), "{}", out.text);
+        assert_eq!(store.schedules_active().unwrap().len(), 0, "still running after stop");
+        assert_eq!(load_paused(store.as_ref()).len(), 1, "deleted without a tap");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -2270,6 +2348,25 @@ mod tests {
         assert!(out.ok && out.text.contains("every weekday at 08:30"), "{}", out.text);
         assert_eq!(store.schedules_active().unwrap()[0].cron.as_deref(), Some("30 8 * * 1-5"));
         assert!(out.text.contains("2026-12-28"), "next date is named: {}", out.text);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Seen in a sandbox run: "help me plan my week" could not be read.
+    #[tokio::test]
+    async fn the_day_view_shows_a_whole_week() {
+        let tmp = std::env::temp_dir().join(format!("stick-week-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&tmp).unwrap());
+        // Monday 2026-12-28 10:00 UTC
+        let now = days_from_civil(2026, 12, 28) as f64 * 86_400.0 + 10.0 * 3600.0;
+        store.reminder_add(now + 3.0 * 86_400.0, "pay rent", None).unwrap();
+        let tool = DayViewTool::new(Arc::clone(&store), Arc::new(FakeClock::new(now)), "UTC".to_string(), None);
+        let ctx = ToolContext::front(tmp.clone(), 1, None, None);
+        let week = tool.call(json!({"day": "this week"}), &ctx).await.unwrap();
+        assert!(week.ok && week.text.contains("pay rent"), "{}", week.text);
+        assert_eq!(week.text.matches("---").count(), 6, "seven days: {}", week.text);
+        let next = tool.call(json!({"day": "next week"}), &ctx).await.unwrap();
+        assert!(next.text.contains("2027-01-04") || next.text.contains("Jan 4") || next.text.contains("Monday"), "{}", next.text);
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

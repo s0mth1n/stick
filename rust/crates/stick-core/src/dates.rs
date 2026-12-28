@@ -102,6 +102,14 @@ pub fn parse_when_simple(text: &str, now_unix: f64, tz_name: &str) -> Option<Par
         }
     }
 
+    // "last day of every month", "on the 15th of every month at 10am",
+    // "every month on the 1st": a day of the month that repeats (a sandbox
+    // run could not set rent for the last day of each month). A day past 28
+    // is clamped to the month's last day, the way the scheduler reads "NL".
+    if let Some(cron) = monthly_cron(&low) {
+        return Some(ParsedWhen::Cron(cron));
+    }
+
     // "every N minutes/hours/days"
     if let Some(rest) = low.strip_prefix("every ") {
         let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -136,6 +144,34 @@ pub fn parse_when_simple(text: &str, now_unix: f64, tz_name: &str) -> Option<Par
     }
 
     parse_when_words(&low, now_unix, &zone)
+}
+
+fn monthly_cron(low: &str) -> Option<String> {
+    let monthly = ["of every month", "of each month", "every month", "each month", "of the month", "monthly"];
+    if !monthly.iter().any(|m| low.contains(m)) {
+        return None;
+    }
+    let (body, at) = match low.split_once(" at ") {
+        Some((b, a)) => (b, Some(a.trim())),
+        None => (low, None),
+    };
+    let (hh, mm) = match at {
+        Some(a) => parse_clock_hm(a)?,
+        None => (9, 0),
+    };
+    let day: u32 = if body.contains("last day") {
+        31
+    } else {
+        body.split(|c: char| !c.is_ascii_alphanumeric())
+            .find_map(|w| {
+                let digits = w.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+                (!digits.is_empty() && digits.len() < w.len() || w.chars().all(|c| c.is_ascii_digit()))
+                    .then(|| digits.parse::<u32>().ok())
+                    .flatten()
+            })
+            .filter(|d| (1..=31).contains(d))?
+    };
+    Some(if day >= 29 { format!("{mm} {hh} {day}L * *") } else { format!("{mm} {hh} {day} * *") })
 }
 
 const DAY_NAMES: [(&str, &str); 7] = [
@@ -508,5 +544,23 @@ mod year_tests {
         for said in ["15 January 2027 at 9am", "january 15, 2027 at 9am", "15 jan at 9am"] {
             assert_eq!(parse_when_simple(said, now, "UTC"), want, "{said}");
         }
+    }
+}
+
+#[cfg(test)]
+mod monthly_tests {
+    use super::{parse_when_simple, ParsedWhen};
+
+    #[test]
+    fn a_day_of_every_month_repeats() {
+        let cron = |t: &str| match parse_when_simple(t, 1_798_400_000.0, "Asia/Kolkata") {
+            Some(ParsedWhen::Cron(c)) => c,
+            other => panic!("{t}: {other:?}"),
+        };
+        assert_eq!(cron("last day of every month"), "0 9 31L * *");
+        assert_eq!(cron("on the last day of each month at 8pm"), "0 20 31L * *");
+        assert_eq!(cron("on the 15th of every month at 10:30"), "30 10 15 * *");
+        assert_eq!(cron("every month on the 1st"), "0 9 1 * *");
+        assert!(parse_when_simple("every month on the 40th", 1_798_400_000.0, "UTC").is_none());
     }
 }

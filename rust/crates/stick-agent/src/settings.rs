@@ -115,6 +115,15 @@ pub const SPECS: &[SettingSpec] = &[
         bound: "on or off",
     },
     SettingSpec {
+        key: "timezone",
+        what: "your time zone",
+        kind: SettingKind::Preference,
+        home: SettingHome::Yaml,
+        restart: true,
+        ask: false,
+        bound: "a zone name like Europe/London or Asia/Kolkata, or a city like London",
+    },
+    SettingSpec {
         key: "allowlist",
         what: "who may talk to it",
         kind: SettingKind::Limit,
@@ -124,6 +133,54 @@ pub const SPECS: &[SettingSpec] = &[
         bound: "numeric Telegram user ids",
     },
 ];
+
+/// A zone name he might say: an IANA name, or a city or country the zone
+/// database names ("London" is Europe/London, "india" is Asia/Kolkata).
+pub fn zone_named(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    if t.is_empty() {
+        return None;
+    }
+    if t.contains('/') && stick_core::tz::resolve_zone(t).is_ok() {
+        return Some(t.to_string());
+    }
+    let low = t.to_ascii_lowercase().replace(' ', "_");
+    let alias = match low.as_str() {
+        "india" | "ist" | "kolkata" | "calcutta" | "mumbai" | "delhi" | "pune" | "bangalore" | "bengaluru" => "Asia/Kolkata",
+        "uk" | "britain" | "england" | "gmt" | "bst" => "Europe/London",
+        "utc" => "UTC",
+        "new_york" | "nyc" | "eastern" | "est" | "edt" => "America/New_York",
+        "san_francisco" | "sf" | "pacific" | "pst" | "pdt" | "california" => "America/Los_Angeles",
+        "dubai" | "uae" => "Asia/Dubai",
+        "singapore" => "Asia/Singapore",
+        "japan" => "Asia/Tokyo",
+        "germany" => "Europe/Berlin",
+        "france" => "Europe/Paris",
+        "australia" | "sydney" => "Australia/Sydney",
+        _ => "",
+    };
+    if !alias.is_empty() {
+        return Some(alias.to_string());
+    }
+    for region in ["Europe", "Asia", "America", "Africa", "Australia", "Pacific", "Atlantic", "Indian"] {
+        let mut city: String = low
+            .split('_')
+            .map(|w| {
+                let mut c = w.chars();
+                c.next().map(|f| f.to_ascii_uppercase().to_string() + c.as_str()).unwrap_or_default()
+            })
+            .collect::<Vec<_>>()
+            .join("_");
+        if city.is_empty() {
+            continue;
+        }
+        city = format!("{region}/{city}");
+        if stick_core::tz::resolve_zone(&city).is_ok() {
+            return Some(city);
+        }
+    }
+    None
+}
 
 pub fn find_spec(key: &str) -> Option<&'static SettingSpec> {
     SPECS.iter().find(|s| s.key == key)
@@ -155,6 +212,7 @@ pub fn apply_saved_services(cfg: &mut Config) {
 
 pub fn current(cfg: &Config, store: &dyn Store, key: &str) -> Value {
     match key {
+        "timezone" => json!(cfg.timezone),
         "quiet_hours" => json!([cfg.quiet_start, cfg.quiet_end]),
         "voice" => json!(store
             .kv_get("voice_out")
@@ -358,6 +416,9 @@ pub fn count_from_words(raw: &str) -> Option<u64> {
 pub fn parse(cfg: &Config, key: &str, raw: &str) -> Result<Value, String> {
     let spec = find_spec(key).ok_or_else(|| format!("unknown setting '{key}'"))?;
     match key {
+        "timezone" => zone_named(raw)
+            .map(Value::String)
+            .ok_or_else(|| format!("'{}' is not a time zone I know; {}", raw.trim(), spec.bound)),
         "quiet_hours" => {
             let (lo, hi) = parse_hours(raw)
                 .ok_or_else(|| format!("quiet hours take {}", spec.bound))?;
@@ -594,7 +655,15 @@ pub fn apply(cfg: &mut Config, store: &dyn Store, key: &str, raw_value: &str) ->
             let text = fs::read_to_string(path).map_err(|e| {
                 format!("the config file could not be read ({e}), so I did not change anything")
             })?;
-            let updated = if key == "quiet_hours" {
+            let updated = if key == "timezone" {
+                let z = new_val.as_str().unwrap_or("UTC");
+                patch_top_scalar(&text, "timezone", z).or_else(|| {
+                    (!text.contains("timezone") && !text.trim_start().starts_with('{')).then(|| {
+                        let gap = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
+                        format!("{text}{gap}timezone: {z}\n")
+                    })
+                })
+            } else if key == "quiet_hours" {
                 let arr = new_val.as_array().unwrap();
                 let a = arr[0].as_u64().unwrap();
                 let b = arr[1].as_u64().unwrap();
@@ -672,6 +741,11 @@ pub fn apply(cfg: &mut Config, store: &dyn Store, key: &str, raw_value: &str) ->
             }
             _ => {}
         },
+    }
+    if key == "timezone" {
+        // Read again at the next start; the restart is asked for here so
+        // that "use London time" takes effect without anyone at the server.
+        let _ = store.kv_set("restart_requested", "timezone");
     }
     if key == "quiet_hours" {
         let arr = new_val.as_array().unwrap();
