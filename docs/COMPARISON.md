@@ -38,7 +38,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 
 | Gap | Why it matters | Read first |
 |---|---|---|
-| Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above. Since 28 December an ask for advice looks up his old chats first, and a question about his past that saved facts miss gets a deeper search of the old chats. On a small free model with no key (Qwen2.5 3B, made-up cases): past questions 4 of 4 with the deeper search against 2 of 4 without; advice 1 of 6 against 0 of 6, so the advice look-up is barely shown to help on a model that small. Not yet measured on a bigger model or the public test set | Hindsight, MemMachine |
+| Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above. Since 28 December an ask for advice looks up his old chats first, and a question about his past that saved facts miss gets a deeper search of the old chats. On a small free model with no key (Qwen2.5 3B, made-up cases): past questions 4 of 4 with the deeper search in three runs, against 2 to 3 of 4 without; advice 0 to 1 of 6 with or without the look-up, so the advice look-up is not shown to help on a model that small. Not yet measured on a bigger model or the public test set | Hindsight, MemMachine |
 | Scored runs on bigger live models (row 107) | A small free model now runs behaviour checks on every GitHub run; a bigger one needs a key, left for now by his choice | Nod's evals |
 
 ## Features

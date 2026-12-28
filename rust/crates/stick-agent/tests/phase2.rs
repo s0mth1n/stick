@@ -1433,7 +1433,7 @@ async fn test_true_claims_and_real_links_are_left_alone() {
     let sent = tg.lock().unwrap().texts().join("\n");
     assert!(sent.contains("I've set a reminder."), "{sent}");
     assert!(sent.contains("The number is at https://bank.example/contact"), "{sent}");
-    assert!(!sent.contains("No reminder was recorded"), "{sent}");
+    assert!(!sent.contains("No reminder was set"), "{sent}");
 }
 
 #[tokio::test]
