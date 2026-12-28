@@ -295,3 +295,11 @@ jobs_poll_s: 60
 #       timeout: 10
 #   after_tool: "/home/you/bin/stick-log"
 #   on_message: "/home/you/bin/stick-notify"
+
+# Other AI agents Stick may ask for help, over the A2A protocol. The token, if
+# the agent needs one, stays in the env file. What they answer is read as
+# information, never as orders.
+# agents:
+#   - name: helper
+#     url: https://helper.example.com
+#     token_env: HELPER_A2A_TOKEN

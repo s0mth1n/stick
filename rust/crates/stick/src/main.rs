@@ -884,6 +884,7 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
     .with_turn_limits(cfg.front_timeout, cfg.worker_timeout)
     .with_tool_deny(cfg.tool_deny.clone())
     .with_hooks(cfg.hooks.clone())
+    .with_agents(&cfg.agents, &cfg.env_overrides)
     .with_shell_config(
         cfg.shell_sandbox || cfg.shell_sandbox_required,
         Some(cfg.shell_network_unsandboxed),

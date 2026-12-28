@@ -15,6 +15,7 @@
 
 pub mod quicklane;
 pub mod hooks;
+pub mod tools_agents;
 mod helpers;
 mod pages;
 pub mod access;
@@ -762,6 +763,23 @@ impl Agent {
             reg.lock().unwrap_or_else(|e| e.into_inner()).with_hooks(Some(Arc::clone(&h)));
         }
         self
+    }
+
+    /// Other agents he set up (`agents:`), reached with `ask_agent`.
+    pub fn with_agents(self, agents: &[(String, String, String)], env: &std::collections::BTreeMap<String, String>) -> Self {
+        if agents.is_empty() {
+            return self;
+        }
+        let peers: Vec<stick_integrations::a2a::AgentPeer> = agents
+            .iter()
+            .map(|(name, url, token_env)| stick_integrations::a2a::AgentPeer {
+                name: name.clone(),
+                url: url.clone(),
+                token: if token_env.is_empty() { String::new() } else { env.get(token_env).cloned().or_else(|| std::env::var(token_env).ok()).unwrap_or_default() },
+            })
+            .collect();
+        let tool: Arc<dyn Tool> = Arc::new(tools_agents::AskAgentTool::new(peers));
+        self.with_front_tool(Arc::clone(&tool)).with_worker_tool(tool)
     }
 
     pub fn with_tool_deny(self, patterns: Vec<String>) -> Self {

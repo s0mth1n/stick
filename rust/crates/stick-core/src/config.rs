@@ -75,6 +75,21 @@ pub fn parse_hooks(v: Option<&Value>) -> Vec<HookSpec> {
     out
 }
 
+/// `agents: [{name: helper, url: https://helper.example, token_env: HELPER_TOKEN}]`.
+/// An entry without a name or an http(s) address is skipped.
+pub fn parse_agents(v: Option<&Value>) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    for item in v.and_then(Value::as_array).into_iter().flatten() {
+        let get = |k: &str| item.get(k).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let (name, url, token_env) = (get("name"), get("url"), get("token_env"));
+        if name.is_empty() || !(url.starts_with("https://") || url.starts_with("http://")) {
+            continue;
+        }
+        out.push((name, url, token_env));
+    }
+    out
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProviderConfig {
     pub name: String,
@@ -250,6 +265,9 @@ pub struct Config {
     pub tool_deny: Vec<String>,
     /// Commands he set up to run at moments in Stick's work (`hooks:`).
     pub hooks: Vec<HookSpec>,
+    /// Other agents Stick may talk to over A2A (`agents:`): name, address
+    /// and the env variable holding the token, if any.
+    pub agents: Vec<(String, String, String)>,
     pub public_base_url: String,
     pub approval_mode: String,
     // Phase 6: web search, browser, voice, and MCP config paths (all optional).
@@ -490,6 +508,7 @@ impl Config {
             "deny",
         );
         let hooks = parse_hooks(obj.get("hooks"));
+        let agents = parse_agents(obj.get("agents"));
         let public_base_url = obj
             .get("public_base_url")
             .and_then(Value::as_str)
@@ -724,6 +743,7 @@ impl Config {
             net_deny,
             tool_deny,
             hooks,
+            agents,
             public_base_url,
             approval_mode,
             search_chain,

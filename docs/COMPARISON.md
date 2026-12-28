@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**119 rows: 108 built, 2 partial, 2 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**119 rows: 108 built, 3 partial, 1 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -152,7 +152,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 76 | Undoing a file change | Built |  | `what_a_job_changed_can_be_undone` `restore_file_guards_external_edits_and_send_download_rejects_traversal` | Hermes checkpoints |
 | 77 | Todos and a board | Built | The board is in the app | `a_todo_can_be_added_and_finished_from_the_chat` | Hermes kanban |
 | 78 | Questions about his own documents | Built |  | `read_document_and_documents_grounding_work` `named_doc_warns_when_silent_and_marks_other_file` | AstrBot knowledge base |
-| 79 | Agent-to-agent protocols | Not built |  |  | goose ACP, NullClaw A2A |
+| 79 | Agent-to-agent protocols | Partial | Stick asks other agents he lists in `agents:` over A2A (v0.3 and v1.0), waits for their task and keeps their answer as data; other agents cannot call Stick yet | `stick_asks_another_agent_and_waits_for_its_answer` `a_newer_agent_is_reached_with_the_new_method_and_its_words_stay_data` | goose ACP, NullClaw A2A |
 | 80 | Saved workflows with parameters | Built |  | `commitment_constraint_plan_and_recipes_work` | goose recipes |
 | 81 | Home devices (Home Assistant) | Built | Listed devices only, each change after his tap | `reads_and_writes_only_what_is_configured` `a_home_device_changes_only_after_his_tap` | Moltis; NullClaw also drives hardware |
 

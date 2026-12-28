@@ -5,6 +5,7 @@
 #![deny(unsafe_code)]
 
 pub mod desktop;
+pub mod a2a;
 pub mod appapi;
 pub mod base64;
 pub mod browser;
