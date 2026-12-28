@@ -2,7 +2,7 @@
 
 The bar for Stick: it should do everything a capable assistant does for one
 person. This page lists those things side by side with Stick, in plain terms.
-Each line says **Built**, **Missing** or **Can't**, with why. How deeply each
+Each line says **Built**, **Missing**, **Held** (left out for now by your choice) or **Can't**, with why. How deeply each
 built line has been tested is in [TESTED.md](TESTED.md); the code behind each
 one is in [CAPABILITIES.md](CAPABILITIES.md).
 
@@ -21,7 +21,7 @@ comes up.
 | Looks at your photos and screenshots | Built | Needs a model that can see pictures |
 | Reads the files you send: PDF, Word, Excel, PowerPoint, OpenDocument, CSV, text, zip | Built | |
 | Reads scanned pages | Built | The pages go to the picture model; without one it says it can't read the scan |
-| Reads old Word (.doc) and RTF files | Missing | They are refused today |
+| Reads old Word (.doc) and RTF files | Built | Password-protected old Word files are refused |
 | Asks you a question with buttons to tap instead of typing | Built | Your tap comes back as your reply |
 | Puts anything risky on a card you approve with a tap | Built | |
 | Tells you what it's doing on a long job, and takes changes mid-way in plain words | Built | |
@@ -49,7 +49,7 @@ comes up.
 | Knows the people in your life | Built | |
 | Forgets what you ask it to forget | Built | |
 | Says what it knows about you when asked | Built | |
-| Writes in your own style, learned from what you've sent | Missing | It keeps your rules for how replies should read, but does not learn your writing from your sent mail |
+| Writes in your own style, learned from what you've sent | Built | Learns the shape of your writing from your last sent Gmail (greeting, sign-off, length, casing, emoji), never what the mails said, and you can see or drop it. Not yet from a mailbox over IMAP |
 
 ## Messages, mail and calendar
 
@@ -60,7 +60,7 @@ comes up.
 | Finds free time and puts things on your calendar | Built | Google Calendar |
 | Works with your Drive, Docs and Sheets | Built | |
 | Slack, Notion and other apps | Built | Through a tool server you connect; none are built in |
-| Phone calls and texts for you | Missing | |
+| Phone calls and texts for you | Held | Left out for now: you said to leave phone out |
 
 ## The web
 
@@ -88,7 +88,7 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Sees and works the screen of the computer it runs on: clicks, typing, keys, windows, opening apps | Built | The first step in each app waits for your tap, and so does every line run in a terminal. Works on X11 desktops; on a Wayland desktop, only apps that run through XWayland |
-| Starts a screen of its own on a computer that has none | Missing | A server with no screen has nothing to control today |
+| Starts a screen of its own on a computer that has none | Built | Set the desktop display to "virtual"; needs Xvfb installed |
 | Controls your phone | Can't | Left out on purpose, by your choice |
 | Lights, plugs and the thermostat | Built | Every change waits for your tap |
 

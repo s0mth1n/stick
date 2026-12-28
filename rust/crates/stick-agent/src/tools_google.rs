@@ -2754,3 +2754,113 @@ mod tests {
         assert!(card.contains("with 1 file(s): report.pdf"), "{card}");
     }
 }
+
+/// The heading of his writing style in USER.md.
+const WRITING_HEAD: &str = "## How he writes mail";
+
+/// USER.md with its writing-style section replaced by `section`, or taken
+/// out when `section` is empty.
+pub(crate) fn with_writing_section(user_md: &str, section: &str) -> String {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in user_md.lines() {
+        if line.trim_start().starts_with(WRITING_HEAD) {
+            inside = true;
+            continue;
+        }
+        if inside && line.starts_with("## ") {
+            inside = false;
+        }
+        if !inside {
+            out.push(line);
+        }
+    }
+    let mut text = out.join("\n").trim_end().to_string();
+    if !section.is_empty() {
+        text.push_str(&format!("\n\n{WRITING_HEAD}\n{section}\nWrite drafts in his name this way."));
+    }
+    text.push('\n');
+    text
+}
+
+/// `my_writing`: learns how he writes from the mail he sent and keeps the
+/// shape (never what a mail said) with what Stick knows about him, so drafts
+/// in his name sound like him.
+pub struct LearnWritingTool {
+    auth: GoogleAuth,
+}
+
+impl LearnWritingTool {
+    pub fn new(auth: GoogleAuth) -> Self {
+        Self { auth }
+    }
+}
+
+#[async_trait]
+impl Tool for LearnWritingTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "my_writing".to_string(),
+            description: "His writing style for drafts in his name. action learn: read his last sent mails and keep how he writes (greeting, sign-off, length, casing, emoji), never what they said; use it when he asks you to learn how he writes or says a draft doesn't sound like him. show: what is kept. forget: drop it.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {"action": {"type": "string", "enum": ["learn", "show", "forget"]}},
+                "required": ["action"]
+            }),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::Write
+    }
+
+    async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let current = stick_knowledge::memfiles::read(&ctx.data_dir, "user");
+        let kept = current
+            .split(WRITING_HEAD)
+            .nth(1)
+            .map(|rest| rest.split("\n## ").next().unwrap_or("").trim().to_string());
+        let save = |text: String| {
+            stick_knowledge::memfiles::write(&ctx.data_dir, "user", &text, None).map_err(|e| ToolError::Failed(e.0))
+        };
+        match str_arg(&args, "action") {
+            "show" => Ok(ToolOutput::ok(kept.unwrap_or_else(|| "Nothing is kept about how he writes yet.".to_string()))),
+            "forget" => {
+                save(with_writing_section(&current, ""))?;
+                Ok(ToolOutput::ok("Forgot how he writes; drafts go back to plain defaults."))
+            }
+            "learn" => {
+                let bodies = match gmail::sent_bodies(&self.auth, gmail::DEFAULT_BASE_URL, 30).await {
+                    Ok(b) => b,
+                    Err(e) => return Ok(ToolOutput::err(format!("error: {e}"))),
+                };
+                let Some(profile) = stick_knowledge::writing::profile(&bodies) else {
+                    return Ok(ToolOutput::err(format!(
+                        "Only {} sent mails had words of his own; I need at least three to say how he writes. Nothing was kept.",
+                        bodies.len()
+                    )));
+                };
+                save(with_writing_section(&current, &profile))?;
+                Ok(ToolOutput::ok(format!("Kept, for drafts in his name:\n{profile}")))
+            }
+            other => Ok(ToolOutput::err(format!("error: unknown action {other:?}"))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod writing_tests {
+    /// Learning again replaces the old style, and forgetting removes it,
+    /// leaving everything else he said about himself.
+    #[test]
+    fn his_writing_style_is_kept_once_and_can_be_dropped() {
+        let base = "# About the owner\n- lives in Pune\n\n## Work\n- student\n";
+        let once = super::with_writing_section(base, "- Opens with \"Hi <name>\" usually.");
+        let twice = super::with_writing_section(&once, "- Usually starts straight in.");
+        assert_eq!(twice.matches(super::WRITING_HEAD).count(), 1, "{twice}");
+        assert!(twice.contains("starts straight in") && !twice.contains("Opens with"), "{twice}");
+        assert!(twice.contains("lives in Pune") && twice.contains("## Work"), "{twice}");
+        let gone = super::with_writing_section(&twice, "");
+        assert!(!gone.contains(super::WRITING_HEAD) && gone.contains("lives in Pune") && gone.contains("student"), "{gone}");
+    }
+}

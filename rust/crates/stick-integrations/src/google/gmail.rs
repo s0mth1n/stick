@@ -583,3 +583,25 @@ pub async fn mail_send(
     }
     Ok(format!("Email sent to {to} — \"{subject}\" (id: {msg_id})."))
 }
+
+/// The plain-text bodies of the last `limit` mails he sent, newest first.
+pub async fn sent_bodies(auth: &GoogleAuth, base_url: &str, limit: usize) -> Result<Vec<String>, String> {
+    let base = base_url.trim_end_matches('/');
+    let url = format!("{base}/messages?q=in%3Asent&maxResults={}", limit.clamp(1, 50));
+    let (status, body) = auth.call("GET", &url, None, Duration::from_secs(12)).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("Gmail search failed (HTTP {status})"));
+    }
+    let mut out = Vec::new();
+    for m in body.get("messages").and_then(Value::as_array).into_iter().flatten() {
+        let Some(id) = m.get("id").and_then(Value::as_str) else { continue };
+        let detail = format!("{base}/messages/{id}?format=full");
+        if let Ok((200..=299, d)) = auth.call("GET", &detail, None, Duration::from_secs(12)).await {
+            let text = part_text(d.get("payload").unwrap_or(&Value::Null));
+            if !text.trim().is_empty() {
+                out.push(text);
+            }
+        }
+    }
+    Ok(out)
+}

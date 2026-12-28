@@ -125,8 +125,239 @@ pub fn read_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
         "pdf" => read_pdf_pages(path),
         "odt" | "ods" | "odp" => read_odf_pages(path),
         "zip" => read_zip_listing(path),
+        "rtf" => read_rtf_pages(path),
+        "doc" => read_word97_pages(path),
         _ => read_text_pages(path),
     }
+}
+
+/// An RTF file's words: control words and the font, colour, style and
+/// picture tables are dropped; \'hh and \uN letters are kept.
+fn read_rtf_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
+    let raw = fs::read(path).map_err(|e| Unreadable::new(format!("(could not read the file: {e})")))?;
+    if !raw.starts_with(b"{\\rtf") {
+        return Err(Unreadable::new("(this is not an RTF file)"));
+    }
+    Ok(vec![rtf_to_text(&raw)])
+}
+
+/// The words of RTF bytes.
+pub fn rtf_to_text(raw: &[u8]) -> String {
+    const SKIP: &[&str] = &[
+        "fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "headerl", "headerr", "footerl",
+        "footerr", "listtable", "listoverridetable", "rsidtbl", "generator", "xmlnstbl", "themedata", "colorschememapping",
+        "datastore", "latentstyles", "pgdsctbl", "object", "fldinst",
+    ];
+    let mut out = String::new();
+    // Per group: skipping it, and how many characters follow a \u letter.
+    let mut stack: Vec<(bool, usize)> = vec![(false, 1)];
+    let mut skip_next = 0usize;
+    let mut i = 0;
+    while i < raw.len() {
+        let (skipping, uc) = *stack.last().unwrap_or(&(false, 1));
+        let b = raw[i];
+        match b {
+            b'{' => {
+                stack.push((skipping, uc));
+                i += 1;
+                if raw.get(i..i + 2) == Some(b"\\*") {
+                    if let Some(top) = stack.last_mut() {
+                        top.0 = true;
+                    }
+                }
+            }
+            b'}' => {
+                if stack.len() > 1 {
+                    stack.pop();
+                }
+                i += 1;
+            }
+            b'\\' => {
+                i += 1;
+                let Some(&c) = raw.get(i) else { break };
+                if c == b'\'' {
+                    let hex = raw.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+                    i += 3;
+                    if let Some(h) = hex {
+                        if skip_next > 0 {
+                            skip_next -= 1;
+                        } else if !skipping {
+                            out.push(cp1252(h));
+                        }
+                    }
+                    continue;
+                }
+                if !c.is_ascii_alphabetic() {
+                    i += 1;
+                    if !skipping {
+                        match c {
+                            b'~' => out.push(' '),
+                            b'\\' | b'{' | b'}' => out.push(c as char),
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
+                let start = i;
+                while i < raw.len() && raw[i].is_ascii_alphabetic() {
+                    i += 1;
+                }
+                let word = std::str::from_utf8(&raw[start..i]).unwrap_or("");
+                let num_start = i;
+                if i < raw.len() && (raw[i] == b'-' || raw[i].is_ascii_digit()) {
+                    i += 1;
+                    while i < raw.len() && raw[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                }
+                let num: Option<i64> = std::str::from_utf8(&raw[num_start..i]).ok().and_then(|n| n.parse().ok());
+                if raw.get(i) == Some(&b' ') {
+                    i += 1;
+                }
+                if SKIP.contains(&word) {
+                    if let Some(top) = stack.last_mut() {
+                        top.0 = true;
+                    }
+                    continue;
+                }
+                if skipping {
+                    continue;
+                }
+                match word {
+                    "par" | "line" | "row" | "sect" | "page" => out.push('\n'),
+                    "tab" | "cell" => out.push('\t'),
+                    "emdash" => out.push('\u{2014}'),
+                    "endash" => out.push('\u{2013}'),
+                    "lquote" => out.push('\u{2018}'),
+                    "rquote" => out.push('\u{2019}'),
+                    "ldblquote" => out.push('\u{201c}'),
+                    "rdblquote" => out.push('\u{201d}'),
+                    "bullet" => out.push('\u{2022}'),
+                    "uc" => {
+                        if let Some(top) = stack.last_mut() {
+                            top.1 = num.unwrap_or(1).max(0) as usize;
+                        }
+                    }
+                    "u" => {
+                        let n = num.unwrap_or(0);
+                        let cp = if n < 0 { n + 65536 } else { n } as u32;
+                        if let Some(ch) = char::from_u32(cp) {
+                            out.push(ch);
+                        }
+                        skip_next = uc;
+                    }
+                    _ => {}
+                }
+            }
+            b'\r' | b'\n' => i += 1,
+            _ => {
+                i += 1;
+                if skip_next > 0 {
+                    skip_next -= 1;
+                } else if !skipping {
+                    out.push(b as char);
+                }
+            }
+        }
+    }
+    tidy_lines(&out)
+}
+
+fn cp1252(b: u8) -> char {
+    const HIGH: [char; 32] = [
+        '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2c6}', '\u{2030}',
+        '\u{160}', '\u{2039}', '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201c}',
+        '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}', '\u{153}', '\u{9d}',
+        '\u{17e}', '\u{178}',
+    ];
+    if (0x80..0xa0).contains(&b) {
+        HIGH[usize::from(b - 0x80)]
+    } else {
+        char::from(b)
+    }
+}
+
+/// Trim each line and keep at most one empty line in a row.
+fn tidy_lines(s: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for line in s.lines().map(str::trim_end) {
+        if line.trim().is_empty() && out.last().is_none_or(|l| l.trim().is_empty()) {
+            continue;
+        }
+        out.push(line);
+    }
+    out.join("\n").trim().to_string()
+}
+
+/// A Word 97-2003 (.doc) file's words, through its piece table: the
+/// WordDocument stream holds the text, the table stream says where.
+fn read_word97_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
+    let bad = |why: &str| Unreadable::new(format!("(could not read the old Word file: {why})"));
+    let mut file = cfb::open(path).map_err(|e| bad(&e.to_string()))?;
+    let mut word = Vec::new();
+    std::io::Read::read_to_end(&mut file.open_stream("/WordDocument").map_err(|_| bad("no WordDocument part"))?, &mut word)
+        .map_err(|e| bad(&e.to_string()))?;
+    let u16_at = |b: &[u8], o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes([x[0], x[1]]));
+    let u32_at = |b: &[u8], o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]));
+    if u16_at(&word, 0) != Some(0xA5EC) {
+        return Err(bad("it is not a Word 97-2003 document"));
+    }
+    let flags = u16_at(&word, 0x0A).ok_or_else(|| bad("too short"))?;
+    if flags & 0x0100 != 0 {
+        return Err(bad("it is password-protected"));
+    }
+    let table_name = if flags & 0x0200 != 0 { "/1Table" } else { "/0Table" };
+    let mut table = Vec::new();
+    std::io::Read::read_to_end(&mut file.open_stream(table_name).map_err(|_| bad("no table part"))?, &mut table)
+        .map_err(|e| bad(&e.to_string()))?;
+    let fc_clx = u32_at(&word, 0x01A2).ok_or_else(|| bad("too short"))? as usize;
+    let lcb_clx = u32_at(&word, 0x01A6).ok_or_else(|| bad("too short"))? as usize;
+    let clx = table.get(fc_clx..fc_clx + lcb_clx).ok_or_else(|| bad("its piece table is out of range"))?;
+    let mut at = 0;
+    while clx.get(at) == Some(&1) {
+        let n = u16_at(clx, at + 1).ok_or_else(|| bad("bad piece table"))? as usize;
+        at += 3 + n;
+    }
+    if clx.get(at) != Some(&2) {
+        return Err(bad("no piece table"));
+    }
+    let lcb = u32_at(clx, at + 1).ok_or_else(|| bad("bad piece table"))? as usize;
+    let plc = clx.get(at + 5..at + 5 + lcb).ok_or_else(|| bad("bad piece table"))?;
+    let pieces = lcb.saturating_sub(4) / 12;
+    let mut text = String::new();
+    for k in 0..pieces {
+        let cp0 = u32_at(plc, k * 4).unwrap_or(0) as usize;
+        let cp1 = u32_at(plc, (k + 1) * 4).unwrap_or(0) as usize;
+        let pcd = (pieces + 1) * 4 + k * 8;
+        let fc_raw = u32_at(plc, pcd + 2).unwrap_or(0);
+        let n = cp1.saturating_sub(cp0);
+        if fc_raw & 0x4000_0000 != 0 {
+            let fc = ((fc_raw & 0x3FFF_FFFF) / 2) as usize;
+            for &b in word.get(fc..fc + n).unwrap_or(&[]) {
+                text.push(cp1252(b));
+            }
+        } else {
+            let fc = fc_raw as usize;
+            let units: Vec<u16> = word.get(fc..fc + n * 2).unwrap_or(&[]).chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            text.push_str(&String::from_utf16_lossy(&units));
+        }
+    }
+    // Field codes (between 0x13 and 0x14) are dropped; their results stay.
+    let mut out = String::new();
+    let mut in_code = 0usize;
+    for ch in text.chars() {
+        match ch {
+            '\u{13}' => in_code += 1,
+            '\u{14}' => in_code = in_code.saturating_sub(1),
+            '\u{15}' => in_code = 0,
+            _ if in_code > 0 => {}
+            '\r' | '\u{0b}' | '\u{0c}' => out.push('\n'),
+            '\u{07}' => out.push('\t'),
+            c if c < ' ' && c != '\t' => {}
+            c => out.push(c),
+        }
+    }
+    Ok(vec![tidy_lines(&out)])
 }
 
 /// OpenDocument text, sheets and slides (LibreOffice's own formats): the

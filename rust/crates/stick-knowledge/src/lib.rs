@@ -90,3 +90,4 @@ pub fn looks_secret(text: &str) -> bool {
     let redacted = stick_safety::redact::redact(text);
     redacted != text
 }
+pub mod writing;

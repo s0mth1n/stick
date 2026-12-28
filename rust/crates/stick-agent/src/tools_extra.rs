@@ -313,6 +313,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         if google.is_connected {
             let auth = google.auth;
             front.register(Arc::new(tools_google::MailSearchTool::new(auth.clone())));
+            front.register(Arc::new(tools_google::LearnWritingTool::new(auth.clone())));
             front.register(Arc::new(tools_google::MailReadTool::new(auth.clone())));
             front.register(Arc::new(tools_google::MailAttachmentTool::new(auth.clone())));
             front.register(Arc::new(tools_google::MailDraftTool::new(
