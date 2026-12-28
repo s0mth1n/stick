@@ -52,6 +52,18 @@ pub trait AgentOps: Send + Sync {
 
     async fn stop_task_by_id(&self, task_id: i64, reason: &str) -> Result<String, String>;
 
+    /// Runs helpers for a job at once and returns their reports in order.
+    async fn run_helpers(
+        &self,
+        _lead: i64,
+        _lead_dir: &std::path::Path,
+        _chat_id: i64,
+        _role_restricted: bool,
+        _jobs: Vec<(String, String)>,
+    ) -> Result<Vec<String>, String> {
+        Err("helpers are not available here".to_string())
+    }
+
     /// Why a job that was just taken has not started, if it has not.
     fn waiting_reason(&self, _task_id: i64) -> Option<String> {
         None
