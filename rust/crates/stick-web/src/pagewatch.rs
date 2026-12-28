@@ -44,7 +44,7 @@ fn noise() -> &'static Regex {
             r"(?i)\b(?:views?|visitors?|page ?views|hits|viewers|reads)\s*[:=]\s*\d[\d,.]*\s*[km]?".to_string(),
             r"(?i)(?:\u{a9}|\(c\)|copyright)\s*\d{4}(?:\s*[-\u{2013}]\s*\d{4})?".to_string(),
         ];
-        Regex::new(&pat.join("|")).unwrap()
+        stick_safety::re::new(&pat.join("|")).unwrap()
     })
 }
 
@@ -456,7 +456,7 @@ pub fn rule(cond: &str) -> Option<Rule> {
     }
     if let Some(m) = come_re.captures(&c) {
         let p = phrase(&m[1]);
-        if !p.is_empty() && !Regex::new(NUM).unwrap().is_match(&m[1]) {
+        if !p.is_empty() && !stick_safety::re::new(NUM).unwrap().is_match(&m[1]) {
             return Some(Rule::Text { want: true, text: p });
         }
     }
@@ -520,8 +520,8 @@ pub fn describe(r: &Rule) -> String {
 fn numbers(text: &str, subject: &str) -> Vec<String> {
     if !subject.is_empty() {
         let stem = regex::escape(subject.trim_end_matches('s'));
-        let re = Regex::new(&format!(r"(?i)\b{stem}s?\b")).unwrap();
-        let num_re = Regex::new(NUM).unwrap();
+        let re = stick_safety::re::new(&format!(r"(?i)\b{stem}s?\b")).unwrap();
+        let num_re = stick_safety::re::new(NUM).unwrap();
         let mut out = Vec::new();
         for m in re.find_iter(text) {
             let tail: String = text[m.end()..].chars().take(40).collect();
@@ -534,7 +534,7 @@ fn numbers(text: &str, subject: &str) -> Vec<String> {
     let pat = format!(
         r"(?i){CUR}\s*({NUM})|({NUM})\s*(?:rupees|rs\b|inr\b|usd\b|dollars|eur\b|euros|pounds)"
     );
-    let re = Regex::new(&pat).unwrap();
+    let re = stick_safety::re::new(&pat).unwrap();
     re.captures_iter(text)
         .map(|c| {
             c.get(1)

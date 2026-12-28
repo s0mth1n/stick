@@ -15,13 +15,13 @@ fn lang_re() -> &'static [(Regex, &'static str)] {
             (Regex::new(r"^(?:python[0-9.]*|pypy[0-9.]*)$").unwrap(), "python"),
             (Regex::new(r"^perl[0-9.]*$").unwrap(), "perl"),
             (
-                Regex::new(r"^(?:ruby|jruby|truffleruby)[0-9.]*$").unwrap(),
+                crate::re::new(r"^(?:ruby|jruby|truffleruby)[0-9.]*$").unwrap(),
                 "ruby",
             ),
-            (Regex::new(r"^(?:node|nodejs|deno|bun)$").unwrap(), "js"),
-            (Regex::new(r"^php[0-9.]*$").unwrap(), "php"),
+            (crate::re::new(r"^(?:node|nodejs|deno|bun)$").unwrap(), "js"),
+            (crate::re::new(r"^php[0-9.]*$").unwrap(), "php"),
             (
-                Regex::new(r"^(?:awk|gawk|mawk|nawk)$").unwrap(),
+                crate::re::new(r"^(?:awk|gawk|mawk|nawk)$").unwrap(),
                 "awk",
             ),
         ]

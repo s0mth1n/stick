@@ -110,7 +110,7 @@ fn glob_to_regex(pat: &str) -> Result<Regex, regex::Error> {
         i += 1;
     }
     rx.push('$');
-    Regex::new(&rx)
+    crate::re::new(&rx)
 }
 
 fn escape_class(s: &str) -> String {

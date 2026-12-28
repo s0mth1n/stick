@@ -97,7 +97,7 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Tracks receipts and expenses | Built | |
-| Buys things for you with a card made for one purchase, after you approve it | Missing | Needs a payment wallet account of yours; waiting on your choice |
+| Buys things for you with a card made for one purchase, after you approve it | Held | Left out by your choice (28 December). Stripe's agent wallet only serves people in the US and Canada, and India's UPI agent payments are still a pilot for named partners |
 
 ## What it won't do, on purpose
 

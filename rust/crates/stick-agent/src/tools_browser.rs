@@ -2316,6 +2316,200 @@ providers:
         let _ = fs::remove_dir_all(&dir);
     }
 
+    // ---------- hard scenarios on a real Chromium (GitHub's runner) ----------
+
+    fn real_runtime(data_dir: &Path, port: u16) -> Arc<BrowserRuntime> {
+        let policy = Policy::new(Vec::<String>::new().iter(), Vec::<String>::new().iter());
+        Arc::new(BrowserRuntime::new(BrowserConfig {
+            endpoint: format!("http://127.0.0.1:{port}"),
+            autolaunch: true,
+            chromium: browser::find_chromium(),
+            data_dir: data_dir.to_path_buf(),
+            download_dir: data_dir.join("downloads"),
+            upload_roots: vec![data_dir.join("files"), data_dir.join("downloads")],
+            public_base_url: String::new(),
+            max_contexts: 2,
+            step_timeout: Duration::from_secs(60),
+            load_timeout: Duration::from_secs(30),
+            deny_cfg: None,
+            egress: Egress::system(policy),
+            ram_mb_override: Some(4096),
+        }))
+    }
+
+    /// Calls a tool; a step that asks his approval is approved, as his tap would.
+    async fn step(tools: &HashMap<String, Arc<dyn Tool>>, broker: &Arc<CaptureBroker>, ctx: &ToolContext, name: &str, args: Value) -> String {
+        let Some(tool) = tools.get(name) else { return format!("error: there is no {name} tool") };
+        let out = tool.call(args, ctx).await.map(|o| o.text).unwrap_or_else(|e| format!("error: {e}"));
+        if out.contains("approval card sent") {
+            let req = broker.take();
+            return tools[name].call(req.args, ctx).await.map(|o| o.text).unwrap_or_else(|e| format!("error: {e}"));
+        }
+        out
+    }
+
+    async fn page_text(tools: &HashMap<String, Arc<dyn Tool>>, ctx: &ToolContext) -> String {
+        let st = tools["browser_state"].call(json!({}), ctx).await.map(|o| o.text).unwrap_or_default();
+        let pg = tools["browser_open"].call(json!({"url": ""}), ctx).await.map(|o| o.text).unwrap_or_default();
+        let _ = pg;
+        st
+    }
+
+    /// Hard browser jobs on a public practice site full of made-up data:
+    /// a login, slow content, frames, pop-ups, tables, uploads, downloads,
+    /// drag and drop, hovering, dropdowns, endless scrolling, new tabs.
+    /// Runs only where STICK_LIVE_BROWSER is set; prints a score table and
+    /// fails on any scenario listed in STICK_BROWSER_MUST (all by default).
+    #[tokio::test]
+    async fn hard_browser_scenarios_on_a_real_chromium() {
+        if std::env::var("STICK_LIVE_BROWSER").is_err() {
+            eprintln!("skipped: no real browser and internet here");
+            return;
+        }
+        let _guard = secret_test_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("hard");
+        secrets::configure(dir.to_str().unwrap()).unwrap();
+        secrets::save("PRACTICE_PW", "SuperSecretPassword!", &["the-internet.herokuapp.com".to_string()], Some(&["https://the-internet.herokuapp.com".to_string()])).unwrap();
+        fs::create_dir_all(dir.join("files")).unwrap();
+        fs::write(dir.join("files/notes.txt"), "made-up notes for an upload test").unwrap();
+        let broker = CaptureBroker::new();
+        let rt = real_runtime(&dir, 9555);
+        let (tools, _) = tool_map(Arc::clone(&rt), Some(broker.clone() as Arc<dyn ApprovalBroker>));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let site = "https://the-internet.herokuapp.com";
+        let mut results: Vec<(&str, Result<(), String>)> = Vec::new();
+        macro_rules! scenario {
+            ($name:expr, $body:block) => {{
+                let r: Result<(), String> = async { $body }.await;
+                println!("{:<22} {}", $name, match &r { Ok(()) => "ok".to_string(), Err(e) => format!("FAILED: {}", e.chars().take(300).collect::<String>()) });
+                results.push(($name, r));
+            }};
+        }
+        let open = |path: &str| json!({"url": format!("{site}{path}")});
+
+        scenario!("login", {
+            step(&tools, &broker, &ctx, "browser_open", open("/login")).await;
+            let out = step(&tools, &broker, &ctx, "browser_fill", json!({"fields": [{"selector": "#username", "value": "tomsmith"}, {"selector": "#password", "value": "{{secret:PRACTICE_PW}}"}], "submit": true})).await;
+            if out.contains("SuperSecretPassword") { return Err("the password showed in a tool result".into()); }
+            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "secure area", "seconds": 10})).await;
+            let st = page_text(&tools, &ctx).await;
+            if st.contains("Logout") { Ok(()) } else { Err(format!("not logged in: {out} / {st}")) }
+        });
+        scenario!("slow content", {
+            step(&tools, &broker, &ctx, "browser_open", open("/dynamic_loading/2")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Start"})).await;
+            let w = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "Hello World!", "seconds": 15})).await;
+            if w.to_lowercase().contains("hello world") || !w.starts_with("error") { Ok(()) } else { Err(w) }
+        });
+        scenario!("hidden until shown", {
+            step(&tools, &broker, &ctx, "browser_open", open("/dynamic_loading/1")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Start"})).await;
+            let w = step(&tools, &broker, &ctx, "browser_wait", json!({"selector": "#finish h4", "seconds": 15})).await;
+            let s = step(&tools, &broker, &ctx, "browser_open", json!({"url": format!("{site}/dynamic_loading/1")})).await;
+            let _ = s;
+            if !w.starts_with("error") { Ok(()) } else { Err(w) }
+        });
+        scenario!("frame text", {
+            step(&tools, &broker, &ctx, "browser_open", open("/nested_frames")).await;
+            let st = page_text(&tools, &ctx).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("BOTTOM") || st.contains("BOTTOM") { Ok(()) } else { Err(format!("frame words not read: {}", txt.chars().take(200).collect::<String>())) }
+        });
+        scenario!("frame typing", {
+            step(&tools, &broker, &ctx, "browser_open", open("/iframe")).await;
+            let st = page_text(&tools, &ctx).await;
+            if st.contains("Your content goes here") || st.to_lowercase().contains("rich text") { Ok(()) } else { Err(format!("the editor inside the frame is not listed: {st}")) }
+        });
+        scenario!("js pop-ups", {
+            step(&tools, &broker, &ctx, "browser_open", open("/javascript_alerts")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Click for JS Confirm"})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("You clicked:") { Ok(()) } else { Err(format!("pop-up not handled: {txt}")) }
+        });
+        scenario!("table", {
+            step(&tools, &broker, &ctx, "browser_open", open("/tables")).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("jsmith@gmail.com") && txt.contains("$51.00") { Ok(()) } else { Err("table not read".into()) }
+        });
+        scenario!("upload", {
+            step(&tools, &broker, &ctx, "browser_open", open("/upload")).await;
+            let up = step(&tools, &broker, &ctx, "browser_upload", json!({"selector": "#file-upload", "path": dir.join("files/notes.txt").to_string_lossy()})).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"selector": "#file-submit"})).await;
+            let _ = step(&tools, &broker, &ctx, "browser_wait", json!({"text": "File Uploaded!", "seconds": 10})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("File Uploaded!") && txt.contains("notes.txt") { Ok(()) } else { Err(format!("{up} / {}", txt.chars().take(200).collect::<String>())) }
+        });
+        scenario!("download", {
+            step(&tools, &broker, &ctx, "browser_open", open("/download")).await;
+            let links = step(&tools, &broker, &ctx, "browser_links", json!({})).await;
+            let name = links.split(|c: char| c == '"' || c == '\n' || c == ',' || c == ' ').find(|w| w.ends_with(".txt") || w.ends_with(".png") || w.ends_with(".pdf") || w.ends_with(".json")).unwrap_or("").rsplit('/').next().unwrap_or("").to_string();
+            if name.is_empty() { return Err(format!("no file link: {links}")); }
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": name})).await;
+            let d = step(&tools, &broker, &ctx, "browser_downloads", json!({"seconds": 15})).await;
+            if d.contains(&name) { Ok(()) } else { Err(format!("{name} not downloaded: {d}")) }
+        });
+        scenario!("dropdown", {
+            step(&tools, &broker, &ctx, "browser_open", open("/dropdown")).await;
+            let out = step(&tools, &broker, &ctx, "browser_select", json!({"selector": "#dropdown", "option": "Option 2"})).await;
+            let st = page_text(&tools, &ctx).await;
+            if st.contains("(now: Option 2)") { Ok(()) } else { Err(format!("{out} / {st}")) }
+        });
+        scenario!("checkboxes", {
+            step(&tools, &broker, &ctx, "browser_open", open("/checkboxes")).await;
+            let st = page_text(&tools, &ctx).await;
+            let first = st.lines().find(|l| l.contains("checkbox")).unwrap_or("").to_string();
+            let id: i64 = first.trim_start_matches('[').split(']').next().unwrap_or("0").parse().unwrap_or(0);
+            step(&tools, &broker, &ctx, "browser_click", json!({"id": id})).await;
+            let after = page_text(&tools, &ctx).await;
+            if after.lines().find(|l| l.contains("checkbox")).is_some_and(|l| l.contains("[checked]")) { Ok(()) } else { Err(format!("{first} / {after}")) }
+        });
+        scenario!("hover", {
+            step(&tools, &broker, &ctx, "browser_open", open("/hovers")).await;
+            let out = step(&tools, &broker, &ctx, "browser_hover", json!({"selector": ".figure img"})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("name: user1") { Ok(()) } else { Err(format!("{out}")) }
+        });
+        scenario!("drag and drop", {
+            step(&tools, &broker, &ctx, "browser_open", open("/drag_and_drop")).await;
+            let out = step(&tools, &broker, &ctx, "browser_drag", json!({"from": "#column-a", "to": "#column-b"})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelector('#column-a header').innerText").await.unwrap_or_default();
+            if txt == json!("B") { Ok(()) } else { Err(format!("{out} / column A shows {txt}")) }
+        });
+        scenario!("endless scroll", {
+            step(&tools, &broker, &ctx, "browser_open", open("/infinite_scroll")).await;
+            let b = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelectorAll('.jscroll-added').length").await.unwrap_or_default();
+            for _ in 0..3 { step(&tools, &broker, &ctx, "browser_scroll", json!({"direction": "bottom"})).await; tokio::time::sleep(Duration::from_millis(800)).await; }
+            let a = rt.session.lock().await.browser.as_ref().unwrap().eval_js("document.querySelectorAll('.jscroll-added').length").await.unwrap_or_default();
+            if a.as_i64().unwrap_or(0) > b.as_i64().unwrap_or(0) { Ok(()) } else { Err(format!("{b} then {a}")) }
+        });
+        scenario!("new tab", {
+            step(&tools, &broker, &ctx, "browser_open", open("/windows")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"text": "Click Here"})).await;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let tabs = step(&tools, &broker, &ctx, "browser_tabs", json!({"action": "list"})).await;
+            if tabs.contains("New Window") { Ok(()) } else { Err(tabs) }
+        });
+        scenario!("key presses", {
+            step(&tools, &broker, &ctx, "browser_open", open("/key_presses")).await;
+            step(&tools, &broker, &ctx, "browser_click", json!({"selector": "#target"})).await;
+            step(&tools, &broker, &ctx, "browser_press", json!({"key": "Tab"})).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("You entered: TAB") { Ok(()) } else { Err(txt.chars().take(200).collect()) }
+        });
+        scenario!("shadow DOM", {
+            step(&tools, &broker, &ctx, "browser_open", open("/shadowdom")).await;
+            let txt = rt.session.lock().await.browser.as_ref().unwrap().text().await.unwrap_or_default();
+            if txt.contains("Let's have some different text!") && txt.contains("In a list!") { Ok(()) } else { Err("words inside shadow roots not read".into()) }
+        });
+
+        let passed = results.iter().filter(|r| r.1.is_ok()).count();
+        println!("hard browser scenarios: {passed} of {} passed", results.len());
+        let must = std::env::var("STICK_BROWSER_MUST").unwrap_or_else(|_| "all".to_string());
+        let failed: Vec<&str> = results.iter().filter(|r| r.1.is_err() && (must == "all" || must.split(',').any(|m| m == r.0))).map(|r| r.0).collect();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(must == "none" || failed.is_empty(), "failed: {failed:?}");
+    }
+
     /// While he has the browser on a hand-over link Stick keeps its hands
     /// off, and gets it back when he taps Done or the link runs out; with no
     /// public address there is no link to give.

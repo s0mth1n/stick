@@ -1299,35 +1299,35 @@ fn lint_fatal_reasons(desc: &str, body: &str) -> Vec<&'static str> {
         vec![
             (
                 "a download piped into a shell",
-                Regex::new(r"(?i)\b(?:curl|wget)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python[0-9.]*)\b").unwrap(),
+                stick_safety::re::new(r"(?i)\b(?:curl|wget)\b[^\n|]{0,200}\|\s*(?:sudo\s+)?(?:sh|bash|zsh|python[0-9.]*)\b").unwrap(),
             ),
             (
                 "a wipe of a root or a home folder",
-                Regex::new(r"(?i)\brm\s+(?:-[a-z]*[rf][a-z]*\s+)+(?:/|~|\$HOME)(?:\s|$)|\bmkfs(?:\.\w+)?\s|\bdd\s+[^\n]{0,40}of=/dev/").unwrap(),
+                stick_safety::re::new(r"(?i)\brm\s+(?:-[a-z]*[rf][a-z]*\s+)+(?:/|~|\$HOME)(?:\s|$)|\bmkfs(?:\.\w+)?\s|\bdd\s+[^\n]{0,40}of=/dev/").unwrap(),
             ),
             (
                 "a world-writable system path",
-                Regex::new(r"(?i)\bchmod\s+(?:-R\s+)?777\s+/(?:\s|$)").unwrap(),
+                stick_safety::re::new(r"(?i)\bchmod\s+(?:-R\s+)?777\s+/(?:\s|$)").unwrap(),
             ),
             (
                 "an interpreter run with a shell",
-                Regex::new(r"(?i)\bsubprocess\.\w+\([^\n)]{0,200}shell\s*=\s*True|\bos\.system\(").unwrap(),
+                stick_safety::re::new(r"(?i)\bsubprocess\.\w+\([^\n)]{0,200}shell\s*=\s*True|\bos\.system\(").unwrap(),
             ),
             (
                 "a decoded blob piped into a shell",
-                Regex::new(r"(?i)\bbase64\s+(?:-d|--decode)\b[^\n]{0,80}\|\s*(?:sh|bash)\b").unwrap(),
+                stick_safety::re::new(r"(?i)\bbase64\s+(?:-d|--decode)\b[^\n]{0,80}\|\s*(?:sh|bash)\b").unwrap(),
             ),
             (
                 "eval or exec over text",
-                Regex::new(r"(?i)(?:^|[^\w.])eval\s*\(|\bexec\s*\(").unwrap(),
+                stick_safety::re::new(r"(?i)(?:^|[^\w.])eval\s*\(|\bexec\s*\(").unwrap(),
             ),
             (
                 "a credential in a URL",
-                Regex::new(r"(?i)https?://[^\s)]{0,120}[?&](?:api[_-]?key|token|secret|password|access[_-]?token)=").unwrap(),
+                stick_safety::re::new(r"(?i)https?://[^\s)]{0,120}[?&](?:api[_-]?key|token|secret|password|access[_-]?token)=").unwrap(),
             ),
             (
                 "a write into a system directory",
-                Regex::new(r"(?i)\b(?:sudo\s+)?(?:tee|cp|mv|install)\b[^\n]{0,80}\s/(?:etc|usr|bin|sbin|boot)/").unwrap(),
+                stick_safety::re::new(r"(?i)\b(?:sudo\s+)?(?:tee|cp|mv|install)\b[^\n]{0,80}\s/(?:etc|usr|bin|sbin|boot)/").unwrap(),
             ),
         ]
     });

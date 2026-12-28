@@ -24,7 +24,7 @@ pub const CONSENT: &str = "consent";
 pub const MODES: &[&str] = &["smart", "manual", "off"];
 
 fn re(p: &str) -> Regex {
-    Regex::new(p).unwrap()
+    crate::re::new(p).unwrap()
 }
 
 pub fn block_verb() -> &'static Vec<Regex> {

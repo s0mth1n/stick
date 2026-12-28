@@ -38,8 +38,8 @@ fn line_re() -> &'static [Regex; 2] {
         let date = r"(\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4})";
         let time = r"(\d{1,2}[:.]\d{2}(?::\d{2})?)\s*([APap]\.?\s?[Mm]\.?)?";
         [
-            Regex::new(&format!(r"^{date},?\s+{time}\s+-\s+(.*)$")).expect("fixed"),
-            Regex::new(&format!(r"^\[{date},?\s+{time}\]\s+(.*)$")).expect("fixed"),
+            stick_safety::re::new(&format!(r"^{date},?\s+{time}\s+-\s+(.*)$")).expect("fixed"),
+            stick_safety::re::new(&format!(r"^\[{date},?\s+{time}\]\s+(.*)$")).expect("fixed"),
         ]
     })
 }

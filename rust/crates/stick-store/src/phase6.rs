@@ -94,7 +94,7 @@ impl SqliteStore {
     pub(crate) fn watches_active_impl(&self) -> Result<Vec<WatchRow>, StoreError> {
         self.with_conn(|c| {
             let sql = format!("SELECT {WATCH_COLS} FROM watches WHERE active=1 ORDER BY id ASC");
-            let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([], map_watch)
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -111,7 +111,7 @@ impl SqliteStore {
             let sql = format!(
                 "SELECT {WATCH_COLS} FROM watches WHERE active=1 AND next_due <= ? ORDER BY next_due ASC, id ASC"
             );
-            let mut stmt = c.prepare(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([now], map_watch)
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -262,7 +262,7 @@ impl SqliteStore {
             let mut out = Vec::new();
             if let Some(conv) = conversation {
                 let mut stmt = c
-                    .prepare("SELECT id, path, conversation, message_id, bytes, added FROM photo_cache WHERE conversation=? ORDER BY added ASC, id ASC")
+                    .prepare_cached("SELECT id, path, conversation, message_id, bytes, added FROM photo_cache WHERE conversation=? ORDER BY added ASC, id ASC")
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 let rows = stmt
                     .query_map([conv], map)
@@ -272,7 +272,7 @@ impl SqliteStore {
                 }
             } else {
                 let mut stmt = c
-                    .prepare("SELECT id, path, conversation, message_id, bytes, added FROM photo_cache ORDER BY added ASC, id ASC")
+                    .prepare_cached("SELECT id, path, conversation, message_id, bytes, added FROM photo_cache ORDER BY added ASC, id ASC")
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 let rows = stmt
                     .query_map([], map)
@@ -320,7 +320,7 @@ impl SqliteStore {
     pub(crate) fn delete_document_chunks_impl(&self, document: &str) -> Result<usize, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT id, text FROM document_chunks WHERE document=?")
+                .prepare_cached("SELECT id, text FROM document_chunks WHERE document=?")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([document], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
@@ -346,7 +346,7 @@ impl SqliteStore {
     pub(crate) fn document_all_names_impl(&self) -> Result<Vec<(String, String, f64)>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare("SELECT document, path, MAX(ts) FROM document_chunks GROUP BY document ORDER BY MAX(ts) DESC")
+                .prepare_cached("SELECT document, path, MAX(ts) FROM document_chunks GROUP BY document ORDER BY MAX(ts) DESC")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map([], |r| {

@@ -9,7 +9,7 @@ pub const MAX_MEMORY: usize = 40;
 pub const DIGEST_TAIL: usize = 60;
 
 pub fn strip_address(text: &str) -> String {
-    let re = Regex::new(r"(?i)^\s*(?:@\w+[\s,:]*|stick\s*[,:]\s*|hey stick[\s,:]*|ok stick[\s,:]*)+").unwrap();
+    let re = stick_safety::re::new(r"(?i)^\s*(?:@\w+[\s,:]*|stick\s*[,:]\s*|hey stick[\s,:]*|ok stick[\s,:]*)+").unwrap();
     re.replace(text, "").trim().to_string()
 }
 
@@ -17,7 +17,7 @@ pub fn addressed(text: &str, bot_name: &str, triggers: &str) -> bool {
     let low = text.to_lowercase();
     let bot = bot_name.to_lowercase();
     if !bot.is_empty() {
-        let re = Regex::new(&format!(r"(?i)\b{}\b", regex::escape(&bot))).unwrap();
+        let re = stick_safety::re::new(&format!(r"(?i)\b{}\b", regex::escape(&bot))).unwrap();
         if re.is_match(&low) {
             return true;
         }
@@ -25,7 +25,7 @@ pub fn addressed(text: &str, bot_name: &str, triggers: &str) -> bool {
     for t in triggers.split(',') {
         let t = t.trim().to_lowercase();
         if !t.is_empty() {
-            let re = Regex::new(&format!(r"(?i)\b{}\b", regex::escape(&t))).unwrap();
+            let re = stick_safety::re::new(&format!(r"(?i)\b{}\b", regex::escape(&t))).unwrap();
             if re.is_match(&low) {
                 return true;
             }
@@ -219,11 +219,11 @@ pub fn digest_since(store: &dyn Store, chat_id: i64, since: f64, until: f64, tz:
     if rows.is_empty() {
         return String::new();
     }
-    let decided_re = Regex::new(
+    let decided_re = stick_safety::re::new(
         r"(?i)\b(?:decided|agreed|confirmed|booked|settled|let'?s|plan is|final|locked|will do)\b",
     )
     .unwrap();
-    let asked_re = Regex::new(
+    let asked_re = stick_safety::re::new(
         r"(?i)(?:\?|\b(?:can you|could you|please|do you|are you|when are you)\b)",
     )
     .unwrap();

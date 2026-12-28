@@ -140,15 +140,15 @@ impl ToolRegistry {
 
     /// Specs offered to the model. Deny-only: nothing is hidden by an allowlist.
     pub fn specs(&self, read_only_task: bool) -> Vec<ToolSpec> {
+        // Each tool's spec is built once here (building them was a third
+        // of a turn's own time, and it was done twice).
         self.order
             .iter()
+            .filter(|name| self.deny_match(name).is_none())
             .filter_map(|name| self.tools.get(name))
-            .filter(|t| {
-                let s = t.spec();
-                self.deny_match(&s.name).is_none()
-                    && (!read_only_task || t.access_mode() == AccessMode::ReadOnly)
-            })
+            .filter(|t| !read_only_task || t.access_mode() == AccessMode::ReadOnly)
             .map(|t| t.spec())
+            .filter(|s| self.deny_match(&s.name).is_none())
             .collect()
     }
 

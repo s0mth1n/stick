@@ -546,7 +546,7 @@ fn parse_hunks(patch: &str) -> Vec<Hunk> {
 
 fn find_def(root: &Path, name: &str, skip: Option<&Path>) -> String {
     let pattern = format!(r"^\s*(async\s+)?def\s+{}\s*\(", regex::escape(name));
-    let Ok(re) = Regex::new(&pattern) else {
+    let Ok(re) = stick_safety::re::new(&pattern) else {
         return String::new();
     };
     let skip_abs = skip.map(path_abs);
@@ -653,9 +653,9 @@ fn last_caller(root: &Path, file_abs: &Path, removed: &[(usize, String)]) -> Vec
             continue;
         }
         let defn_pat = format!(r"^\s*(?:async\s+)?def\s+{}\s*\(", regex::escape(&name));
-        let defn = Regex::new(&defn_pat).unwrap();
+        let defn = stick_safety::re::new(&defn_pat).unwrap();
         let call_pat = format!(r"\b{}\s*\(", regex::escape(&name));
-        let call = Regex::new(&call_pat).unwrap();
+        let call = stick_safety::re::new(&call_pat).unwrap();
         let still_called = now
             .lines()
             .any(|ln| call.is_match(ln) && !defn.is_match(ln));

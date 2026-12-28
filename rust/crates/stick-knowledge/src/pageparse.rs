@@ -62,17 +62,17 @@ fn unescape(s: &str) -> String {
 /// tags, scripts, comments or head.
 pub fn page_text(html: &str) -> String {
     let mut body = html.to_string();
-    let comment = Regex::new(r"(?is)<!--.*?-->").unwrap();
+    let comment = stick_safety::re::new(r"(?is)<!--.*?-->").unwrap();
     body = comment.replace_all(&body, " ").into_owned();
     for tag in ["script", "style", "noscript", "head"] {
-        let drop = Regex::new(&format!(r"(?is)<{tag}\b[^>]*>.*?</{tag}\s*>")).unwrap();
+        let drop = stick_safety::re::new(&format!(r"(?is)<{tag}\b[^>]*>.*?</{tag}\s*>")).unwrap();
         body = drop.replace_all(&body, " ").into_owned();
     }
-    let headonly = Regex::new(r"(?is)<head\b[^>]*/?>").unwrap();
+    let headonly = stick_safety::re::new(r"(?is)<head\b[^>]*/?>").unwrap();
     body = headonly.replace_all(&body, " ").into_owned();
-    body = Regex::new(r"(?is)</?(?:td|th)\b[^>]*>").unwrap().replace_all(&body, " ").into_owned();
+    body = stick_safety::re::new(r"(?is)</?(?:td|th)\b[^>]*>").unwrap().replace_all(&body, " ").into_owned();
     body = block().replace_all(&body, "\n").into_owned();
-    let anytag = Regex::new(r"(?s)<[^>]+>").unwrap();
+    let anytag = stick_safety::re::new(r"(?s)<[^>]+>").unwrap();
     body = anytag.replace_all(&body, "").into_owned();
     body = unescape(&body);
     body.split('\n')

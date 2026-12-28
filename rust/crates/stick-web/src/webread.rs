@@ -424,9 +424,9 @@ fn page_text_re() -> &'static [Regex; 5] {
             Regex::new(r"(?is)<!--.*?-->").unwrap(),
             Regex::new(r"(?is)<(?:script|style|noscript|head)\b[^>]*>.*?</(?:script|style|noscript|head)\s*>")
                 .unwrap(),
-            Regex::new(r"(?is)<head\b[^>]*/?>").unwrap(),
-            Regex::new(&format!(r"(?is)</?(?:{PAGE_BLOCK})\b[^>]*>")).unwrap(),
-            Regex::new(r"(?s)<[^>]+>").unwrap(),
+            stick_safety::re::new(r"(?is)<head\b[^>]*/?>").unwrap(),
+            stick_safety::re::new(&format!(r"(?is)</?(?:{PAGE_BLOCK})\b[^>]*>")).unwrap(),
+            stick_safety::re::new(r"(?s)<[^>]+>").unwrap(),
         ]
     })
 }

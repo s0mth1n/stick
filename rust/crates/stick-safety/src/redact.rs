@@ -103,7 +103,7 @@ fn spread_pattern(lit: &str) -> Option<Regex> {
         .map(|c| regex::escape(&c.to_string()))
         .collect::<Vec<_>>()
         .join(gap);
-    Regex::new(&format!("(?i){body}")).ok()
+    crate::re::new(&format!("(?i){body}")).ok()
 }
 
 #[derive(Debug, Clone)]
@@ -117,7 +117,7 @@ impl fmt::Display for ScrubFailed {
 impl std::error::Error for ScrubFailed {}
 
 fn rx(pattern: &str) -> Regex {
-    Regex::new(pattern).unwrap_or_else(|e| panic!("bad safety regex {pattern:?}: {e}"))
+    crate::re::new(pattern).unwrap_or_else(|e| panic!("bad safety regex {pattern:?}: {e}"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

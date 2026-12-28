@@ -182,7 +182,7 @@ fn drop_restated_opening(text: &str, user_text: &str) -> String {
         Some((h, r)) => (h, "\n", r),
         None => (text, "", ""),
     };
-    let re = Regex::new(r"(?s)^(\s*)(.*?[.!?])(\s+)(.*)$").unwrap();
+    let re = stick_safety::re::new(r"(?s)^(\s*)(.*?[.!?])(\s+)(.*)$").unwrap();
     let Some(c) = re.captures(head) else {
         return text.to_string();
     };
@@ -230,7 +230,7 @@ pub fn narrates_machinery(text: &str) -> String {
         }
     }
     let ordinary = ordinary_agent().replace_all(text, " ");
-    let re = Regex::new(r"[.!?]\s+").unwrap();
+    let re = stick_safety::re::new(r"[.!?]\s+").unwrap();
     for sentence in re.split(&ordinary) {
         let sentence = sentence.trim_end_matches(['.', '!', '?']);
         if machinery().is_match(sentence)
@@ -307,7 +307,7 @@ pub fn clean_reply(reply: &str, user_text: &str) -> String {
             .into_owned()
     };
     out = map_outside_fences(&out, markup_off);
-    let collapsed = Regex::new(r"[ \t]+\n").unwrap().replace_all(&out, "\n");
+    let collapsed = stick_safety::re::new(r"[ \t]+\n").unwrap().replace_all(&out, "\n");
     let trimmed = collapsed.trim();
     if trimmed.is_empty() {
         reply.to_string()

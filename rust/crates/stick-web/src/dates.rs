@@ -148,7 +148,7 @@ pub fn in_latin(text: &str) -> String {
 }
 
 fn word_in(text: &str, word: &str) -> bool {
-    let re = Regex::new(&format!(r"\b{}\b", regex::escape(word))).unwrap();
+    let re = stick_safety::re::new(&format!(r"\b{}\b", regex::escape(word))).unwrap();
     re.is_match(text)
 }
 
@@ -395,13 +395,13 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
 
     let mons = month_alternation();
     // "in November 2026" is that November, not the next one
-    let in_month = Regex::new(&format!(r"\bin\s+({mons})\b(?:,?\s+(\d{{4}}))?")).unwrap();
+    let in_month = stick_safety::re::new(&format!(r"\bin\s+({mons})\b(?:,?\s+(\d{{4}}))?")).unwrap();
     for c in in_month.captures_iter(&t) {
         let mon = month_number(&c[1]).unwrap_or(0);
         let year = c.get(2).and_then(|m| m.as_str().parse().ok());
         add(c.get(0).map(|m| m.as_str()).unwrap_or(""), month_day(today, 1, mon, year));
     }
-    let dmy = Regex::new(&format!(
+    let dmy = stick_safety::re::new(&format!(
         r"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({mons})\b(?:,?\s+(\d{{4}}))?"
     ))
     .unwrap();
@@ -412,7 +412,7 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
             month_day(today, c[1].parse().unwrap_or(0), mon, c.get(3).and_then(|m| m.as_str().parse().ok())),
         );
     }
-    let mdy = Regex::new(&format!(
+    let mdy = stick_safety::re::new(&format!(
         r"\b({mons})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?"
     ))
     .unwrap();

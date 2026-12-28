@@ -27,7 +27,7 @@ fn ensure_schema(conn: &rusqlite::Connection) -> Result<(), String> {
 }
 
 pub fn make_name(text: &str) -> String {
-    let re = Regex::new(r"[^a-z0-9]+").unwrap();
+    let re = stick_safety::re::new(r"[^a-z0-9]+").unwrap();
     let low = text.to_lowercase();
     let s = re.replace_all(&low, "-");
     let s = s.trim_matches('-');
@@ -198,7 +198,7 @@ fn skill_files(store: &dyn Store) -> Vec<(String, String)> {
 
 /// Approved skills that mention words from the task, for the worker prompt.
 pub fn context_for(store: &dyn Store, brief: &str, limit: usize) -> String {
-    let words: std::collections::HashSet<String> = Regex::new(r"(?i)[a-z]{4,}")
+    let words: std::collections::HashSet<String> = stick_safety::re::new(r"(?i)[a-z]{4,}")
         .unwrap()
         .find_iter(brief)
         .map(|m| m.as_str().to_lowercase())

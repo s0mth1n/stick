@@ -4,6 +4,7 @@
 //! `effect`, `risk`, `shellgate`, the shell projection helpers, and the
 //! policy/consent/egress/display/audit modules beside them.
 
+pub mod re;
 pub mod approvals;
 pub mod audit;
 pub mod carddisplay;

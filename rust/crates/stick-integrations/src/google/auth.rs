@@ -112,7 +112,7 @@ pub fn strip_code(text: &str) -> String {
 
 pub fn split_code(raw: &str) -> (String, Option<String>) {
     let code = find_code(raw).unwrap_or_else(|| raw.trim().to_string());
-    let state = Regex::new(r"[?&]state=([^&\s]+)")
+    let state = stick_safety::re::new(r"[?&]state=([^&\s]+)")
         .ok()
         .and_then(|r| r.captures(raw))
         .map(|c| c[1].to_string());

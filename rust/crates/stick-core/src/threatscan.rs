@@ -14,6 +14,31 @@ pub fn scan(content: &str, scope: &str) -> Vec<String> {
     if content.is_empty() {
         return Vec::new();
     }
+    // The same notes are scanned on every turn; a scan depends only on the
+    // text and the scope, so a long text's result is kept.
+    if content.len() < 256 {
+        return scan_fresh(content, scope);
+    }
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (content, scope).hash(&mut h);
+    let key = (h.finish(), content.len());
+    type Memo = std::sync::Mutex<std::collections::HashMap<(u64, usize), Vec<String>>>;
+    static MEMO: std::sync::OnceLock<Memo> = std::sync::OnceLock::new();
+    let memo = MEMO.get_or_init(Default::default);
+    if let Some(found) = memo.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return found.clone();
+    }
+    let found = scan_fresh(content, scope);
+    let mut g = memo.lock().unwrap_or_else(|e| e.into_inner());
+    if g.len() >= 256 {
+        g.clear();
+    }
+    g.insert(key, found.clone());
+    found
+}
+
+fn scan_fresh(content: &str, scope: &str) -> Vec<String> {
     let level = match scope {
         "all" => 0,
         "context" => 1,

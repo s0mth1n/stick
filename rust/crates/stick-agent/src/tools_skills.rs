@@ -166,7 +166,7 @@ fn dangers() -> &'static [(&'static str, Regex)] {
             ("a write into a system directory", r"(?i)\b(?:sudo\s+)?(?:tee|cp|mv|install)\b[^\n]{0,80}\s/(?:etc|usr|bin|sbin|boot)/"),
         ]
         .into_iter()
-        .map(|(why, pattern)| (why, Regex::new(pattern).expect("fixed pattern")))
+        .map(|(why, pattern)| (why, stick_safety::re::new(pattern).expect("fixed pattern")))
         .collect()
     })
 }

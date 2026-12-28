@@ -2124,6 +2124,7 @@ dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "stick-safety",
  "thiserror 1.0.69",
  "tokio",
  "url",

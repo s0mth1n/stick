@@ -233,7 +233,7 @@ pub fn words_that_matter(text: &str) -> Vec<String> {
             r"(?i)(?:rs\.?|inr|\x{20b9}|\$)\s?\d[\d,]*|\b\d[\d,]*\s?(?:rupees?|rupaye|crore|lakh|thousand|hundred)\b",
             r"\b[A-Z][a-z]{2,}\b",
         ]
-        .map(|p| regex::Regex::new(p).expect("fixed pattern"))
+        .map(|p| stick_safety::re::new(p).expect("fixed pattern"))
     });
     const NOT_NAMES: &str = "the and for with that this from have will your you what when where which remind call send tomorrow today please done yes but not";
     let mut out: Vec<String> = Vec::new();

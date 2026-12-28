@@ -7,7 +7,7 @@ use regex::Regex;
 use stick_core::Store;
 
 pub fn clean_name(name: &str) -> String {
-    let re = Regex::new(r"\s+").unwrap();
+    let re = stick_safety::re::new(r"\s+").unwrap();
     let s = re.replace_all(name.trim(), " ");
     s.chars().take(80).collect::<String>().trim().to_string()
 }
@@ -319,7 +319,7 @@ pub fn mentions_in(store: &dyn Store, text: &str) -> Vec<(i64, String)> {
     let low = text.to_lowercase();
     let mut out = Vec::new();
     for (id, name) in people {
-        let re = Regex::new(&format!(r"(?i)\b{}\b", regex::escape(&name))).unwrap();
+        let re = stick_safety::re::new(&format!(r"(?i)\b{}\b", regex::escape(&name))).unwrap();
         if re.is_match(&low) {
             out.push((id, name));
         }
@@ -329,7 +329,7 @@ pub fn mentions_in(store: &dyn Store, text: &str) -> Vec<(i64, String)> {
 
 /// Recognize a promise to a named person: "I promised Asha ...", "tell Ravi ...".
 pub fn promises_in(text: &str) -> Vec<(String, String)> {
-    let re = Regex::new(
+    let re = stick_safety::re::new(
         r"(?i)\b(?:i\s+promised|i\s+owe|promised|tell|remind|call|message|ask)\s+([A-Z][a-zA-Z]+)(?:\s+that)?\s+(.+)",
     )
     .unwrap();
@@ -513,8 +513,8 @@ pub fn audit(store: &dyn Store, limit: usize) -> serde_json::Value {
     ]
     .into_iter()
     .collect();
-    let re_word = regex::Regex::new(r"[A-Za-z']+").unwrap();
-    let re_cap = regex::Regex::new(r"^[A-Z][a-z]{2,}$").unwrap();
+    let re_word = stick_safety::re::new(r"[A-Za-z']+").unwrap();
+    let re_cap = stick_safety::re::new(r"^[A-Z][a-z]{2,}$").unwrap();
     let mut lowercase: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut seen: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     let mut names: std::collections::HashSet<String> = std::collections::HashSet::new();

@@ -317,12 +317,12 @@ pub fn set_settings(store: &dyn Store, updates: &[(&str, bool)]) -> Result<serde
 }
 
 fn strip_tag(line: &str) -> String {
-    let re = regex::Regex::new(r"(?i)^\s*[-*]\s+(.*)$").unwrap();
+    let re = stick_safety::re::new(r"(?i)^\s*[-*]\s+(.*)$").unwrap();
     let t = re
         .captures(line)
         .map(|c| c[1].to_string())
         .unwrap_or_else(|| line.to_string());
-    let tag = regex::Regex::new(r"\s*\[agent \d{4}-\d{2}-\d{2}\]\s*$").unwrap();
+    let tag = stick_safety::re::new(r"\s*\[agent \d{4}-\d{2}-\d{2}\]\s*$").unwrap();
     tag.replace(&t, "").trim().to_string()
 }
 
@@ -498,7 +498,7 @@ pub fn forget(data_dir: &Path, query: &str) -> usize {
         return 0;
     }
     let mut gone = 0;
-    let bullet = regex::Regex::new(r"(?i)^\s*[-*]\s+").unwrap();
+    let bullet = stick_safety::re::new(r"(?i)^\s*[-*]\s+").unwrap();
     for key in ["user", "memory", "people", "projects"] {
         let body = read(data_dir, key);
         if body.is_empty() {
@@ -521,7 +521,7 @@ pub fn forget(data_dir: &Path, query: &str) -> usize {
 /// Bullets from PEOPLE.md, PROJECTS.md and MEMORY.md that share a word with
 /// the query, best overlap first.
 pub fn recall_lines(data_dir: &Path, query: &str, limit: usize) -> Vec<String> {
-    let re = regex::Regex::new(r"(?i)[\w']{4,}").unwrap();
+    let re = stick_safety::re::new(r"(?i)[\w']{4,}").unwrap();
     let words: std::collections::HashSet<String> = re
         .find_iter(query)
         .map(|m| m.as_str().to_lowercase())
@@ -529,7 +529,7 @@ pub fn recall_lines(data_dir: &Path, query: &str, limit: usize) -> Vec<String> {
     if words.is_empty() {
         return Vec::new();
     }
-    let bullet = regex::Regex::new(r"(?i)^\s*[-*]\s+(.*)$").unwrap();
+    let bullet = stick_safety::re::new(r"(?i)^\s*[-*]\s+(.*)$").unwrap();
     let mut scored: Vec<(usize, String)> = Vec::new();
     for key in ["people", "projects", "memory"] {
         for ln in read(data_dir, key).split('\n') {

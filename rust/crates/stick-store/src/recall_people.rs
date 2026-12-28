@@ -45,7 +45,7 @@ pub(crate) fn by_relation(c: &Connection, asked: &[String]) -> Vec<String> {
 }
 
 fn people(c: &Connection) -> Vec<(String, String)> {
-    let Ok(mut stmt) = c.prepare(
+    let Ok(mut stmt) = c.prepare_cached(
         "SELECT name, COALESCE(relation,'') || ' ' || COALESCE(notes,'') FROM people \
          WHERE merged_into IS NULL ORDER BY id",
     ) else {
@@ -62,7 +62,7 @@ pub(crate) fn facts_about(c: &Connection, name: &str, limit: usize) -> Vec<Memor
         "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL AND text LIKE ?1 \
          ORDER BY ts DESC LIMIT 40"
     );
-    let Ok(mut stmt) = c.prepare(&sql) else {
+    let Ok(mut stmt) = c.prepare_cached(&sql) else {
         return Vec::new();
     };
     let low = name.to_lowercase();

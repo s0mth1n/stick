@@ -216,7 +216,7 @@ fn enforce_messages(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction>
     let cutoff = now - (MAX_MESSAGE_DAYS - 1.0) * DAY;
     let mut rolled = Map::new();
     let mut old_count = 0i64;
-    if let Ok(mut stmt) = c.prepare(
+    if let Ok(mut stmt) = c.prepare_cached(
         "SELECT strftime('%Y-%m-%d', ts, 'unixepoch'), count(*) FROM messages WHERE ts < ? GROUP BY 1",
     ) {
         if let Ok(rows) = stmt.query_map([cutoff], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
@@ -264,7 +264,7 @@ fn enforce_audit(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
     let cutoff = now - (MAX_AUDIT_DAYS - 1.0) * DAY;
     let mut rolled = Map::new();
     let mut old_count = 0i64;
-    if let Ok(mut stmt) = c.prepare(
+    if let Ok(mut stmt) = c.prepare_cached(
         "SELECT strftime('%Y-%m-%d', ts, 'unixepoch'), action, count(*) FROM audit WHERE ts < ? GROUP BY 1, 2",
     ) {
         if let Ok(rows) = stmt.query_map([cutoff], |r| {
@@ -313,7 +313,7 @@ fn enforce_usage(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
     let keep = tz::day_offset("UTC", now, MAX_USAGE_DAYS - 1).ok()?;
     let mut rolled = Map::new();
     let mut row_count = 0i64;
-    if let Ok(mut stmt) = c.prepare(
+    if let Ok(mut stmt) = c.prepare_cached(
         "SELECT substr(day,1,7), SUM(calls), SUM(prompt), SUM(completion), SUM(cost) \
          FROM usage WHERE day < ? GROUP BY 1",
     ) {
@@ -366,7 +366,7 @@ fn enforce_runs(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
     let cutoff = now - (MAX_RUN_DAYS - 1.0) * DAY;
     let mut rolled = Map::new();
     let mut old_count = 0i64;
-    if let Ok(mut stmt) = c.prepare(
+    if let Ok(mut stmt) = c.prepare_cached(
         "SELECT strftime('%Y-%m-%d', ts, 'unixepoch'), status, count(*) FROM schedule_runs WHERE ts < ? GROUP BY 1, 2",
     ) {
         if let Ok(rows) = stmt.query_map([cutoff], |r| {
@@ -429,7 +429,7 @@ fn enforce_memory(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
     let over = (total - MAX_MEMORY_ROWS).max(0);
     let take = over.max(total / 4);
     let mut rows = Vec::new();
-    if let Ok(mut stmt) = c.prepare(
+    if let Ok(mut stmt) = c.prepare_cached(
         "SELECT id, text FROM memory WHERE pinned=0 AND standing=0 ORDER BY id ASC LIMIT ?",
     ) {
         if let Ok(iter) = stmt.query_map([take], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) {

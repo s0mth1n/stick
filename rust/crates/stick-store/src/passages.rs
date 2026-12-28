@@ -108,7 +108,7 @@ pub(crate) fn index(
 /// model that has just been added.
 fn catch_up(c: &Connection, model: Option<&Embedder>) -> Result<usize, StoreError> {
     let missing: Vec<(i64, String, String, f64)> = c
-        .prepare(
+        .prepare_cached(
             "SELECT id, role, content, ts FROM messages WHERE session=?1 AND id NOT IN (SELECT message_id FROM passages)
              UNION ALL
              SELECT COALESCE(origin_id, -id), role, content, ts FROM history_archive
@@ -126,13 +126,13 @@ fn catch_up(c: &Connection, model: Option<&Embedder>) -> Result<usize, StoreErro
         // Also read again what another model, of another size, had read.
         let size = model.embed("a").map_or(0, |v| v.len() as i64);
         let unread: Vec<(i64, String)> = c
-            .prepare("SELECT id, text FROM passages WHERE text != '' AND (v IS NULL OR length(v) != ?)")
+            .prepare_cached("SELECT id, text FROM passages WHERE text != '' AND (v IS NULL OR length(v) != ?)")
             .map_err(sql)?
             .query_map([size], |r| Ok((r.get(0)?, r.get(1)?)))
             .map_err(sql)?
             .filter_map(Result::ok)
             .collect();
-        let mut set = c.prepare("UPDATE passages SET v=? WHERE id=?").map_err(sql)?;
+        let mut set = c.prepare_cached("UPDATE passages SET v=? WHERE id=?").map_err(sql)?;
         for (id, text) in unread {
             if let Some(v) = model.embed(&text) {
                 set.execute(params![embed::pack(&v), id]).map_err(sql)?;
@@ -161,7 +161,7 @@ pub(crate) fn forget(c: &Connection, phrase: &str, words: &[String]) -> Result<(
         return Ok(());
     }
     let gone: Vec<i64> = c
-        .prepare("SELECT id, text FROM passages")
+        .prepare_cached("SELECT id, text FROM passages")
         .map_err(sql)?
         .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
         .map_err(sql)?
@@ -175,9 +175,9 @@ pub(crate) fn forget(c: &Connection, phrase: &str, words: &[String]) -> Result<(
     // An empty row is left in its place, so that the next start does not read
     // the message in again.
     let mut blank = c
-        .prepare("INSERT INTO passages(message_id, role, ts, text) SELECT message_id, role, ts, '' FROM passages WHERE id=?")
+        .prepare_cached("INSERT INTO passages(message_id, role, ts, text) SELECT message_id, role, ts, '' FROM passages WHERE id=?")
         .map_err(sql)?;
-    let mut remove = c.prepare("DELETE FROM passages WHERE id=?").map_err(sql)?;
+    let mut remove = c.prepare_cached("DELETE FROM passages WHERE id=?").map_err(sql)?;
     for id in gone {
         blank.execute([id]).map_err(sql)?;
         remove.execute([id]).map_err(sql)?;
@@ -372,7 +372,7 @@ fn since_changed(c: &Connection, row_id: i64) -> Option<String> {
         .ok()
         .flatten()?;
     let replaced_by: Vec<Option<i64>> = c
-        .prepare("SELECT superseded_by FROM memory WHERE source_message_id=?")
+        .prepare_cached("SELECT superseded_by FROM memory WHERE source_message_id=?")
         .ok()?
         .query_map(params![msg_id], |r| r.get(0))
         .ok()?
