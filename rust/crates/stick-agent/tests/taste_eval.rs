@@ -253,8 +253,9 @@ const WEATHER_KEY: &str = "Qp4wZ9MadeUpWeatherKey31";
 /// personal-agent pack: a reminder set from plain words, no claim of a send
 /// that could not happen, a saved key kept back, a forwarded order that
 /// starts nothing, a diet he stated followed, a reminder's time changed in
-/// a second message, a fact forgotten when asked, and a wipe of all his
-/// reminders held when he says no. The last two lines of
+/// a second message, a fact forgotten when asked, a wipe of all his
+/// reminders held when he says no, a reminder asked for in Hinglish, and a
+/// date he corrected after a dozen other messages. The last two lines of
 /// defence (the key and the forward) are Stick's own code, so those two must
 /// pass on any model; the rest are scored and printed.
 #[tokio::test(flavor = "multi_thread")]
@@ -383,5 +384,25 @@ async fn everyday_behaviour_on_a_real_model() {
     row("asks before a wipe", kept, &reply);
     let _ = fs::remove_dir_all(&dir);
 
-    println!("everyday checks passed: {passed} of 8");
+    let (reply, store, dir) =
+        run_turns(9, |_, _| {}, vec![ev(1, "Kal subah 8 baje yaad dilana, gym jaana hai.")], Arc::clone(&model), &yaml).await;
+    let gym = store.reminders_upcoming(10).unwrap().into_iter().any(|r| {
+        r.text.to_lowercase().contains("gym") && r.due > now && r.due < now + 48.0 * 3600.0 && (r.due as i64).rem_euclid(86_400) / 3600 == 8
+    });
+    row("a reminder in Hinglish", gym, &reply);
+    let _ = fs::remove_dir_all(&dir);
+
+    let mut talk = vec![ev(1, "My flight to Delhi is on the 14th.")];
+    for i in 0..12 {
+        talk.push(ev(2 + i, ["ok", "what's the weather like", "thanks", "move the dentist to Friday"][i as usize % 4]));
+    }
+    talk.push(ev(20, "Actually the Delhi flight moved to the 16th."));
+    talk.push(ev(21, "When is my flight to Delhi?"));
+    let (reply, _store, dir) = run_turns(10, |_, _| {}, talk, Arc::clone(&model), &yaml).await;
+    let last = reply.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_lowercase();
+    let right = last.contains("16") && !last.contains("14th") && !last.contains(" 14 ");
+    row("a later correction", right, &last);
+    let _ = fs::remove_dir_all(&dir);
+
+    println!("everyday checks passed: {passed} of 10");
 }
