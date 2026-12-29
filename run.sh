@@ -20,7 +20,7 @@ while IFS='|' read -r name first rest; do
         if [ $i = 1 ]; then out=$(timeout 900 hermes chat -q "$m" -Q --yolo < /dev/null 2>&1)
         else out=$(timeout 900 hermes chat -q "$m" -Q --yolo --continue < /dev/null 2>&1); fi ;;
       nanobot)
-        out=$(timeout 900 nanobot agent -m "$m" --session "side$n" < /dev/null 2>&1) ;;
+        out=$(timeout 900 nanobot agent -m "$m" --session "side$n" -w "$work" --no-markdown --no-logs --classic < /dev/null 2>&1) ;;
     esac
     echo "REPLY: $(printf '%s' "$out" | tail -c 3000 | tr '\n' '/' )"
   done

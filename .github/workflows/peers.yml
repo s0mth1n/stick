@@ -25,23 +25,30 @@ jobs:
           for i in $(seq 1 60); do curl -s http://127.0.0.1:11434/api/tags && break; sleep 2; done
           ollama pull qwen2.5:3b
       - uses: astral-sh/setup-uv@v5
-      - name: Install Hermes Agent from its own repository
+      - name: Install Hermes Agent with its own installer
         if: matrix.agent == 'hermes'
         run: |
-          uv tool install "git+https://github.com/NousResearch/hermes-agent" || pip install "git+https://github.com/NousResearch/hermes-agent"
+          # Its source refuses a plain package build; the official installer
+          # is the supported way. No browser, as Stick's side-by-side has none.
+          curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --skip-setup --skip-browser --skip-computer-use --no-gateway-service
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
           hermes --version || true
-          hermes --help | head -60 || true
-          hermes chat --help | head -80 || true
-          hermes config --help | head -40 || true
+          hermes chat --help | head -60 || true
           mkdir -p ~/.hermes
-          hermes config show < /dev/null 2>&1 | head -80 || true
-          ls -la ~/.hermes || true
+          # The same local model; "custom" is Hermes's setting for any
+          # OpenAI-compatible server such as Ollama.
+          printf 'model:\n  default: "qwen2.5:3b"\n  provider: "custom"\n  base_url: "http://127.0.0.1:11434/v1"\n' > ~/.hermes/config.yaml
       - name: Install nanobot from PyPI
         if: matrix.agent == 'nanobot'
         run: |
           uv tool install nanobot-ai
           nanobot --help | head -40 || true
           nanobot agent --help | head -60 || true
-          nanobot onboard < /dev/null 2>&1 | tail -20 || true
-          ls -la ~/.nanobot || true
-          find ~/.nanobot -maxdepth 2 -name '*.json' -exec sh -c 'echo "== $1"; cat "$1" | head -120' _ {} \; || true
+          mkdir -p ~/.nanobot
+          # The same local model, as nanobot's provider cookbook sets up Ollama.
+          printf '{"providers":{"ollama":{"apiBase":"http://127.0.0.1:11434/v1"}},"modelPresets":{"local":{"provider":"ollama","model":"qwen2.5:3b"}},"agents":{"defaults":{"modelPreset":"local"}}}\n' > ~/.nanobot/config.json
+      - name: The nine asks
+        run: ./run.sh ${{ matrix.agent }}
+      - if: always()
+        run: tail -n 40 /tmp/ollama.log || true
