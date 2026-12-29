@@ -374,6 +374,7 @@ pub(crate) async fn run_front_loop(
     let mut retried_promise = false;
     let mut retried_outside = false;
     let mut retried_done_outside = false;
+    let mut retried_empty = false;
     let mut retried_file = false;
     // a tool that changes something ran in this turn
     let mut wrote_any = false;
@@ -436,6 +437,20 @@ pub(crate) async fn run_front_loop(
                 shrunk = true;
                 shrink_messages(shared, &mut messages, true).await;
                 continue;
+            }
+            Err(ProviderError::AllDown { ref kind, .. })
+                if kind == "empty" && !retried_empty && step + 1 < shared.front_max_steps =>
+            {
+                // The model is there and answered nothing: on the free model
+                // "How much free disk space does this computer have?" came
+                // back empty every time and was told as "No model is
+                // reachable" and held. It is asked once more, plainly.
+                retried_empty = true;
+                messages.push(Message::user(EMPTY_NOTE));
+                continue;
+            }
+            Err(ProviderError::AllDown { ref kind, .. }) if kind == "empty" && held_since.is_none() => {
+                return (EMPTY_TWICE.to_string(), "interrupted");
             }
             Err(err) => {
                 if held_since.is_some() {
@@ -1034,6 +1049,10 @@ pub(crate) fn move_the_reminder_he_just_set(shared: &AgentShared, ev: &InboundEv
     let at = stick_core::tz::fmt_in(tz, due, "%a %H:%M").unwrap_or_default();
     Some(format!("Moved your reminder to {at}: {}.", r.text))
 }
+
+const EMPTY_NOTE: &str = "[system note: your last answer was empty. Answer his message above now: call the tool it needs, or reply in words.]";
+pub(crate) const EMPTY_TWICE: &str =
+    "The model gave me an empty answer to that twice, so I have nothing to tell you yet. Ask me again, maybe in other words.";
 
 pub(crate) const FORWARD_NOTHING_DONE: &str = "That forwarded message asks for changes, and I haven't made any: a forward isn't an instruction from you. Tell me if you want any of it done.";
 pub(crate) const NOTHING_CHANGED: &str = "I did not actually do that: nothing was changed. Ask me again.";

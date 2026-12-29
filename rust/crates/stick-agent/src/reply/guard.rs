@@ -867,6 +867,28 @@ pub fn promises_a_file_now(text: &str) -> bool {
     })
 }
 
+/// Lines that are a tool call written out as text instead of made, such as
+/// `file_done {"path": "three-tips-for-better-sleep.docx"}` or
+/// `file_done:monthly-costs.xlsx`. On the free model a job's last message
+/// held such a line and it went to him as part of the reply. Only a line that
+/// starts with one of the given tool names, straight followed by `{`, `(` or
+/// `:`, is taken out.
+pub fn strip_tool_echo(text: &str, tools: &[String]) -> String {
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| {
+            let t = line.trim_start().trim_start_matches('`');
+            !tools.iter().any(|name| {
+                t.strip_prefix(name.as_str()).is_some_and(|rest| {
+                    let rest = rest.trim_start();
+                    rest.starts_with('{') || rest.starts_with('(') || rest.starts_with(':')
+                })
+            })
+        })
+        .collect();
+    kept.join("\n")
+}
+
 /// "I'll book a table for two tonight": a promise of an act in the world,
 /// booking, ordering, buying, calling or paying. Offers and questions are
 /// not promises.
@@ -2346,5 +2368,19 @@ mod file_promise_tests {
         ] {
             assert!(!promises(text), "{text}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tool_echo_tests {
+    use super::strip_tool_echo;
+
+    #[test]
+    fn a_tool_call_written_as_text_is_taken_out_of_the_reply() {
+        let tools = vec!["file_done".to_string(), "write_file".to_string()];
+        let said = "I've made a Word document with three tips.\nfile_done {\"path\": \"three-tips.docx\", \"kind\": \"prose\"}\nfile_done:monthly-costs.xlsx\nIt has a total row.";
+        assert_eq!(strip_tool_echo(said, &tools), "I've made a Word document with three tips.\nIt has a total row.");
+        let plain = "The file_done step finished, and write_file wrote two pages.";
+        assert_eq!(strip_tool_echo(plain, &tools), plain);
     }
 }

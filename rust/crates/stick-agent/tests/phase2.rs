@@ -1800,6 +1800,22 @@ async fn a_job_that_says_blocked_but_asks_for_nothing_is_closed_as_failed() {
     assert_eq!(status, "failed");
 }
 
+/// Seen on a free model on GitHub: a job's last message held
+/// `file_done {"path": "three-tips-for-better-sleep.docx", ...}` written out
+/// as text, and that line reached him as part of the result.
+#[tokio::test]
+async fn a_tool_call_written_out_in_a_jobs_result_does_not_reach_him() {
+    let provider = Arc::new(FakeProvider::scripted(vec![ScriptAction::Reply(text_resp(
+        "Three tips for better sleep: keep one bedtime, keep the room dark, skip late coffee.\nfile_done {\"path\": \"three-tips.docx\", \"kind\": \"prose\"}\nSTATUS: DONE",
+    ))]));
+    let (_dir, _store, tg, agent) = make_harness("toolecho", provider).await;
+    agent.delegate_task_direct("Sleep tips", "three tips for better sleep", Some(1), OWNER, None, false).unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(texts.contains("keep one bedtime"), "{texts}");
+    assert!(!texts.contains("file_done"), "{texts}");
+}
+
 /// Seen in a sandbox run: "Anytime, I'll be here." to his "thanks, that's
 /// all for now" was bounced as a bare promise and rewritten.
 #[tokio::test]
@@ -2532,6 +2548,48 @@ async fn a_promised_file_is_made_before_the_reply_goes() {
     let texts = tg.lock().unwrap().texts().join("\n");
     assert!(!texts.contains("I will draft"), "{texts}");
     assert!(texts.contains("Made shopping.md"), "{texts}");
+}
+
+fn empty_answer() -> ProviderError {
+    ProviderError::AllDown {
+        retry_after_secs: 0.0,
+        provider: "local".to_string(),
+        model: "small".to_string(),
+        reason: "The model answered nothing.".to_string(),
+        permanent: false,
+        kind: "empty".to_string(),
+    }
+}
+
+/// Seen on a free model on GitHub in every pass: "How much free disk space
+/// does this computer have?" came back as an empty answer, and the reply was
+/// "No model is reachable right now ... I am holding it". The model was
+/// there. It is asked once more; if it answers then, that answer goes, and if
+/// it is empty again he is told so plainly, with nothing held.
+#[tokio::test]
+async fn an_empty_answer_is_asked_again_and_never_told_as_no_model() {
+    for second_answers in [true, false] {
+        let provider = Arc::new(FakeProvider::with_handler(move |req| {
+            if req.tools.is_empty() || req.background {
+                return ScriptAction::Reply(text_resp("NOTHING"));
+            }
+            let asked_again = req.messages.iter().any(|m| m.content.contains("your last answer was empty"));
+            if asked_again && second_answers {
+                return ScriptAction::Reply(text_resp("You have 41 GB free on this computer."));
+            }
+            ScriptAction::Err(empty_answer())
+        }));
+        let (_dir, store, tg, agent) = make_harness("emptyans", Arc::clone(&provider)).await;
+        agent.process_batch(vec![msg(1, "How much free disk space does this computer have?")]).await;
+        let texts = tg.lock().unwrap().texts().join("\n");
+        assert!(!texts.contains("No model is reachable"), "{texts}");
+        if second_answers {
+            assert!(texts.contains("41 GB free"), "{texts}");
+        } else {
+            assert!(texts.contains("empty answer"), "{texts}");
+        }
+        assert!(stick_agent::offline::held(store.as_ref()).is_empty(), "nothing is held for later");
+    }
 }
 
 /// Seen on a free model on GitHub, twice: after "Actually make it 8 pm" the
