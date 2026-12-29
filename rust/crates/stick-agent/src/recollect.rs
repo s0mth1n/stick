@@ -293,8 +293,28 @@ pub(crate) async fn deep_recall(shared: &AgentShared, message: &str, recalled: &
     }
     let found = tokio::time::timeout(DEEP_TIMEOUT, deep_search(shared, message)).await;
     if let Ok(Some(lines)) = found {
-        section(&mut recalled.text, "From his past chats, found by a deeper search (check them against the dates):", &[lines]);
+        if let Some(lines) = on_the_question(&lines, message) {
+            section(&mut recalled.text, "From his past chats, found by a deeper search (check them against the dates):", &[lines]);
+        }
     }
+}
+
+/// Only the helper's lines that share a word with his question: a small
+/// model's helper handed back "remind me to pay the electricity bill" for a
+/// question about his geyser, and the answer repeated it.
+pub(crate) fn on_the_question(found: &str, question: &str) -> Option<String> {
+    let skip = ["what", "when", "where", "which", "about", "tell", "told", "remember", "mention", "mentioned", "did", "does", "have", "much", "many", "long", "your", "that", "this", "with", "from", "were", "they", "them", "their"];
+    let words = |t: &str| -> Vec<String> {
+        t.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() >= 3 && !skip.contains(w))
+            // the first four letters: "moved" meets "move", "named" meets "name"
+            .map(|w| w.chars().take(4).collect::<String>())
+            .collect()
+    };
+    let asked = words(question);
+    let kept: Vec<&str> = found.lines().filter(|l| words(l).iter().any(|w| asked.contains(w))).collect();
+    (!kept.is_empty()).then(|| kept.join("\n"))
 }
 
 async fn deep_search(shared: &AgentShared, message: &str) -> Option<String> {
@@ -367,6 +387,19 @@ fn picked(reply: &str, notes: &[(String, String)]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_deeper_search_keeps_only_lines_about_the_question() {
+        let found = "[2026-11-28] The plumber said the geyser is a Racold, 15 litres.\n[2026-12-27] remind me to pay the electricity bill";
+        assert_eq!(
+            on_the_question(found, "Did I mention what brand my geyser is?").as_deref(),
+            Some("[2026-11-28] The plumber said the geyser is a Racold, 15 litres.")
+        );
+        assert_eq!(on_the_question("[2026-12-27] ok thanks", "How much did I sell my scooter for?"), None);
+        assert!(on_the_question("[2026-11-02] sold the old Activa scooter for 38,000", "How much did I sell my scooter for?").is_some());
+        assert!(on_the_question("[2026-10-30] I moved to Pune last weekend", "How long ago did I move to my new city?").is_some());
+    }
+
     use super::*;
     use stick_core::MemoryWriteRequest;
     use stick_store::SqliteStore;
