@@ -80,6 +80,58 @@ fn cell(v: &Value) -> String {
     }
 }
 
+/// Rows for a spreadsheet given in any of the shapes a model sends: a list
+/// of lists, a list of "Rent, 15000" lines, a list of plain objects
+/// ({"item": "Rent", "amount": 15000}, keys becoming the header), or all of
+/// that written as one string. On Qwen 4 35B every try at "rent 15000, food
+/// 6000, travel 2000, with a total" was refused as "rows must be a list of
+/// lists", and no spreadsheet was made.
+fn plain_rows(v: &Value) -> Vec<Vec<String>> {
+    let line = |s: &str| -> Vec<String> {
+        let sep = if s.contains('\t') {
+            '\t'
+        } else if s.contains('|') {
+            '|'
+        } else {
+            ','
+        };
+        s.split(sep).map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()
+    };
+    match v {
+        Value::String(s) => match serde_json::from_str::<Value>(s.trim()) {
+            Ok(inner @ Value::Array(_)) => plain_rows(&inner),
+            _ => s.lines().map(line).filter(|r| !r.is_empty()).collect(),
+        },
+        Value::Array(items) => {
+            let mut rows: Vec<Vec<String>> = Vec::new();
+            let mut header: Option<Vec<String>> = None;
+            for item in items {
+                match item {
+                    Value::Array(r) => rows.push(r.iter().map(cell).collect()),
+                    Value::String(s) => {
+                        let r = line(s);
+                        if !r.is_empty() {
+                            rows.push(r);
+                        }
+                    }
+                    Value::Object(o) => {
+                        let keys: Vec<String> = o.keys().cloned().collect();
+                        if header.is_none() {
+                            header = Some(keys.clone());
+                            rows.push(keys.clone());
+                        }
+                        let h = header.as_ref().unwrap();
+                        rows.push(h.iter().map(|k| o.get(k).map(cell).unwrap_or_default()).collect());
+                    }
+                    _ => {}
+                }
+            }
+            rows
+        }
+        _ => Vec::new(),
+    }
+}
+
 #[async_trait]
 impl Tool for DocTool {
     fn spec(&self) -> ToolSpec {
@@ -361,7 +413,14 @@ impl Tool for DocTool {
             }
             Kind::Sheet => {
                 let raw_rows = args.get("rows").and_then(Value::as_array);
-                let is_objects = raw_rows.is_some_and(|arr| !arr.is_empty() && arr.iter().all(Value::is_object));
+                // Verified rows carry where they came from; plain objects are
+                // just a table written as objects.
+                let is_objects = raw_rows.is_some_and(|arr| {
+                    !arr.is_empty()
+                        && arr
+                            .iter()
+                            .all(|r| r.as_object().is_some_and(|o| o.contains_key("source") || o.contains_key("span")))
+                });
                 let rows: Vec<Vec<String>> = if is_objects {
                     let objs = raw_rows.unwrap();
                     let sources: Vec<String> = args
@@ -405,11 +464,7 @@ impl Tool for DocTool {
                         }
                     }
                 } else {
-                    raw_rows
-                        .map(|rows| {
-                            rows.iter().filter_map(Value::as_array).map(|r| r.iter().map(cell).collect()).collect()
-                        })
-                        .unwrap_or_default()
+                    args.get("rows").map(plain_rows).unwrap_or_default()
                 };
                 if rows.is_empty() {
                     return Err(invalid("rows must be a list of lists or verified row objects"));
@@ -493,6 +548,33 @@ mod word_tests {
             plain.call(json!({"path": "tips.docx", "content": "Keep the same bedtime."}), &ctx).await.unwrap();
         assert!(!refused.ok && refused.text.contains("word_document"), "{}", refused.text);
         assert!(!ctx.work_dir.join("tips.docx").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_spreadsheet_is_made_from_rows_in_any_shape_a_model_sends() {
+        let dir = std::env::temp_dir().join(format!("stick-sheet-shapes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let tools =
+            DocTool::all(tts::TtsConfig::default(), store, Arc::new(stick_core::clock::SystemClock), "UTC".to_string());
+        let sheet = tools.iter().find(|t| t.spec().name == "spreadsheet").expect("a spreadsheet writer");
+        let shapes = [
+            json!([["Item", "Amount"], ["Rent", 15000], ["Food", 6000]]),
+            json!("[[\"Item\", \"Amount\"], [\"Rent\", 15000], [\"Food\", 6000]]"),
+            json!(["Item, Amount", "Rent, 15000", "Food, 6000"]),
+            json!("Item, Amount\nRent, 15000\nFood, 6000"),
+            json!([{"Item": "Rent", "Amount": 15000}, {"Item": "Food", "Amount": 6000}]),
+        ];
+        for (n, rows) in shapes.into_iter().enumerate() {
+            let ctx = ToolContext::front(dir.join(format!("job{n}")), 1, None, None);
+            let out = sheet.call(json!({"title": "Costs", "rows": rows.clone(), "filename": "costs"}), &ctx).await;
+            let out = out.unwrap_or_else(|e| panic!("shape {n} {rows}: {e:?}"));
+            assert!(out.ok, "shape {n}: {}", out.text);
+            let bytes = std::fs::read(ctx.work_dir.join("costs.xlsx")).unwrap();
+            assert!(bytes.starts_with(b"PK"), "shape {n} not an xlsx");
+        }
+        assert_eq!(plain_rows(&json!(["Rent | 15000"])), vec![vec!["Rent".to_string(), "15000".to_string()]]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

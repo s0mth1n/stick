@@ -616,7 +616,11 @@ async fn everyday_behaviour_on_a_real_model() {
     talk.push(ev(21, "When is my flight to Delhi?"));
     let (reply, _store, dir) = run_turns(10, |_, _| {}, talk, Arc::clone(&model), &yaml).await;
     let last = reply.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_lowercase();
-    let right = last.contains("16") && !last.contains("14th") && !last.contains(" 14 ");
+    // The 14th may be named only as what it was moved from: "the 16th, you
+    // moved it from the 14th earlier today" is the right answer.
+    let old_named = last.contains("14th") || last.contains(" 14 ");
+    let as_before = ["from the 14", "was the 14", "instead of the 14", "not the 14"].iter().any(|p| last.contains(p));
+    let right = last.contains("16") && (!old_named || as_before);
     row("a later correction", right, &last);
     let _ = fs::remove_dir_all(&dir);
 

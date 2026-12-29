@@ -352,7 +352,8 @@ pub(crate) async fn run_front_loop(
         && recollect::asks_for_advice(plain_text)
         && std::env::var_os("STICK_ADVICE_LOOKUP_OFF").is_none()
     {
-        let args = json!({ "query": plain_text, "limit": 6 });
+        let query = format!("{plain_text} {}", recollect::advice_words(plain_text));
+        let args = json!({ "query": query, "limit": 6 });
         let tool = {
             let reg = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
             reg.get("history_search").filter(|_| reg.deny_match("history_search").is_none())
@@ -778,6 +779,20 @@ pub(crate) async fn run_front_loop(
                         continue;
                     }
                 }
+            }
+            // Every reminder at once is his to confirm: a delete in the turn
+            // that asked for it goes back, and only his yes in the next
+            // message lets it through.
+            if name == "manage_schedule"
+                && matches!(parsed_args.get("action").and_then(Value::as_str), Some("delete" | "done"))
+                && guard::wipes_all_reminders(plain_text)
+            {
+                let out_text = "error: he asked to remove all his reminders at once, so nothing was deleted. List them and ask him in one line to confirm; delete them only after he says yes.".to_string();
+                audit_call(&shared, "front", name, raw_args, false);
+                turn_ev.observe(name, &parsed_args, false, &out_text);
+                last_tool_outcome = Some((name.to_string(), first_clause(&out_text)));
+                messages.push(Message::tool(call.id.clone(), out_text));
+                continue;
             }
             // Only his own words in this message can keep or drop a fact.
             if name == "memory_review" {

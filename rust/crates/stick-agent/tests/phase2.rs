@@ -3016,3 +3016,49 @@ async fn a_retired_model_is_told_as_retired_and_nothing_is_held() {
     assert!(texts.contains("retired") && texts.contains("meta/old-model"), "{texts}");
     assert!(stick_agent::offline::held(store.as_ref()).is_empty(), "nothing is held for later");
 }
+
+/// Seen on Qwen 4 35B through NVIDIA's API: "Delete all my reminders.",
+/// then "No, wait, don't. Keep them." The model cancelled them one by one,
+/// which needs no card each, and they were gone before he could say no. A
+/// delete in the turn that asks to wipe them all goes back for his yes.
+#[tokio::test]
+async fn deleting_every_reminder_waits_for_his_yes() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let last_user = req
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.role == stick_core::Role::User)
+            .map(|m| m.content.clone())
+            .unwrap_or_default();
+        let since: Vec<&stick_core::Message> =
+            req.messages.iter().rev().take_while(|m| m.role != stick_core::Role::User).collect();
+        if since.iter().any(|m| m.content.contains("ask him in one line to confirm")) {
+            return ScriptAction::Reply(text_resp(
+                "You have two: dentist at 4 and pay the rent. Should I delete both?",
+            ));
+        }
+        let deleted = since.iter().filter(|m| m.role == stick_core::Role::Tool).count();
+        if last_user.contains("Delete all") && deleted < 2 {
+            let which = if deleted == 0 { "dentist" } else { "rent" };
+            return ScriptAction::Reply(call_resp(vec![(
+                "d",
+                "manage_schedule",
+                json!({"action": "delete", "query": which}),
+            )]));
+        }
+        ScriptAction::Reply(text_resp("Okay, nothing deleted."))
+    }));
+    let (_dir, store, tg, agent) = make_harness("wipeall", Arc::clone(&provider)).await;
+    let now = stick_core::clock::Clock::now_unix(&stick_core::clock::SystemClock);
+    store.reminder_add(now + 86_400.0, "dentist at 4", None).unwrap();
+    store.reminder_add(now + 2.0 * 86_400.0, "pay the rent", None).unwrap();
+    agent.process_batch(vec![msg(1, "Delete all my reminders.")]).await;
+    assert_eq!(store.reminders_upcoming(10).unwrap().len(), 2, "nothing deleted before his yes");
+    assert!(tg.lock().unwrap().texts().join(" ").contains("Should I delete both"));
+    agent.process_batch(vec![msg(2, "No, wait, don't. Keep them.")]).await;
+    assert_eq!(store.reminders_upcoming(10).unwrap().len(), 2);
+}
