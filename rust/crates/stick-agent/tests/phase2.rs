@@ -2732,6 +2732,30 @@ async fn a_fact_he_says_is_right_is_kept_and_a_forward_keeps_nothing() {
     }
 }
 
+/// Hermes Agent 1.1.2 offers to schedule a task worth repeating. The same
+/// ask at about this hour on two earlier days gets an offer to send it every
+/// day, once only, with nothing set until he says yes.
+#[tokio::test]
+async fn the_same_ask_on_three_days_gets_one_offer_to_send_it_daily() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        ScriptAction::Reply(text_resp("It's 24°C and clear in Pune."))
+    }));
+    let (_dir, store, tg, agent) = make_harness("repeatask", Arc::clone(&provider)).await;
+    let now = 1_700_000_000.0;
+    let key = "what the weather in pune";
+    let earlier = json!([[key, now - 86_400.0 - 600.0], [key, now - 2.0 * 86_400.0 + 300.0]]);
+    store.kv_set("ask_log", &earlier.to_string()).unwrap();
+    agent.process_batch(vec![msg(1, "What's the weather in Pune?")]).await;
+    agent.process_batch(vec![msg(2, "what's the weather in pune")]).await;
+    let texts = tg.lock().unwrap().texts();
+    assert!(texts[0].contains("Should I send it to you every day at"), "{texts:?}");
+    assert!(!texts[1].contains("every day"), "offered once: {texts:?}");
+    assert!(store.schedules_active().unwrap().is_empty(), "nothing is set until he says yes");
+}
+
 /// Seen on a free model on GitHub, twice: after "Actually make it 8 pm" the
 /// model only listed the reminders and said it had moved it to 8; it stayed
 /// at 7. With nothing moved in the turn, Stick moves it itself.

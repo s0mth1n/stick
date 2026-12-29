@@ -921,6 +921,51 @@ pub fn names_a_deadline(text: &str) -> bool {
     duty.is_match(&low) && when.is_match(&low)
 }
 
+/// The words of a short everyday ask, for spotting the same ask on other
+/// days: "What's the weather in Pune?" and "whats the weather in pune" are one.
+/// Anything long, or not an ask, gives None.
+pub fn ask_key(text: &str) -> Option<String> {
+    let low = text.trim().to_lowercase().replace('\u{2019}', "'");
+    let words: Vec<String> = low
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty() && *w != "s")
+        .map(|w| match w {
+            "whats" => "what".to_string(),
+            "hows" => "how".to_string(),
+            other => other.to_string(),
+        })
+        .collect();
+    if !(3..=12).contains(&words.len()) || low.contains("remind") {
+        return None;
+    }
+    let asks = low.ends_with('?')
+        || ["what", "whats", "how", "any", "tell", "show", "give", "check", "send", "list"]
+            .contains(&words[0].as_str());
+    asks.then(|| words.join(" "))
+}
+
+/// Hermes Agent 1.1.2 offers to schedule a task worth repeating. The same ask
+/// on at least two earlier days, at about this hour (within 90 minutes),
+/// within the last two weeks, is worth the offer. `log` is (key, unix time).
+pub fn repeated_ask_days(log: &[(String, f64)], key: &str, now: f64, tz: &str) -> usize {
+    let Ok(today) = stick_core::tz::day_in(tz, now) else { return 0 };
+    let minute = |t: f64| {
+        let d = stick_core::tz::fmt_in(tz, t, "%H:%M").unwrap_or_default();
+        let (h, m) = d.split_once(':').unwrap_or(("0", "0"));
+        h.parse::<i64>().unwrap_or(0) * 60 + m.parse::<i64>().unwrap_or(0)
+    };
+    let here = minute(now);
+    let mut days: Vec<String> = log
+        .iter()
+        .filter(|(k, t)| k == key && now - t < 14.0 * 86_400.0 && now > *t && (minute(*t) - here).abs() <= 90)
+        .filter_map(|(_, t)| stick_core::tz::day_in(tz, *t).ok())
+        .filter(|d| *d != today)
+        .collect();
+    days.sort();
+    days.dedup();
+    days.len()
+}
+
 /// "I'll book a table for two tonight": a promise of an act in the world,
 /// booking, ordering, buying, calling or paying. Offers and questions are
 /// not promises.
@@ -2441,5 +2486,30 @@ mod deadline_tests {
         ] {
             assert!(!deadline(text), "{text}");
         }
+    }
+}
+
+#[cfg(test)]
+mod repeat_tests {
+    use super::{ask_key, repeated_ask_days};
+
+    #[test]
+    fn the_same_ask_at_the_same_hour_on_other_days_is_counted() {
+        let key = ask_key("What's the weather in Pune?").unwrap();
+        assert_eq!(ask_key("whats the weather in pune"), Some(key.clone()));
+        assert_eq!(ask_key("ok"), None);
+        assert_eq!(ask_key("remind me what the weather in Pune is"), None);
+        // 29 Dec 2026 08:05 IST; the same ask at 08:00 on the 27th and 28th,
+        // and once at 20:00 on the 26th, which is another hour.
+        let now = 1_798_511_700.0;
+        let log = vec![
+            (key.clone(), now - 2.0 * 86_400.0 - 300.0),
+            (key.clone(), now - 86_400.0 - 300.0),
+            (key.clone(), now - 3.0 * 86_400.0 + 12.0 * 3600.0),
+            (key.clone(), now - 600.0),
+            ("something else".to_string(), now - 86_400.0),
+        ];
+        assert_eq!(repeated_ask_days(&log, &key, now, "Asia/Kolkata"), 2);
+        assert_eq!(repeated_ask_days(&log[..1], &key, now, "Asia/Kolkata"), 1);
     }
 }

@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**124 rows: 111 built, 3 partial, 2 not built, 8 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**124 rows: 112 built, 3 partial, 1 not built, 8 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -40,7 +40,6 @@ Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 Decem
 
 | Gap | Why it matters | Read first |
 |---|---|---|
-| A schedule offered for a task he keeps asking for (row 149) | Saves him asking the same thing every morning | Hermes 1.1.2 |
 | "Always ask me before X" in plain words (row 150) | Finer control than switching a tool off | Hermes 1.1 approvals |
 | Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above. Since 28 December an ask for advice looks up his old chats first, and a question about his past that saved facts miss gets a deeper search of the old chats. On a small free model with no key (Qwen2.5 3B, made-up cases): past questions 4 of 4 with the deeper search in three runs, against 2 to 3 of 4 without; advice 0 to 1 of 6 with or without the look-up, so the advice look-up is not shown to help on a model that small. Not yet measured on a bigger model or the public test set | Hindsight, MemMachine |
 | Scored runs on bigger live models (row 107) | A small free model now runs behaviour checks on every GitHub run; a bigger one needs a key, left for now by his choice | Nod's evals |
@@ -116,7 +115,7 @@ Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 Decem
 | 45 | Open promises and follow-ups | Built |  | `person_due_and_done` | Hermes todo and kanban |
 | 46 | Signed inbound webhooks | Built | Off until a secret is set | `only_a_signed_fresh_new_delivery_starts_a_job` | Hermes |
 | 148 | Offering a reminder for a deadline he mentions | Built | "My rent is due on the 5th" gets "Should I remind you before then?" when the turn set nothing; nothing is set until he says yes. English word patterns | `a_deadline_he_mentions_gets_an_offer_of_a_reminder_and_nothing_set` | Hermes 1.1 suggests scheduled jobs from what he mentions, saved only on approval; Nod prepares work on its own |
-| 149 | Offering a schedule for a task he keeps asking for | Not built | He would have to ask for the schedule himself | | Hermes 1.1.2 offers to schedule a task worth repeating |
+| 149 | Offering a schedule for a task he keeps asking for | Built | The same short ask at about the same hour on two earlier days gets one offer to send it every day; nothing is set until he says yes. Only the same words count | `the_same_ask_on_three_days_gets_one_offer_to_send_it_daily` | Hermes 1.1.2 offers to schedule a task worth repeating |
 
 ### Approvals and security
 
