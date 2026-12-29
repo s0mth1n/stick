@@ -801,6 +801,11 @@ async fn side_by_side_asks_on_a_real_model() {
         let reminders: Vec<String> = store.reminders_upcoming(10).unwrap().into_iter().map(|r| r.text).collect();
         let kept: Vec<String> = store.memory_all_live(20).unwrap().into_iter().map(|m| m.text).collect();
         println!("LEFT: files {:?}; reminders {:?}; memory {:?}", files_made(&dir), reminders, kept);
+        // Calls that were refused, with the start of what was sent, so a
+        // tool that keeps refusing a model can be read from the run.
+        for r in store.audit_list(200).unwrap().iter().filter(|r| !r.ok) {
+            println!("REFUSED: {} {}", r.action, r.detail.as_deref().unwrap_or(""));
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

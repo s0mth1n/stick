@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**124 rows: 113 built, 2 partial, 1 not built, 8 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**124 rows: 114 built, 1 partial, 1 not built, 8 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -201,7 +201,7 @@ Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 Decem
 | 104 | A broken config is rolled back | Built |  | `snapshots_rolls_back_broken_yaml_and_reads_note_once` `loads_repo_config_example_yaml` | Hermes, OpenClaw |
 | 105 | Setting up from the chat | Built |  | `a_fresh_install_without_a_model_key_asks_for_one` | Hermes setup wizards |
 | 106 | Small always-on server | Built | One process with a memory limit | `test_v06_rust_unit_is_one_bounded_process_for_a_small_vps` | NanoClaw, IronClaw use containers |
-| 107 | Tests and evals | Partial | Tests against fake models and services, and a fixed recall set. One scored memory run on a live model. On every GitHub run a small free model, with no key, answers advice, past-question and five everyday behaviour checks; it found a false "sent" claim, now fixed. No scored behaviour run on a bigger model | `recall_on_the_fixed_set` | Nod publishes evals |
+| 107 | Tests and evals | Built | Tests against fake models and services, and a fixed recall set. One scored memory run on a live model. On every GitHub run a small free model, with no key, answers advice, past-question and five everyday behaviour checks; it found a false "sent" claim, now fixed. Scored runs on a bigger model (Qwen 4 35B on NVIDIA's free API, started by hand, key kept in a repository secret): everyday 13 of 14, advice from his tastes 5 of 6, past questions 4 of 4. Not run on every change, and the free tier's slowness cut some answers short | `recall_on_the_fixed_set` `a_front_turn_on_nvidia_asks_a_thinking_model_not_to_think` | Nod publishes evals |
 | 109 | Several users or profiles | Left out | One owner | `test_v04_one_owner_no_team_profiles_or_plugin_marketplace` | Hermes |
 | 110 | Web app | Built | Off by default | `test_v84_app_is_present_but_off_by_default_and_never_steals_chat` | Hermes, AstrBot dashboards |
 | 141 | An update waits for running jobs | Built | After his tap it waits for running jobs, up to 30 minutes, then restarts; a job still running then is resumed | `an_update_waits_for_a_running_job` `jobs_cut_off_by_a_restart_are_resumed_or_said_v63` | Hermes waits |
