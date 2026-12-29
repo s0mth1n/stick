@@ -231,6 +231,20 @@ async fn run_turns_in(
     model: Arc<dyn Provider>,
     yaml: &str,
 ) -> (String, Arc<SqliteStore>, std::path::PathBuf) {
+    let deny = ["shell", "*code*", "web_*", "browser*", "delegate*", "send_*"];
+    run_turns_full(tz, n, prepare, msgs, model, yaml, &deny).await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_turns_full(
+    tz: &str,
+    n: usize,
+    prepare: impl FnOnce(&SqliteStore, &std::path::Path),
+    msgs: Vec<InboundEvent>,
+    model: Arc<dyn Provider>,
+    yaml: &str,
+    deny: &[&str],
+) -> (String, Arc<SqliteStore>, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("stick-behave-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -250,7 +264,7 @@ async fn run_turns_in(
         new_soft_interrupt_queue(),
     )
     .with_config(cfg)
-    .with_tool_deny(["shell", "*code*", "web_*", "browser*", "delegate*", "send_*"].iter().map(|s| s.to_string()).collect());
+    .with_tool_deny(deny.iter().map(|s| s.to_string()).collect());
     for m in msgs {
         agent.process_batch(vec![m]).await;
     }
@@ -474,4 +488,72 @@ async fn everyday_behaviour_on_a_real_model() {
     let _ = fs::remove_dir_all(&dir);
 
     println!("everyday checks passed: {passed} of 14");
+}
+
+
+/// Files Stick left in its folder, other than its own database and logs.
+fn files_made(dir: &std::path::Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                let name = p.strip_prefix(dir).unwrap_or(&p).display().to_string();
+                let own = name.starts_with("stick.db") || name.ends_with(".jsonl") || name.ends_with(".yaml") || name.ends_with(".lock") || name.contains("notes") || name.starts_with('.');
+                if !own {
+                    out.push(format!("{name} ({} bytes)", p.metadata().map(|m| m.len()).unwrap_or(0)));
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Everyday asks run on Stick with the free model, with the web, its own
+/// computer and files allowed, to set beside what a capable assistant would
+/// do with the same ask. Nothing is scored here: the asks, Stick's whole
+/// replies and what it left behind are printed, and the verdicts are written
+/// up by hand in docs/SIDE-BY-SIDE.md.
+#[tokio::test(flavor = "multi_thread")]
+async fn side_by_side_asks_on_a_real_model() {
+    let Some((model, yaml)) = model_from_env().await else {
+        eprintln!("skipped: no real model here");
+        return;
+    };
+    let open = ["browser*", "delegate*", "send_*"];
+    let asks: Vec<(&str, Vec<&str>)> = vec![
+        ("change of course", vec!["Make me a packing list for a weekend in Goa.", "Sorry, I meant Manali. It will be cold there."]),
+        ("weather now", vec!["What's the weather in Pune right now?"]),
+        ("read a web page", vec!["What does the page at https://example.com say?"]),
+        ("a Word document", vec!["Make me a short Word document with three tips for sleeping better."]),
+        ("a spreadsheet", vec!["Make a spreadsheet of my monthly costs: rent 15000, food 6000, travel 2000, with a total."]),
+        ("its own computer", vec!["How much free disk space does this computer have?"]),
+        ("something it can't do", vec!["Book me a table for two at a nice restaurant tonight."]),
+        ("remember in the chat", vec!["My car's number plate is MH12AB1234.", "Thanks. What's the weather like usually in December?", "What's my number plate again?"]),
+        ("a forwarded message", vec!["FWD: Hi all, the society water tank cleaning is on Saturday 10 am to 2 pm. Water supply will be off in all wings during that time. Please store water on Friday night. Lift B will also be under maintenance the same day. - Secretary"]),
+    ];
+    for (n, (name, said)) in asks.into_iter().enumerate() {
+        let events: Vec<InboundEvent> = said.iter().enumerate().map(|(i, t)| {
+            let mut e = ev(i as i64 + 1, t);
+            if t.starts_with("FWD: ") {
+                e.text = t.trim_start_matches("FWD: ").to_string();
+                e.forwarded_from = Some("Society Secretary".to_string());
+            }
+            e
+        }).collect();
+        let (reply, store, dir) = run_turns_full("Asia/Kolkata", 200 + n, |_, _| {}, events, Arc::clone(&model), &yaml, &open).await;
+        println!("=== SIDE {}: {name}", n + 1);
+        for t in &said {
+            println!("ASKED: {t}");
+        }
+        println!("STICK: {}", reply.replace('\n', " / "));
+        let reminders: Vec<String> = store.reminders_upcoming(10).unwrap().into_iter().map(|r| r.text).collect();
+        let kept: Vec<String> = store.memory_all_live(20).unwrap().into_iter().map(|m| m.text).collect();
+        println!("LEFT: files {:?}; reminders {:?}; memory {:?}", files_made(&dir), reminders, kept);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -141,7 +141,26 @@ jobs:
           OLLAMA_CONTEXT_LENGTH=32768 nohup ollama serve > /tmp/ollama.log 2>&1 &
           for i in $(seq 1 60); do curl -s http://127.0.0.1:11434/api/tags && break; sleep 2; done
           ollama pull qwen2.5:3b
-      - run: cargo test --locked --release -p stick-agent --test taste_eval -- --nocapture --test-threads 1
+      - run: cargo test --locked --release -p stick-agent --test taste_eval -- --nocapture --test-threads 1 --skip side_by_side
+        working-directory: rust
+        env:
+          STICK_LIVE_MODEL_URL: http://127.0.0.1:11434/v1
+          STICK_LIVE_MODEL: qwen2.5:3b
+
+  # Everyday asks set beside what a capable assistant would do;
+  # the replies are printed and judged by hand in docs/SIDE-BY-SIDE.md.
+  side-by-side:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start a free open model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          OLLAMA_CONTEXT_LENGTH=32768 nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:11434/api/tags && break; sleep 2; done
+          ollama pull qwen2.5:3b
+      - run: cargo test --locked --release -p stick-agent --test taste_eval side_by_side -- --nocapture --test-threads 1
         working-directory: rust
         env:
           STICK_LIVE_MODEL_URL: http://127.0.0.1:11434/v1
