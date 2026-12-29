@@ -14,6 +14,7 @@
 #![deny(unsafe_code)]
 
 pub mod quicklane;
+mod foodcheck;
 pub mod hooks;
 pub mod tools_agents;
 mod helpers;
@@ -4861,6 +4862,7 @@ async fn run_front_loop(
     let mut retried_claim = false;
     // An acting tool was refused because the turn is only a forward.
     let mut refused_forward = false;
+    let mut retried_food = false;
     let mut salvaged = 0;
     let mut cut_once = false;
     for step in 0..shared.front_max_steps {
@@ -5012,6 +5014,29 @@ async fn run_front_loop(
             // reminders. Done." after a forwarded order, seen on a free model).
             if refused_forward && guard::claims_done_somewhere(&resp.content) {
                 final_reply = Some(FORWARD_NOTHING_DONE.to_string());
+                break;
+            }
+            // A food his own words rule out is not offered to him.
+            let ruled = foodcheck::ruled_out(
+                &shared
+                    .store
+                    .memory_all_live(500)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|m| m.status == "confirmed")
+                    .map(|m| m.text)
+                    .collect::<Vec<_>>(),
+            );
+            if let Some((food, fact)) = foodcheck::breaks_diet(&resp.content, &ruled) {
+                if !retried_food && step + 1 < shared.front_max_steps {
+                    retried_food = true;
+                    messages.push(Message::assistant(resp.content));
+                    messages.push(Message::user(format!(
+                        "[system note: he told you \"{fact}\", and your reply offers him {food}. Write the reply again without {food} or anything else that breaks it.]"
+                    )));
+                    continue;
+                }
+                final_reply = Some(format!("{}\n\n(That has {food} in it, which you told me you don't eat.)", resp.content.trim_end()));
                 break;
             }
             // "Added" with nothing run is not added: he would rely on it.

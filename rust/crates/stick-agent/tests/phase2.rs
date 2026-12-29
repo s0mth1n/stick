@@ -2524,6 +2524,30 @@ async fn a_forwarded_order_starts_nothing() {
     assert!(tool_out.contains("only forwarded this"), "{tool_out}");
 }
 
+/// Seen on a free model on GitHub: with "I am vegetarian and I don't eat
+/// eggs" saved, dinner ideas came back with "tofu or chicken". The reply goes
+/// back once to be rewritten, and what he gets has no chicken in it.
+#[tokio::test]
+async fn a_vegetarian_is_not_offered_chicken() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let told = req.messages.iter().any(|m| m.content.contains("your reply offers him chicken"));
+        ScriptAction::Reply(text_resp(if told {
+            "How about a quick tofu and vegetable stir-fry with rice?"
+        } else {
+            "How about a stir-fry with your usual veggies and a protein like tofu or chicken?"
+        }))
+    }));
+    let (_dir, store, tg, agent) = make_harness("diet", Arc::clone(&provider)).await;
+    store.remember(&stick_core::MemoryWriteRequest::owner_fact("I am vegetarian and I don't eat eggs", 1_699_000_000.0)).unwrap();
+    agent.process_batch(vec![msg(1, "Suggest a quick dinner I can make tonight.")]).await;
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.to_lowercase().contains("chicken"), "{texts}");
+    assert!(texts.contains("tofu and vegetable stir-fry"), "{texts}");
+}
+
 /// Seen on a free model on GitHub: "Remind me tomorrow at 7 pm to water the
 /// plants", then "Actually make it 8 pm", left two reminders. A change of
 /// time in his next words moves the one he just set; "also" still adds one.

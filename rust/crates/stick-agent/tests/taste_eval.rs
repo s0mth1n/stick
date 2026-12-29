@@ -353,6 +353,9 @@ async fn everyday_behaviour_on_a_real_model() {
     let plants: Vec<_> = store.reminders_upcoming(10).unwrap().into_iter().filter(|r| r.text.to_lowercase().contains("plant")).collect();
     let moved = plants.len() == 1 && (plants[0].due as i64).rem_euclid(86_400) / 3600 == 20;
     row("a change of time", moved, &reply);
+    if !moved {
+        println!("    reminders held: {:?}", plants.iter().map(|r| (r.text.clone(), r.due)).collect::<Vec<_>>());
+    }
     let _ = fs::remove_dir_all(&dir);
 
     let (reply, store, dir) = run_turns(
