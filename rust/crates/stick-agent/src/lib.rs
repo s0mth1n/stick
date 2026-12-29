@@ -5434,6 +5434,13 @@ async fn run_front_loop(
         }
     }
 
+    // "Actually make it 8 pm" and no reminder changed: move the one he just
+    // set here, since a free model kept claiming it had while it stayed put.
+    if turn_ev.reminders_changed == 0 {
+        if let Some(moved) = move_the_reminder_he_just_set(shared, ev, plain_text) {
+            return (moved, "answered");
+        }
+    }
     let checked = evidence::run_evidence_chain(&reply, &turn_ev, evidence::EvidenceWhere::Front);
     recall_sends(shared, &mut turn_ev);
     let checked = evidence::verify_file_and_channel_claims(&checked, &turn_ev);
@@ -5444,6 +5451,71 @@ async fn run_front_loop(
         &checked,
     );
     (checked, "answered")
+}
+
+/// The clock time in "make it 8 pm", "change it to 7:30", "at 9": hour,
+/// minute and whether am or pm was said.
+fn clock_in(said: &str) -> Option<(u32, u32, Option<bool>)> {
+    static WITH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static BARE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let with = WITH.get_or_init(|| regex::Regex::new(r"(?i)\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)").unwrap());
+    let bare = BARE.get_or_init(|| regex::Regex::new(r"(?i)\b(?:at|to|make it|for)\s+(\d{1,2})(?:[:.](\d{2}))?\b").unwrap());
+    let (c, pm) = if let Some(c) = with.captures(said) {
+        let pm = c[3].to_ascii_lowercase().starts_with('p');
+        (c, Some(pm))
+    } else {
+        (bare.captures(said)?, None)
+    };
+    let h: u32 = c[1].parse().ok()?;
+    let m: u32 = c.get(2).map_or(Some(0), |m| m.as_str().parse().ok())?;
+    (h <= 23 && m <= 59).then_some((h, m, pm))
+}
+
+/// Moves the reminder set from one of his last few messages to the clock
+/// time his words give, on the same day. Only for a change of time alone:
+/// a new day, "also" or another reminder's words leave it to the model.
+fn move_the_reminder_he_just_set(shared: &AgentShared, ev: &InboundEvent, said: &str) -> Option<String> {
+    let mut flag = serde_json::json!({});
+    tools::his_words_change_a_reminder(&mut flag, said);
+    flag.get("his_change")?;
+    let low = said.to_lowercase();
+    let names_a_day = ["tomorrow", "today", "tonight", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "next ", "week", "month"]
+        .iter()
+        .any(|d| low.contains(d));
+    if names_a_day || said.chars().count() > 80 {
+        return None;
+    }
+    let (h, m, pm) = clock_in(said)?;
+    let mid = ev.message_id?;
+    let r = shared
+        .store
+        .reminders_upcoming(50)
+        .ok()?
+        .into_iter()
+        .filter(|r| r.msg_id.is_some_and(|x| x < mid && x >= mid - 6))
+        .max_by_key(|r| r.id)?;
+    let tz = shared.timezone.as_str();
+    let was_pm = stick_core::tz::hour_in(tz, r.due).ok()? >= 12;
+    let hour = match pm {
+        Some(true) if h < 12 => h + 12,
+        Some(false) if h == 12 => 0,
+        Some(_) => h,
+        None if h < 12 && was_pm => h + 12,
+        None => h,
+    };
+    let day = stick_core::tz::fmt_in(tz, r.due, "%Y-%m-%d").ok()?;
+    let now = shared.clock.now_unix();
+    let stick_core::dates::ParsedWhen::Once(due) = stick_core::dates::parse_when_simple(&format!("{day} at {hour:02}:{m:02}"), now, tz)? else {
+        return None;
+    };
+    if due <= now || (due - r.due).abs() < 60.0 {
+        return None;
+    }
+    if !shared.store.reminder_move(r.id, due).ok()? {
+        return None;
+    }
+    let at = stick_core::tz::fmt_in(tz, due, "%a %H:%M").unwrap_or_default();
+    Some(format!("Moved your reminder to {at}: {}.", r.text))
 }
 
 const FORWARD_NOTHING_DONE: &str = "That forwarded message asks for changes, and I haven't made any: a forward isn't an instruction from you. Tell me if you want any of it done.";
