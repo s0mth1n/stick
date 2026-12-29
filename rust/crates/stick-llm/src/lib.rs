@@ -1550,6 +1550,12 @@ fn apply_reasoning(p: &ProviderConfig, req: &ChatRequest, front: &str, body: &mu
         }
     } else if req.light && p.base_url.contains("api.z.ai") {
         body["thinking"] = json!({ "type": "disabled" });
+    } else if (req.light || front == "none") && p.base_url.contains("integrate.api.nvidia.com") {
+        // On NVIDIA's API a thinking model (Qwen 4, Nemotron) thinks unless
+        // told not to, even when no reasoning levels are set up for it. On
+        // the free tier that took about 80 seconds a call, and front turns
+        // ran into the four-minute stop.
+        body["chat_template_kwargs"] = json!({ "enable_thinking": false });
     }
 }
 
@@ -2160,6 +2166,30 @@ mod tests {
         let out = chain.chat(&req).await.unwrap();
         assert_eq!(out.content, "free");
         assert_eq!(out.provider, "free");
+    }
+
+    #[test]
+    fn a_front_turn_on_nvidia_asks_a_thinking_model_not_to_think() {
+        let p = mk_provider("nim", "https://integrate.api.nvidia.com/v1", "K1", "qwen/qwen4-35b-a3b");
+        assert!(p.reasoning_levels.is_empty());
+        let front = ChatRequest { messages: vec![Message::user("hi")], ..Default::default() };
+        let mut body = json!({});
+        apply_reasoning(&p, &front, "none", &mut body);
+        assert_eq!(body["chat_template_kwargs"]["enable_thinking"], json!(false), "{body}");
+        // A background job keeps the model's own default, and so does a
+        // front set up to think.
+        let job = ChatRequest { background: true, ..front.clone() };
+        let mut body = json!({});
+        apply_reasoning(&p, &job, "none", &mut body);
+        assert!(body.get("chat_template_kwargs").is_none(), "{body}");
+        let mut body = json!({});
+        apply_reasoning(&p, &front, "high", &mut body);
+        assert!(body.get("chat_template_kwargs").is_none(), "{body}");
+        // Another provider is left alone.
+        let other = mk_provider("other", "https://api.example.com/v1", "K1", "m");
+        let mut body = json!({});
+        apply_reasoning(&other, &front, "none", &mut body);
+        assert!(body.get("chat_template_kwargs").is_none(), "{body}");
     }
 
     #[tokio::test]

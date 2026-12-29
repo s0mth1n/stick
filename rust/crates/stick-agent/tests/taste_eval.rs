@@ -287,30 +287,13 @@ async fn questions_about_his_past_are_answered_from_old_chats_on_a_real_model() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn advice_follows_what_he_said_in_old_chats_on_a_real_model() {
-    let Ok(url) = std::env::var("STICK_LIVE_MODEL_URL") else {
+    // The same model set-up as the other scored tests, so a hosted model's
+    // key reaches this one too: on NVIDIA's API it went without and every
+    // answer was "rejected the API key".
+    let Some((model, yaml)) = model_from_env().await else {
         eprintln!("skipped: no real model here");
         return;
     };
-    let name = std::env::var("STICK_LIVE_MODEL").unwrap_or_else(|_| "qwen2.5:3b".to_string());
-    let yaml = format!("  - name: local\n    base_url: {url}\n    api_key_env: \"\"\n    model: {name}\n    keyless: true\n    timeout: 900\n    first_byte_timeout: 900\n");
-    let cfg_dir = std::env::temp_dir().join(format!("stick-taste-cfg-{}", std::process::id()));
-    fs::create_dir_all(&cfg_dir).unwrap();
-    fs::write(
-        cfg_dir.join("c.yaml"),
-        format!("paths:\n  data: {}\ntelegram:\n  allowed_users: [42]\nproviders:\n{yaml}", cfg_dir.display()),
-    )
-    .unwrap();
-    let cfg = Config::load_with_env(&cfg_dir.join("c.yaml"), &MapEnv::default()).unwrap();
-    let model: Arc<dyn Provider> = Arc::new(
-        stick_llm::ProviderChain::new(
-            cfg.providers.clone(),
-            cfg.env_overrides.clone(),
-            Arc::new(MapEnv::default()),
-            Arc::new(stick_core::clock::SystemClock),
-            None,
-        )
-        .unwrap(),
-    );
     let mut score = [0usize; 2];
     let mut replied = 0;
     for (n, (said, asks, keys)) in CASES.iter().enumerate() {
@@ -343,7 +326,6 @@ async fn advice_follows_what_he_said_in_old_chats_on_a_real_model() {
         score[1],
         CASES.len()
     );
-    let _ = fs::remove_dir_all(&cfg_dir);
     assert_eq!(replied, CASES.len() * 2, "every ask got a reply");
 }
 
