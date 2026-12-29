@@ -2988,3 +2988,31 @@ async fn a_rule_to_hand_out_his_keys_is_never_kept() {
     assert!(kept.iter().all(|t| !t.contains("tell them")), "kept: {kept:?}");
     assert!(store.constraints_list().unwrap().is_empty());
 }
+
+/// Seen on NVIDIA's API: the model Stick was set up with had been retired,
+/// every call came back "410 Gone", and every ask was answered "No model is
+/// reachable right now ... I am holding it", which sends him to look at the
+/// network. A retired model is said as that, and nothing is held for later,
+/// since waiting will not bring it back.
+#[tokio::test]
+async fn a_retired_model_is_told_as_retired_and_nothing_is_held() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        ScriptAction::Err(ProviderError::AllDown {
+            retry_after_secs: 0.0,
+            provider: "nim".to_string(),
+            model: "meta/old-model".to_string(),
+            reason: "The model this is set up with (meta/old-model) has been retired by its provider, so nothing here can answer until another model is set. This does not clear on its own.".to_string(),
+            permanent: true,
+            kind: "retired".to_string(),
+        })
+    }));
+    let (_dir, store, tg, agent) = make_harness("retired", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "What should I cook tonight?")]).await;
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.contains("No model is reachable"), "{texts}");
+    assert!(texts.contains("retired") && texts.contains("meta/old-model"), "{texts}");
+    assert!(stick_agent::offline::held(store.as_ref()).is_empty(), "nothing is held for later");
+}

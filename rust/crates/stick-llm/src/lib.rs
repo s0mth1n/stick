@@ -571,7 +571,8 @@ impl ProviderChain {
         if status == 400 {
             return classify_400(&p.name, &redact_with_key(text, key));
         }
-        if matches!(status, 404 | 409 | 413 | 422) {
+        // 410: NVIDIA's answer for a model it has stopped serving.
+        if matches!(status, 404 | 409 | 410 | 413 | 422) {
             return ProviderError::Request {
                 provider: p.name.clone(),
                 status,
@@ -805,6 +806,17 @@ impl ProviderChain {
             };
         }
         let (permanent, kind, reason) = match last_err {
+            // A model its provider no longer serves: no wait brings it back,
+            // and saying "no model is reachable" sends him looking at the
+            // network. The first run on NVIDIA's API met exactly this.
+            Some(ProviderError::Request { status: 404 | 410, body, .. }) if is_retired_model(body) => (
+                true,
+                "retired",
+                format!(
+                    "The model this is set up with ({}) has been retired by its provider, so nothing here can answer until another model is set. This does not clear on its own.",
+                    soonest.map(|p| p.model.clone()).unwrap_or_default()
+                ),
+            ),
             Some(ProviderError::Request { body, .. }) => (true, "rejected", body.clone()),
             Some(ProviderError::Empty { reasoning_only, .. }) => (
                 false,
@@ -1067,7 +1079,7 @@ impl Provider for ProviderChain {
                         }
                         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                         if let ProviderError::Request { status, ref body, .. } = e {
-                            if status == 404 && is_retired_model(body) {
+                            if matches!(status, 404 | 410) && is_retired_model(body) {
                                 st.down_until.insert(p.name.clone(), self.clock.now_unix() + RETIRED_BENCH_SECS);
                                 st.down_reason.insert(p.name.clone(), "model retired/removed".to_string());
                             } else {
@@ -1489,6 +1501,7 @@ fn is_retired_model(body: &str) -> bool {
         || low.contains("decommissioned")
         || low.contains("no provider serves")
         || low.contains("no longer available")
+        || low.contains("end of life")
         || low.contains("no endpoints found")
 }
 
@@ -2147,6 +2160,32 @@ mod tests {
         let out = chain.chat(&req).await.unwrap();
         assert_eq!(out.content, "free");
         assert_eq!(out.provider, "free");
+    }
+
+    #[tokio::test]
+    async fn a_model_its_provider_has_retired_is_said_plainly() {
+        let gone = r#"{"type":"about:blank","title":"Gone","status":410,"detail":"The model 'meta/old-model' has reached its end of life on 2026-08-26T09:00:00Z and is no longer available."}"#;
+        let (url, _h) = spawn_fake_openai(vec![(410, vec![], gone.to_string())]).await;
+        let env = Arc::new(MapEnv::from_pairs([("K1", "secret-key-one-1234")]));
+        let clock = Arc::new(FakeClock::new(1_766_620_800.0));
+        let chain = ProviderChain::new(
+            vec![mk_provider("nim", &url, "K1", "meta/old-model")],
+            BTreeMap::new(),
+            env,
+            clock,
+            None,
+        )
+        .unwrap();
+        let req = ChatRequest { messages: vec![Message::user("hi")], ..Default::default() };
+        let err = chain.chat(&req).await.unwrap_err();
+        match err {
+            ProviderError::AllDown { permanent, ref kind, ref reason, .. } => {
+                assert!(permanent, "{err:?}");
+                assert_eq!(kind, "retired", "{err:?}");
+                assert!(reason.contains("meta/old-model") && reason.contains("retired"), "{reason}");
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[tokio::test]
