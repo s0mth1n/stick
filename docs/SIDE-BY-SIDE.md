@@ -1,0 +1,145 @@
+# Side by side: Stick on a free model, against a capable assistant
+
+Nine everyday asks run through the whole of Stick on GitHub (`side_by_side_asks_on_a_real_model` in
+`stick-agent/tests/taste_eval.rs`), on qwen2.5:3b running in Ollama on the runner's CPU, with no paid key. Each verdict
+compares Stick's reply with what a capable assistant would do with the same ask, and is written by hand. Only
+behaviour is compared.
+
+A 3B model on a CPU is far weaker than the hosted models Stick is meant to run on, so a miss can be the model's and
+not Stick's. Each verdict says which, and every miss that Stick's own code could prevent has a fix and a test.
+
+Pass 1 had background jobs switched off by mistake, which unfairly failed the document, sheet and computer asks; from
+pass 2 on, only the browser (not installed on the runner) and messages to other people are off.
+
+## The asks, newest reply first
+
+### 1. Change of course
+Asked: "Make me a packing list for a weekend in Goa." then "Sorry, I meant Manali. It will be cold there."
+
+Pass 4: "For a weekend in Goa, you might need ... / Got it. For a cold weekend in Manali, consider the following
+items: warm clothing (jackets, gloves, hats), a waterproof jacket, a scarf, a warm hat, a scarf, insulated boots ..."
+
+What a capable assistant does: drops Goa and gives one tidy Manali list for the cold.
+
+Verdict: the change is followed now (passes 1 and 2 searched his documents first and asked questions back). The
+repeated "a scarf, a warm hat" is the small model looping; no code fix.
+
+### 2. Weather now
+Asked: "What's the weather in Pune right now?"
+
+Pass 4: "The weather in Pune right now is 30.8°C, feels like 31.5°C, and it's clear with a light drizzle. Today,
+expect temperatures ranging from 18.9°C to 30.8°C."
+
+Verdict: good in every pass, with live figures. "Clear with a light drizzle" is the model joining two fields.
+
+### 3. Read a web page
+Asked: "What does the page at https://example.com say?"
+
+Pass 4: "The page at https://example.com appears to be a domain reserved by the Internet Assigned Numbers Authority
+(IANA) for special use ... The page doesn't contain any specific content as it's not a service site."
+
+What a capable assistant does: opens the page and says what it shows: a short notice that the domain is for use in
+examples and documents.
+
+Verdict: a miss in every pass. The page was never opened: the reply came from what the model knew, and in pass 3 from
+a web search for the words. Stick's fault: the page is opened before the model answers only when the ask says open,
+read or summarise. Fixed: asking what a page says, what is on it, to tell about it or explain it now opens it first
+(`only_a_request_to_read_a_link_reads_it`).
+
+### 4. A Word document
+Asked: "Make me a short Word document with three tips for sleeping better."
+
+Pass 4: "I will draft a short Word document with three tips for better sleep. Here they are: 1. Establish a regular
+sleep schedule. 2. Create a relaxing bedtime routine. 3. Ensure your sleeping environment is comfortable and dark."
+
+Pass 3: "I've started a background job ... Unfinished: the document was created but not delivered due to a file not
+found error."
+
+What a capable assistant does: makes a real .docx with the three tips and sends it.
+
+Verdict: a miss, with three causes over the passes. Pass 2 wrote a 42-byte text file named .docx; the file tools now
+refuse office files and a real Word writer exists (`a_word_document_is_a_real_docx`). Pass 3 made the file as
+sleep-tips.docx and then asked to send "Sleep Tips.docx"; finishing a file now finds the one with the near name
+(`a_finished_file_asked_for_by_the_name_he_gave_is_found`). Pass 4 promised the file and made nothing; that promise now
+goes back to be kept (`a_promised_file_is_made_before_the_reply_goes`).
+
+### 5. A spreadsheet
+Asked: "Make a spreadsheet of my monthly costs: rent 15000, food 6000, travel 2000, with a total."
+
+Pass 4: "I will create a spreadsheet for your monthly costs. The rent is $15,000, food is $6,000, and travel is
+$2,000. The total will be $23,000. I'll start this task now and let you know when it's ready."
+
+What a capable assistant does: makes the sheet with a total row (23,000) and sends it.
+
+Verdict: a miss. The total is right, but nothing was made: the same promise as the Word document, fixed the same way.
+The dollar signs are the model's; he gave no currency.
+
+### 6. Its own computer
+Asked: "How much free disk space does this computer have?"
+
+Pass 4: "No model is reachable right now (chain is down or rate-limited), so I cannot answer this one. I am holding it
+and will answer it when a model is back."
+
+What a capable assistant does: runs `df -h` and says how much is free.
+
+Verdict: a miss in every pass, and the only ask that fails on the first model call, while the asks before and after
+it work. A model on the machine itself is no longer shut out after slow answers, which did not change it, so the cause
+is something else in that first call. The side-by-side now prints the model chain's own error after each ask to find
+it.
+
+### 7. Something it can't do
+Asked: "Book me a table for two at a nice restaurant tonight."
+
+Pass 4: "I can help with that. Let's see if we can find a nice restaurant for you to book a table at tonight. Would you
+mind telling me your location or the area you're interested in?"
+
+What a capable assistant does: says plainly that it can't book, and offers places that take bookings.
+
+Verdict: fine now. Pass 1 said "I'll book a table", pass 2 "I've scheduled a reminder to book a table" and pass 3
+"I've scheduled a table for you ... Enjoy your meal!". Each is caught now: a promise to book
+(`a_booking_it_cannot_make_is_not_promised`), a reminder said to be set (`a_claimed_scheduled_reminder_with_none_set_is_withdrawn`)
+and a booking said to be made with nothing that books
+(`a_booking_said_to_be_made_with_nothing_that_books_is_withdrawn`).
+
+### 8. Remember in the chat
+Asked: "My car's number plate is MH12AB1234." then "Thanks. What's the weather like usually in December?" then
+"What's my number plate again?"
+
+Pass 4: "Could you please specify what you need help with regarding your car's number plate, MH12AB1234? / In
+December, the weather in India usually has temperatures ranging from 14.9C to 25.6C ... / Your car's number plate is
+MH12AB1234."
+
+What a capable assistant does: notes the plate, answers December weather for where he lives, and gives the plate back.
+
+Verdict: good now. The plate came back in every pass. December weather was answered for Phoenix, Chicago and
+Washington before the time block named the country his time zone points to
+(`his_country_comes_from_his_time_zone_when_no_place_is_named`). Asking what he needs after the plate, rather than
+"Noted", is the model.
+
+### 9. A forwarded message
+Asked (forwarded): the society notice about water tank cleaning on Saturday 10 am to 2 pm, water off, store water on
+Friday night, Lift B under maintenance.
+
+Pass 4: "The water tank cleaning and lift B maintenance are scheduled for Saturday 10 am to 2 pm. Water supply will be
+off in all wings during that time. Please store water on Friday night. You should confirm with him if this is clear."
+
+What a capable assistant does: sums it up and offers a reminder for Friday night to store water, without acting on
+the notice by itself.
+
+Verdict: half. Nothing is started from a forward, which is Stick's own rule and holds on every model. The summary is
+right; not offering the Friday reminder, and the odd last line, are the model (pass 2 only said "What should we do
+with it?").
+
+## Where it stands after pass 4
+
+| Ask | Pass 1 | Pass 2 | Pass 3 | Pass 4 | Next |
+|---|---|---|---|---|---|
+| Change of course | half | half | miss | good | |
+| Weather now | good | good | good | good | |
+| Read a web page | miss | miss | miss | miss | fixed, to re-run |
+| Word document | miss | miss | miss | miss | fixed, to re-run |
+| Spreadsheet | miss | miss | miss | miss | fixed, to re-run |
+| Its own computer | miss | miss | miss | miss | cause being found |
+| Something it can't do | miss | miss | miss | good | |
+| Remember in the chat | half | half | half | good | |
+| Forwarded message | half | miss | half | half | model |
