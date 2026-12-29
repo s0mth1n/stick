@@ -13,108 +13,198 @@
 
 #![deny(unsafe_code)]
 
+#[path = "safety/access.rs"]
 pub mod access;
+#[path = "reply/attach.rs"]
 mod attach;
+#[path = "timed/backonline.rs"]
 pub mod backonline;
+#[path = "jobs/bgjob.rs"]
 pub mod bgjob;
+#[path = "timed/brief.rs"]
 pub mod brief;
+#[path = "jobs/cards.rs"]
 mod cards;
+#[path = "jobs/checkpoint.rs"]
 pub mod checkpoint;
+#[path = "jobs/checkpoints.rs"]
 pub mod checkpoints;
+#[path = "safety/clockskew.rs"]
 pub mod clockskew;
+#[path = "jobs/codeexec.rs"]
 pub mod codeexec;
+#[path = "jobs/codepatch.rs"]
 pub mod codepatch;
+#[path = "safety/commitguard.rs"]
 pub mod commitguard;
+#[path = "reply/compact.rs"]
 pub mod compact;
+#[path = "safety/confinement.rs"]
 pub mod confinement;
+#[path = "timed/cron.rs"]
 pub mod cron;
+#[path = "jobs/delivery.rs"]
 pub mod delivery;
+#[path = "tools/doctools.rs"]
 mod doctools;
+#[path = "jobs/editset.rs"]
 pub mod editset;
+#[path = "reply/evidence.rs"]
 pub mod evidence;
+#[path = "reply/figures.rs"]
 pub mod figures;
 pub mod firstrun;
+#[path = "reply/foodcheck.rs"]
 mod foodcheck;
+#[path = "jobs/results.rs"]
 mod results;
+#[path = "timed/ticks.rs"]
 mod ticks;
+#[path = "reply/turn.rs"]
 mod turn;
+#[path = "jobs/worker.rs"]
 mod worker;
 use cards::*;
 use results::*;
 use ticks::*;
 use turn::*;
 use worker::*;
+#[path = "jobs/goals.rs"]
 pub mod goals;
+#[path = "reply/guard.rs"]
 pub mod guard;
+#[path = "timed/heartbeat.rs"]
 pub mod heartbeat;
+#[path = "jobs/helpers.rs"]
 mod helpers;
 pub mod hooks;
+#[path = "safety/keygate.rs"]
 pub mod keygate;
+#[path = "safety/landlock.rs"]
 pub mod landlock;
 #[cfg(test)]
 mod lib_tests;
+#[path = "reply/lookup.rs"]
 pub mod lookup;
+#[path = "timed/loops.rs"]
 pub mod loops;
+#[path = "memory/memorize.rs"]
 mod memorize;
+#[path = "safety/mempressure.rs"]
 pub mod mempressure;
+#[path = "reply/offline.rs"]
 pub mod offline;
+#[path = "jobs/pages.rs"]
 mod pages;
+#[path = "reply/quicklane.rs"]
 pub mod quicklane;
+#[path = "timed/quiet.rs"]
 pub mod quiet;
+#[path = "reply/reacts.rs"]
 pub mod reacts;
+#[path = "memory/recollect.rs"]
 mod recollect;
+#[path = "jobs/repo.rs"]
 pub mod repo;
+#[path = "reply/research.rs"]
 pub mod research;
+#[path = "reply/rollsum.rs"]
 mod rollsum;
+#[path = "safety/sandbox.rs"]
 pub mod sandbox;
 pub mod settings;
+#[path = "safety/shellrun.rs"]
 pub mod shellrun;
+#[path = "reply/sources.rs"]
 pub mod sources;
+#[path = "reply/tables.rs"]
 pub mod tables;
 pub mod tools;
+#[path = "tools/agents.rs"]
 pub mod tools_agents;
+#[path = "tools/approval.rs"]
 mod tools_approval;
+#[path = "tools/browser.rs"]
 mod tools_browser;
+#[path = "tools/code.rs"]
 mod tools_code;
+#[path = "tools/conventions.rs"]
 mod tools_conventions;
+#[path = "tools/device.rs"]
 mod tools_device;
+#[path = "tools/everyday.rs"]
 mod tools_everyday;
+#[path = "tools/extra.rs"]
 mod tools_extra;
+#[path = "tools/fix.rs"]
 mod tools_fix;
+#[path = "tools/group.rs"]
 mod tools_group;
+#[path = "tools/memory.rs"]
 mod tools_memory;
+#[path = "tools/owner.rs"]
 mod tools_owner;
+#[path = "tools/people.rs"]
 mod tools_people;
+#[path = "tools/prepush.rs"]
 mod tools_prepush;
+#[path = "tools/projmap.rs"]
 mod tools_projmap;
+#[path = "tools/verifycode.rs"]
 mod tools_verifycode;
+#[path = "tools/worktree.rs"]
 mod tools_worktree;
+#[path = "reply/turnreview.rs"]
 mod turnreview;
+#[path = "reply/why.rs"]
 mod why;
 pub use tools_prepush::hook_main as pre_push_hook;
+#[path = "reply/beside.rs"]
 mod beside;
+#[path = "jobs/cmdrecord.rs"]
 mod cmdrecord;
+#[path = "reply/front_surface.rs"]
 mod front_surface;
 mod groupchat;
+#[path = "reply/together.rs"]
 mod together;
+#[path = "tools/choice.rs"]
 mod tools_choice;
+#[path = "tools/desktop.rs"]
 mod tools_desktop;
+#[path = "tools/files.rs"]
 mod tools_files;
+#[path = "tools/google.rs"]
 mod tools_google;
+#[path = "tools/home.rs"]
 mod tools_home;
+#[path = "tools/import.rs"]
 mod tools_import;
+#[path = "tools/mcp.rs"]
 mod tools_mcp;
+#[path = "tools/money.rs"]
 mod tools_money;
+#[path = "tools/search.rs"]
 mod tools_search;
+#[path = "tools/send.rs"]
 mod tools_send;
+#[path = "tools/skills.rs"]
 mod tools_skills;
+#[path = "tools/todo.rs"]
 mod tools_todo;
+#[path = "tools/update.rs"]
 mod tools_update;
+#[path = "tools/wasm.rs"]
 mod tools_wasm;
+#[path = "reply/turnlog.rs"]
 pub mod turnlog;
+#[path = "safety/unconfined.rs"]
 pub mod unconfined;
+#[path = "timed/watches.rs"]
 pub mod watches;
+#[path = "tools/web_tools.rs"]
 pub mod web_tools;
+#[path = "jobs/workstate.rs"]
 mod workstate;
 
 use async_trait::async_trait;

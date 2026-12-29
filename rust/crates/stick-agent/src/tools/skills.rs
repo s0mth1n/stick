@@ -35,11 +35,11 @@ fn learned_dir(data_dir: &Path) -> PathBuf {
 /// stay current. His own skills live in other folders.
 pub(crate) fn seed_bundled(data_dir: &Path) {
     const BUNDLED: [(&str, &str); 5] = [
-        ("code", include_str!("../skills/code.md")),
-        ("compare", include_str!("../skills/compare.md")),
-        ("document", include_str!("../skills/document.md")),
-        ("product-prices", include_str!("../skills/product-prices.md")),
-        ("research", include_str!("../skills/research.md")),
+        ("code", include_str!("../../skills/code.md")),
+        ("compare", include_str!("../../skills/compare.md")),
+        ("document", include_str!("../../skills/document.md")),
+        ("product-prices", include_str!("../../skills/product-prices.md")),
+        ("research", include_str!("../../skills/research.md")),
     ];
     let dir = bundled_dir(data_dir);
     if std::fs::create_dir_all(&dir).is_err() {

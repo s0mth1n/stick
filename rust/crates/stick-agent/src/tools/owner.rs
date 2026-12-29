@@ -2,7 +2,7 @@
 //! `change`, `his_things`, `skills_admin`, `skill_hub`, `service_set`.
 //!
 //! File-based skill storage matches `backend/stick/{curator,skillledger,skillimport,skillprovenance,skillhub}.py`
-//! and `tools_skills.rs` (`<data>/skills/{drafts,learned,bundled,.ledger,hub.json,meta.json}`).
+//! and `tools/skills.rs` (`<data>/skills/{drafts,learned,bundled,.ledger,hub.json,meta.json}`).
 //! Destructive/state-changing actions always pass through `ApprovalNonces::ask_card`.
 
 #![deny(unsafe_code)]
