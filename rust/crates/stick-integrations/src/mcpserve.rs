@@ -44,7 +44,8 @@ impl McpServe {
 
     /// Listen on loopback until the returned task is stopped.
     pub async fn serve(self: Arc<Self>, port: u16) -> Result<(SocketAddr, tokio::task::JoinHandle<()>), String> {
-        let listener = TcpListener::bind(("127.0.0.1", port)).await.map_err(|e| format!("tool lending on port {port}: {e}"))?;
+        let listener =
+            TcpListener::bind(("127.0.0.1", port)).await.map_err(|e| format!("tool lending on port {port}: {e}"))?;
         let addr = listener.local_addr().map_err(|e| e.to_string())?;
         let task = tokio::spawn(async move {
             let slots = Arc::new(tokio::sync::Semaphore::new(8));
@@ -166,7 +167,9 @@ impl McpServe {
                 json!({"content": [{"type": "text", "text": text}], "isError": is_error})
             }
             other => {
-                return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": format!("no such method: {other}")}}));
+                return Some(
+                    json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": format!("no such method: {other}")}}),
+                );
             }
         };
         Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))

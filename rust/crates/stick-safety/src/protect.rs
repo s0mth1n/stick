@@ -64,9 +64,7 @@ pub fn is_protected_path(path: &str) -> bool {
     if !b.is_empty() && name_re().is_match(b) {
         return true;
     }
-    split_sep_re()
-        .split(path)
-        .any(|p| matches!(p.to_ascii_lowercase().as_str(), ".git" | ".husky" | ".githooks"))
+    split_sep_re().split(path).any(|p| matches!(p.to_ascii_lowercase().as_str(), ".git" | ".husky" | ".githooks"))
 }
 
 /// Convert a shell glob pattern into a case-insensitive anchored regex.

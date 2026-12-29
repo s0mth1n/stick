@@ -21,8 +21,7 @@ pub struct Pruned {
 }
 
 fn run(c: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<usize, StoreError> {
-    c.execute(sql, args)
-        .map_err(|e| StoreError::Sqlite(e.to_string()))
+    c.execute(sql, args).map_err(|e| StoreError::Sqlite(e.to_string()))
 }
 
 impl SqliteStore {

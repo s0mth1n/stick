@@ -20,8 +20,8 @@ pub mod webread;
 pub mod world;
 
 pub use egress::{
-    addr_verdict, plain_url, Egress, EgressRecord, EgressRefused, EgressStats, GetOptions,
-    GuardedResponse, Resolver, StaticResolver, SystemResolver,
+    addr_verdict, plain_url, Egress, EgressRecord, EgressRefused, EgressStats, GetOptions, GuardedResponse, Resolver,
+    StaticResolver, SystemResolver,
 };
 pub use netpolicy::{host_of, Policy};
 pub use webread::{Page, ReadOptions};

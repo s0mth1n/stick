@@ -22,17 +22,12 @@ pub fn keep(
     now: f64,
 ) -> Result<i64, String> {
     let bytes = fs::metadata(path).map(|m| m.len() as i64).unwrap_or(0);
-    store
-        .photo_cache_keep(&path.to_string_lossy(), conversation, message_id, bytes, now)
-        .map_err(|e| e.to_string())
+    store.photo_cache_keep(&path.to_string_lossy(), conversation, message_id, bytes, now).map_err(|e| e.to_string())
 }
 
 pub fn kept(store: &dyn Store, conversation: &str) -> Vec<stick_core::PhotoCacheRow> {
-    store
-        .photo_cache_list(Some(conversation))
-        .unwrap_or_default()
+    store.photo_cache_list(Some(conversation)).unwrap_or_default()
 }
-
 
 pub fn still_referenced(store: &dyn Store, row: &stick_core::PhotoCacheRow) -> bool {
     match row.message_id.as_deref() {
@@ -40,7 +35,6 @@ pub fn still_referenced(store: &dyn Store, row: &stick_core::PhotoCacheRow) -> b
         _ => false,
     }
 }
-
 
 /// Sweep unreferenced backlog older than 7 days or beyond 40 photos / 40 MB per
 /// conversation. Live-referenced photos are NEVER deleted.

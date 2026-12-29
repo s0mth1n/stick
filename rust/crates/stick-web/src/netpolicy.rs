@@ -14,10 +14,7 @@ pub struct Policy {
 }
 
 fn norm_rule(rule: &str) -> String {
-    rule.trim()
-        .trim_start_matches(|c| c == '*' || c == '.')
-        .trim_end_matches('.')
-        .to_lowercase()
+    rule.trim().trim_start_matches(|c| c == '*' || c == '.').trim_end_matches('.').to_lowercase()
 }
 
 fn norm_rules<I, S>(rules: I) -> Vec<String>
@@ -40,9 +37,7 @@ where
 
 fn matches(host: &str, rules: &[String]) -> bool {
     let h = host.trim_end_matches('.');
-    rules
-        .iter()
-        .any(|r| h == r.as_str() || h.ends_with(&format!(".{r}")))
+    rules.iter().any(|r| h == r.as_str() || h.ends_with(&format!(".{r}")))
 }
 
 /// The host of a URL, lowercased and without its trailing dot.
@@ -61,9 +56,7 @@ pub fn host_of(url: &str) -> String {
         };
         &u[idx + 3..]
     };
-    let end = after
-        .find(|c| c == '/' || c == '?' || c == '#')
-        .unwrap_or(after.len());
+    let end = after.find(|c| c == '/' || c == '?' || c == '#').unwrap_or(after.len());
     let authority = &after[..end];
     let host_port = match authority.rfind('@') {
         Some(at) => &authority[at + 1..],
@@ -92,10 +85,7 @@ impl Policy {
         J: IntoIterator<Item = T>,
         T: AsRef<str>,
     {
-        Self {
-            allow: norm_rules(allow),
-            deny: norm_rules(deny),
-        }
+        Self { allow: norm_rules(allow), deny: norm_rules(deny) }
     }
 
     /// The same policy with `STICK_NET_ALLOW` / `STICK_NET_DENY` added.
@@ -183,12 +173,10 @@ mod tests {
         // Python's urlsplit reads a scheme-relative URL's authority.
         assert_eq!(host_of("//Example.com/x"), "example.com");
         assert_eq!(host_of("///x"), "");
-        assert_eq!(host_of("https://user:pw@Shop.Example.:8443/a?b#c"),
-                   "shop.example");
+        assert_eq!(host_of("https://user:pw@Shop.Example.:8443/a?b#c"), "shop.example");
         assert_eq!(host_of("http://[::1]:8080/x"), "::1");
         assert_eq!(host_of("  https://x.test/path  "), "x.test");
-        assert_eq!(Policy::new(Vec::<String>::new(), Vec::<String>::new())
-                       .blocked("example.com/x"), "");
+        assert_eq!(Policy::new(Vec::<String>::new(), Vec::<String>::new()).blocked("example.com/x"), "");
     }
 
     #[test]

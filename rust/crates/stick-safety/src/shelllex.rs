@@ -98,9 +98,7 @@ pub fn scan_shell(text: &str, opts: &ScanOptions) -> Result<Vec<Step>, ScanBudge
         remaining -= 1;
         if remaining < 0 {
             let used = opts.units.unwrap_or_else(|| budget_for(text));
-            return Err(ScanBudgetExceeded(format!(
-                "one scan spent its {used} unit budget"
-            )));
+            return Err(ScanBudgetExceeded(format!("one scan spent its {used} unit budget")));
         }
         let ch = text[i..].chars().next().unwrap();
         let mut kind: &'static str = "char";
@@ -148,21 +146,11 @@ pub fn scan_shell(text: &str, opts: &ScanOptions) -> Result<Vec<Step>, ScanBudge
                 kind = "subst";
                 j = c;
             } else if opts.stop_unterminated {
-                steps.push(Step {
-                    kind: "subst",
-                    i,
-                    j: None,
-                    quote,
-                });
+                steps.push(Step { kind: "subst", i, j: None, quote });
                 return Ok(steps);
             }
         }
-        steps.push(Step {
-            kind,
-            i,
-            j: Some(j),
-            quote,
-        });
+        steps.push(Step { kind, i, j: Some(j), quote });
         if kind == "quote" {
             quote = if quote.is_some() { None } else { Some(ch) };
         }
@@ -173,16 +161,13 @@ pub fn scan_shell(text: &str, opts: &ScanOptions) -> Result<Vec<Step>, ScanBudge
 
 /// `scan_shell` with the common defaults, expanding substitutions only where
 /// requested via `subst`.
-pub fn scan_shell_simple(text: &str, subst: &str, brace: bool, comments: bool) -> Result<Vec<Step>, ScanBudgetExceeded> {
-    scan_shell(
-        text,
-        &ScanOptions {
-            subst: subst.to_string(),
-            brace,
-            comments,
-            ..Default::default()
-        },
-    )
+pub fn scan_shell_simple(
+    text: &str,
+    subst: &str,
+    brace: bool,
+    comments: bool,
+) -> Result<Vec<Step>, ScanBudgetExceeded> {
+    scan_shell(text, &ScanOptions { subst: subst.to_string(), brace, comments, ..Default::default() })
 }
 
 fn scan_dollar_paren_end(
@@ -202,9 +187,7 @@ fn scan_dollar_paren_end(
         remaining -= 1;
         spent += 1;
         if remaining < 0 {
-            return Err(ScanBudgetExceeded(format!(
-                "one scan spent its {budget} unit budget"
-            )));
+            return Err(ScanBudgetExceeded(format!("one scan spent its {budget} unit budget")));
         }
         let ch = command[i..].chars().next().unwrap();
         let mut j = next_boundary(command, i, limit);
@@ -250,11 +233,8 @@ fn scan_backtick_end(command: &str, start: usize, limit: usize) -> Option<usize>
 
 // Public aliases corresponding to the Python helper names.
 pub fn scan_dollar_paren_end_public(command: &str, start: usize) -> Option<usize> {
-    scan_dollar_paren_end(command, start, command.len(), budget_for(command))
-        .ok()
-        .and_then(|(c, _)| c)
+    scan_dollar_paren_end(command, start, command.len(), budget_for(command)).ok().and_then(|(c, _)| c)
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -266,11 +246,7 @@ mod tests {
         let end = scan_dollar_paren_end_public(cmd, 6).unwrap();
         assert_eq!(&cmd[6..end], "$(printf ')' ; echo hi | sh)");
 
-        let opts = ScanOptions {
-            subst: "u".to_string(),
-            units: Some(5),
-            ..Default::default()
-        };
+        let opts = ScanOptions { subst: "u".to_string(), units: Some(5), ..Default::default() };
         assert!(scan_shell("$(aaaaaaaaaaaaaaaaaaaa)", &opts).is_err());
     }
 }

@@ -53,9 +53,7 @@ pub fn weather_words(code: &Value) -> String {
         .or_else(|| code.as_f64().map(|f| f as i64))
         .or_else(|| code.as_str().and_then(|s| s.parse::<i64>().ok()));
     match n {
-        Some(n) => wmo_words(n)
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| format!("an unlisted condition ({n})")),
+        Some(n) => wmo_words(n).map(|s| s.to_string()).unwrap_or_else(|| format!("an unlisted condition ({n})")),
         None => format!("an unlisted condition ({})", display_value(code)),
     }
 }
@@ -80,10 +78,7 @@ fn obj<'a>(payload: &'a Value, key: &str) -> Option<&'a serde_json::Map<String, 
 }
 
 fn arr<'a>(map: Option<&'a serde_json::Map<String, Value>>, key: &str) -> &'a [Value] {
-    map.and_then(|m| m.get(key))
-        .and_then(|v| v.as_array())
-        .map(|a| a.as_slice())
-        .unwrap_or(&[])
+    map.and_then(|m| m.get(key)).and_then(|v| v.as_array()).map(|a| a.as_slice()).unwrap_or(&[])
 }
 
 /// One line per day from an Open-Meteo forecast payload.
@@ -93,8 +88,7 @@ pub fn weather_line(place: &str, payload: &Value, days: usize) -> String {
     let dates = arr(daily, "time");
     let has_current = cur.map(|c| !c.is_empty()).unwrap_or(false);
     if !has_current && dates.is_empty() {
-        return "error: the weather service answered without a forecast. Nothing was read from it."
-            .into();
+        return "error: the weather service answered without a forecast. Nothing was read from it.".into();
     }
     let mut bits: Vec<String> = Vec::new();
     if let Some(cur) = cur {
@@ -146,11 +140,7 @@ pub fn weather_line(place: &str, payload: &Value, days: usize) -> String {
         if row.is_empty() {
             continue;
         }
-        let label = if i == 0 {
-            "today".to_string()
-        } else {
-            day_label(day.as_str().unwrap_or(""))
-        };
+        let label = if i == 0 { "today".to_string() } else { day_label(day.as_str().unwrap_or("")) };
         bits.push(format!("{label} {}", row.join(", ")));
     }
     if bits.is_empty() {
@@ -175,11 +165,7 @@ pub fn place_line(results: &[Value], asked: &str) -> String {
     if country.is_empty() {
         country = get("country");
     }
-    let tail = [region, country]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(", ");
+    let tail = [region, country].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
     if tail.is_empty() {
         name
     } else {
@@ -190,13 +176,7 @@ pub fn place_line(results: &[Value], asked: &str) -> String {
 /// A geocoder's own label for a place, with the point it picked.
 pub fn place_label(result: &Value, asked: &str) -> String {
     let top = result.as_object();
-    let get = |k: &str| {
-        top.and_then(|m| m.get(k))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string()
-    };
+    let get = |k: &str| top.and_then(|m| m.get(k)).and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     let mut name = get("display_name");
     if name.is_empty() {
         name = asked.to_string();
@@ -211,11 +191,7 @@ pub fn place_label(result: &Value, asked: &str) -> String {
     if !has_point(lat) || !has_point(lon) {
         return name;
     }
-    format!(
-        "{name} ({}, {})",
-        num(as_f64(lat).unwrap_or(0.0)),
-        num(as_f64(lon).unwrap_or(0.0))
-    )
+    format!("{name} ({}, {})", num(as_f64(lat).unwrap_or(0.0)), num(as_f64(lon).unwrap_or(0.0)))
 }
 
 /// The straight-line distance between two points, in kilometres.
@@ -238,11 +214,7 @@ fn duration_words(secs: &Value) -> String {
     }
     let (hours, minutes) = (total / 60, total % 60);
     if hours < 24 {
-        return if minutes > 0 {
-            format!("{hours} h {minutes:02} min")
-        } else {
-            format!("{hours} h")
-        };
+        return if minutes > 0 { format!("{hours} h {minutes:02} min") } else { format!("{hours} h") };
     }
     let (days, hours) = (hours / 24, hours % 24);
     format!("{days} d {hours} h")
@@ -433,23 +405,14 @@ pub fn convert(value: f64, frm: &str, to: &str) -> String {
     if temp_alias(&a).is_some() || temp_alias(&b).is_some() {
         return "error: temperature converts only to another temperature unit (C, F or K).".into();
     }
-    format!(
-        "error: I do not know {a} to {b}. I can do {}.",
-        known_units()
-    )
+    format!("error: I do not know {a} to {b}. I can do {}.", known_units())
 }
 
 /// Currency with a rate the caller fetched. `rate` is how many `to` one `frm`
 /// buys.
 pub fn convert_with_rate(value: f64, frm: &str, to: &str, rate: f64, as_of: &str) -> String {
     let out = value * rate;
-    let mut line = format!(
-        "{} {} is {} {}",
-        fmt_num(value),
-        frm.to_uppercase(),
-        fmt_num(out),
-        to.to_uppercase()
-    );
+    let mut line = format!("{} {} is {} {}", fmt_num(value), frm.to_uppercase(), fmt_num(out), to.to_uppercase());
     if !as_of.is_empty() {
         line += &format!(" at the rate published {as_of}");
     }
@@ -461,10 +424,7 @@ pub fn is_currency(unit: &str) -> bool {
     let upper = u.to_uppercase();
     u.chars().count() == 3
         && u.chars().all(|c| c.is_ascii_alphabetic())
-        && !matches!(
-            upper.as_str(),
-            "SEC" | "MIN" | "DAY" | "MIB" | "GIB" | "KIB" | "TIB" | "MB"
-        )
+        && !matches!(upper.as_str(), "SEC" | "MIN" | "DAY" | "MIB" | "GIB" | "KIB" | "TIB" | "MB")
 }
 
 fn temp(v: f64, a: &str, b: &str) -> String {
@@ -478,13 +438,7 @@ fn temp(v: f64, a: &str, b: &str) -> String {
         "f" => (kelvin - 273.15) * 9.0 / 5.0 + 32.0,
         _ => kelvin,
     };
-    format!(
-        "{} {} is {} {}",
-        fmt_num(v),
-        a.to_uppercase(),
-        fmt_num(out),
-        b.to_uppercase()
-    )
+    format!("{} {} is {} {}", fmt_num(v), a.to_uppercase(), fmt_num(out), b.to_uppercase())
 }
 
 fn fmt_num(x: f64) -> String {
@@ -519,13 +473,8 @@ fn month_number(name: &str) -> Option<u32> {
     if let Some(i) = full.iter().position(|m| *m == lower) {
         return Some(i as u32 + 1);
     }
-    let abbrev = [
-        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
-    ];
-    abbrev
-        .iter()
-        .position(|m| *m == lower)
-        .map(|i| i as u32 + 1)
+    let abbrev = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    abbrev.iter().position(|m| *m == lower).map(|i| i as u32 + 1)
 }
 
 fn make_date(y: i32, m: u32, d: u32) -> Option<NaiveDate> {
@@ -556,43 +505,29 @@ fn parse_date(text: &str) -> Result<NaiveDate, String> {
     let symd = SLASH_YMD.get_or_init(|| Regex::new(r"^(\d{4})/(\d{1,2})/(\d{1,2})$").unwrap());
     let dmon = D_MON_Y.get_or_init(|| Regex::new(r"(?i)^(\d{1,2}) ([a-z]+) (\d{4})$").unwrap());
     let mond = MON_D_Y.get_or_init(|| Regex::new(r"(?i)^([a-z]+) (\d{1,2}) (\d{4})$").unwrap());
-    let bad = || {
-        format!(
-            "error: {} is not a date I can read. Give it as 2027-02-03, or 3 February 2027.",
-            repr(text)
-        )
-    };
+    let bad = || format!("error: {} is not a date I can read. Give it as 2027-02-03, or 3 February 2027.", repr(text));
     if let Some(c) = ymd.captures(s) {
-        let d = make_date(c[1].parse().ok().unwrap_or(0), c[2].parse().ok().unwrap_or(0), c[3].parse().ok().unwrap_or(0));
+        let d =
+            make_date(c[1].parse().ok().unwrap_or(0), c[2].parse().ok().unwrap_or(0), c[3].parse().ok().unwrap_or(0));
         return d.ok_or_else(bad);
     }
     for re in [dmy, sdmy] {
         if let Some(c) = re.captures(s) {
-            let d = make_date(
-                c[3].parse().unwrap_or(0),
-                c[2].parse().unwrap_or(0),
-                c[1].parse().unwrap_or(0),
-            );
+            let d = make_date(c[3].parse().unwrap_or(0), c[2].parse().unwrap_or(0), c[1].parse().unwrap_or(0));
             return d.ok_or_else(bad);
         }
     }
     if let Some(c) = symd.captures(s) {
-        return make_date(
-            c[1].parse().unwrap_or(0),
-            c[2].parse().unwrap_or(0),
-            c[3].parse().unwrap_or(0),
-        )
-        .ok_or_else(bad);
+        return make_date(c[1].parse().unwrap_or(0), c[2].parse().unwrap_or(0), c[3].parse().unwrap_or(0))
+            .ok_or_else(bad);
     }
     if let Some(c) = dmon.captures(s) {
         let mon = month_number(&c[2]).unwrap_or(0);
-        return make_date(c[3].parse().unwrap_or(0), mon, c[1].parse().unwrap_or(0))
-            .ok_or_else(bad);
+        return make_date(c[3].parse().unwrap_or(0), mon, c[1].parse().unwrap_or(0)).ok_or_else(bad);
     }
     if let Some(c) = mond.captures(s) {
         let mon = month_number(&c[1]).unwrap_or(0);
-        return make_date(c[3].parse().unwrap_or(0), mon, c[2].parse().unwrap_or(0))
-            .ok_or_else(bad);
+        return make_date(c[3].parse().unwrap_or(0), mon, c[2].parse().unwrap_or(0)).ok_or_else(bad);
     }
     Err(bad())
 }
@@ -620,12 +555,7 @@ pub fn date_math(op: &str, date: &str, date2: &str, days: i64, today: NaiveDate)
                 Err(e) => return e,
             };
             let rel = (d - today).num_days();
-            format!(
-                "{} is a {} ({}).",
-                d.format("%Y-%m-%d"),
-                weekday_name(d),
-                relative_when(rel)
-            )
+            format!("{} is a {} ({}).", d.format("%Y-%m-%d"), weekday_name(d), relative_when(rel))
         }
         "between" | "diff" | "days_between" => {
             let a = match parse_date(date) {
@@ -638,11 +568,7 @@ pub fn date_math(op: &str, date: &str, date2: &str, days: i64, today: NaiveDate)
             };
             let n = (b - a).num_days();
             if n == 0 {
-                return format!(
-                    "{} and {} are the same day.",
-                    a.format("%Y-%m-%d"),
-                    b.format("%Y-%m-%d")
-                );
+                return format!("{} and {} are the same day.", a.format("%Y-%m-%d"), b.format("%Y-%m-%d"));
             }
             format!(
                 "{} to {} is {} day{}.",
@@ -669,13 +595,11 @@ pub fn date_math(op: &str, date: &str, date2: &str, days: i64, today: NaiveDate)
                 weekday_name(out)
             )
         }
-        _ => format!(
-            "error: I know three date operations: weekday, between and add. {} is not one of them.",
-            repr(&op)
-        ),
+        _ => {
+            format!("error: I know three date operations: weekday, between and add. {} is not one of them.", repr(&op))
+        }
     }
 }
-
 
 /// A calendar date from its ISO form, or None.
 pub fn parse_iso_date(text: &str) -> Option<NaiveDate> {

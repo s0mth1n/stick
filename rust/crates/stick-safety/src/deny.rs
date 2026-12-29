@@ -14,16 +14,8 @@ use crate::pathutil;
 
 pub const ENV_DENY: &str = "STICK_DENY_PATHS";
 
-const DB_SUFFIX: &[&str] = &[
-    ".db",
-    ".db-wal",
-    ".db-shm",
-    ".db-journal",
-    ".sqlite",
-    ".sqlite3",
-    ".sqlite3-wal",
-    ".sqlite3-shm",
-];
+const DB_SUFFIX: &[&str] =
+    &[".db", ".db-wal", ".db-shm", ".db-journal", ".sqlite", ".sqlite3", ".sqlite3-wal", ".sqlite3-shm"];
 
 const PATH_KEYS: &[&str] = &[
     "path",
@@ -41,14 +33,7 @@ const PATH_KEYS: &[&str] = &[
     "target",
 ];
 
-pub const FILE_TOOLS: &[&str] = &[
-    "read_file",
-    "read_document",
-    "write_file",
-    "list_files",
-    "file_done",
-    "pdf",
-];
+pub const FILE_TOOLS: &[&str] = &["read_file", "read_document", "write_file", "list_files", "file_done", "pdf"];
 
 #[derive(Clone, Debug, Default)]
 pub struct DenyConfig {
@@ -102,9 +87,7 @@ fn real_path(raw: &str) -> String {
     let abs = if Path::new(&expanded).is_absolute() {
         PathBuf::from(expanded)
     } else {
-        std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join(expanded)
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(expanded)
     };
     let lex = lexical_clean(&abs);
     if let Ok(canon) = std::fs::canonicalize(&lex) {
@@ -132,11 +115,8 @@ fn real_path(raw: &str) -> String {
             let Ok(target) = std::fs::read_link(&cur) else {
                 break;
             };
-            let next = if target.is_absolute() {
-                target
-            } else {
-                cur.parent().unwrap_or_else(|| Path::new("/")).join(target)
-            };
+            let next =
+                if target.is_absolute() { target } else { cur.parent().unwrap_or_else(|| Path::new("/")).join(target) };
             cur = lexical_clean(&next);
             if let Ok(canon) = std::fs::canonicalize(&cur) {
                 cur = canon;
@@ -307,17 +287,10 @@ pub fn refuse(path: &str, cfg: Option<&DenyConfig>, data_root: Option<&str>) -> 
             );
         }
     }
-    let name = Path::new(&real)
-        .file_name()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
+    let name = Path::new(&real).file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
     let data = match data_root {
         Some(d) if !d.is_empty() => real_path(d),
-        _ => cfg
-            .map(|c| c.data_dir.as_str())
-            .filter(|s| !s.is_empty())
-            .map(real_path)
-            .unwrap_or_default(),
+        _ => cfg.map(|c| c.data_dir.as_str()).filter(|s| !s.is_empty()).map(real_path).unwrap_or_default(),
     };
     if !data.is_empty() {
         let backups = Path::new(&data).join("backups").to_string_lossy().into_owned();
@@ -459,13 +432,8 @@ mod tests {
         assert!(refuse("/tmp/stick-deny-test-data/stick.db", Some(&cfg), None).is_some());
         assert!(refuse("/tmp/stick-deny-test-data/app_token", None, Some("/tmp/stick-deny-test-data")).is_some());
         assert!(refuse("/tmp/stick-deny-test-data/secrets.json", Some(&cfg), None).is_some());
-        let mem_cfg = DenyConfig {
-            data_dir: "/tmp/stick-deny-test-data".to_string(),
-            ..DenyConfig::default()
-        };
-        assert!(refuse("/tmp/stick-deny-test-data/stick.env", Some(&mem_cfg), None)
-            .unwrap()
-            .contains("env file"));
+        let mem_cfg = DenyConfig { data_dir: "/tmp/stick-deny-test-data".to_string(), ..DenyConfig::default() };
+        assert!(refuse("/tmp/stick-deny-test-data/stick.env", Some(&mem_cfg), None).unwrap().contains("env file"));
         assert!(refuse("/tmp/stick-deny-test-data/out/notes.txt", Some(&cfg), None).is_none());
         assert!(refuse("/tmp/stick-deny-test-data2/notes.txt", Some(&cfg), None).is_none());
         assert!(refuse("/tmp/stick-deny-extra/secret.txt", Some(&cfg), None).is_some());

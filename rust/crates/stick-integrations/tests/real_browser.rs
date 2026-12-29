@@ -38,7 +38,10 @@ async fn a_real_browser_opens_a_page_takes_typing_and_reads_it_back() {
         .expect("navigate");
     let _ = tokio::time::timeout(Duration::from_secs(15), loaded).await;
     let title = cdp
-        .call("Runtime.evaluate", json!({"expression": "document.getElementById('t').textContent", "returnByValue": true}))
+        .call(
+            "Runtime.evaluate",
+            json!({"expression": "document.getElementById('t').textContent", "returnByValue": true}),
+        )
         .await
         .expect("evaluate");
     assert_eq!(title["result"]["value"], json!("Stick test page"), "{title}");
@@ -77,7 +80,8 @@ async fn a_hand_over_tap_and_typing_reach_a_real_page() {
     // One field that fills the whole page, so a tap in the middle lands on it.
     // The page is loaded before Stick's driver attaches, as a page he is
     // handed over to already is.
-    let html = "<html><body style='margin:0'><input id=code style='width:100vw;height:100vh;font-size:40px'></body></html>";
+    let html =
+        "<html><body style='margin:0'><input id=code style='width:100vw;height:100vh;font-size:40px'></body></html>";
     let cdp = CdpClient::connect(&ws).await.expect("connect");
     cdp.call("Page.navigate", json!({"url": format!("data:text/html,{html}")})).await.expect("navigate");
     tokio::time::sleep(Duration::from_secs(2)).await;

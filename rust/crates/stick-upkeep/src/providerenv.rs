@@ -46,16 +46,8 @@ pub const ENDPOINTS: &[(&str, &str, &str)] = &[
     ("NVIDIA_API_KEY", "nvidia", "https://integrate.api.nvidia.com/v1"),
     ("ANTHROPIC_API_KEY", "anthropic", "https://api.anthropic.com/v1"),
     ("OPENAI_API_KEY", "openai", "https://api.openai.com/v1"),
-    (
-        "GEMINI_API_KEY",
-        "gemini",
-        "https://generativelanguage.googleapis.com/v1beta/openai",
-    ),
-    (
-        "GOOGLE_API_KEY",
-        "google",
-        "https://generativelanguage.googleapis.com/v1beta/openai",
-    ),
+    ("GEMINI_API_KEY", "gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
+    ("GOOGLE_API_KEY", "google", "https://generativelanguage.googleapis.com/v1beta/openai"),
     ("XAI_API_KEY", "xai", "https://api.x.ai/v1"),
     ("MISTRAL_API_KEY", "mistral", "https://api.mistral.ai/v1"),
     ("DEEPSEEK_API_KEY", "deepseek", "https://api.deepseek.com/v1"),
@@ -83,7 +75,6 @@ fn suffix_digits_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"_\d+$").unwrap())
 }
 
-
 /// Non-bearer auth metadata mirroring `providerenv.py::ENDPOINT_AUTH`.
 pub fn endpoint_auth(env_name: &str) -> Option<(&'static str, &'static [(&'static str, &'static str)])> {
     if env_name == "ANTHROPIC_API_KEY" {
@@ -94,10 +85,7 @@ pub fn endpoint_auth(env_name: &str) -> Option<(&'static str, &'static [(&'stati
 }
 
 fn catalog_label(env_name: &str) -> Option<&'static str> {
-    CATALOG
-        .iter()
-        .find(|(k, _, _)| *k == env_name)
-        .map(|(_, label, _)| *label)
+    CATALOG.iter().find(|(k, _, _)| *k == env_name).map(|(_, label, _)| *label)
 }
 
 fn is_catalog_name(env_name: &str) -> bool {
@@ -115,10 +103,7 @@ pub fn label_for(name: &str, env_name: &str) -> String {
     if name.starts_with("key-") || !name.contains('-') {
         return brand.to_string();
     }
-    let rest = name
-        .split_once('-')
-        .map(|(_, r)| r.replace('-', " ").trim().to_string())
-        .unwrap_or_default();
+    let rest = name.split_once('-').map(|(_, r)| r.replace('-', " ").trim().to_string()).unwrap_or_default();
     if rest.is_empty() {
         brand.to_string()
     } else {
@@ -134,10 +119,7 @@ pub struct ProviderEnvError {
 
 impl ProviderEnvError {
     pub fn new(status: u16, msg: impl Into<String>) -> Self {
-        Self {
-            status,
-            msg: msg.into(),
-        }
+        Self { status, msg: msg.into() }
     }
 }
 
@@ -185,14 +167,8 @@ pub struct ProviderEnv {
 
 impl ProviderEnv {
     pub fn new(data_dir: impl AsRef<Path>, extra_names: impl IntoIterator<Item = String>) -> Self {
-        let extra = extra_names
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect();
-        Self {
-            path: data_dir.as_ref().join("provider_env.json"),
-            extra,
-        }
+        let extra = extra_names.into_iter().filter(|s| !s.is_empty()).collect();
+        Self { path: data_dir.as_ref().join("provider_env.json"), extra }
     }
 
     pub fn path(&self) -> &Path {
@@ -210,12 +186,7 @@ impl ProviderEnv {
     fn rotated_set(map: &Map<String, Value>) -> HashSet<String> {
         map.get(ROTATED_KEY)
             .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(ToString::to_string)
-                    .collect()
-            })
+            .map(|a| a.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
             .unwrap_or_default()
     }
 
@@ -263,27 +234,16 @@ impl ProviderEnv {
     pub fn listing(&self) -> Vec<ProviderEnvRow> {
         let saved = self.load_map();
         let mut rows = Vec::new();
-        let mut known: Vec<(String, String, String)> = CATALOG
-            .iter()
-            .map(|(n, l, g)| ((*n).to_string(), (*l).to_string(), (*g).to_string()))
-            .collect();
-        let mut extras: Vec<String> = self
-            .extra
-            .iter()
-            .filter(|n| !is_catalog_name(n))
-            .cloned()
-            .collect();
+        let mut known: Vec<(String, String, String)> =
+            CATALOG.iter().map(|(n, l, g)| ((*n).to_string(), (*l).to_string(), (*g).to_string())).collect();
+        let mut extras: Vec<String> = self.extra.iter().filter(|n| !is_catalog_name(n)).cloned().collect();
         extras.sort();
         for n in extras {
             known.push((n.clone(), n, "From config".to_string()));
         }
         for (n, label, group) in known {
             let env_val = env::var(&n).ok().filter(|s| !s.is_empty());
-            let saved_val = saved
-                .get(&n)
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .map(ToString::to_string);
+            let saved_val = saved.get(&n).and_then(Value::as_str).filter(|s| !s.is_empty()).map(ToString::to_string);
             let v = env_val.or_else(|| saved_val.clone()).unwrap_or_default();
             let source = if saved_val.is_some() {
                 "app"
@@ -336,12 +296,8 @@ impl ProviderEnv {
         rot.insert(name.clone());
         let mut rot_vec: Vec<String> = rot.into_iter().collect();
         rot_vec.sort();
-        map.insert(
-            ROTATED_KEY.to_string(),
-            Value::Array(rot_vec.into_iter().map(Value::String).collect()),
-        );
-        self.save_map(&map)
-            .map_err(|e| ProviderEnvError::new(500, e.to_string()))?;
+        map.insert(ROTATED_KEY.to_string(), Value::Array(rot_vec.into_iter().map(Value::String).collect()));
+        self.save_map(&map).map_err(|e| ProviderEnvError::new(500, e.to_string()))?;
         if let Some(old_val) = old {
             if old_val != trimmed {
                 // Keep replaced credentials scrubbed from stale logs/rows.
@@ -364,11 +320,8 @@ impl ProviderEnv {
     pub fn delete(&self, name: &str) -> Result<Value, ProviderEnvError> {
         let name = self.check_name(name)?;
         let mut map = self.load_map();
-        let old = map
-            .remove(&name)
-            .and_then(|v| v.as_str().map(ToString::to_string));
-        self.save_map(&map)
-            .map_err(|e| ProviderEnvError::new(500, e.to_string()))?;
+        let old = map.remove(&name).and_then(|v| v.as_str().map(ToString::to_string));
+        self.save_map(&map).map_err(|e| ProviderEnvError::new(500, e.to_string()))?;
         if let Some(old_val) = old {
             // stick_core::redact intentionally keeps literals registered.
             stick_safety::redact::forget_secret(&old_val);
@@ -394,10 +347,7 @@ mod tests {
 
     fn temp_dir(label: &str) -> PathBuf {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = env::temp_dir().join(format!(
-            "stick-providerenv-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = env::temp_dir().join(format!("stick-providerenv-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p
@@ -435,14 +385,8 @@ mod tests {
         let row = rows.iter().find(|r| r.env == custom_env).unwrap();
         assert_eq!(row.source, "app");
         assert_eq!(row.hint, "fres...9999");
-        assert_eq!(
-            stick_core::redact::redact_literals("leak fresh-rotated-key-9999"),
-            "leak [redacted]"
-        );
-        assert_eq!(
-            stick_safety::redact::redact("leak fresh-rotated-key-9999"),
-            "leak [redacted]"
-        );
+        assert_eq!(stick_core::redact::redact_literals("leak fresh-rotated-key-9999"), "leak [redacted]");
+        assert_eq!(stick_safety::redact::redact("leak fresh-rotated-key-9999"), "leak [redacted]");
 
         #[cfg(unix)]
         {

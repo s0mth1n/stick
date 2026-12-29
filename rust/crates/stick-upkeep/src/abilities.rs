@@ -135,7 +135,10 @@ pub fn save(data_dir: &Path, cat: &Catalog, now: f64) {
     for (prov, models) in cat {
         let mut m = Map::new();
         for (id, a) in models {
-            m.insert(id.clone(), json!({"context": a.context, "output": a.output, "vision": a.vision, "tools": a.tools}));
+            m.insert(
+                id.clone(),
+                json!({"context": a.context, "output": a.output, "vision": a.vision, "tools": a.tools}),
+            );
         }
         provs.insert(prov.clone(), Value::Object(m));
     }

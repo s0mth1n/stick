@@ -3,8 +3,8 @@ mod common;
 use common::{loopback_egress, Reply, Server};
 use std::time::Duration;
 use stick_web::webread::{
-    blocked_reason, extract_readable, page_text, passages, read_page, status_reason,
-    structured_text, tidy, unescape_html, Page, ReadOptions,
+    blocked_reason, extract_readable, page_text, passages, read_page, status_reason, structured_text, tidy,
+    unescape_html, Page, ReadOptions,
 };
 
 const ARTICLE: &str = r#"<html><head><title>NIM free tier limits</title></head><body>
@@ -26,11 +26,7 @@ having: the two keys never share a window.</p>
 </body></html>"#;
 
 fn local_opts() -> ReadOptions {
-    ReadOptions {
-        allowed: vec!["127.0.0.1".into()],
-        timeout: Duration::from_secs(5),
-        ..Default::default()
-    }
+    ReadOptions { allowed: vec!["127.0.0.1".into()], timeout: Duration::from_secs(5), ..Default::default() }
 }
 
 #[test]
@@ -135,12 +131,9 @@ fn statuses_say_what_they_mean() {
 fn walls_and_consent_pages_are_named() {
     assert!(blocked_reason("Just a moment...", "https://x.test/a", "").contains("title"));
     assert!(blocked_reason("", "https://x.test/sorry?x", "short").contains("challenge address"));
-    assert!(blocked_reason(
-        "Shop",
-        "https://x.test/",
-        "Please verify you are a human to continue."
-    )
-    .contains("page says"));
+    assert!(
+        blocked_reason("Shop", "https://x.test/", "Please verify you are a human to continue.").contains("page says")
+    );
     assert!(blocked_reason("Shop", "https://x.test/login", "tiny").contains("login"));
     assert_eq!(blocked_reason("Article", "https://x.test/a", &"good words ".repeat(100)), "");
 }
@@ -266,13 +259,8 @@ async fn a_private_url_is_refused_before_any_fetch() {
 #[tokio::test]
 async fn an_unreadable_route_keeps_the_whole_page_text() {
     let srv = Server::start("127.0.0.1").await;
-    srv.set_reply(Reply::ok(
-        "<html><body><p>Alpha</p><p>Beta</p><p>Gamma</p></body></html>",
-    ));
-    let opts = ReadOptions {
-        readable: false,
-        ..local_opts()
-    };
+    srv.set_reply(Reply::ok("<html><body><p>Alpha</p><p>Beta</p><p>Gamma</p></body></html>"));
+    let opts = ReadOptions { readable: false, ..local_opts() };
     let page = read_page(&loopback_egress(), &srv.url("/plain"), &opts).await;
     // Too short to be a read, but the extractor still ran the page-text route.
     assert_eq!(page.extractor, "page_text");

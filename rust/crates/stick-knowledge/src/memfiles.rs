@@ -13,13 +13,8 @@ pub const FILES: [(&str, &str); 5] = [
     ("people", "PEOPLE.md"),
     ("projects", "PROJECTS.md"),
 ];
-pub const MAX_CHARS: [(&str, usize); 5] = [
-    ("soul", 4000),
-    ("user", 2000),
-    ("memory", 4000),
-    ("people", 6000),
-    ("projects", 6000),
-];
+pub const MAX_CHARS: [(&str, usize); 5] =
+    [("soul", 4000), ("user", 2000), ("memory", 4000), ("people", 6000), ("projects", 6000)];
 pub const TITLES: [(&str, &str); 5] = [
     ("soul", "Voice and identity"),
     ("user", "About the owner"),
@@ -56,34 +51,20 @@ fn key_of(which: &str) -> Result<String, MemFileError> {
     if FILES.iter().any(|(n, _)| *n == k) {
         Ok(k)
     } else {
-        Err(MemFileError(
-            "file is soul, user, memory, people or projects".to_string(),
-        ))
+        Err(MemFileError("file is soul, user, memory, people or projects".to_string()))
     }
 }
 
 fn cap(key: &str) -> usize {
-    MAX_CHARS
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| *v)
-        .unwrap_or(4000)
+    MAX_CHARS.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or(4000)
 }
 
 fn file_name(key: &str) -> &'static str {
-    FILES
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| *v)
-        .unwrap_or("MEMORY.md")
+    FILES.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or("MEMORY.md")
 }
 
 fn title(key: &str) -> &'static str {
-    TITLES
-        .iter()
-        .find(|(k, _)| *k == key)
-        .map(|(_, v)| *v)
-        .unwrap_or("")
+    TITLES.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or("")
 }
 
 pub fn path_of(data_dir: &Path, which: &str) -> Result<PathBuf, MemFileError> {
@@ -92,17 +73,8 @@ pub fn path_of(data_dir: &Path, which: &str) -> Result<PathBuf, MemFileError> {
 }
 
 pub fn clean(text: &str) -> String {
-    let t = text
-        .replace('\u{feff}', "")
-        .replace('\0', "")
-        .replace("\r\n", "\n")
-        .replace('\r', "\n");
-    t.split('\n')
-        .map(|ln| ln.trim_end())
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim_matches('\n')
-        .to_string()
+    let t = text.replace('\u{feff}', "").replace('\0', "").replace("\r\n", "\n").replace('\r', "\n");
+    t.split('\n').map(|ln| ln.trim_end()).collect::<Vec<_>>().join("\n").trim_matches('\n').to_string()
 }
 
 /// The file's text; empty when missing, unreadable, or not one of the five.
@@ -164,10 +136,7 @@ fn backup(data_dir: &Path, key: &str, p: &Path) {
     if fs::create_dir_all(&d).is_err() {
         return;
     }
-    let mut stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|dur| dur.as_millis() as u64)
-        .unwrap_or(0);
+    let mut stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|dur| dur.as_millis() as u64).unwrap_or(0);
     let max_have = fs::read_dir(&d)
         .ok()
         .into_iter()
@@ -193,11 +162,7 @@ fn backup(data_dir: &Path, key: &str, p: &Path) {
         .flatten()
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .map(|n| n.to_string_lossy().starts_with(&format!("{key}.")))
-                .unwrap_or(false)
-        })
+        .filter(|p| p.file_name().map(|n| n.to_string_lossy().starts_with(&format!("{key}."))).unwrap_or(false))
         .collect();
     names.sort();
     if names.len() > KEEP_VERSIONS {
@@ -271,11 +236,7 @@ pub fn write(
     }
     fs::create_dir_all(data_dir).map_err(|e| MemFileError(format!("could not save: {e}")))?;
     let tmp = p.with_extension(format!("md.tmp-{}", std::process::id()));
-    let payload = if body.is_empty() {
-        body.clone()
-    } else {
-        format!("{body}\n")
-    };
+    let payload = if body.is_empty() { body.clone() } else { format!("{body}\n") };
     if let Err(e) = fs::write(&tmp, &payload) {
         let _ = fs::remove_file(&tmp);
         return Err(MemFileError(format!("could not save: {e}")));
@@ -310,27 +271,19 @@ pub fn set_settings(store: &dyn Store, updates: &[(&str, bool)]) -> Result<serde
         }
         cur[*k] = serde_json::json!(*v);
     }
-    store
-        .kv_set(SETTINGS_KEY, &cur.to_string())
-        .map_err(|e| MemFileError(e.to_string()))?;
+    store.kv_set(SETTINGS_KEY, &cur.to_string()).map_err(|e| MemFileError(e.to_string()))?;
     Ok(cur)
 }
 
 fn strip_tag(line: &str) -> String {
     let re = stick_safety::re::new(r"(?i)^\s*[-*]\s+(.*)$").unwrap();
-    let t = re
-        .captures(line)
-        .map(|c| c[1].to_string())
-        .unwrap_or_else(|| line.to_string());
+    let t = re.captures(line).map(|c| c[1].to_string()).unwrap_or_else(|| line.to_string());
     let tag = stick_safety::re::new(r"\s*\[agent \d{4}-\d{2}-\d{2}\]\s*$").unwrap();
     tag.replace(&t, "").trim().to_string()
 }
 
 fn today_stamp() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     stick_core::tz::day_in("UTC", secs as f64).unwrap_or_else(|_| "1970-01-01".to_string())
 }
 
@@ -347,14 +300,10 @@ pub fn agent_edit(
     let key = key_of(which)?;
     let cfg = settings(store);
     if cfg["agent_edits"].as_bool() != Some(true) {
-        return Err(MemFileError(
-            "the owner turned off agent edits of memory files".to_string(),
-        ));
+        return Err(MemFileError("the owner turned off agent edits of memory files".to_string()));
     }
     if key == "soul" && cfg["soul_agent_edit"].as_bool() != Some(true) {
-        return Err(MemFileError(
-            "SOUL.md is the owner's. Suggest the change to him instead".to_string(),
-        ));
+        return Err(MemFileError("SOUL.md is the owner's. Suggest the change to him instead".to_string()));
     }
     let op = op.trim().to_lowercase();
     if !matches!(op.as_str(), "add" | "replace" | "remove") {
@@ -376,17 +325,11 @@ pub fn agent_edit(
     }
     let mut body = read(data_dir, &key);
     if body.is_empty() {
-        body = DEFAULTS
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, v)| v.trim_matches('\n').to_string())
-            .unwrap_or_default();
+        body =
+            DEFAULTS.iter().find(|(k, _)| *k == key).map(|(_, v)| v.trim_matches('\n').to_string()).unwrap_or_default();
     }
-    let mut lines: Vec<String> = if body.is_empty() {
-        Vec::new()
-    } else {
-        body.split('\n').map(ToString::to_string).collect()
-    };
+    let mut lines: Vec<String> =
+        if body.is_empty() { Vec::new() } else { body.split('\n').map(ToString::to_string).collect() };
     let stamp = today_stamp();
     if op == "add" {
         if lines.iter().any(|ln| strip_tag(ln).to_lowercase() == text.to_lowercase()) {
@@ -404,10 +347,7 @@ pub fn agent_edit(
             return Err(MemFileError("no line contains that text".to_string()));
         }
         if hits.len() > 1 {
-            return Err(MemFileError(format!(
-                "{} lines contain that text; quote more of the line",
-                hits.len()
-            )));
+            return Err(MemFileError(format!("{} lines contain that text; quote more of the line", hits.len())));
         }
         let i = hits[0];
         if op == "remove" {
@@ -443,11 +383,8 @@ pub fn prompt_block(data_dir: &Path) -> String {
             continue;
         }
         let text = read(data_dir, key);
-        let body = text
-            .split('\n')
-            .filter(|ln| !ln.trim().is_empty() && !ln.starts_with("# "))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let body =
+            text.split('\n').filter(|ln| !ln.trim().is_empty() && !ln.starts_with("# ")).collect::<Vec<_>>().join("\n");
         if !body.is_empty() {
             parts.push(format!(
                 "{} ({}):\n{}{}",
@@ -505,11 +442,8 @@ pub fn forget(data_dir: &Path, query: &str) -> usize {
             continue;
         }
         let lines: Vec<&str> = body.split('\n').collect();
-        let keep: Vec<&str> = lines
-            .iter()
-            .copied()
-            .filter(|ln| !(bullet.is_match(ln) && ln.to_lowercase().contains(&q)))
-            .collect();
+        let keep: Vec<&str> =
+            lines.iter().copied().filter(|ln| !(bullet.is_match(ln) && ln.to_lowercase().contains(&q))).collect();
         let n = lines.len() - keep.len();
         if n > 0 && write(data_dir, key, &keep.join("\n"), None).is_ok() {
             gone += n;
@@ -522,10 +456,7 @@ pub fn forget(data_dir: &Path, query: &str) -> usize {
 /// the query, best overlap first.
 pub fn recall_lines(data_dir: &Path, query: &str, limit: usize) -> Vec<String> {
     let re = stick_safety::re::new(r"(?i)[\w']{4,}").unwrap();
-    let words: std::collections::HashSet<String> = re
-        .find_iter(query)
-        .map(|m| m.as_str().to_lowercase())
-        .collect();
+    let words: std::collections::HashSet<String> = re.find_iter(query).map(|m| m.as_str().to_lowercase()).collect();
     if words.is_empty() {
         return Vec::new();
     }
@@ -534,10 +465,8 @@ pub fn recall_lines(data_dir: &Path, query: &str, limit: usize) -> Vec<String> {
     for key in ["people", "projects", "memory"] {
         for ln in read(data_dir, key).split('\n') {
             let Some(c) = bullet.captures(ln) else { continue };
-            let have: std::collections::HashSet<String> = re
-                .find_iter(&c[1])
-                .map(|m| m.as_str().to_lowercase())
-                .collect();
+            let have: std::collections::HashSet<String> =
+                re.find_iter(&c[1]).map(|m| m.as_str().to_lowercase()).collect();
             let n = words.intersection(&have).count();
             if n > 0 {
                 scored.push((n, strip_tag(ln)));
@@ -592,10 +521,7 @@ mod tests {
         assert!(restored["text"].as_str().unwrap().contains("About the owner"));
         // agent edit respects settings and tags the line
         let store = stick_store::SqliteStore::open(&dir).unwrap();
-        assert_eq!(
-            agent_edit(&dir, &store, "memory", "add", "prefers morning flights", "").unwrap(),
-            "added"
-        );
+        assert_eq!(agent_edit(&dir, &store, "memory", "add", "prefers morning flights", "").unwrap(), "added");
         assert!(read(&dir, "memory").contains("prefers morning flights"));
         assert!(agent_edit(&dir, &store, "soul", "add", "x", "").is_err());
         set_settings(&store, &[("agent_edits", false)]).unwrap();

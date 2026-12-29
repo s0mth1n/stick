@@ -137,10 +137,8 @@ pub fn build_docx(title: &str, body: &str, out_path: &Path) -> Result<usize, Str
                 xml_escape(content)
             ));
         } else {
-            paras.push_str(&format!(
-                r#"<w:p><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
-                xml_escape(content)
-            ));
+            paras
+                .push_str(&format!(r#"<w:p><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#, xml_escape(content)));
         }
     }
 
@@ -255,7 +253,12 @@ impl Pixels {
         for dy in -INK_PAPER_NEAR..=INK_PAPER_NEAR {
             for dx in -INK_PAPER_NEAR..=INK_PAPER_NEAR {
                 let (xx, yy) = (i64::from(x) + dx, i64::from(y) + dy);
-                if xx >= 0 && yy >= 0 && xx < i64::from(self.w) && yy < i64::from(self.h) && self.papery(xx as u32, yy as u32) {
+                if xx >= 0
+                    && yy >= 0
+                    && xx < i64::from(self.w)
+                    && yy < i64::from(self.h)
+                    && self.papery(xx as u32, yy as u32)
+                {
                     return true;
                 }
             }

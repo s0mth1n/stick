@@ -28,10 +28,8 @@ fn tiny_model(dir: &Path) {
     )
     .unwrap();
     let data: Vec<u8> = rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
-    let header = format!(
-        "{{\"embeddings\":{{\"dtype\":\"F32\",\"shape\":[6,2],\"data_offsets\":[0,{}]}}}}",
-        data.len()
-    );
+    let header =
+        format!("{{\"embeddings\":{{\"dtype\":\"F32\",\"shape\":[6,2],\"data_offsets\":[0,{}]}}}}", data.len());
     let mut file = (header.len() as u64).to_le_bytes().to_vec();
     file.extend(header.as_bytes());
     file.extend(data);
@@ -72,7 +70,12 @@ fn a_forgotten_thing_leaves_the_running_summary_and_the_last_messages() {
     say(&store, "user", "My old landlord is called Verma. The plumber is called Iqbal.", 1_700_000_000.0);
     say(&store, "assistant", "Noted: landlord Verma, plumber Iqbal.", 1_700_000_001.0);
     store
-        .summary_fold("chat", "He moved last year. His old landlord is called Verma. He likes chai.", 2, 1_700_000_050.0)
+        .summary_fold(
+            "chat",
+            "He moved last year. His old landlord is called Verma. He likes chai.",
+            2,
+            1_700_000_050.0,
+        )
         .unwrap();
     store.memory_forget("landlord", 1_700_000_100.0).unwrap();
     let said: Vec<String> = store.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
@@ -150,10 +153,18 @@ fn a_damaged_model_is_refused_and_words_still_work() {
 fn forgetting_one_fact_takes_only_what_says_it() {
     let store = SqliteStore::open(folder("forget-clause")).unwrap();
     say(&store, "user", "hi, I'm Srini. A few things about me: my sister Meera lives in Pune, I'm allergic to peanuts, and I work at Acme as a backend developer.", 1_700_000_000.0);
-    say(&store, "assistant", "Got it: Meera in Pune, the peanut allergy, and backend at Acme are all saved.", 1_700_000_001.0);
+    say(
+        &store,
+        "assistant",
+        "Got it: Meera in Pune, the peanut allergy, and backend at Acme are all saved.",
+        1_700_000_001.0,
+    );
     say(&store, "assistant", "Yep, you're a backend developer at Acme.", 1_700_000_002.0);
     store
-        .remember(&stick_core::MemoryWriteRequest::owner_fact("Srini works at Acme as a backend developer", 1_700_000_003.0))
+        .remember(&stick_core::MemoryWriteRequest::owner_fact(
+            "Srini works at Acme as a backend developer",
+            1_700_000_003.0,
+        ))
         .unwrap();
     store.memory_forget("works at Acme", 1_700_000_100.0).unwrap();
     let said: Vec<String> = store.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
@@ -193,7 +204,10 @@ fn forgetting_part_of_a_fact_leaves_the_rest_where_it_was_said() {
     let store = SqliteStore::open(folder("forget-part")).unwrap();
     say(&store, "assistant", "She's your sister, her birthday's 14 March, and she loves pottery.", 1_700_000_001.0);
     store
-        .remember(&stick_core::MemoryWriteRequest::owner_fact("His sister Meera's birthday is 14 March, and she loves pottery", 1_700_000_003.0))
+        .remember(&stick_core::MemoryWriteRequest::owner_fact(
+            "His sister Meera's birthday is 14 March, and she loves pottery",
+            1_700_000_003.0,
+        ))
         .unwrap();
     store.memory_forget("she loves pottery", 1_700_000_100.0).unwrap();
     let all = store.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect::<Vec<_>>().join(" | ");

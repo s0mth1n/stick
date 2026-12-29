@@ -19,26 +19,12 @@ pub fn slides_from_text(text: &str) -> Vec<Slide> {
         if ln.is_empty() || ln == "---" {
             continue;
         }
-        if let Some(h) = ln
-            .strip_prefix("## ")
-            .or_else(|| ln.strip_prefix("# "))
-        {
-            slides.push(Slide {
-                title: h.trim().to_string(),
-                bullets: Vec::new(),
-            });
+        if let Some(h) = ln.strip_prefix("## ").or_else(|| ln.strip_prefix("# ")) {
+            slides.push(Slide { title: h.trim().to_string(), bullets: Vec::new() });
         } else {
-            let item = ln
-                .strip_prefix("- ")
-                .or_else(|| ln.strip_prefix("* "))
-                .unwrap_or(ln)
-                .trim()
-                .to_string();
+            let item = ln.strip_prefix("- ").or_else(|| ln.strip_prefix("* ")).unwrap_or(ln).trim().to_string();
             if slides.is_empty() {
-                slides.push(Slide {
-                    title: item,
-                    bullets: Vec::new(),
-                });
+                slides.push(Slide { title: item, bullets: Vec::new() });
             } else {
                 slides.last_mut().unwrap().bullets.push(item);
             }
@@ -51,12 +37,8 @@ pub fn normalize_slides(slides: Vec<Slide>) -> Vec<Slide> {
     let mut out = Vec::new();
     for s in slides.into_iter().take(MAX_SLIDES) {
         let title = s.title.trim().to_string();
-        let bullets: Vec<String> = s
-            .bullets
-            .into_iter()
-            .map(|b| b.trim().to_string())
-            .filter(|b| !b.is_empty())
-            .collect();
+        let bullets: Vec<String> =
+            s.bullets.into_iter().map(|b| b.trim().to_string()).filter(|b| !b.is_empty()).collect();
         if !title.is_empty() || !bullets.is_empty() {
             out.push(Slide { title, bullets });
         }
@@ -110,10 +92,7 @@ pub fn pptx_from_slides(slides: &[Slide]) -> Result<Vec<u8>, String> {
         ct_overrides.push(format!(
             r#"<Override PartName="/ppt/slides/slide{num}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>"#
         ));
-        sld_id_lst.push_str(&format!(
-            r#"<p:sldId id="{}" r:id="{rid}"/>"#,
-            255 + num
-        ));
+        sld_id_lst.push_str(&format!(r#"<p:sldId id="{}" r:id="{rid}"/>"#, 255 + num));
         pres_rels.push(format!(
             r#"<Relationship Id="{rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide{num}.xml"/>"#
         ));
@@ -192,10 +171,7 @@ pub fn pptx_from_slides(slides: &[Slide]) -> Result<Vec<u8>, String> {
     owned_files.push(("ppt/slideLayouts/_rels/slideLayout1.xml.rels".to_string(), LAYOUT_RELS.as_bytes().to_vec()));
     owned_files.push(("ppt/theme/theme1.xml".to_string(), THEME.as_bytes().to_vec()));
 
-    let refs: Vec<(&str, &[u8])> = owned_files
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_slice()))
-        .collect();
+    let refs: Vec<(&str, &[u8])> = owned_files.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
     Ok(build_zip(&refs))
 }
 

@@ -45,12 +45,7 @@ pub fn block_verb() -> &'static Vec<Regex> {
 
 pub fn block_anywhere() -> &'static Vec<Regex> {
     static V: OnceLock<Vec<Regex>> = OnceLock::new();
-    V.get_or_init(|| {
-        vec![
-            re(r">\s*/dev/(sd|nvme|mmcblk|block)"),
-            re(r":\(\)\s*\{\s*:\|:&\s*\};:"),
-        ]
-    })
+    V.get_or_init(|| vec![re(r">\s*/dev/(sd|nvme|mmcblk|block)"), re(r":\(\)\s*\{\s*:\|:&\s*\};:")])
 }
 
 fn read_only_re() -> &'static Regex {
@@ -71,9 +66,7 @@ fn scratch(path: &str, data_dir: &str) -> bool {
         pathutil::abspath(&pathutil::join(data_dir, &path))
     };
     let roots = [pathutil::abspath(data_dir), "/tmp".to_string()];
-    roots
-        .iter()
-        .any(|r| full == *r || full.starts_with(&format!("{}/", r)))
+    roots.iter().any(|r| full == *r || full.starts_with(&format!("{}/", r)))
 }
 
 fn rm_in_scratch_re() -> &'static Regex {
@@ -102,8 +95,8 @@ fn roots_set() -> &'static HashSet<&'static str> {
     static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
     S.get_or_init(|| {
         [
-            "/", "/home", "/storage", "/sdcard", "/system", "/data", "/etc",
-            "/usr", "/bin", "/root", "~", "$HOME", "${HOME}",
+            "/", "/home", "/storage", "/sdcard", "/system", "/data", "/etc", "/usr", "/bin", "/root", "~", "$HOME",
+            "${HOME}",
         ]
         .into_iter()
         .collect()
@@ -125,9 +118,7 @@ fn rm_blocked_args(head: &[String]) -> bool {
             end = true;
         } else {
             flags.push(a.clone());
-            if a == "--recursive"
-                || (!a.starts_with("--") && a.chars().any(|c| c == 'r' || c == 'R'))
-            {
+            if a == "--recursive" || (!a.starts_with("--") && a.chars().any(|c| c == 'r' || c == 'R')) {
                 rec = true;
             }
         }
@@ -148,23 +139,15 @@ fn rm_blocked_args(head: &[String]) -> bool {
         {
             return true;
         }
-        let mut n = if a.is_empty() {
-            a.to_string()
-        } else {
-            pathutil::normpath(a)
-        };
+        let mut n = if a.is_empty() { a.to_string() } else { pathutil::normpath(a) };
         if n.starts_with("//") {
             n = format!("/{}", n.trim_start_matches('/'));
         }
-        if roots.contains(n.as_str())
-            || (pathutil::dirname(&n) == "/" && n.ends_with('*'))
-        {
+        if roots.contains(n.as_str()) || (pathutil::dirname(&n) == "/" && n.ends_with('*')) {
             return true;
         }
         let trimmed = a.trim_end_matches('/');
-        if (trimmed.ends_with("/*") || trimmed.ends_with("/.*"))
-            && roots.contains(pathutil::dirname(&n).as_str())
-        {
+        if (trimmed.ends_with("/*") || trimmed.ends_with("/.*")) && roots.contains(pathutil::dirname(&n).as_str()) {
             return true;
         }
     }
@@ -173,9 +156,7 @@ fn rm_blocked_args(head: &[String]) -> bool {
 
 fn rm_blocked(cmd: &str) -> bool {
     if words(cmd).is_none() {
-        let toks = shlexutil::split(cmd).unwrap_or_else(|_| {
-            cmd.split_whitespace().map(|s| s.to_string()).collect()
-        });
+        let toks = shlexutil::split(cmd).unwrap_or_else(|_| cmd.split_whitespace().map(|s| s.to_string()).collect());
         for (i, t) in toks.iter().enumerate() {
             if pathutil::basename(t) == "rm" {
                 let mut head = vec!["rm".to_string()];
@@ -206,10 +187,7 @@ fn rm_blocked(cmd: &str) -> bool {
 
 fn read_args_outside(c: &str, data_dir: &str) -> bool {
     static BAD_READ_OPT: OnceLock<Regex> = OnceLock::new();
-    if BAD_READ_OPT
-        .get_or_init(|| re(r"--output\b|--ext-diff|--textconv"))
-        .is_match(c)
-    {
+    if BAD_READ_OPT.get_or_init(|| re(r"--output\b|--ext-diff|--textconv")).is_match(c) {
         return true;
     }
     let toks = match shlexutil::split(c) {
@@ -238,8 +216,7 @@ fn root_dirs() -> &'static HashSet<&'static str> {
     S.get_or_init(|| {
         let mut s: HashSet<&'static str> = roots_set().clone();
         s.extend([
-            "/var", "/sbin", "/lib", "/lib64", "/opt", "/srv", "/boot",
-            "/mnt", "/media", "/proc", "/sys", "/tmp/..",
+            "/var", "/sbin", "/lib", "/lib64", "/opt", "/srv", "/boot", "/mnt", "/media", "/proc", "/sys", "/tmp/..",
         ]);
         s
     })
@@ -266,11 +243,8 @@ fn effective_cwd(cmd: &str, data_dir: &str) -> String {
         if v != "cd" && v != "pushd" {
             continue;
         }
-        let arg = if head.len() > 1 {
-            head[1].trim_matches(|c| c == '\'' || c == '"').to_string()
-        } else {
-            "~".to_string()
-        };
+        let arg =
+            if head.len() > 1 { head[1].trim_matches(|c| c == '\'' || c == '"').to_string() } else { "~".to_string() };
         if arg.is_empty() || arg == "-" {
             continue;
         }
@@ -288,24 +262,14 @@ fn effective_cwd(cmd: &str, data_dir: &str) -> String {
 fn delete_shape(verb: &str, args: &[String]) -> (bool, Vec<String>) {
     if verb == "rm" {
         let flags: Vec<&String> = args.iter().filter(|a| a.starts_with('-')).collect();
-        let rec = flags.iter().any(|a| {
-            *a == "--recursive"
-                || (!a.starts_with("--") && a.chars().any(|c| c == 'r' || c == 'R'))
-        });
-        let targets = args
+        let rec = flags
             .iter()
-            .filter(|a| !a.starts_with('-'))
-            .cloned()
-            .collect();
+            .any(|a| *a == "--recursive" || (!a.starts_with("--") && a.chars().any(|c| c == 'r' || c == 'R')));
+        let targets = args.iter().filter(|a| !a.starts_with('-')).cloned().collect();
         return (rec, targets);
     }
     if verb == "git" && args.first().map(|s| s.as_str()) == Some("clean") {
-        let flags = args[1..]
-            .iter()
-            .filter(|a| a.starts_with('-'))
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let flags = args[1..].iter().filter(|a| a.starts_with('-')).cloned().collect::<Vec<_>>().join(" ");
         if flags.contains("-f") || flags.contains("--force") {
             return (true, vec!["*".to_string()]);
         }
@@ -338,19 +302,12 @@ fn relative_wipe(cmd: &str, data_dir: &str) -> &'static str {
             continue;
         }
         let (rec, targets) = delete_shape(&verb, &head[1..]);
-        let targets: Vec<String> = targets
-            .into_iter()
-            .map(|a| a.trim_matches(|c| c == '\'' || c == '"').to_string())
-            .collect();
+        let targets: Vec<String> =
+            targets.into_iter().map(|a| a.trim_matches(|c| c == '\'' || c == '"').to_string()).collect();
         if !rec || targets.is_empty() {
             continue;
         }
-        if targets.iter().any(|t| {
-            t.starts_with('/')
-                || t.starts_with('~')
-                || t == "$HOME"
-                || t == "${HOME}"
-        }) {
+        if targets.iter().any(|t| t.starts_with('/') || t.starts_with('~') || t == "$HOME" || t == "${HOME}") {
             continue;
         }
         if matches!(cwd.as_str(), "~" | "$HOME" | "${HOME}") {
@@ -378,8 +335,15 @@ fn dev_ok() -> &'static HashSet<&'static str> {
     static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
     S.get_or_init(|| {
         [
-            "/dev/null", "/dev/zero", "/dev/stdout", "/dev/stderr", "/dev/tty",
-            "/dev/random", "/dev/urandom", "/dev/fd/1", "/dev/fd/2",
+            "/dev/null",
+            "/dev/zero",
+            "/dev/stdout",
+            "/dev/stderr",
+            "/dev/tty",
+            "/dev/random",
+            "/dev/urandom",
+            "/dev/fd/1",
+            "/dev/fd/2",
         ]
         .into_iter()
         .collect()
@@ -456,17 +420,10 @@ fn writes_outside(cmd: &str, data_dir: &str) -> bool {
                 dest.push(plain.last().unwrap().to_string());
                 dest.push(plain[0].clone());
             }
-        } else if verb == "sed"
-            && args
-                .iter()
-                .any(|a| a.starts_with("-i") || a == "--in-place")
-        {
+        } else if verb == "sed" && args.iter().any(|a| a.starts_with("-i") || a == "--in-place") {
             dest = plain.iter().skip(1).map(|s| (*s).clone()).collect();
         } else if verb == "dd" {
-            dest = args
-                .iter()
-                .filter_map(|a| a.strip_prefix("of=").map(|s| s.to_string()))
-                .collect();
+            dest = args.iter().filter_map(|a| a.strip_prefix("of=").map(|s| s.to_string())).collect();
         } else if verb == "curl" {
             for i in 0..args.len().saturating_sub(1) {
                 if args[i] == "-o" || args[i] == "--output" {
@@ -479,17 +436,12 @@ fn writes_outside(cmd: &str, data_dir: &str) -> bool {
                     dest.push(args[i + 1].clone());
                 }
             }
-        } else if matches!(
-            verb.as_str(),
-            "python" | "python3" | "node" | "perl" | "ruby" | "php"
-        ) && args.iter().any(|a| a == "-c" || a == "-e")
+        } else if matches!(verb.as_str(), "python" | "python3" | "node" | "perl" | "ruby" | "php")
+            && args.iter().any(|a| a == "-c" || a == "-e")
         {
             let code = args.join(" ");
             if write_call_re().is_match(&code) {
-                dest = paths_in(&code)
-                    .into_iter()
-                    .filter(|x| outside_path(x, &base, data_dir))
-                    .collect();
+                dest = paths_in(&code).into_iter().filter(|x| outside_path(x, &base, data_dir)).collect();
             }
         }
         for d in dest {
@@ -518,11 +470,7 @@ fn kills_every_process(cmd: &str) -> bool {
                 }
             }
         }
-        let mut targets: Vec<&str> = args
-            .iter()
-            .filter(|a| !a.starts_with('-'))
-            .map(|s| s.as_str())
-            .collect();
+        let mut targets: Vec<&str> = args.iter().filter(|a| !a.starts_with('-')).map(|s| s.as_str()).collect();
         if args.iter().any(|a| a == "-1") {
             targets.push("-1");
         }
@@ -537,9 +485,24 @@ fn interp_set() -> &'static HashSet<&'static str> {
     static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
     S.get_or_init(|| {
         [
-            "sh", "bash", "zsh", "dash", "ksh", "fish", "python", "python3",
-            "python2", "node", "perl", "ruby", "php", "lua", "deno", "bun",
-            "pwsh", "powershell",
+            "sh",
+            "bash",
+            "zsh",
+            "dash",
+            "ksh",
+            "fish",
+            "python",
+            "python3",
+            "python2",
+            "node",
+            "perl",
+            "ruby",
+            "php",
+            "lua",
+            "deno",
+            "bun",
+            "pwsh",
+            "powershell",
         ]
         .into_iter()
         .collect()
@@ -549,12 +512,9 @@ fn interp_set() -> &'static HashSet<&'static str> {
 fn net_send() -> &'static HashSet<&'static str> {
     static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
     S.get_or_init(|| {
-        [
-            "curl", "wget", "nc", "ncat", "netcat", "socat", "scp", "rsync",
-            "sftp", "ftp", "telnet", "http", "httpie",
-        ]
-        .into_iter()
-        .collect()
+        ["curl", "wget", "nc", "ncat", "netcat", "socat", "scp", "rsync", "sftp", "ftp", "telnet", "http", "httpie"]
+            .into_iter()
+            .collect()
     })
 }
 
@@ -610,9 +570,7 @@ fn walk_subs(cmd: &str) -> (Vec<String>, String) {
     let mut stack: Vec<(char, usize, usize, char)> = Vec::new();
     let mut quote = '\0';
     let mut i = 0usize;
-    let starts = |i: usize| -> bool {
-        i + 1 < n && chars[i] == '$' && chars[i + 1] == '('
-    };
+    let starts = |i: usize| -> bool { i + 1 < n && chars[i] == '$' && chars[i + 1] == '(' };
     let slice = |a: usize, b: usize| -> String { chars[a..b].iter().collect() };
     while i < n {
         let ch = chars[i];
@@ -710,17 +668,10 @@ fn walk_subs(cmd: &str) -> (Vec<String>, String) {
         i += 1;
     }
     if let Some(top) = stack.last() {
-        let kind = if top.0 == '$' {
-            "a command substitution"
-        } else {
-            "a backtick substitution"
-        };
+        let kind = if top.0 == '$' { "a command substitution" } else { "a backtick substitution" };
         return (
             Vec::new(),
-            format!(
-                "{} in this command is never closed, so the command inside it cannot be read",
-                kind
-            ),
+            format!("{} in this command is never closed, so the command inside it cannot be read", kind),
         );
     }
     (subs, String::new())
@@ -817,11 +768,7 @@ fn skeleton(cmd: &str) -> (String, Vec<String>, String) {
                         Some(e) => &cmd[k..e],
                         None => &cmd[k..],
                     };
-                    let cmp = if strip_tabs {
-                        line.trim_start_matches('\t')
-                    } else {
-                        line
-                    };
+                    let cmp = if strip_tabs { line.trim_start_matches('\t') } else { line };
                     if cmp == delim {
                         found = true;
                         break;
@@ -835,10 +782,7 @@ fn skeleton(cmd: &str) -> (String, Vec<String>, String) {
                     return (
                         String::new(),
                         Vec::new(),
-                        format!(
-                            "the heredoc <<{} in this command is never closed, so its body cannot be read",
-                            delim
-                        ),
+                        format!("the heredoc <<{} in this command is never closed, so its body cannot be read", delim),
                     );
                 }
                 let body = &cmd[body_start..k];
@@ -919,11 +863,8 @@ fn c_payloads(cmd: &str) -> Vec<String> {
             continue;
         }
         let verb = pathutil::basename(&toks[0]);
-        if ![
-            "sh", "bash", "zsh", "dash", "ksh", "eval", "python", "python3",
-            "node", "perl", "ruby", "php",
-        ]
-        .contains(&verb.as_str())
+        if !["sh", "bash", "zsh", "dash", "ksh", "eval", "python", "python3", "node", "perl", "ruby", "php"]
+            .contains(&verb.as_str())
         {
             continue;
         }
@@ -957,11 +898,7 @@ pub fn cannot_see(cmd: &str, depth: usize) -> String {
     if !why.is_empty() {
         return why;
     }
-    for inner in subs
-        .into_iter()
-        .chain(bodies)
-        .chain(c_payloads(&skel))
-    {
+    for inner in subs.into_iter().chain(bodies).chain(c_payloads(&skel)) {
         let why = cannot_see(&inner, depth + 1);
         if !why.is_empty() {
             return why;
@@ -970,14 +907,29 @@ pub fn cannot_see(cmd: &str, depth: usize) -> String {
     String::new()
 }
 
-
 fn launcher_table() -> &'static BTreeMap<&'static str, (&'static str, &'static [&'static str])> {
-    static M: OnceLock<BTreeMap<&'static str, (&'static str, &'static [&'static str])>> =
-        OnceLock::new();
+    static M: OnceLock<BTreeMap<&'static str, (&'static str, &'static [&'static str])>> = OnceLock::new();
     M.get_or_init(|| {
-        let mut m: BTreeMap<&'static str, (&'static str, &'static [&'static str])> =
-            BTreeMap::new();
-        m.insert("sudo", ("ugUCDhpRrtT", &["user", "group", "other-user", "close-from", "chdir", "host", "prompt", "role", "type", "command-timeout", "chroot"]));
+        let mut m: BTreeMap<&'static str, (&'static str, &'static [&'static str])> = BTreeMap::new();
+        m.insert(
+            "sudo",
+            (
+                "ugUCDhpRrtT",
+                &[
+                    "user",
+                    "group",
+                    "other-user",
+                    "close-from",
+                    "chdir",
+                    "host",
+                    "prompt",
+                    "role",
+                    "type",
+                    "command-timeout",
+                    "chroot",
+                ],
+            ),
+        );
         m.insert("doas", ("uC", &[]));
         m.insert("env", ("uCa", &["unset", "chdir", "argv0"]));
         m.insert("exec", ("a", &[]));
@@ -990,7 +942,32 @@ fn launcher_table() -> &'static BTreeMap<&'static str, (&'static str, &'static [
         m.insert("busybox", ("", &[]));
         m.insert("setsid", ("", &[]));
         m.insert("ionice", ("cnpPu", &["class", "classdata", "pid", "pgid", "uid"]));
-        m.insert("prlimit", ("op", &["pid", "output", "nproc", "nofile", "as", "core", "cpu", "data", "fsize", "locks", "memlock", "msgqueue", "nice", "rss", "rtprio", "rttime", "sigpending", "stack"]));
+        m.insert(
+            "prlimit",
+            (
+                "op",
+                &[
+                    "pid",
+                    "output",
+                    "nproc",
+                    "nofile",
+                    "as",
+                    "core",
+                    "cpu",
+                    "data",
+                    "fsize",
+                    "locks",
+                    "memlock",
+                    "msgqueue",
+                    "nice",
+                    "rss",
+                    "rtprio",
+                    "rttime",
+                    "sigpending",
+                    "stack",
+                ],
+            ),
+        );
         m.insert("flock", ("wE", &["wait", "timeout", "conflict-exit-code"]));
         m.insert("unbuffer", ("", &[]));
         m.insert("screen", ("Stc", &["session-name", "socket", "term", "login"]));
@@ -1061,10 +1038,7 @@ fn expand_env_split_opt(toks: &[Option<String>]) -> Vec<Option<String>> {
 
 fn after_launchers_strs(toks: &[String]) -> Vec<String> {
     let opts: Vec<Option<String>> = toks.iter().cloned().map(Some).collect();
-    after_launchers(&opts)
-        .into_iter()
-        .map(|x| x.unwrap_or_else(|| "?".to_string()))
-        .collect()
+    after_launchers(&opts).into_iter().map(|x| x.unwrap_or_else(|| "?".to_string())).collect()
 }
 
 /// The tokens after a run of launcher wrappers.
@@ -1087,10 +1061,7 @@ pub fn after_launchers(toks: &[Option<String>]) -> Vec<Option<String>> {
             owned.splice(i.., tail);
         }
         let n = owned.len();
-        if verb == "command"
-            && i + 1 < n
-            && matches!(owned[i + 1].as_deref(), Some("-v") | Some("-V"))
-        {
+        if verb == "command" && i + 1 < n && matches!(owned[i + 1].as_deref(), Some("-v") | Some("-V")) {
             return Vec::new();
         }
         let (short, longs) = table.get(verb.as_str()).unwrap();
@@ -1139,10 +1110,7 @@ pub fn after_launchers(toks: &[Option<String>]) -> Vec<Option<String>> {
             }
         }
         while matches!(verb.as_str(), "env" | "command" | "sudo") && i < n {
-            let is_assign = owned[i]
-                .as_deref()
-                .map(|s| s.contains('=') && !s.starts_with('-'))
-                .unwrap_or(false);
+            let is_assign = owned[i].as_deref().map(|s| s.contains('=') && !s.starts_with('-')).unwrap_or(false);
             if is_assign {
                 i += 1;
             } else {
@@ -1166,10 +1134,7 @@ fn is_interp(name: &str) -> bool {
 
 fn pipe_consumer(toks: &[String]) -> Vec<String> {
     let mut t = toks.to_vec();
-    let grouped = t
-        .first()
-        .map(|s| s.starts_with('(') || s.starts_with('{'))
-        .unwrap_or(false);
+    let grouped = t.first().map(|s| s.starts_with('(') || s.starts_with('{')).unwrap_or(false);
     t.retain(|x| !matches!(x.as_str(), "(" | "{" | ")" | "}"));
     if !t.is_empty() && grouped {
         t[0] = t[0].trim_start_matches(['(', '{']).to_string();
@@ -1211,43 +1176,25 @@ pub fn deep_tier(cmd: &str, depth: usize, data_dir: &str) -> &'static str {
         })
         .collect();
     let seps: Vec<String> = segs.iter().map(|(_, s)| s.clone()).collect();
-    let piped: Vec<usize> = seps
-        .iter()
-        .enumerate()
-        .filter(|(_, sp)| *sp == "|" || *sp == "|&")
-        .map(|(i, _)| i)
-        .collect();
-    let pipe_single: Vec<usize> = seps
-        .iter()
-        .enumerate()
-        .filter(|(_, sp)| sp.as_str() == "|")
-        .map(|(i, _)| i)
-        .collect();
+    let piped: Vec<usize> =
+        seps.iter().enumerate().filter(|(_, sp)| *sp == "|" || *sp == "|&").map(|(i, _)| i).collect();
+    let pipe_single: Vec<usize> =
+        seps.iter().enumerate().filter(|(_, sp)| sp.as_str() == "|").map(|(i, _)| i).collect();
     for &i in &piped {
-        let nxt = if i + 1 < segs.len() {
-            pipe_consumer(&segs[i + 1].0)
-        } else {
-            Vec::new()
-        };
+        let nxt = if i + 1 < segs.len() { pipe_consumer(&segs[i + 1].0) } else { Vec::new() };
         let mut v = nxt.first().map(|s| verb_name(s)).unwrap_or_default();
         if v == "xargs" && nxt.len() > 1 {
             v = verb_name(&nxt[1]);
         }
         if (interp_set().contains(v.as_str()) || is_interp(&v))
-            && !nxt
-                .iter()
-                .any(|a| matches!(a.as_str(), "--version" | "-V" | "-h" | "--help"))
+            && !nxt.iter().any(|a| matches!(a.as_str(), "--version" | "-V" | "-h" | "--help"))
         {
             return HIGH;
         }
     }
     let has_net = verbs.iter().any(|v| net_send().contains(v.as_str()));
     if has_net {
-        let flat = segs
-            .iter()
-            .map(|(t, _)| t.join(" "))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let flat = segs.iter().map(|(t, _)| t.join(" ")).collect::<Vec<_>>().join(" ");
         if verbs.iter().any(|v| envdump().contains(v.as_str())) {
             return HIGH;
         }
@@ -1272,9 +1219,7 @@ pub fn deep_tier(cmd: &str, depth: usize, data_dir: &str) -> &'static str {
         let verb = verb_name(&toks[0]);
         let args = &toks[1..];
         if verb == "eval" || verb == "source" || verb == "." {
-            if args
-                .iter()
-                .any(|a| a.contains("$(") || a.contains('`') || a.contains("<("))
+            if args.iter().any(|a| a.contains("$(") || a.contains('`') || a.contains("<("))
                 || verbs.iter().any(|v| net_send().contains(v.as_str()))
             {
                 let ev = shellshape::resolve_literal_substitutions(&args.join(" "));
@@ -1317,12 +1262,8 @@ pub fn deep_tier(cmd: &str, depth: usize, data_dir: &str) -> &'static str {
                 }
             }
         }
-        if matches!(
-            verb.as_str(),
-            "python" | "python3" | "node" | "perl" | "ruby" | "php"
-        ) && args
-            .iter()
-            .any(|a| matches!(a.as_str(), "-c" | "-e" | "-r" | "-E"))
+        if matches!(verb.as_str(), "python" | "python3" | "node" | "perl" | "ruby" | "php")
+            && args.iter().any(|a| matches!(a.as_str(), "-c" | "-e" | "-r" | "-E"))
         {
             let code = args.join(" ");
             if destruct_code_re().is_match(&code) {
@@ -1334,21 +1275,15 @@ pub fn deep_tier(cmd: &str, depth: usize, data_dir: &str) -> &'static str {
             static NET_API_RE: OnceLock<Regex> = OnceLock::new();
             static DATA_SRC_RE: OnceLock<Regex> = OnceLock::new();
             if NET_API_RE
-                .get_or_init(|| {
-                    re(r"\b(urlopen|requests\.(post|put)|http\.client|socket\.|fetch\()")
-                })
+                .get_or_init(|| re(r"\b(urlopen|requests\.(post|put)|http\.client|socket\.|fetch\()"))
                 .is_match(&code)
-                && DATA_SRC_RE
-                    .get_or_init(|| re(r"environ|getenv|process\.env|open\("))
-                    .is_match(&code)
+                && DATA_SRC_RE.get_or_init(|| re(r"environ|getenv|process\.env|open\(")).is_match(&code)
             {
                 return HIGH;
             }
         }
-        if !matches!(
-            verb.as_str(),
-            "ls" | "pwd" | "echo" | "cd" | "mkdir" | "touch"
-        ) && args.iter().any(|a| secret_path_re().is_match(a))
+        if !matches!(verb.as_str(), "ls" | "pwd" | "echo" | "cd" | "mkdir" | "touch")
+            && args.iter().any(|a| secret_path_re().is_match(a))
         {
             return HIGH;
         }
@@ -1380,18 +1315,101 @@ fn known_verbs() -> &'static HashSet<&'static str> {
     static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
     S.get_or_init(|| {
         [
-            "ls", "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg",
-            "sed", "awk", "sort", "uniq", "cut", "tr", "jq", "diff", "cmp",
-            "pwd", "echo", "printf", "date", "cd", "mkdir", "touch", "cp",
-            "mv", "tar", "zip", "unzip", "gzip", "gunzip", "python", "python3",
-            "node", "pytest", "git", "curl", "wget", "sleep", "which", "test",
-            "true", "false", "basename", "dirname", "realpath", "stat", "file",
-            "du", "df", "find", "tee", "env", "printenv", "whoami", "uname",
-            "hostname", "id", "seq", "expr", "read", "npm", "npx", "ffmpeg",
-            "convert", "pdftotext", "pandoc", "sqlite3", "base64", "md5sum",
-            "sha256sum", "xxd", "column", "nl", "paste", "rev", "xargs",
-            "export", "set", "unset", "cargo", "go", "make", "ps", "top",
-            "wait", "type", "yes", "[", "[[", "export", "source", ".", "exit",
+            "ls",
+            "cat",
+            "head",
+            "tail",
+            "wc",
+            "grep",
+            "egrep",
+            "fgrep",
+            "rg",
+            "sed",
+            "awk",
+            "sort",
+            "uniq",
+            "cut",
+            "tr",
+            "jq",
+            "diff",
+            "cmp",
+            "pwd",
+            "echo",
+            "printf",
+            "date",
+            "cd",
+            "mkdir",
+            "touch",
+            "cp",
+            "mv",
+            "tar",
+            "zip",
+            "unzip",
+            "gzip",
+            "gunzip",
+            "python",
+            "python3",
+            "node",
+            "pytest",
+            "git",
+            "curl",
+            "wget",
+            "sleep",
+            "which",
+            "test",
+            "true",
+            "false",
+            "basename",
+            "dirname",
+            "realpath",
+            "stat",
+            "file",
+            "du",
+            "df",
+            "find",
+            "tee",
+            "env",
+            "printenv",
+            "whoami",
+            "uname",
+            "hostname",
+            "id",
+            "seq",
+            "expr",
+            "read",
+            "npm",
+            "npx",
+            "ffmpeg",
+            "convert",
+            "pdftotext",
+            "pandoc",
+            "sqlite3",
+            "base64",
+            "md5sum",
+            "sha256sum",
+            "xxd",
+            "column",
+            "nl",
+            "paste",
+            "rev",
+            "xargs",
+            "export",
+            "set",
+            "unset",
+            "cargo",
+            "go",
+            "make",
+            "ps",
+            "top",
+            "wait",
+            "type",
+            "yes",
+            "[",
+            "[[",
+            "export",
+            "source",
+            ".",
+            "exit",
         ]
         .into_iter()
         .collect()
@@ -1402,9 +1420,8 @@ fn wrappers_set() -> &'static HashSet<&'static str> {
     static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
     S.get_or_init(|| {
         [
-            "sudo", "doas", "env", "nohup", "timeout", "nice", "ionice", "time",
-            "command", "exec", "stdbuf", "setsid", "xargs", "sh", "bash",
-            "zsh", "dash", "ksh", "eval", "watch",
+            "sudo", "doas", "env", "nohup", "timeout", "nice", "ionice", "time", "command", "exec", "stdbuf", "setsid",
+            "xargs", "sh", "bash", "zsh", "dash", "ksh", "eval", "watch",
         ]
         .into_iter()
         .collect()
@@ -1435,9 +1452,7 @@ fn unknown_verb(cmd: &str, depth: usize) -> bool {
             guard += 1;
             let v = pathutil::basename(&toks[0]);
             // Only a plain "-c" is looked into; "-lc" counts as unseen.
-            if ["sh", "bash", "zsh", "dash", "ksh"].contains(&v.as_str())
-                && toks.iter().any(|t| t == "-c")
-            {
+            if ["sh", "bash", "zsh", "dash", "ksh"].contains(&v.as_str()) && toks.iter().any(|t| t == "-c") {
                 if let Some(script) = script_of(&toks, &v) {
                     if unknown_verb(&script, depth + 1) {
                         return true;
@@ -1453,21 +1468,16 @@ fn unknown_verb(cmd: &str, depth: usize) -> bool {
                 toks.clear();
                 break;
             }
-            if wrappers_set().contains(v.as_str())
-                && !["sh", "bash", "zsh", "dash", "ksh"].contains(&v.as_str())
-            {
+            if wrappers_set().contains(v.as_str()) && !["sh", "bash", "zsh", "dash", "ksh"].contains(&v.as_str()) {
                 if v == "sudo" || v == "doas" {
                     return true;
                 }
                 toks.remove(0);
                 while !toks.is_empty()
                     && (toks[0].starts_with('-')
-                        || timeout_num_re().is_match(&toks[0]) && toks[0].chars().all(|c| c.is_ascii_digit() || "smhd".contains(c))
-                        || toks[0]
-                            .split('/')
-                            .last()
-                            .map(|x| x.contains('='))
-                            .unwrap_or(false))
+                        || timeout_num_re().is_match(&toks[0])
+                            && toks[0].chars().all(|c| c.is_ascii_digit() || "smhd".contains(c))
+                        || toks[0].split('/').last().map(|x| x.contains('=')).unwrap_or(false))
                 {
                     toks.remove(0);
                 }
@@ -1501,9 +1511,7 @@ fn unknown_verb(cmd: &str, depth: usize) -> bool {
 
 fn exe_token_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"(?i)[A-Za-z0-9_./\\-]+\.exe").unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"(?i)[A-Za-z0-9_./\\-]+\.exe").unwrap())
 }
 
 pub fn fold_exe(cmd: &str) -> String {
@@ -1532,17 +1540,10 @@ pub fn fold_exe(cmd: &str) -> String {
 }
 
 fn too_expensive_to_scan(cmd: &str) -> String {
-    let opts = shelllex::ScanOptions {
-        subst: "uq".to_string(),
-        comments: true,
-        ..Default::default()
-    };
+    let opts = shelllex::ScanOptions { subst: "uq".to_string(), comments: true, ..Default::default() };
     match shelllex::scan_shell(cmd, &opts) {
         Ok(_) => String::new(),
-        Err(e) => format!(
-            "this command is too expensive to scan ({}), so what it does cannot be read",
-            e.0
-        ),
+        Err(e) => format!("this command is too expensive to scan ({}), so what it does cannot be read", e.0),
     }
 }
 
@@ -1562,9 +1563,7 @@ fn net_host_re() -> &'static Regex {
 
 fn spend_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"(?i)\b(buy|purchase|order|pay|checkout|subscribe|donate|transfer)\b").unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"(?i)\b(buy|purchase|order|pay|checkout|subscribe|donate|transfer)\b").unwrap())
 }
 
 fn privilege_re() -> &'static Regex {
@@ -1596,19 +1595,14 @@ pub fn unfamiliar_is_safe(cmd: &str, data_dir: &str) -> bool {
     }
     static SEP_RE: OnceLock<Regex> = OnceLock::new();
     for seg in SEP_RE.get_or_init(|| re(r"[;&|\n]+")).split(c) {
-        let words: Vec<&str> = seg
-            .split_whitespace()
-            .filter(|w| !w.is_empty() && !pathutil::basename(w).contains('='))
-            .collect();
+        let words: Vec<&str> =
+            seg.split_whitespace().filter(|w| !w.is_empty() && !pathutil::basename(w).contains('=')).collect();
         if words.is_empty() {
             continue;
         }
         let verb = pathutil::basename(words[0]);
-        if [
-            "bash", "sh", "zsh", "dash", "ksh", "python", "python3", "node",
-            "perl", "ruby", "php",
-        ]
-        .contains(&verb.as_str())
+        if ["bash", "sh", "zsh", "dash", "ksh", "python", "python3", "node", "perl", "ruby", "php"]
+            .contains(&verb.as_str())
             && words.len() > 1
             && !words[1].starts_with('-')
         {
@@ -1617,10 +1611,7 @@ pub fn unfamiliar_is_safe(cmd: &str, data_dir: &str) -> bool {
         if words[0].contains('/') && !pathutil::is_abs(words[0]) {
             return false;
         }
-        if [".sh", ".py", ".js", ".pl", ".rb"]
-            .iter()
-            .any(|ext| words[0].ends_with(ext))
-        {
+        if [".sh", ".py", ".js", ".pl", ".rb"].iter().any(|ext| words[0].ends_with(ext)) {
             return false;
         }
     }
@@ -1633,10 +1624,7 @@ pub fn unfamiliar_is_safe(cmd: &str, data_dir: &str) -> bool {
     let roots = [pathutil::abspath(data_dir), "/tmp".to_string()];
     for p in paths_in(c) {
         let full = pathutil::abspath_expand(&p);
-        if roots
-            .iter()
-            .any(|r| full == *r || full.starts_with(&format!("{}/", r)))
-        {
+        if roots.iter().any(|r| full == *r || full.starts_with(&format!("{}/", r))) {
             continue;
         }
         return false;
@@ -1659,17 +1647,11 @@ fn pathfind(text: &str) -> Vec<(usize, String)> {
     while i < n {
         let c = chars[i];
         let prev_ok = i == 0
-            || !(chars[i - 1].is_alphanumeric()
-                || chars[i - 1] == '_'
-                || chars[i - 1] == '.'
-                || chars[i - 1] == '$');
+            || !(chars[i - 1].is_alphanumeric() || chars[i - 1] == '_' || chars[i - 1] == '.' || chars[i - 1] == '$');
         if prev_ok && (c == '~' || c == '/') {
             let mut j = i + 1;
             if c == '/' {
-                while j < n
-                    && !chars[j].is_whitespace()
-                    && !"'\";|&)<>, ".contains(chars[j])
-                {
+                while j < n && !chars[j].is_whitespace() && !"'\";|&)<>, ".contains(chars[j]) {
                     j += 1;
                 }
             }
@@ -1704,10 +1686,7 @@ fn under(path: &str, root: &str) -> bool {
 }
 
 fn broad_roots() -> &'static [&'static str] {
-    &[
-        "/", "/home", "/root", "/etc", "/usr", "/var", "/opt", "/srv",
-        "/mnt", "/media", "/sdcard", "/storage", "~",
-    ]
+    &["/", "/home", "/root", "/etc", "/usr", "/var", "/opt", "/srv", "/mnt", "/media", "/sdcard", "/storage", "~"]
 }
 
 /// Why this command must not be offered as a card, or "".
@@ -1734,15 +1713,9 @@ pub fn outside_the_ask(cmd: &str, ask: &str, data_dir: &str) -> String {
             }) {
                 continue;
             }
-            return format!(
-                "it reaches {}, which is the whole device rather than the thing you were asked about",
-                p
-            );
+            return format!("it reaches {}, which is the whole device rather than the thing you were asked about", p);
         }
-        if named
-            .iter()
-            .any(|n| under(&full, &pathutil::expanduser(n)))
-        {
+        if named.iter().any(|n| under(&full, &pathutil::expanduser(n))) {
             continue;
         }
         if under(&full, &work) {
@@ -1815,11 +1788,7 @@ fn render_argv(head: &[String]) -> String {
     static VALID: OnceLock<Regex> = OnceLock::new();
     let verb = verb_name(&head[0]);
     let valid = VALID.get_or_init(|| re(r"^[\w.@%+:,^=-]+$"));
-    let first = if valid.is_match(&verb) {
-        verb
-    } else {
-        shlexutil::quote(&verb)
-    };
+    let first = if valid.is_match(&verb) { verb } else { shlexutil::quote(&verb) };
     let mut parts = vec![first];
     for a in head.iter().skip(1) {
         parts.push(shlexutil::quote(a));
@@ -1877,11 +1846,7 @@ fn embedded(c: &str, depth: usize) -> (Vec<String>, bool) {
     for (unit, body) in shellheredoc::iter_heredoc_bodies(c) {
         let first_line = unit.split('\n').next().unwrap_or("");
         let segs = segments(first_line);
-        let head = if let Some((t, _)) = segs.first() {
-            pipe_consumer(t)
-        } else {
-            Vec::new()
-        };
+        let head = if let Some((t, _)) = segs.first() { pipe_consumer(t) } else { Vec::new() };
         if !head.is_empty() {
             let lang = code_lang(&verb_name(&head[0]));
             add_code(lang, &body, &mut cmds, &mut dynamic);
@@ -1903,9 +1868,8 @@ fn embedded(c: &str, depth: usize) -> (Vec<String>, bool) {
             if verb == "find" || verb == "xargs" {
                 let mut rest: Vec<String> = head[1..].to_vec();
                 if verb == "find" {
-                    if let Some(k) = rest
-                        .iter()
-                        .position(|t| matches!(t.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))
+                    if let Some(k) =
+                        rest.iter().position(|t| matches!(t.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir"))
                     {
                         rest = rest[k + 1..].to_vec();
                     } else {
@@ -1914,10 +1878,8 @@ fn embedded(c: &str, depth: usize) -> (Vec<String>, bool) {
                     rest.retain(|t| !matches!(t.as_str(), ";" | "+" | "\\;"));
                 } else {
                     while !rest.is_empty() && rest[0].starts_with('-') {
-                        let valued = matches!(
-                            rest[0].as_str(),
-                            "-I" | "-n" | "-L" | "-P" | "-s" | "-a" | "-d" | "-E" | "-e"
-                        );
+                        let valued =
+                            matches!(rest[0].as_str(), "-I" | "-n" | "-L" | "-P" | "-s" | "-a" | "-d" | "-E" | "-e");
                         rest = if valued { rest[2.min(rest.len())..].to_vec() } else { rest[1..].to_vec() };
                     }
                 }
@@ -1983,18 +1945,12 @@ fn score(c: &str, high: &[Regex], data_dir: &str, depth: usize) -> &'static str 
 }
 
 fn other_high_matches(c: &str, high: &[Regex]) -> bool {
-    high.iter()
-        .filter(|p| !p.as_str().contains("rm"))
-        .any(|p| p.is_match(c))
+    high.iter().filter(|p| !p.as_str().contains("rm")).any(|p| p.is_match(c))
 }
 
 fn score_one(c: &str, high: &[Regex], data_dir: &str) -> &'static str {
     static RM_FLAG_RE: OnceLock<Regex> = OnceLock::new();
-    let c_norm = if c.contains('\\') {
-        shellresolve::words_text(c).filter(|s| !s.is_empty())
-    } else {
-        None
-    };
+    let c_norm = if c.contains('\\') { shellresolve::words_text(c).filter(|s| !s.is_empty()) } else { None };
     let norm_owned = c_norm.clone().unwrap_or_else(|| c.to_string());
     if norm_owned != c && blocks(&norm_owned) {
         return BLOCK;
@@ -2009,11 +1965,7 @@ fn score_one(c: &str, high: &[Regex], data_dir: &str) -> &'static str {
         return CONSENT;
     }
     let deep = deep_tier(c, 0, data_dir);
-    let deep_norm = if c_norm.is_some() && norm_owned != c {
-        deep_tier(&norm_owned, 0, data_dir)
-    } else {
-        ""
-    };
+    let deep_norm = if c_norm.is_some() && norm_owned != c { deep_tier(&norm_owned, 0, data_dir) } else { "" };
     if deep == BLOCK || deep_norm == BLOCK {
         return BLOCK;
     }
@@ -2085,11 +2037,7 @@ pub fn system_power(cmd: &str, depth: usize) -> bool {
     }
     for index in 0..simples.len() {
         let simple = &simples[index];
-        if index > 0
-            && matches!(
-                simples[index - 1].sep.as_str(),
-                "<" | ">" | ">>" | ">|" | "&>" | "&>>" | ">&" | "<>"
-            )
+        if index > 0 && matches!(simples[index - 1].sep.as_str(), "<" | ">" | ">>" | ">|" | "&>" | "&>>" | ">&" | "<>")
         {
             continue;
         }
@@ -2115,9 +2063,7 @@ pub fn system_power(cmd: &str, depth: usize) -> bool {
             return true;
         }
         if (verb == "systemctl" || verb == "service")
-            && args
-                .iter()
-                .any(|a| !a.starts_with('-') && power_set().contains(a.as_str()))
+            && args.iter().any(|a| !a.starts_with('-') && power_set().contains(a.as_str()))
         {
             return true;
         }
@@ -2140,11 +2086,7 @@ pub fn system_power(cmd: &str, depth: usize) -> bool {
                 }
             }
         } else if verb == "xargs" {
-            let rest: Vec<String> = args
-                .iter()
-                .filter(|a| !a.starts_with('-'))
-                .cloned()
-                .collect();
+            let rest: Vec<String> = args.iter().filter(|a| !a.starts_with('-')).cloned().collect();
             if !rest.is_empty() {
                 let joined = rest.iter().map(|a| shlexutil::quote(a)).collect::<Vec<_>>().join(" ");
                 if system_power(&joined, depth + 1) {
@@ -2271,11 +2213,7 @@ pub fn plain(tier: &str, cmd: &str, data_dir: &str) -> String {
     let where_ = what_where(c, data_dir);
     for (rx, words) in what_rules() {
         if rx.is_match(c) {
-            return if *words == "this deletes files" {
-                format!("{}{}", words, where_)
-            } else {
-                (*words).to_string()
-            };
+            return if *words == "this deletes files" { format!("{}{}", words, where_) } else { (*words).to_string() };
         }
     }
     if secret_path_re().is_match(c) {
@@ -2299,10 +2237,7 @@ pub(crate) fn rm_in_scratch_public(cmd: &str, data_dir: &str) -> bool {
 }
 
 pub(crate) fn is_catastrophic_rm(cmd: &str) -> bool {
-    default_high_patterns()
-        .first()
-        .map(|p| p.is_match(cmd))
-        .unwrap_or(false)
+    default_high_patterns().first().map(|p| p.is_match(cmd)).unwrap_or(false)
 }
 
 pub fn needs_ask(tier: &str, mode: &str) -> bool {
@@ -2322,8 +2257,8 @@ fn sel_words() -> &'static HashSet<&'static str> {
     static S: OnceLock<HashSet<&'static str>> = OnceLock::new();
     S.get_or_init(|| {
         [
-            "pay", "payment", "buy", "purchase", "order", "checkout", "delete",
-            "send", "submit", "confirm", "donate", "transfer",
+            "pay", "payment", "buy", "purchase", "order", "checkout", "delete", "send", "submit", "confirm", "donate",
+            "transfer",
         ]
         .into_iter()
         .collect()
@@ -2348,24 +2283,19 @@ pub fn browser_outward(
     host: &str,
     rows_fresh: bool,
 ) -> String {
-    let on = if host.is_empty() {
-        String::new()
-    } else {
-        format!(" on {}", host)
-    };
+    let on = if host.is_empty() { String::new() } else { format!(" on {}", host) };
     let empty = serde_json::Map::new();
     let rows = rows.unwrap_or(&empty);
     let labels: Vec<String> = rows.values().filter_map(|v| v.as_str()).map(row_label).collect();
-    let sval = |k: &str| -> String {
-        args.get(k)
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .unwrap_or_default()
-    };
+    let sval = |k: &str| -> String { args.get(k).and_then(|v| v.as_str()).map(|s| s.to_string()).unwrap_or_default() };
     if name == "browser_click" {
         let label = {
             let t = sval("text");
-            if !t.is_empty() { t } else { sval("label") }
+            if !t.is_empty() {
+                t
+            } else {
+                sval("label")
+            }
         };
         if !label.is_empty() {
             if let Some((act, _)) = phone::classify_label(&label, "") {
@@ -2396,16 +2326,11 @@ pub fn browser_outward(
         let sel = sval("selector");
         static SEL_SPLIT_RE: OnceLock<Regex> = OnceLock::new();
         let sel_low = sel.to_lowercase();
-        let words: HashSet<&str> = SEL_SPLIT_RE
-            .get_or_init(|| re(r"[^a-z0-9]+"))
-            .split(&sel_low)
-            .filter(|w| !w.is_empty())
-            .collect();
+        let words: HashSet<&str> =
+            SEL_SPLIT_RE.get_or_init(|| re(r"[^a-z0-9]+")).split(&sel_low).filter(|w| !w.is_empty()).collect();
         let allow = sel_words();
         let hit = words.iter().any(|w| allow.contains(w));
-        let has_content = words
-            .iter()
-            .any(|w| allow.contains(w) && *w != "confirm" && *w != "submit");
+        let has_content = words.iter().any(|w| allow.contains(w) && *w != "confirm" && *w != "submit");
         if hit && has_content {
             let short: String = sel.chars().take(60).collect();
             return format!("Click {}{}", short, on);
@@ -2426,10 +2351,7 @@ pub fn browser_outward(
         if matches!(key.as_str(), "enter" | "return" | "numpadenter" | "numpad_enter") {
             if rows.is_empty()
                 || !rows_fresh
-                || labels
-                    .iter()
-                    .filter(|l| !l.is_empty())
-                    .any(|l| phone::classify_label(l, "").is_some())
+                || labels.iter().filter(|l| !l.is_empty()).any(|l| phone::classify_label(l, "").is_some())
             {
                 return format!("Press Enter in a form that can send or submit{}", on);
             }
@@ -2497,7 +2419,11 @@ mod tests {
 mod dev_null_tests {
     #[test]
     fn sending_output_to_dev_null_is_not_reaching_outside_the_ask() {
-        let why = super::outside_the_ask("rustc --test a.rs -o t 2>/dev/null && ./t", "check the file you wrote", "/data/work");
+        let why = super::outside_the_ask(
+            "rustc --test a.rs -o t 2>/dev/null && ./t",
+            "check the file you wrote",
+            "/data/work",
+        );
         assert_eq!(why, "");
         let why = super::outside_the_ask("cat /etc/shadow > /dev/null", "check the file", "/data/work");
         assert!(why.contains("/etc/shadow"), "{why}");

@@ -16,11 +16,8 @@ pub fn load_whatsapp_fields(data_dir: &Path) -> BTreeMap<String, String> {
     let Ok(Value::Object(root)) = serde_json::from_str::<Value>(&raw) else {
         return out;
     };
-    let Some(fields) = root
-        .get("whatsapp")
-        .and_then(Value::as_object)
-        .and_then(|wa| wa.get("fields"))
-        .and_then(Value::as_object)
+    let Some(fields) =
+        root.get("whatsapp").and_then(Value::as_object).and_then(|wa| wa.get("fields")).and_then(Value::as_object)
     else {
         return out;
     };
@@ -31,4 +28,3 @@ pub fn load_whatsapp_fields(data_dir: &Path) -> BTreeMap<String, String> {
     }
     out
 }
-

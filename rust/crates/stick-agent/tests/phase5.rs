@@ -37,9 +37,8 @@ use stick_agent::Agent;
 use stick_core::signals::new_soft_interrupt_queue;
 use stick_core::types::ToolCallFunction;
 use stick_core::{
-    Channel, ChannelError, ChatRequest, ChatResponse, FakeClock, InboundEvent, InboundKind,
-    InterruptSignal, KeyOutEvent, Message, OutboundMessage, Provider, ProviderError, Role,
-    SendReceipt, Store, ToolCall,
+    Channel, ChannelError, ChatRequest, ChatResponse, FakeClock, InboundEvent, InboundKind, InterruptSignal,
+    KeyOutEvent, Message, OutboundMessage, Provider, ProviderError, Role, SendReceipt, Store, ToolCall,
 };
 use stick_store::SqliteStore;
 
@@ -57,10 +56,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(label: &str) -> Self {
         let id = DIR_SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-p5-agent-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-p5-agent-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         Self(p)
@@ -84,10 +80,7 @@ struct MockChannel {
 
 impl MockChannel {
     fn new() -> Self {
-        Self {
-            sent: Mutex::new(Vec::new()),
-            fail_send: AtomicBool::new(false),
-        }
+        Self { sent: Mutex::new(Vec::new()), fail_send: AtomicBool::new(false) }
     }
 
     fn texts(&self) -> Vec<String> {
@@ -108,12 +101,7 @@ impl Channel for MockChannel {
             return Err(ChannelError::Other("network down".to_string()));
         }
         self.sent.lock().unwrap().push(msg.text.clone());
-        Ok(SendReceipt {
-            message_id: Some(1),
-            ambiguous: false,
-            chunks_sent: 1,
-            queued_tail: false,
-        })
+        Ok(SendReceipt { message_id: Some(1), ambiguous: false, chunks_sent: 1, queued_tail: false })
     }
     async fn react(&self, _chat_id: i64, _message_id: i64, _emoji: &str) -> Result<bool, ChannelError> {
         Ok(true)
@@ -146,9 +134,7 @@ struct MockProvider {
 
 impl MockProvider {
     fn scripted(items: Vec<Result<ChatResponse, ProviderError>>) -> Self {
-        Self {
-            replies: Mutex::new(VecDeque::from(items)),
-        }
+        Self { replies: Mutex::new(VecDeque::from(items)) }
     }
 }
 
@@ -161,11 +147,7 @@ impl Provider for MockProvider {
         "mock-1"
     }
     async fn chat(&self, _req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-        self.replies
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or_else(|| Ok(reply("ok")))
+        self.replies.lock().unwrap().pop_front().unwrap_or_else(|| Ok(reply("ok")))
     }
 }
 
@@ -186,10 +168,7 @@ fn tool_call_reply(id: &str, name: &str, args: serde_json::Value) -> ChatRespons
             id: id.to_string(),
             kind: "function".to_string(),
             extra_content: None,
-            function: ToolCallFunction {
-                name: name.to_string(),
-                arguments: args.to_string(),
-            },
+            function: ToolCallFunction { name: name.to_string(), arguments: args.to_string() },
         }],
         provider: "mock".to_string(),
         model: "mock-1".to_string(),
@@ -241,15 +220,10 @@ fn cron_names_aliases_clamping_dst_and_cadence_words() {
     // Clamped 31L lands on Feb 28 in non-leap year 2026.
     let jan31 = stick_core::tz::Zone::utc().to_unix(2026, 1, 31, 10, 0, 0);
     let nxt = cron::cron_next("30 9 31L * *", jan31, "UTC").unwrap();
-    assert_eq!(
-        stick_core::tz::fmt_in("UTC", nxt, "%Y-%m-%d %H:%M").unwrap(),
-        "2026-02-28 09:30"
-    );
+    assert_eq!(stick_core::tz::fmt_in("UTC", nxt, "%Y-%m-%d %H:%M").unwrap(), "2026-02-28 09:30");
 
     // DST-aware next via POSIX rule (EST5EDT spring forward 2026-03-08 02:00 EST -> 03:00 EDT).
-    let before = stick_core::tz::Zone::load("EST5EDT,M3.2.0,M11.1.0")
-        .unwrap()
-        .to_unix(2026, 3, 8, 1, 30, 0);
+    let before = stick_core::tz::Zone::load("EST5EDT,M3.2.0,M11.1.0").unwrap().to_unix(2026, 3, 8, 1, 30, 0);
     let after_dst = cron::cron_next("0 4 * * *", before, "EST5EDT,M3.2.0,M11.1.0").unwrap();
     assert_eq!(
         stick_core::tz::fmt_in("EST5EDT,M3.2.0,M11.1.0", after_dst, "%Y-%m-%d %H:%M %Z").unwrap(),
@@ -338,13 +312,7 @@ fn clockskew_and_backonline_behaviors() {
         20.0,
     );
     assert_eq!(clean, Some((300.0, 300.0)));
-    let killed = backonline::downtime(
-        "killed",
-        Some(&(NOON_UTC - 120.0).to_string()),
-        None,
-        NOON_UTC,
-        20.0,
-    );
+    let killed = backonline::downtime("killed", Some(&(NOON_UTC - 120.0).to_string()), None, NOON_UTC, 20.0);
     assert_eq!(killed, Some((100.0, 120.0)));
     assert!(backonline::boot_line(300.0, &[], &[], &[], "", "").contains("5 minutes"));
     assert!(backonline::missed_line("digest", "08:00", "08:00", 2).contains("2 of its runs"));
@@ -363,15 +331,9 @@ async fn heartbeat_and_brief_behaviors() {
     ]);
 
     // Quiet hours -> Quiet before reading checklist.
-    assert_eq!(
-        heartbeat::tick(&st, &provider, "UTC", 23, 7, NIGHT_UTC).await,
-        HeartbeatOutcome::Quiet
-    );
+    assert_eq!(heartbeat::tick(&st, &provider, "UTC", 23, 7, NIGHT_UTC).await, HeartbeatOutcome::Quiet);
     // Missing checklist -> NoChecklist.
-    assert_eq!(
-        heartbeat::tick(&st, &provider, "UTC", 23, 7, NOON_UTC).await,
-        HeartbeatOutcome::NoChecklist
-    );
+    assert_eq!(heartbeat::tick(&st, &provider, "UTC", 23, 7, NOON_UTC).await, HeartbeatOutcome::NoChecklist);
     // Comment-only checklist -> empty.
     fs::write(dir.path().join(heartbeat::FILE_NAME), "# Header\n<!-- comment -->\n").unwrap();
     assert!(heartbeat::read_checklist(dir.path()).is_empty());
@@ -380,22 +342,13 @@ async fn heartbeat_and_brief_behaviors() {
     heartbeat::ensure_file(dir.path());
     fs::remove_file(dir.path().join(heartbeat::FILE_NAME)).unwrap();
     heartbeat::ensure_file(dir.path());
-    assert_eq!(
-        heartbeat::tick(&st, &provider, "UTC", 23, 7, NOON_UTC).await,
-        HeartbeatOutcome::Silent
-    );
-    assert_eq!(
-        heartbeat::tick(&st, &provider, "UTC", 23, 7, NOON_UTC).await,
-        HeartbeatOutcome::Silent
-    );
+    assert_eq!(heartbeat::tick(&st, &provider, "UTC", 23, 7, NOON_UTC).await, HeartbeatOutcome::Silent);
+    assert_eq!(heartbeat::tick(&st, &provider, "UTC", 23, 7, NOON_UTC).await, HeartbeatOutcome::Silent);
     assert_eq!(
         heartbeat::tick(&st, &provider, "UTC", 23, 7, NOON_UTC).await,
         HeartbeatOutcome::Sent("Reminder due soon: call dentist.".to_string())
     );
-    assert_eq!(
-        heartbeat::tick(&st, &provider, "UTC", 23, 7, NOON_UTC).await,
-        HeartbeatOutcome::Duplicate
-    );
+    assert_eq!(heartbeat::tick(&st, &provider, "UTC", 23, 7, NOON_UTC).await, HeartbeatOutcome::Duplicate);
     assert!(!heartbeat::is_due(&st, 60, NOON_UTC + 10.0));
     assert!(heartbeat::is_due(&st, 60, NOON_UTC + 3700.0));
 
@@ -437,10 +390,7 @@ async fn mempressure_hysteresis_blocks_delegate_and_resumes_v54_v55() {
         used_percent: Some(90.0),
         available_mb: 100,
     })));
-    let guard = Arc::new(
-        MemGuard::new(store.clone(), probe.clone(), 85, 70)
-            .with_recheck(Duration::from_millis(20)),
-    );
+    let guard = Arc::new(MemGuard::new(store.clone(), probe.clone(), 85, 70).with_recheck(Duration::from_millis(20)));
 
     // Unreadable reading keeps prior state.
     assert_eq!(
@@ -463,16 +413,9 @@ async fn mempressure_hysteresis_blocks_delegate_and_resumes_v54_v55() {
     let ch = Arc::new(MockChannel::new());
     let clock = Arc::new(FakeClock::new(NOON_UTC));
     let provider = Arc::new(MockProvider::scripted(vec![Ok(reply("done\nSTATUS: DONE"))]));
-    let agent = Agent::new(
-        10,
-        store.clone(),
-        provider,
-        ch.clone(),
-        clock,
-        InterruptSignal::new(),
-        new_soft_interrupt_queue(),
-    )
-    .with_mem_guard(Arc::clone(&guard));
+    let agent =
+        Agent::new(10, store.clone(), provider, ch.clone(), clock, InterruptSignal::new(), new_soft_interrupt_queue())
+            .with_mem_guard(Arc::clone(&guard));
 
     // Pause announced once, naming limit source and resume mark.
     assert_eq!(agent.tick_mempressure().await, Some(MemState::Paused));
@@ -483,9 +426,7 @@ async fn mempressure_hysteresis_blocks_delegate_and_resumes_v54_v55() {
 
     // A job asked for now is taken but not started, and that is said once,
     // naming the limit and what is held.
-    let tid = agent
-        .delegate_task_direct("Heavy report", "build it", None, OWNER, None, false)
-        .unwrap();
+    let tid = agent.delegate_task_direct("Heavy report", "build it", None, OWNER, None, false).unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     let row = store.task_get(tid).unwrap().unwrap();
     assert_eq!(row.status, "waiting");
@@ -523,13 +464,8 @@ async fn mempressure_hysteresis_blocks_delegate_and_resumes_v54_v55() {
 async fn loops_registry_supervision_and_jcode_helpers() {
     let dir = TempDir::new("loops");
     let st = SqliteStore::open(dir.path()).unwrap();
-    let specs = vec![LoopSpec {
-        name: "alive",
-        label: "the liveness loop",
-        does: "pulse",
-        stale_s: 60.0,
-        period_s: 20.0,
-    }];
+    let specs =
+        vec![LoopSpec { name: "alive", label: "the liveness loop", does: "pulse", stale_s: 60.0, period_s: 20.0 }];
     let reg = LoopRegistry::new(1000.0, specs);
     reg.waiting("alive", "sleeping", Some(120.0));
     assert_eq!(reg.stale_limit("alive"), 180.0);
@@ -546,32 +482,22 @@ async fn loops_registry_supervision_and_jcode_helpers() {
     let shutdown = InterruptSignal::new();
     let attempts = Arc::new(AtomicUsize::new(0));
     let a_c = Arc::clone(&attempts);
-    let handle = loops::spawn_supervised(
-        "alive",
-        reg.clone(),
-        clock,
-        shutdown.clone(),
-        3,
-        move |_r, sd| {
-            let a_c = Arc::clone(&a_c);
-            async move {
-                let n = a_c.fetch_add(1, Ordering::SeqCst);
-                if n == 0 {
-                    return Err("boom".to_string());
-                }
-                sd.fire();
-                Ok(())
+    let handle = loops::spawn_supervised("alive", reg.clone(), clock, shutdown.clone(), 3, move |_r, sd| {
+        let a_c = Arc::clone(&a_c);
+        async move {
+            let n = a_c.fetch_add(1, Ordering::SeqCst);
+            if n == 0 {
+                return Err("boom".to_string());
             }
-        },
-    );
+            sd.fire();
+            Ok(())
+        }
+    });
     handle.await.unwrap();
     assert_eq!(attempts.load(Ordering::SeqCst), 2);
 
     // jcode-swarm-core helpers.
-    assert_eq!(
-        loops::derive_task_label("##  Compare   desks:  \nmore lines"),
-        Some("Compare desks".to_string())
-    );
+    assert_eq!(loops::derive_task_label("##  Compare   desks:  \nmore lines"), Some("Compare desks".to_string()));
     let tail = loops::recent_output_tail(["first chunk", "second chunk ₹₹₹ end"].into_iter(), 4).unwrap();
     assert!(tail.contains("end"), "{tail}");
 
@@ -583,10 +509,7 @@ async fn loops_registry_supervision_and_jcode_helpers() {
                 id: "call_1".to_string(),
                 kind: "function".to_string(),
                 extra_content: None,
-                function: ToolCallFunction {
-                    name: "fetch".to_string(),
-                    arguments: "{}".to_string(),
-                },
+                function: ToolCallFunction { name: "fetch".to_string(), arguments: "{}".to_string() },
             }],
         ),
         Message::user("interleaved steering note"),
@@ -645,9 +568,7 @@ async fn key_out_report_v66_v72_and_silent_schedule_v85_and_phase5_tools() {
     .with_quiet_hours(23, 7);
 
     // V66/V72: key-out reports label, exact reset date/time, running job, and fallback once per day.
-    store
-        .task_create("Write memo", "draft memo", None, 0, None, NOON_UTC)
-        .unwrap();
+    store.task_create("Write memo", "draft memo", None, 0, None, NOON_UTC).unwrap();
     let evs = vec![KeyOutEvent {
         label: "nim".to_string(),
         until: 1_766_707_200.0, // 2025-12-26 00:00 UTC
@@ -662,9 +583,8 @@ async fn key_out_report_v66_v72_and_silent_schedule_v85_and_phase5_tools() {
     assert!(key_msg.contains("\"Write memo\" now runs on nim-k2"), "{key_msg}");
 
     // V85: silent schedule producing a promise delivers NOTHING, keeps run row.
-    let sid = store
-        .schedule_add(Some(3600), NOON_UTC - 10.0, "Silent check", None, false, "owner", "owner", false)
-        .unwrap();
+    let sid =
+        store.schedule_add(Some(3600), NOON_UTC - 10.0, "Silent check", None, false, "owner", "owner", false).unwrap();
     store.schedule_set_options(sid, "", "silent").unwrap();
     let sent_before = ch.texts().len();
     assert_eq!(agent.tick_schedules().await, 1);
@@ -672,18 +592,14 @@ async fn key_out_report_v66_v72_and_silent_schedule_v85_and_phase5_tools() {
     assert_eq!(store.schedule_runs(sid, 1).unwrap()[0].status, "ok");
 
     // Failing silent schedule STILL notifies owner and records an incident.
-    store
-        .schedule_advance(sid, NOON_UTC - 5.0, NOON_UTC - 10.0, "ok", false)
-        .unwrap();
+    store.schedule_advance(sid, NOON_UTC - 5.0, NOON_UTC - 10.0, "ok", false).unwrap();
     assert_eq!(agent.tick_schedules().await, 1);
     assert_eq!(ch.texts().len(), sent_before + 1);
     assert!(ch.texts().last().unwrap().contains("failed"));
     assert_eq!(store.incidents_open().unwrap().len(), 1);
 
     // Phase 5 front tools end-to-end.
-    agent
-        .process_batch(vec![owner_msg(1, "set up my reminder and daily check")])
-        .await;
+    agent.process_batch(vec![owner_msg(1, "set up my reminder and daily check")]).await;
     assert_eq!(store.reminders_upcoming(10).unwrap().len(), 1);
     assert_eq!(store.schedules_active().unwrap().len(), 2);
     assert!(store.incidents_open().unwrap()[0].acked.is_some());
@@ -691,11 +607,8 @@ async fn key_out_report_v66_v72_and_silent_schedule_v85_and_phase5_tools() {
 
 #[test]
 fn test_v06_rust_unit_is_one_bounded_process_for_a_small_vps() {
-    let unit_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .join("deploy/stick-rust.service");
-    let unit = fs::read_to_string(&unit_path)
-        .unwrap_or_else(|e| panic!("missing {}: {e}", unit_path.display()));
+    let unit_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join("deploy/stick-rust.service");
+    let unit = fs::read_to_string(&unit_path).unwrap_or_else(|e| panic!("missing {}: {e}", unit_path.display()));
     // One binary process, restarted on failure, and capped for a small VPS.
     assert_eq!(unit.matches("ExecStart=").count(), 1, "{unit}");
     assert!(unit.contains("ExecStart=/opt/stick/bin/stick"), "{unit}");
@@ -715,16 +628,9 @@ fn test_v06_small_vps_one_process_capped_and_lean() {
     assert!(unit.contains("Type=simple"));
     assert!(unit.contains("Restart=always"));
     // Capped well under the 2 GB VPS target.
-    let mem_line = unit
-        .lines()
-        .find(|l| l.trim_start().starts_with("MemoryMax="))
-        .expect("MemoryMax must be set");
-    let mem_mb: u64 = mem_line
-        .trim_start()
-        .trim_start_matches("MemoryMax=")
-        .trim_end_matches('M')
-        .parse()
-        .expect("MemoryMax in MB");
+    let mem_line = unit.lines().find(|l| l.trim_start().starts_with("MemoryMax=")).expect("MemoryMax must be set");
+    let mem_mb: u64 =
+        mem_line.trim_start().trim_start_matches("MemoryMax=").trim_end_matches('M').parse().expect("MemoryMax in MB");
     assert!(mem_mb > 0 && mem_mb < 2048, "cap must fit a 2 GB box: {mem_mb}");
     // Request bodies and briefs stay bounded so the box stays lean.
     assert!(stick_integrations::appapi::MAX_BODY <= 20 * 1024 * 1024);
@@ -781,9 +687,7 @@ async fn a_reminder_still_fires_after_the_clock_moves_and_the_upkeep_waits() {
     agent.tick_schedules().await;
     // Two hours pass on the wall clock alone, which the guard cannot explain.
     clock.set(NOON_UTC + 7200.0);
-    store
-        .schedule_add(None, NOON_UTC + 7000.0, "Ring Sam", None, true, "owner", "owner", false)
-        .unwrap();
+    store.schedule_add(None, NOON_UTC + 7000.0, "Ring Sam", None, true, "owner", "owner", false).unwrap();
     assert!(!agent.upkeep_allowed().await);
     assert!(!agent.upkeep_allowed().await);
     assert_eq!(agent.tick_schedules().await, 1);
@@ -838,9 +742,7 @@ async fn a_queued_job_survives_a_restart_with_the_same_limits() {
     )
     .with_mem_guard(Arc::new(MemGuard::new(store.clone(), probe, 85, 70)));
     // A job from a webhook, still waiting for memory when the process ends.
-    let tid = before
-        .delegate_task_direct("Read the push", "open the page it names", None, OWNER, None, true)
-        .unwrap();
+    let tid = before.delegate_task_direct("Read the push", "open the page it names", None, OWNER, None, true).unwrap();
     assert_eq!(store.task_get(tid).unwrap().unwrap().status, "waiting");
 
     let model = Arc::new(Recording {
@@ -883,12 +785,8 @@ async fn quiet_hours_run_his_times_and_only_delay_ours() {
     )
     .with_timezone("UTC")
     .with_quiet_hours(23, 7);
-    store
-        .schedule_add(None, NIGHT_UTC - 10.0, "Ring Sam", None, true, "owner", "owner", false)
-        .unwrap();
-    store
-        .schedule_add(None, NIGHT_UTC - 10.0, "Tidy the notes", None, true, "model", "model", false)
-        .unwrap();
+    store.schedule_add(None, NIGHT_UTC - 10.0, "Ring Sam", None, true, "owner", "owner", false).unwrap();
+    store.schedule_add(None, NIGHT_UTC - 10.0, "Tidy the notes", None, true, "model", "model", false).unwrap();
     agent.tick_schedules().await;
     let left = store.schedules_active().unwrap();
     assert_eq!(left.len(), 1, "his one-off ran: {left:?}");

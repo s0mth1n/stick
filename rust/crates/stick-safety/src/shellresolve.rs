@@ -11,9 +11,7 @@ use crate::shellshape;
 use crate::shlexutil;
 
 pub const SHELL_RUNNERS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "ash"];
-pub const SCRIPT_RUNNERS: &[&str] = &[
-    "sh", "bash", "dash", "zsh", "ksh", "ash", "eval", "builtin",
-];
+pub const SCRIPT_RUNNERS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "ash", "eval", "builtin"];
 
 pub const SCRIPT_FLAG: char = 'c';
 pub const END_OF_OPTIONS: &str = "--";
@@ -21,16 +19,8 @@ pub const BARE_DASH: &str = "-";
 
 pub const SHORT_OPTS_WITH_ARG: &[char] = &['o', 'O'];
 pub const LONG_OPTS_WITH_ARG: &[&str] = &["--rcfile", "--init-file"];
-pub const LONG_OPTS_WITHOUT_ARG: &[&str] = &[
-    "--debugger",
-    "--login",
-    "--noediting",
-    "--noprofile",
-    "--norc",
-    "--posix",
-    "--restricted",
-    "--verbose",
-];
+pub const LONG_OPTS_WITHOUT_ARG: &[&str] =
+    &["--debugger", "--login", "--noediting", "--noprofile", "--norc", "--posix", "--restricted", "--verbose"];
 pub const SHORT_RUNNER_OPTIONS: &str = "abefhkmnptuvxBCDHPcilrsoO";
 
 pub const MAX_DEPTH: usize = 8;
@@ -72,11 +62,7 @@ fn backtick_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"`([^`]*)`").unwrap())
 }
 
-fn begin(
-    start: &mut Option<usize>,
-    parts: &mut Option<Vec<String>>,
-    i: usize,
-) {
+fn begin(start: &mut Option<usize>, parts: &mut Option<Vec<String>>, i: usize) {
     if start.is_none() {
         *start = Some(i);
         *parts = Some(Vec::new());
@@ -101,16 +87,10 @@ fn flush(
     if let Some(st) = start.take() {
         let raw = text[st..end.min(text.len())].to_string();
         let word_text = parts.take().map(|p| p.concat());
-        cur.push(Word {
-            raw,
-            text: word_text,
-        });
+        cur.push(Word { raw, text: word_text });
     }
     if !sep.is_empty() && !cur.is_empty() {
-        simples.push(Simple {
-            words: std::mem::take(cur),
-            sep: sep.to_string(),
-        });
+        simples.push(Simple { words: std::mem::take(cur), sep: sep.to_string() });
     }
 }
 
@@ -141,15 +121,7 @@ pub fn program(cmd: &str) -> Option<Vec<Simple>> {
         let i = step.i;
         let quote = step.quote;
         if kind == "comment" {
-            flush(
-                text,
-                &mut start,
-                &mut parts,
-                &mut cur,
-                &mut simples,
-                i,
-                "\n",
-            );
+            flush(text, &mut start, &mut parts, &mut cur, &mut simples, i, "\n");
             continue;
         }
         if kind == "subst" {
@@ -166,11 +138,7 @@ pub fn program(cmd: &str) -> Option<Vec<Simple>> {
         }
         if kind == "esc" {
             begin(&mut start, &mut parts, i);
-            let follower = if i + 1 < len {
-                text[i + 1..].chars().next()
-            } else {
-                None
-            };
+            let follower = if i + 1 < len { text[i + 1..].chars().next() } else { None };
             if quote.is_none() {
                 match follower {
                     Some('\n') => continue,
@@ -200,15 +168,7 @@ pub fn program(cmd: &str) -> Option<Vec<Simple>> {
         // a plain character
         let ch = text[i..].chars().next()?;
         if quote.is_none() && BREAK.contains(&ch) {
-            flush(
-                text,
-                &mut start,
-                &mut parts,
-                &mut cur,
-                &mut simples,
-                i,
-                "",
-            );
+            flush(text, &mut start, &mut parts, &mut cur, &mut simples, i, "");
             continue;
         }
         if quote.is_none() && OPERATORS.contains(&ch) {
@@ -220,15 +180,7 @@ pub fn program(cmd: &str) -> Option<Vec<Simple>> {
                     parts = None;
                 }
             }
-            flush(
-                text,
-                &mut start,
-                &mut parts,
-                &mut cur,
-                &mut simples,
-                i,
-                &ch.to_string(),
-            );
+            flush(text, &mut start, &mut parts, &mut cur, &mut simples, i, &ch.to_string());
             continue;
         }
         if quote != Some('\'') && ch == '$' {
@@ -251,20 +203,9 @@ pub fn program(cmd: &str) -> Option<Vec<Simple>> {
         begin(&mut start, &mut parts, i);
         append(&mut parts, &ch.to_string());
     }
-    flush(
-        text,
-        &mut start,
-        &mut parts,
-        &mut cur,
-        &mut simples,
-        len,
-        "",
-    );
+    flush(text, &mut start, &mut parts, &mut cur, &mut simples, len, "");
     if !cur.is_empty() {
-        simples.push(Simple {
-            words: cur,
-            sep: String::new(),
-        });
+        simples.push(Simple { words: cur, sep: String::new() });
     }
     Some(simples)
 }
@@ -273,12 +214,10 @@ fn static_word(raw: &str) -> Option<String> {
     if raw.is_empty() {
         return None;
     }
-    let fixed = shellshape::resolve_literal_substitutions(&backtick_re().replace_all(
-        raw,
-        |caps: &regex::Captures<'_>| {
+    let fixed =
+        shellshape::resolve_literal_substitutions(&backtick_re().replace_all(raw, |caps: &regex::Captures<'_>| {
             format!("$({})", caps.get(1).map(|m| m.as_str()).unwrap_or(""))
-        },
-    ));
+        }));
     if fixed == raw {
         return None;
     }
@@ -298,10 +237,7 @@ fn literal(word: &Word) -> Option<String> {
 
 fn basename_name(name: &str) -> String {
     let base = crate::pathutil::basename(name);
-    if base.len() >= 4
-        && base.is_char_boundary(base.len() - 4)
-        && base[base.len() - 4..].eq_ignore_ascii_case(".exe")
-    {
+    if base.len() >= 4 && base.is_char_boundary(base.len() - 4) && base[base.len() - 4..].eq_ignore_ascii_case(".exe") {
         base[..base.len() - 4].to_string()
     } else {
         base
@@ -312,31 +248,17 @@ fn basename_name(name: &str) -> String {
 pub fn resolve(simple: &Simple) -> Resolved {
     let words = &simple.words;
     if words.is_empty() {
-        return Resolved {
-            basename: None,
-            arguments: Vec::new(),
-            uncertain: true,
-            words: Vec::new(),
-        };
+        return Resolved { basename: None, arguments: Vec::new(), uncertain: true, words: Vec::new() };
     }
     let mut i = 0usize;
     while i < words.len()
         && ident_re().is_match(&words[i].raw)
-        && words[i]
-            .text
-            .as_ref()
-            .map(|t| t.contains('='))
-            .unwrap_or(false)
+        && words[i].text.as_ref().map(|t| t.contains('=')).unwrap_or(false)
     {
         i += 1;
     }
     if i >= words.len() {
-        return Resolved {
-            basename: None,
-            arguments: Vec::new(),
-            uncertain: true,
-            words: Vec::new(),
-        };
+        return Resolved { basename: None, arguments: Vec::new(), uncertain: true, words: Vec::new() };
     }
     let name = literal(&words[i]);
     let args: Vec<Option<String>> = words[i + 1..].iter().map(literal).collect();
@@ -405,24 +327,10 @@ fn option_value_count(lit: &str, basename: &str) -> Option<usize> {
     if flags.iter().any(|f| !SHORT_RUNNER_OPTIONS.contains(*f)) {
         return None;
     }
-    if flags.len() > 1
-        && flags[..flags.len() - 1]
-            .iter()
-            .any(|f| SHORT_OPTS_WITH_ARG.contains(f))
-    {
+    if flags.len() > 1 && flags[..flags.len() - 1].iter().any(|f| SHORT_OPTS_WITH_ARG.contains(f)) {
         return None;
     }
-    Some(
-        if flags
-            .last()
-            .map(|f| SHORT_OPTS_WITH_ARG.contains(f))
-            .unwrap_or(false)
-        {
-            1
-        } else {
-            0
-        },
-    )
+    Some(if flags.last().map(|f| SHORT_OPTS_WITH_ARG.contains(f)).unwrap_or(false) { 1 } else { 0 })
 }
 
 fn invalid_option_word(lit: &str) -> bool {
@@ -430,10 +338,7 @@ fn invalid_option_word(lit: &str) -> bool {
 }
 
 /// Locate a runner's script operand: `(has_flag, operand, uncertain)`.
-pub fn script_operand(
-    arguments: &[Option<String>],
-    basename: &str,
-) -> (bool, Option<String>, bool) {
+pub fn script_operand(arguments: &[Option<String>], basename: &str) -> (bool, Option<String>, bool) {
     let args = arguments;
     let basename = basename;
     let mut has_flag = false;
@@ -527,11 +432,7 @@ fn lines(cmd: &str, depth: usize, out: &mut Vec<String>) -> String {
     };
     let mut why = String::new();
     for (index, simple) in simples.iter().enumerate() {
-        if index > 0
-            && matches!(
-                simples[index - 1].sep.as_str(),
-                "<" | ">" | ">>" | ">|" | "&>" | "&>>" | ">&" | "<>"
-            )
+        if index > 0 && matches!(simples[index - 1].sep.as_str(), "<" | ">" | ">>" | ">|" | "&>" | "&>>" | ">&" | "<>")
         {
             continue;
         }
@@ -540,7 +441,8 @@ fn lines(cmd: &str, depth: usize, out: &mut Vec<String>) -> String {
             Some(b) => b,
             None => {
                 if why.is_empty() {
-                    why = "a command name in this command is built at run time, so what runs cannot be read".to_string();
+                    why =
+                        "a command name in this command is built at run time, so what runs cannot be read".to_string();
                 }
                 continue;
             }
@@ -567,9 +469,7 @@ fn lines(cmd: &str, depth: usize, out: &mut Vec<String>) -> String {
         if SHELL_RUNNERS.contains(&verb.as_str()) {
             let (has, operand, uncertain) = script_operand(&args, &verb);
             if has && operand.is_some() {
-                let inner = shellshape::resolve_literal_substitutions(
-                    operand.as_deref().unwrap_or(""),
-                );
+                let inner = shellshape::resolve_literal_substitutions(operand.as_deref().unwrap_or(""));
                 let subwhy = lines(&inner, depth + 1, out);
                 if !subwhy.is_empty() {
                     why = subwhy;
@@ -578,15 +478,8 @@ fn lines(cmd: &str, depth: usize, out: &mut Vec<String>) -> String {
                 why = "the script a shell runner is handed cannot be read".to_string();
             }
         } else if verb == "eval" || verb == "builtin" {
-            let text = args
-                .iter()
-                .filter_map(|a| a.as_deref())
-                .collect::<Vec<_>>()
-                .join(" ");
-            if !args.is_empty()
-                && args.iter().all(|a| a.is_some())
-                && !text.trim().is_empty()
-            {
+            let text = args.iter().filter_map(|a| a.as_deref()).collect::<Vec<_>>().join(" ");
+            if !args.is_empty() && args.iter().all(|a| a.is_some()) && !text.trim().is_empty() {
                 let inner = shellshape::resolve_literal_substitutions(&text);
                 let subwhy = lines(&inner, depth + 1, out);
                 if !subwhy.is_empty() {
@@ -597,16 +490,11 @@ fn lines(cmd: &str, depth: usize, out: &mut Vec<String>) -> String {
             }
         } else if verb == "xargs" {
             let mut start = 0usize;
-            while start < args.len()
-                && (args[start].is_none()
-                    || args[start].as_deref().unwrap_or("").starts_with('-'))
+            while start < args.len() && (args[start].is_none() || args[start].as_deref().unwrap_or("").starts_with('-'))
             {
                 start += 1;
             }
-            let rest: Vec<&str> = args[start..]
-                .iter()
-                .filter_map(|a| a.as_deref())
-                .collect();
+            let rest: Vec<&str> = args[start..].iter().filter_map(|a| a.as_deref()).collect();
             if !rest.is_empty() {
                 let joined = rest.join(" ");
                 let subwhy = lines(&joined, depth + 1, out);
@@ -629,10 +517,7 @@ fn lines(cmd: &str, depth: usize, out: &mut Vec<String>) -> String {
 
 /// The command string `su` / `runuser` runs with `-c`, wherever it sits.
 pub fn su_payload(args: &[Option<String>]) -> Option<String> {
-    let owned: Vec<String> = args
-        .iter()
-        .filter_map(|a| a.clone())
-        .collect();
+    let owned: Vec<String> = args.iter().filter_map(|a| a.clone()).collect();
     crate::mcpshape::su_command_payload(&owned)
 }
 
@@ -691,15 +576,7 @@ mod tests {
     use super::*;
 
     fn opt(args: &[&str]) -> Vec<Option<String>> {
-        args.iter()
-            .map(|a| {
-                if *a == "?" {
-                    None
-                } else {
-                    Some((*a).to_string())
-                }
-            })
-            .collect()
+        args.iter().map(|a| if *a == "?" { None } else { Some((*a).to_string()) }).collect()
     }
 
     fn resolved_name(cmd: &str) -> Option<String> {
@@ -715,10 +592,7 @@ mod tests {
         assert_eq!(resolved_name("/bin/rm -rf /").as_deref(), Some("rm"));
         assert_eq!(resolved_name("\"/bin/rm\" -rf /").as_deref(), Some("rm"));
         assert_eq!(resolved_name("r\\m -rf /").as_deref(), Some("rm"));
-        assert_eq!(
-            resolved_name("\"r\\m\" -rf /").as_deref(),
-            Some("r\\m")
-        );
+        assert_eq!(resolved_name("\"r\\m\" -rf /").as_deref(), Some("r\\m"));
         assert_eq!(resolved_name("$(echo rm) -rf /").as_deref(), Some("rm"));
         assert_eq!(resolved_name("`echo rm` -rf /").as_deref(), Some("rm"));
     }
@@ -731,29 +605,14 @@ mod tests {
 
     #[test]
     fn script_operand_posix() {
-        assert_eq!(
-            script_operand(&opt(&["-c", "x"]), "bash"),
-            (true, Some("x".into()), false)
-        );
-        assert_eq!(
-            script_operand(&opt(&["-xc", "x"]), "bash"),
-            (true, Some("x".into()), false)
-        );
-        assert_eq!(
-            script_operand(&opt(&["-cx", "x"]), "bash"),
-            (true, Some("x".into()), false)
-        );
-        assert_eq!(
-            script_operand(&opt(&["-o", "pipefail", "-c", "x"]), "bash"),
-            (true, Some("x".into()), false)
-        );
+        assert_eq!(script_operand(&opt(&["-c", "x"]), "bash"), (true, Some("x".into()), false));
+        assert_eq!(script_operand(&opt(&["-xc", "x"]), "bash"), (true, Some("x".into()), false));
+        assert_eq!(script_operand(&opt(&["-cx", "x"]), "bash"), (true, Some("x".into()), false));
+        assert_eq!(script_operand(&opt(&["-o", "pipefail", "-c", "x"]), "bash"), (true, Some("x".into()), false));
         assert!(!script_operand(&opt(&["--", "-c", "x"]), "bash").0);
         assert!(!script_operand(&opt(&["script.sh", "-c", "x"]), "bash").0);
         assert!(script_operand(&opt(&["-c"]), "bash").0);
-        assert_eq!(
-            script_operand(&opt(&["-c", "x"]), "bash").1.as_deref(),
-            Some("x")
-        );
+        assert_eq!(script_operand(&opt(&["-c", "x"]), "bash").1.as_deref(), Some("x"));
     }
 
     #[test]
@@ -762,10 +621,7 @@ mod tests {
         assert_eq!(flags(&opt(&["-rf", "/"])), s);
         assert_eq!(flags(&opt(&["--recursive", "--force", "/"])), s);
         assert_eq!(flags(&opt(&["--", "-rf", "/"])), BTreeSet::new());
-        assert_eq!(
-            flags(&opt(&["-r", "?", "/"])),
-            ['r'].into_iter().collect::<BTreeSet<char>>()
-        );
+        assert_eq!(flags(&opt(&["-r", "?", "/"])), ['r'].into_iter().collect::<BTreeSet<char>>());
     }
 
     #[test]
@@ -787,9 +643,6 @@ mod tests {
 
     #[test]
     fn words_text_preserves_quoting() {
-        assert_eq!(
-            words_text("\"r\\m\" -rf /").as_deref(),
-            Some("'r\\m' -rf /")
-        );
+        assert_eq!(words_text("\"r\\m\" -rf /").as_deref(), Some("'r\\m' -rf /"));
     }
 }

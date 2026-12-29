@@ -74,11 +74,9 @@ pub fn propose(store: &dyn Store, draft: &serde_json::Value, now: f64) -> Result
     let conn = open_db(store)?;
     ensure_schema(&conn)?;
     let existing: Option<(i64, String)> = conn
-        .query_row(
-            "SELECT id, status FROM skill_proposals WHERE name=?",
-            rusqlite::params![name],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+        .query_row("SELECT id, status FROM skill_proposals WHERE name=?", rusqlite::params![name], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .ok();
     if let Some((id, status)) = existing {
         if status != "proposed" {
@@ -118,18 +116,14 @@ pub fn listing(store: &dyn Store, status: Option<&str>) -> Vec<serde_json::Value
         else {
             return Vec::new();
         };
-        stmt.query_map(rusqlite::params![st], map)
-            .map(|r| r.filter_map(Result::ok).collect())
-            .unwrap_or_default()
+        stmt.query_map(rusqlite::params![st], map).map(|r| r.filter_map(Result::ok).collect()).unwrap_or_default()
     } else {
-        let Ok(mut stmt) =
-            conn.prepare("SELECT id,name,title,description,body,status,created,decided FROM skill_proposals ORDER BY created DESC")
-        else {
+        let Ok(mut stmt) = conn.prepare(
+            "SELECT id,name,title,description,body,status,created,decided FROM skill_proposals ORDER BY created DESC",
+        ) else {
             return Vec::new();
         };
-        stmt.query_map([], map)
-            .map(|r| r.filter_map(Result::ok).collect())
-            .unwrap_or_default()
+        stmt.query_map([], map).map(|r| r.filter_map(Result::ok).collect()).unwrap_or_default()
     }
 }
 
@@ -154,11 +148,8 @@ pub fn approve(store: &dyn Store, id: i64, now: f64) -> Result<String, String> {
     fs::write(&path, body).map_err(|e| e.to_string())?;
     let conn = open_db(store)?;
     ensure_schema(&conn)?;
-    conn.execute(
-        "UPDATE skill_proposals SET status='approved', decided=? WHERE id=?",
-        rusqlite::params![now, id],
-    )
-    .map_err(|e| e.to_string())?;
+    conn.execute("UPDATE skill_proposals SET status='approved', decided=? WHERE id=?", rusqlite::params![now, id])
+        .map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
 }
 
@@ -167,9 +158,7 @@ pub fn delete(store: &dyn Store, id: i64) -> bool {
     if ensure_schema(&conn).is_err() {
         return false;
     }
-    conn.execute("DELETE FROM skill_proposals WHERE id=?", rusqlite::params![id])
-        .map(|n| n > 0)
-        .unwrap_or(false)
+    conn.execute("DELETE FROM skill_proposals WHERE id=?", rusqlite::params![id]).map(|n| n > 0).unwrap_or(false)
 }
 
 fn skill_files(store: &dyn Store) -> Vec<(String, String)> {
@@ -180,10 +169,7 @@ fn skill_files(store: &dyn Store) -> Vec<(String, String)> {
         let p = e.path();
         if p.extension().and_then(|s| s.to_str()) == Some("md") {
             if let Ok(raw) = fs::read_to_string(&p) {
-                let name = p
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_default();
+                let name = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                 if injection_check(&raw).is_err() {
                     continue;
                 }
@@ -197,11 +183,8 @@ fn skill_files(store: &dyn Store) -> Vec<(String, String)> {
 
 /// Approved skills that mention words from the task, for the worker prompt.
 pub fn context_for(store: &dyn Store, brief: &str, limit: usize) -> String {
-    let words: std::collections::HashSet<String> = stick_safety::re::new(r"(?i)[a-z]{4,}")
-        .unwrap()
-        .find_iter(brief)
-        .map(|m| m.as_str().to_lowercase())
-        .collect();
+    let words: std::collections::HashSet<String> =
+        stick_safety::re::new(r"(?i)[a-z]{4,}").unwrap().find_iter(brief).map(|m| m.as_str().to_lowercase()).collect();
     if words.is_empty() {
         return String::new();
     }

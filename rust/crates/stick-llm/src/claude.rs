@@ -98,10 +98,7 @@ impl Claude {
 
     fn blocks_for(&self, call_id: &str, after: u64) -> Option<Value> {
         let kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        kept.iter()
-            .rev()
-            .find(|k| k.call_id == call_id && k.after == after)
-            .map(|k| k.blocks.clone())
+        kept.iter().rev().find(|k| k.call_id == call_id && k.after == after).map(|k| k.blocks.clone())
     }
 
     fn keep(&self, call_id: String, after: u64, blocks: Value) {
@@ -197,10 +194,8 @@ impl Claude {
         if let Some(last) = system.last_mut() {
             last["cache_control"] = cache.clone();
         }
-        let messages: Vec<Value> = turns
-            .into_iter()
-            .map(|(role, content)| json!({ "role": role, "content": content }))
-            .collect();
+        let messages: Vec<Value> =
+            turns.into_iter().map(|(role, content)| json!({ "role": role, "content": content })).collect();
         let mut body = json!({
             "model": p.model,
             "max_tokens": max_tokens.max(LEAST_TOKENS),
@@ -266,7 +261,8 @@ impl Claude {
                     let failed = failed(e);
                     // If it will not take its own blocks back, send them without
                     // and let it think again.
-                    if replay && matches!(&failed, Failed::Status { status: 400, body, .. } if body.contains("thinking"))
+                    if replay
+                        && matches!(&failed, Failed::Status { status: 400, body, .. } if body.contains("thinking"))
                     {
                         replay = false;
                         continue;
@@ -322,11 +318,7 @@ impl Claude {
             content,
             tool_calls,
             truncated: matches!(stop, "max_tokens" | "model_context_window_exceeded"),
-            usage: Usage {
-                prompt_tokens: prompt,
-                completion_tokens: completion,
-                total_tokens: prompt + completion,
-            },
+            usage: Usage { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion },
             reasoning: (!thought.is_empty()).then_some(thought),
             provider: p.name.clone(),
             model: message["model"].as_str().unwrap_or(&p.model).to_string(),
@@ -360,9 +352,7 @@ fn mark_body(body: &Value) -> u64 {
     let list = |name: &str| body[name].as_array().map(Vec::as_slice).unwrap_or(&[]);
     let turns: Vec<(&str, Vec<Value>)> = list("messages")
         .iter()
-        .map(|m| {
-            (m["role"].as_str().unwrap_or(""), m["content"].as_array().cloned().unwrap_or_default())
-        })
+        .map(|m| (m["role"].as_str().unwrap_or(""), m["content"].as_array().cloned().unwrap_or_default()))
         .collect();
     mark(list("system"), list("tools"), &turns)
 }
@@ -504,7 +494,10 @@ mod tests {
             }
             event("content_block_stop", json!({"index": index}));
         }
-        event("message_delta", json!({"delta": {"stop_reason": stop, "stop_sequence": null}, "usage": {"output_tokens": 5}}));
+        event(
+            "message_delta",
+            json!({"delta": {"stop_reason": stop, "stop_sequence": null}, "usage": {"output_tokens": 5}}),
+        );
         event("message_stop", json!({}));
         out
     }
@@ -640,7 +633,11 @@ mod tests {
 
         let seen = seen.lock().unwrap();
         let (head, one) = &seen[0];
-        assert!(head.starts_with("POST /v1/messages") && head.to_ascii_lowercase().contains("authorization: bearer sk-ant-test"), "{head}");
+        assert!(
+            head.starts_with("POST /v1/messages")
+                && head.to_ascii_lowercase().contains("authorization: bearer sk-ant-test"),
+            "{head}"
+        );
         assert_eq!(one["system"][0]["text"], "Be brief.");
         assert_eq!(one["system"][0]["cache_control"]["type"], "ephemeral");
         assert_eq!(one["tools"][0]["input_schema"]["type"], "object");

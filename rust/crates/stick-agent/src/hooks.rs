@@ -47,7 +47,15 @@ impl Hooks {
             let mut f = serde_json::Map::new();
             f.insert("hook".to_string(), json!(event));
             f.insert("error".to_string(), json!(what));
-            stick_core::log::log_line(dir, "hook_failed", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0), f);
+            stick_core::log::log_line(
+                dir,
+                "hook_failed",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs_f64())
+                    .unwrap_or(0.0),
+                f,
+            );
         }
     }
 
@@ -151,7 +159,11 @@ pub async fn run(spec: &HookSpec, event: &Value) -> HookOutcome {
     if let Ok(v) = serde_json::from_slice::<Value>(&out) {
         if v.get("decision").and_then(Value::as_str) == Some("block") {
             let why = v.get("reason").and_then(Value::as_str).unwrap_or("").trim().to_string();
-            return HookOutcome::Block(if why.is_empty() { format!("{prog} said no") } else { stick_safety::redact::redact(&why) });
+            return HookOutcome::Block(if why.is_empty() {
+                format!("{prog} said no")
+            } else {
+                stick_safety::redact::redact(&why)
+            });
         }
     }
     HookOutcome::Continue
@@ -165,7 +177,11 @@ mod tests {
     static N: AtomicU64 = AtomicU64::new(0);
 
     fn script(body: &str) -> (std::path::PathBuf, String) {
-        let dir = std::env::temp_dir().join(format!("stick-hooks-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let dir = std::env::temp_dir().join(format!(
+            "stick-hooks-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("hook.sh");
         std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -173,24 +189,39 @@ mod tests {
     }
 
     fn spec(event: &str, matcher: &str, prog: &str) -> HookSpec {
-        HookSpec { event: event.into(), matcher: matcher.into(), command: vec!["/bin/sh".into(), prog.into()], timeout_s: 5 }
+        HookSpec {
+            event: event.into(),
+            matcher: matcher.into(),
+            command: vec!["/bin/sh".into(), prog.into()],
+            timeout_s: 5,
+        }
     }
 
     #[test]
     fn hooks_are_read_from_the_config_in_each_form() {
-        let v: Value = serde_json::from_str(r#"{
+        let v: Value = serde_json::from_str(
+            r#"{
             "before_tool": [{"match": "shell|send_.*", "run": ["/x/check", "--strict"], "timeout": 500}],
             "after_tool": "/x/log --all",
             "on_message": [{"run": ""}, "/x/tell"],
             "on_reply": "/x/ignored"
-        }"#).unwrap();
+        }"#,
+        )
+        .unwrap();
         let got = stick_core::config::parse_hooks(Some(&v));
         assert_eq!(got.len(), 3, "{got:?}");
         let b = got.iter().find(|h| h.event == "before_tool").unwrap();
-        assert_eq!((b.matcher.as_str(), b.command.clone(), b.timeout_s), ("shell|send_.*", vec!["/x/check".to_string(), "--strict".to_string()], 120));
+        assert_eq!(
+            (b.matcher.as_str(), b.command.clone(), b.timeout_s),
+            ("shell|send_.*", vec!["/x/check".to_string(), "--strict".to_string()], 120)
+        );
         let a = got.iter().find(|h| h.event == "after_tool").unwrap();
         assert_eq!(a.command, vec!["/x/log", "--all"]);
-        assert_eq!(got.iter().filter(|h| h.event == "on_message").count(), 1, "an entry with nothing to run is skipped");
+        assert_eq!(
+            got.iter().filter(|h| h.event == "on_message").count(),
+            1,
+            "an entry with nothing to run is skipped"
+        );
     }
 
     #[tokio::test]
@@ -198,7 +229,14 @@ mod tests {
         let (_d, by_code) = script("cat >/dev/null; echo 'no shell after 10pm' >&2; exit 2");
         let (_d2, by_json) = script("cat >/dev/null; echo '{\"decision\":\"block\",\"reason\":\"not that folder\"}'");
         let (_d3, fine) = script("cat >/dev/null; exit 0");
-        let hooks = Hooks::new(vec![spec("before_tool", "shell", &by_code), spec("before_tool", "write_file", &by_json), spec("before_tool", ".*", &fine)], None);
+        let hooks = Hooks::new(
+            vec![
+                spec("before_tool", "shell", &by_code),
+                spec("before_tool", "write_file", &by_json),
+                spec("before_tool", ".*", &fine),
+            ],
+            None,
+        );
         assert_eq!(hooks.before_tool("shell", &json!({"cmd": "ls"})).await.as_deref(), Some("no shell after 10pm"));
         assert_eq!(hooks.before_tool("write_file", &json!({})).await.as_deref(), Some("not that folder"));
         assert_eq!(hooks.before_tool("read_file", &json!({})).await, None);
@@ -242,7 +280,8 @@ mod tests {
         hooks.after_tool("shell", true, "not matched").await;
         hooks.on_message("42", "remind me at 7").await;
         let seen = std::fs::read_to_string(dir.join("seen.jsonl")).unwrap();
-        let lines: Vec<Value> = seen.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect();
+        let lines: Vec<Value> =
+            seen.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(lines.len(), 2, "{seen}");
         assert_eq!(lines[0]["event"], "after_tool");
         assert_eq!(lines[0]["output"], "three lines");
@@ -283,7 +322,12 @@ mod registry_tests {
         let mut reg = ToolRegistry::new();
         reg.register(Arc::new(WriteFileTool));
         reg.with_hooks(Some(Arc::new(Hooks::new(
-            vec![HookSpec { event: "before_tool".into(), matcher: "write_file".into(), command: vec!["/bin/sh".into(), prog.to_string_lossy().into()], timeout_s: 5 }],
+            vec![HookSpec {
+                event: "before_tool".into(),
+                matcher: "write_file".into(),
+                command: vec!["/bin/sh".into(), prog.to_string_lossy().into()],
+                timeout_s: 5,
+            }],
             None,
         ))));
         let ctx = ToolContext::front(dir.clone(), 7, None, None);

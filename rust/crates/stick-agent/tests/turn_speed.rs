@@ -28,7 +28,10 @@ impl Provider for Instant0 {
     }
     async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
         let words: usize = req.messages.iter().map(|m| m.content.len()).sum();
-        Ok(ChatResponse { content: format!("Noted, that comes to {words} letters of context."), ..ChatResponse::default() })
+        Ok(ChatResponse {
+            content: format!("Noted, that comes to {words} letters of context."),
+            ..ChatResponse::default()
+        })
     }
 }
 
@@ -110,7 +113,13 @@ async fn time_a_turn_with_an_instant_model() {
     )
     .with_config(cfg);
     println!("start: {:?}", t0.elapsed());
-    let lines = ["what's 17 times 23?", "remember that my sister's name is Asha", "what's my sister called?", "thanks", "tell me a fact about Pune"];
+    let lines = [
+        "what's 17 times 23?",
+        "remember that my sister's name is Asha",
+        "what's my sister called?",
+        "thanks",
+        "tell me a fact about Pune",
+    ];
     let mut times = Vec::new();
     for i in 0..40 {
         let t = Instant::now();
@@ -119,6 +128,9 @@ async fn time_a_turn_with_an_instant_model() {
     }
     let mut sorted = times.clone();
     sorted.sort_by(f64::total_cmp);
-    println!("turns: first {:.1} ms, median {:.1} ms, p90 {:.1} ms, max {:.1} ms", times[0], sorted[20], sorted[36], sorted[39]);
+    println!(
+        "turns: first {:.1} ms, median {:.1} ms, p90 {:.1} ms, max {:.1} ms",
+        times[0], sorted[20], sorted[36], sorted[39]
+    );
     let _ = fs::remove_dir_all(&dir);
 }

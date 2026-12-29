@@ -12,9 +12,29 @@ use regex::{Regex, RegexBuilder};
 
 /// A name here cannot be "data": one of its own options runs a command.
 pub const NEVER_DATA: &[&str] = &[
-    "sort", "rg", "less", "more", "sed", "awk", "perl", "find", "xargs",
-    "tee", "env", "python", "python3", "osascript", "bash", "sh", "zsh",
-    "dash", "ksh", "fish", "eval", "exec", "source",
+    "sort",
+    "rg",
+    "less",
+    "more",
+    "sed",
+    "awk",
+    "perl",
+    "find",
+    "xargs",
+    "tee",
+    "env",
+    "python",
+    "python3",
+    "osascript",
+    "bash",
+    "sh",
+    "zsh",
+    "dash",
+    "ksh",
+    "fish",
+    "eval",
+    "exec",
+    "source",
 ];
 
 pub const STATES: &[&str] = &["data", "filter", "code", "shell"];
@@ -67,19 +87,11 @@ fn value_only_wrappers() -> &'static str {
 }
 
 pub fn data_readers() -> Vec<&'static str> {
-    CONSUMER_STATES
-        .iter()
-        .filter(|(_, st)| *st == "data")
-        .map(|(n, _)| *n)
-        .collect()
+    CONSUMER_STATES.iter().filter(|(_, st)| *st == "data").map(|(n, _)| *n).collect()
 }
 
 pub fn pipe_filters() -> Vec<&'static str> {
-    CONSUMER_STATES
-        .iter()
-        .filter(|(_, st)| *st == "data" || *st == "filter")
-        .map(|(n, _)| *n)
-        .collect()
+    CONSUMER_STATES.iter().filter(|(_, st)| *st == "data" || *st == "filter").map(|(n, _)| *n).collect()
 }
 
 fn alt(names: &[&str]) -> String {
@@ -90,31 +102,17 @@ fn alt(names: &[&str]) -> String {
 }
 
 fn consumer_prefix() -> String {
-    format!(
-        r"^\s*(?:[A-Z_][A-Z0-9_]*=\S+\s+)*(?:{}{}env\s+)?{}{}",
-        SYSTEM_BIN,
-        "",
-        value_only_wrappers(),
-        SYSTEM_BIN,
-    )
+    format!(r"^\s*(?:[A-Z_][A-Z0-9_]*=\S+\s+)*(?:{}{}env\s+)?{}{}", SYSTEM_BIN, "", value_only_wrappers(), SYSTEM_BIN,)
 }
 
 // Note: Rust's `regex` has no look-ahead, so the Python trailing
 // `(?=\s|$)`, is checked by `consumer_matches` on the match end.
 fn inert_consumer_re_text() -> String {
-    format!(
-        r"{}(?:python(?:3(?:\.\d+)*)?|osascript|{})",
-        consumer_prefix(),
-        alt(&data_readers()),
-    )
+    format!(r"{}(?:python(?:3(?:\.\d+)*)?|osascript|{})", consumer_prefix(), alt(&data_readers()),)
 }
 
 fn strict_inert_consumer_re_text() -> String {
-    format!(
-        r"{}(?:{})",
-        consumer_prefix(),
-        alt(&data_readers()),
-    )
+    format!(r"{}(?:{})", consumer_prefix(), alt(&data_readers()),)
 }
 
 fn pipe_filter_re_text() -> String {
@@ -124,20 +122,10 @@ fn pipe_filter_re_text() -> String {
 fn inert_consumer_re(mask_code_consumers: bool) -> &'static Regex {
     if mask_code_consumers {
         static RE: OnceLock<Regex> = OnceLock::new();
-        RE.get_or_init(|| {
-            RegexBuilder::new(&inert_consumer_re_text())
-                .case_insensitive(true)
-                .build()
-                .unwrap()
-        })
+        RE.get_or_init(|| RegexBuilder::new(&inert_consumer_re_text()).case_insensitive(true).build().unwrap())
     } else {
         static RE: OnceLock<Regex> = OnceLock::new();
-        RE.get_or_init(|| {
-            RegexBuilder::new(&strict_inert_consumer_re_text())
-                .case_insensitive(true)
-                .build()
-                .unwrap()
-        })
+        RE.get_or_init(|| RegexBuilder::new(&strict_inert_consumer_re_text()).case_insensitive(true).build().unwrap())
     }
 }
 
@@ -152,12 +140,7 @@ fn consumer_matches(re: &Regex, text: &str) -> bool {
     match re.find(text) {
         Some(m) => {
             let rest = &text[m.end()..];
-            rest.is_empty()
-                || rest
-                    .chars()
-                    .next()
-                    .map(|c| c.is_whitespace())
-                    .unwrap_or(true)
+            rest.is_empty() || rest.chars().next().map(|c| c.is_whitespace()).unwrap_or(true)
         }
         None => false,
     }
@@ -167,10 +150,7 @@ fn consumer_matches(re: &Regex, text: &str) -> bool {
 pub fn audit_consumers() -> Result<(), String> {
     for &(name, state) in CONSUMER_STATES {
         if !STATES.contains(&state) {
-            return Err(format!(
-                "shellheredoc: {:?} has state {:?}, not one of {:?}",
-                name, state, STATES
-            ));
+            return Err(format!("shellheredoc: {:?} has state {:?}, not one of {:?}", name, state, STATES));
         }
         if state == "data" && NEVER_DATA.contains(&name) {
             return Err(format!(
@@ -181,28 +161,19 @@ pub fn audit_consumers() -> Result<(), String> {
         if state == "data" {
             let sample = format!("{} x", name);
             if !consumer_matches(inert_consumer_re(false), &sample) {
-                return Err(format!(
-                    "shellheredoc: {:?} is a data reader and the pattern does not match it",
-                    name
-                ));
+                return Err(format!("shellheredoc: {:?} is a data reader and the pattern does not match it", name));
             }
         }
         if state == "data" || state == "filter" {
             let sample = format!("{} x", name);
             if !consumer_matches(pipe_filter_re(), &sample) {
-                return Err(format!(
-                    "shellheredoc: {:?} is a pipe filter and the pattern does not match it",
-                    name
-                ));
+                return Err(format!("shellheredoc: {:?} is a pipe filter and the pattern does not match it", name));
             }
         }
         if state == "shell" {
             let sample = format!("{} x", name);
             if consumer_matches(inert_consumer_re(false), &sample) {
-                return Err(format!(
-                    "shellheredoc: {:?} executes its body and the data pattern matches it",
-                    name
-                ));
+                return Err(format!("shellheredoc: {:?} executes its body and the data pattern matches it", name));
             }
         }
     }
@@ -223,7 +194,6 @@ fn substr(chars: &[char], start: usize, end: usize) -> String {
     chars[a..b].iter().collect()
 }
 
-
 fn contains_sub(chars: &[char], pat: &str) -> bool {
     let p: Vec<char> = pat.chars().collect();
     if p.is_empty() || chars.len() < p.len() {
@@ -237,9 +207,7 @@ fn rfind_sub(chars: &[char], pat: &str) -> Option<usize> {
     if p.is_empty() || chars.len() < p.len() {
         return None;
     }
-    (0..=chars.len() - p.len())
-        .rev()
-        .find(|&i| chars[i..i + p.len()] == p[..])
+    (0..=chars.len() - p.len()).rev().find(|&i| chars[i..i + p.len()] == p[..])
 }
 
 fn rfind_newline(chars: &[char], start: usize, end_exclusive: usize) -> Option<usize> {
@@ -260,11 +228,7 @@ fn span_end(chars: &[char], cursor: usize, closer: char) -> usize {
         if chars[end] == closer {
             return end + 1;
         }
-        end += if chars[end] == '\\' && end + 1 < n {
-            2
-        } else {
-            1
-        };
+        end += if chars[end] == '\\' && end + 1 < n { 2 } else { 1 };
     }
     end
 }
@@ -323,11 +287,7 @@ pub struct HeredocSpec {
     pub opener_index: usize,
 }
 
-
-fn parse_heredoc_operator_chars(
-    chars: &[char],
-    index: usize,
-) -> Option<(usize, String, bool, bool)> {
+fn parse_heredoc_operator_chars(chars: &[char], index: usize) -> Option<(usize, String, bool, bool)> {
     let n = chars.len();
     if !(index + 1 < n && chars[index] == '<' && chars[index + 1] == '<') {
         return None;
@@ -346,11 +306,7 @@ fn parse_heredoc_operator_chars(
     let mut delimiter = String::new();
     let mut quoted = false;
     while cursor < n
-        && !(chars[cursor].is_whitespace()
-            || matches!(
-                chars[cursor],
-                ';' | '&' | '|' | '<' | '>' | '(' | ')'
-            ))
+        && !(chars[cursor].is_whitespace() || matches!(chars[cursor], ';' | '&' | '|' | '<' | '>' | '(' | ')'))
     {
         let char_ = chars[cursor];
         if char_ == '$' {
@@ -398,7 +354,6 @@ fn parse_heredoc_operator_chars(
     Some((cursor, delimiter, strip_tabs, quoted))
 }
 
-
 fn is_fd_redirect_ampersand_chars(chars: &[char], index: usize) -> bool {
     let before = if index > 0 { Some(chars[index - 1]) } else { None };
     let after = chars.get(index + 1).copied();
@@ -434,10 +389,7 @@ fn scan_heredoc_command_unit_chars(chars: &[char], start: usize) -> UnitScan {
         if char_ == '\n' && (comment || quote.is_none()) {
             break;
         }
-        let escaped = char_ == '\\'
-            && quote != Some('\'')
-            && !comment
-            && cursor + 1 < n;
+        let escaped = char_ == '\\' && quote != Some('\'') && !comment && cursor + 1 < n;
         if comment || quote.is_some() || escaped {
             if Some(char_) == quote {
                 quote = None;
@@ -453,11 +405,7 @@ fn scan_heredoc_command_unit_chars(chars: &[char], start: usize) -> UnitScan {
         {
             comment = true;
             cursor += 1;
-        } else if cursor + 2 < n
-            && chars[cursor] == '<'
-            && chars[cursor + 1] == '<'
-            && chars[cursor + 2] == '<'
-        {
+        } else if cursor + 2 < n && chars[cursor] == '<' && chars[cursor + 1] == '<' && chars[cursor + 2] == '<' {
             cursor += 3;
         } else if cursor + 1 < n && chars[cursor] == '<' && chars[cursor + 1] == '<' {
             match parse_heredoc_operator_chars(chars, cursor) {
@@ -468,23 +416,14 @@ fn scan_heredoc_command_unit_chars(chars: &[char], start: usize) -> UnitScan {
                 Some((next, delimiter, strip_tabs, quoted)) => {
                     let opener_index = cursor;
                     cursor = next;
-                    specs.push(HeredocSpec {
-                        delimiter,
-                        strip_tabs,
-                        quoted,
-                        opener_index,
-                    });
+                    specs.push(HeredocSpec { delimiter, strip_tabs, quoted, opener_index });
                 }
             }
         } else if (char_ == ';' || char_ == '|' || char_ == '&')
             && !(char_ == '&' && is_fd_redirect_ampersand_chars(chars, cursor))
         {
             let pair: String = chars[cursor..(cursor + 2).min(n)].iter().collect();
-            let operator = if pair == "||" || pair == "|&" || pair == "&&" {
-                pair
-            } else {
-                char_.to_string()
-            };
+            let operator = if pair == "||" || pair == "|&" || pair == "&&" { pair } else { char_.to_string() };
             operators.push((cursor, operator.clone()));
             cursor += operator.chars().count();
             if specs.is_empty() {
@@ -494,13 +433,7 @@ fn scan_heredoc_command_unit_chars(chars: &[char], start: usize) -> UnitScan {
             cursor += 1;
         }
     }
-    UnitScan {
-        end: cursor,
-        specs,
-        unknown_operator,
-        operators,
-        owner_start,
-    }
+    UnitScan { end: cursor, specs, unknown_operator, operators, owner_start }
 }
 
 fn heredoc_feeds_only_inert_owner(
@@ -511,16 +444,10 @@ fn heredoc_feeds_only_inert_owner(
     operators: &[(usize, String)],
     mask_code_consumers: bool,
 ) -> bool {
-    let before: Vec<usize> = operators
-        .iter()
-        .filter(|(i, _)| *i < first_opener)
-        .map(|(i, op)| i + op.chars().count())
-        .collect();
-    let after: Vec<(usize, &str)> = operators
-        .iter()
-        .filter(|(i, _)| *i > first_opener)
-        .map(|(i, op)| (*i, op.as_str()))
-        .collect();
+    let before: Vec<usize> =
+        operators.iter().filter(|(i, _)| *i < first_opener).map(|(i, op)| i + op.chars().count()).collect();
+    let after: Vec<(usize, &str)> =
+        operators.iter().filter(|(i, _)| *i > first_opener).map(|(i, op)| (*i, op.as_str())).collect();
     if after.iter().any(|(_, op)| *op != "|" && *op != "|&") {
         return false;
     }
@@ -555,20 +482,13 @@ fn find_heredoc_close_chars(
     let mut cursor = body_start;
     let mut line = String::new();
     loop {
-        let newline = if cursor < n {
-            chars[cursor..].iter().position(|&c| c == '\n').map(|p| cursor + p)
-        } else {
-            None
-        };
+        let newline =
+            if cursor < n { chars[cursor..].iter().position(|&c| c == '\n').map(|p| cursor + p) } else { None };
         let after = match newline {
             Some(k) => k + 1,
             None => n,
         };
-        let mut segment = if cursor <= after {
-            substr(chars, cursor, after)
-        } else {
-            String::new()
-        };
+        let mut segment = if cursor <= after { substr(chars, cursor, after) } else { String::new() };
         if segment.ends_with('\n') {
             segment.pop();
         }
@@ -584,11 +504,7 @@ fn find_heredoc_close_chars(
                 continue;
             }
         }
-        let candidate = if strip_tabs {
-            line.trim_start_matches('\t')
-        } else {
-            line.as_str()
-        };
+        let candidate = if strip_tabs { line.trim_start_matches('\t') } else { line.as_str() };
         if candidate == delimiter {
             return Some(after);
         }
@@ -598,7 +514,6 @@ fn find_heredoc_close_chars(
         line.clear();
     }
 }
-
 
 /// Yield `(command_unit, body)` per command line that opens heredocs, quoted or
 /// not.  Stops at the first unparsable or unterminated heredoc.
@@ -622,20 +537,13 @@ pub fn iter_heredoc_bodies(command: &str) -> Vec<(String, String)> {
         let mut body_cursor = scan.end + 1;
         let mut bodies = String::new();
         for spec in &scan.specs {
-            let close_end = match find_heredoc_close_chars(
-                &chars,
-                body_cursor,
-                &spec.delimiter,
-                spec.strip_tabs,
-                false,
-            ) {
+            let close_end = match find_heredoc_close_chars(&chars, body_cursor, &spec.delimiter, spec.strip_tabs, false)
+            {
                 Some(e) => e,
                 None => return out,
             };
             let terminator_start =
-                rfind_newline(&chars, body_cursor, close_end.saturating_sub(1))
-                    .map(|i| i + 1)
-                    .unwrap_or(0);
+                rfind_newline(&chars, body_cursor, close_end.saturating_sub(1)).map(|i| i + 1).unwrap_or(0);
             let end = body_cursor.max(terminator_start);
             bodies.push_str(&substr(&chars, body_cursor, end));
             body_cursor = close_end;
@@ -646,11 +554,7 @@ pub fn iter_heredoc_bodies(command: &str) -> Vec<(String, String)> {
     out
 }
 
-
-fn inert_heredoc_body_ranges_chars(
-    chars: &[char],
-    mask_code_consumers: bool,
-) -> Vec<(usize, usize)> {
+fn inert_heredoc_body_ranges_chars(chars: &[char], mask_code_consumers: bool) -> Vec<(usize, usize)> {
     let n = chars.len();
     let last_opener_index = match rfind_sub(chars, "<<") {
         Some(i) => i,
@@ -676,13 +580,8 @@ fn inert_heredoc_body_ranges_chars(
         let mut body_cursor = scan.end + 1;
         let mut body_ranges: Vec<(usize, usize, usize)> = Vec::new();
         for spec in &scan.specs {
-            let close_end = match find_heredoc_close_chars(
-                chars,
-                body_cursor,
-                &spec.delimiter,
-                spec.strip_tabs,
-                false,
-            ) {
+            let close_end = match find_heredoc_close_chars(chars, body_cursor, &spec.delimiter, spec.strip_tabs, false)
+            {
                 Some(e) => e,
                 None => return Vec::new(),
             };
@@ -691,9 +590,7 @@ fn inert_heredoc_body_ranges_chars(
         }
         let masked_opener = mask_simple_quotes(&substr(chars, command_start, scan.end));
         if scan.specs.iter().all(|s| s.quoted)
-            && !["$(", "`", "<(", ">(", "(", ")", "{", "}"]
-                .iter()
-                .any(|m| masked_opener.contains(m))
+            && !["$(", "`", "<(", ">(", "(", ")", "{", "}"].iter().any(|m| masked_opener.contains(m))
         {
             if heredoc_feeds_only_inert_owner(
                 chars,
@@ -711,12 +608,7 @@ fn inert_heredoc_body_ranges_chars(
     ranges
 }
 
-
-fn replace_ranges_chars(
-    chars: &[char],
-    ranges: &[(usize, usize)],
-    keep_newlines: bool,
-) -> String {
+fn replace_ranges_chars(chars: &[char], ranges: &[(usize, usize)], keep_newlines: bool) -> String {
     let mut result = String::new();
     let mut previous = 0usize;
     for &(start, end) in ranges {
@@ -739,7 +631,6 @@ fn replace_ranges_chars(
     result
 }
 
-
 /// Drop provably inert heredoc bodies and their terminator lines for the
 /// approval scanners.  Removed, not blanked, but newlines are kept.
 pub fn mask_heredoc_bodies_for_shell_scan(command: &str, code_consumers: bool) -> String {
@@ -748,15 +639,12 @@ pub fn mask_heredoc_bodies_for_shell_scan(command: &str, code_consumers: bool) -
     let bodies: Vec<(usize, usize)> = ranges
         .into_iter()
         .map(|(start, end)| {
-            let terminator = rfind_newline(&chars, start, end.saturating_sub(1))
-                .map(|i| i + 1)
-                .unwrap_or(0);
+            let terminator = rfind_newline(&chars, start, end.saturating_sub(1)).map(|i| i + 1).unwrap_or(0);
             (start, start.max(terminator))
         })
         .collect();
     replace_ranges_chars(&chars, &bodies, true)
 }
-
 
 #[cfg(test)]
 mod tests {

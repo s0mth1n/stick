@@ -98,11 +98,7 @@ fn spread_pattern(lit: &str) -> Option<Regex> {
         return None;
     }
     let gap = r#"[\s\-_.,:;'"`|/()\[\]]{0,4}"#;
-    let body = chars
-        .iter()
-        .map(|c| regex::escape(&c.to_string()))
-        .collect::<Vec<_>>()
-        .join(gap);
+    let body = chars.iter().map(|c| regex::escape(&c.to_string())).collect::<Vec<_>>().join(gap);
     crate::re::new(&format!("(?i){body}")).ok()
 }
 
@@ -146,10 +142,7 @@ struct Rule {
 }
 
 fn whole(pattern: &str) -> Rule {
-    Rule {
-        re: rx(pattern),
-        kind: RuleKind::Whole,
-    }
+    Rule { re: rx(pattern), kind: RuleKind::Whole }
 }
 
 struct Patterns {
@@ -181,18 +174,12 @@ struct Patterns {
 
 impl Patterns {
     fn new() -> Self {
-        let pw_keyword = rx(
-            r#"(?i)(?:^|[_.\- ])(?:password|passwd|passphrase|pass|pwd)(?:$|[_.\- :=])"#,
-        );
-        let key_keyword = rx(
-            r#"(?i)(?:^|[_.\- ])(?:key|token|secret|credential|auth|bearer|session)(?:$|[_.\- :=])"#,
-        );
-        let strong_keyword =
-            rx(r#"(?i)(?:signing[_-]?key|private[_-]?key|secret|credential|auth|bearer)"#);
+        let pw_keyword = rx(r#"(?i)(?:^|[_.\- ])(?:password|passwd|passphrase|pass|pwd)(?:$|[_.\- :=])"#);
+        let key_keyword = rx(r#"(?i)(?:^|[_.\- ])(?:key|token|secret|credential|auth|bearer|session)(?:$|[_.\- :=])"#);
+        let strong_keyword = rx(r#"(?i)(?:signing[_-]?key|private[_-]?key|secret|credential|auth|bearer)"#);
         let glued_env = rx(r#"(?i)^(?:PGPASSWORD|MYSQL_PWD|SSHPASS)$"#);
         let env_lookup_value = rx(r#"^(?:os\.(?:getenv|environ)|process\.env|\$ENV\{)"#);
-        let path_or_var_value =
-            rx(r#"^(?:\$[A-Za-z_]\w*(?:/[\w./@+-]*)?|~?/[\w./@+-]*)$"#);
+        let path_or_var_value = rx(r#"^(?:\$[A-Za-z_]\w*(?:/[\w./@+-]*)?|~?/[\w./@+-]*)$"#);
         let call_value = rx(r#"^[\w.]+\(|^[\w.]+\(.*\)?$"#);
         let name_value = rx(r#"^[A-Z][A-Z0-9]*_[A-Z0-9_]+$"#);
 
@@ -208,68 +195,42 @@ impl Patterns {
 
         let ssn_re = rx(r"\b\d{3}-\d{2}-\d{4}\b");
         let card_re = rx(r"\b(?:\d[ -]?){12,18}\d\b");
-        let card_groups = rx(
-            r"\b[3-6]\d{3}[ ,\-]\d{6}[ ,\-]\d{5}\b|\b[3-6]\d{3}(?:[ ,\-]\d{4}){1,4}\b|\b(?:\d[ \-]?){12,18}\d\b",
-        );
+        let card_groups =
+            rx(r"\b[3-6]\d{3}[ ,\-]\d{6}[ ,\-]\d{5}\b|\b[3-6]\d{3}(?:[ ,\-]\d{4}){1,4}\b|\b(?:\d[ \-]?){12,18}\d\b");
         let stamp = rx(r"^(20\d\d)(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)$");
         let ingest_pass_re = rx(r"(?i)pass(?:word|wd|phrase)?\b|pwd");
-        let ingest_key_extra = rx(
-            r"(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|token|credential)\b",
-        );
+        let ingest_key_extra = rx(r"(?i)\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|token|credential)\b");
 
-        let generic_prefix = rx(
-            r"\b(?:(?:sk|pk|rk|nvapi|xox[abeprs])[-_][A-Za-z0-9_-]{14,}|AIza[A-Za-z0-9_-]{30,40})",
-        );
+        let generic_prefix = rx(r"\b(?:(?:sk|pk|rk|nvapi|xox[abeprs])[-_][A-Za-z0-9_-]{14,}|AIza[A-Za-z0-9_-]{30,40})");
         let named_prefixes = rx(
             r"\b(?:sk-ant-|sk-or-v1-|sk-proj-|hf_|glpat-|npm_|shpat_|rk_live_|sk_live_|pk_live_|SG\.|ya29\.|dop_v1_|xapp-|AKID|sq0atp-)[A-Za-z0-9._-]{12,}",
         );
 
-        let generic_prefix_rule = Rule {
-            re: generic_prefix.clone(),
-            kind: RuleKind::GenericPrefix,
-        };
-        let named_prefix_rule = Rule {
-            re: named_prefixes.clone(),
-            kind: RuleKind::Whole,
-        };
+        let generic_prefix_rule = Rule { re: generic_prefix.clone(), kind: RuleKind::GenericPrefix };
+        let named_prefix_rule = Rule { re: named_prefixes.clone(), kind: RuleKind::Whole };
 
-        let password_rule = Rule {
-            re: password_assign_re.clone(),
-            kind: RuleKind::Password,
-        };
+        let password_rule = Rule { re: password_assign_re.clone(), kind: RuleKind::Password };
 
-        let userinfo_re = rx(
-            r#"(?i)(\b[a-z][a-z0-9+.-]*://)(?:[^/\s@"':]+:[^/\s@"']+|[^/\s@"':]{20,})@"#,
-        );
+        let userinfo_re = rx(r#"(?i)(\b[a-z][a-z0-9+.-]*://)(?:[^/\s@"':]+:[^/\s@"']+|[^/\s@"':]{20,})@"#);
         let query_secret_re = rx(
             r#"(?i)([?&](?:api[_-]?key|apikey|key|token|access[_-]?token|signature|secret|password|passwd|pwd|sessionid)=)[^&\s"'#]+"#,
         );
-        let query_short_re = rx(
-            r#"(?i)([?&](?:auth|sig|session|sid|code|tok)=)[^&\s"'#]{16,}"#,
-        );
+        let query_short_re = rx(r#"(?i)([?&](?:auth|sig|session|sid|code|tok)=)[^&\s"'#]{16,}"#);
         let cookie_header_re = rx(r"(?i)(\b(?:set-)?cookie\s*:\s*)[^\r\n]+");
-        let session_set_re = rx(
-            r#"(?i)(\b(?:sessionid|session[_-]?token|csrf[_-]?token)\s*=\s*)[^\s;&"']{3,}"#,
-        );
-        let cookie_pair_re = rx(
-            r#"(?i)(\b(?:session|sid|tok)\s*=\s*)[^\s;&"']{3,}"#,
-        );
-        let labelled_api_re = rx(
-            r#"(?i)(\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret)\b["']?\s*[:=]\s*["']?)[^\s"']{6,}"#,
-        );
+        let session_set_re = rx(r#"(?i)(\b(?:sessionid|session[_-]?token|csrf[_-]?token)\s*=\s*)[^\s;&"']{3,}"#);
+        let cookie_pair_re = rx(r#"(?i)(\b(?:session|sid|tok)\s*=\s*)[^\s;&"']{3,}"#);
+        let labelled_api_re =
+            rx(r#"(?i)(\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret)\b["']?\s*[:=]\s*["']?)[^\s"']{6,}"#);
         let prose_secret_re = rx(
             r#"(?i)(\b(?:password|passcode|passphrase|pin|gate\s*code|locker\s*code|passport(?:\s*number)?|card\s*number|account\s*number|aadhaar|aadhar|ssn|code)\b\s*(?:is|=|:)\s*["']?)(\d{2,}(?:[ \-]\d{2,})+|[^\s"',.]{4,})"#,
         );
-        let bare_pin_re = rx(
-            r#"(?i)(\b(?:atm\s*pin|pin|passcode)\b\s+)(\d{4,8})\b"#,
-        );
+        let bare_pin_re = rx(r#"(?i)(\b(?:atm\s*pin|pin|passcode)\b\s+)(\d{4,8})\b"#);
         let bearer_re = rx(r#"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]{10,}"#);
         let auth_header_6_re = rx(
             r#"(?i)(\b(?:proxy-)?authorization\s*[:=]\s*["']?(?:basic|bearer|token|digest|apikey|hmac)?\s*)([A-Za-z0-9._~+/=:-]{6,})"#,
         );
-        let x_header_re = rx(
-            r#"(?i)(\bx-(?:api|auth|access|goog-api)[a-z-]*(?:key|token)\s*[:=]\s*["']?)[^\s"',;]{6,}"#,
-        );
+        let x_header_re =
+            rx(r#"(?i)(\bx-(?:api|auth|access|goog-api)[a-z-]*(?:key|token)\s*[:=]\s*["']?)[^\s"',;]{6,}"#);
         let conn_string_re = rx(
             r#"(?i)((?:\b(?:server|host|data source|uid|user id)=[^;\r\n]*;\s*)?\b(?:pwd|password|pass)=)[^;\s"']{1,}"#,
         );
@@ -290,80 +251,29 @@ impl Patterns {
             whole(r"\bgsk_[A-Za-z0-9]{20,}"),
             whole(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
             whole(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),
-            Rule {
-                re: userinfo_re,
-                kind: RuleKind::Group1At,
-            },
-            Rule {
-                re: query_secret_re,
-                kind: RuleKind::Group1,
-            },
-            Rule {
-                re: query_short_re,
-                kind: RuleKind::Group1,
-            },
-            Rule {
-                re: cookie_header_re,
-                kind: RuleKind::Group1,
-            },
-            Rule {
-                re: session_set_re,
-                kind: RuleKind::Group1,
-            },
-            Rule {
-                re: cookie_pair_re,
-                kind: RuleKind::CookieNoQuery,
-            },
+            Rule { re: userinfo_re, kind: RuleKind::Group1At },
+            Rule { re: query_secret_re, kind: RuleKind::Group1 },
+            Rule { re: query_short_re, kind: RuleKind::Group1 },
+            Rule { re: cookie_header_re, kind: RuleKind::Group1 },
+            Rule { re: session_set_re, kind: RuleKind::Group1 },
+            Rule { re: cookie_pair_re, kind: RuleKind::CookieNoQuery },
             password_rule.clone(),
-            Rule {
-                re: labelled_api_re,
-                kind: RuleKind::Group1,
-            },
-            Rule {
-                re: prose_secret_re,
-                kind: RuleKind::ProseSecret,
-            },
-            Rule {
-                re: bare_pin_re,
-                kind: RuleKind::Group1,
-            },
+            Rule { re: labelled_api_re, kind: RuleKind::Group1 },
+            Rule { re: prose_secret_re, kind: RuleKind::ProseSecret },
+            Rule { re: bare_pin_re, kind: RuleKind::Group1 },
             whole(r#"\bgh[pousr]_[A-Za-z0-9]{20,}\b"#),
             whole(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
-            Rule {
-                re: bearer_re,
-                kind: RuleKind::Group1,
-            },
+            Rule { re: bearer_re, kind: RuleKind::Group1 },
             whole(r"\b\d{6,12}:[A-Za-z0-9_-]{30,}\b"),
             generic_prefix_rule.clone(),
-            Rule {
-                re: auth_header_6_re,
-                kind: RuleKind::AuthHeader,
-            },
-            Rule {
-                re: x_header_re,
-                kind: RuleKind::Group1,
-            },
-            Rule {
-                re: conn_string_re,
-                kind: RuleKind::Group1,
-            },
-            Rule {
-                re: db_url_userinfo_re,
-                kind: RuleKind::Group1At,
-            },
-            Rule {
-                re: json_key_re,
-                kind: RuleKind::Group1,
-            },
-            Rule {
-                re: env_style_re,
-                kind: RuleKind::Group1,
-            },
+            Rule { re: auth_header_6_re, kind: RuleKind::AuthHeader },
+            Rule { re: x_header_re, kind: RuleKind::Group1 },
+            Rule { re: conn_string_re, kind: RuleKind::Group1 },
+            Rule { re: db_url_userinfo_re, kind: RuleKind::Group1At },
+            Rule { re: json_key_re, kind: RuleKind::Group1 },
+            Rule { re: env_style_re, kind: RuleKind::Group1 },
             named_prefix_rule.clone(),
-            Rule {
-                re: cut_short_re,
-                kind: RuleKind::Whole,
-            },
+            Rule { re: cut_short_re, kind: RuleKind::Whole },
         ];
 
         let mut key_shapes = vec![
@@ -377,9 +287,7 @@ impl Patterns {
             whole(r"\b1//0[A-Za-z0-9_-]{30,}"),
             whole(r"\bGOCSPX-[A-Za-z0-9_-]{20,}"),
             whole(r"\bhttps://hooks\.slack\.com/(?:services|workflows|triggers)/[A-Za-z0-9/_-]{20,}"),
-            whole(
-                r#"(?i)\bhttps://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]{20,}"#,
-            ),
+            whole(r#"(?i)\bhttps://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]{20,}"#),
             Rule {
                 re: rx(r"\b[MNO][A-Za-z0-9_-]{23,27}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,40}"),
                 kind: RuleKind::DiscordBot,
@@ -404,10 +312,7 @@ impl Patterns {
             },
             whole(r"\bpypi-AgE[A-Za-z0-9_-]{50,}"),
             whole(r"\bdo[opr]_v1_[0-9a-f]{64}\b"),
-            Rule {
-                re: rx(r"[A-Za-z0-9_-]{20,}@"),
-                kind: RuleKind::UrlAtToken,
-            },
+            Rule { re: rx(r"[A-Za-z0-9_-]{20,}@"), kind: RuleKind::UrlAtToken },
         ];
         // Keep the two name lookups explicit: named shapes are not key shapes
         // for redact_credentials, but are part of the chat-reply scrub.
@@ -417,22 +322,14 @@ impl Patterns {
         chat_shapes.push(named_prefix_rule.clone());
 
         let cred_classes = vec![
-            Rule {
-                re: rx(
-                    r#"(?i)(\b[a-z][a-z0-9+.-]*://[^/\s@"'{}]*:)[^/\s@"'{}]{1,}@"#,
-                ),
-                kind: RuleKind::Group1At,
-            },
+            Rule { re: rx(r#"(?i)(\b[a-z][a-z0-9+.-]*://[^/\s@"'{}]*:)[^/\s@"'{}]{1,}@"#), kind: RuleKind::Group1At },
             Rule {
                 re: rx(
                     r#"(?i)(\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|rediss|mssql|sqlserver|oracle|clickhouse|amqps?|jdbc:[a-z0-9]+)://[^\s"'<>]*?[?&](?:password|passwd|pwd)=)[^&\s"'<>]+"#,
                 ),
                 kind: RuleKind::Group1,
             },
-            Rule {
-                re: rx(r#"(?i)(\bAccountKey=)[A-Za-z0-9+/=]{8,}"#),
-                kind: RuleKind::Group1,
-            },
+            Rule { re: rx(r#"(?i)(\bAccountKey=)[A-Za-z0-9+/=]{8,}"#), kind: RuleKind::Group1 },
             Rule {
                 re: rx(
                     r#"(?i)(\b(?:proxy-)?authorization\s*[:=]\s*(?:(?:basic|bearer|digest|token|apikey|hmac)\s*)?)([A-Za-z0-9._~+/=:-]{4,})"#,
@@ -549,11 +446,7 @@ fn looks_like_opaque_credential(value: &str) -> bool {
     if n >= 16 && value.chars().all(|c| c.is_ascii_hexdigit()) {
         return true;
     }
-    if n >= 20
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_./+=-".contains(c))
-    {
+    if n >= 20 && value.chars().all(|c| c.is_ascii_alphanumeric() || "_./+=-".contains(c)) {
         return true;
     }
     if n < 12 {
@@ -587,10 +480,7 @@ pub fn should_redact_assignment(key: &str, value: &str) -> bool {
     if value == "***" || value.starts_with("[REDACTED") || value.starts_with("«redacted") {
         return false;
     }
-    if matches!(
-        value.to_ascii_lowercase().as_str(),
-        "true" | "false" | "yes" | "no" | "on" | "off" | "null" | "none"
-    ) {
+    if matches!(value.to_ascii_lowercase().as_str(), "true" | "false" | "yes" | "no" | "on" | "off" | "null" | "none") {
         return false;
     }
     let password_key = p.pw_keyword.is_match(key);
@@ -716,8 +606,7 @@ fn find_assign_eq(text: &str, from: usize) -> Option<(usize, usize, usize, usize
             k += 1;
             k = skip_ws(text, k);
             let val_start = k;
-            let mut val_end = quoted_val_end(text, k, '"')
-                .or_else(|| quoted_val_end(text, k, '\''));
+            let mut val_end = quoted_val_end(text, k, '"').or_else(|| quoted_val_end(text, k, '\''));
             if val_end.is_none() {
                 let mut p = k;
                 let mut count = 0usize;
@@ -755,10 +644,7 @@ fn find_assign_eq(text: &str, from: usize) -> Option<(usize, usize, usize, usize
 
 /// Find the next `_ASSIGN_COLON` match:
 /// (match_start, key_start, key_end, val_start, val_end, match_end, key_quote, val_quote).
-fn find_assign_colon(
-    text: &str,
-    from: usize,
-) -> Option<(usize, usize, usize, usize, usize, usize, char, char)> {
+fn find_assign_colon(text: &str, from: usize) -> Option<(usize, usize, usize, usize, usize, usize, char, char)> {
     let len = text.len();
     let mut i = from;
     while i < len {
@@ -817,9 +703,7 @@ fn find_assign_colon(
                         }
                         if count >= 1 && char_at(text, p) == Some(qv) {
                             let match_end = p + qv.len_utf8();
-                            return Some((
-                                i, key_start, key_end, val_start, p, match_end, qk, qv,
-                            ));
+                            return Some((i, key_start, key_end, val_start, p, match_end, qk, qv));
                         }
                     }
                 }
@@ -830,11 +714,7 @@ fn find_assign_colon(
     None
 }
 
-fn redact_assignments_impl(
-    text: &str,
-    marker: &str,
-    label_ok: Option<&dyn Fn(&str) -> bool>,
-) -> (String, usize) {
+fn redact_assignments_impl(text: &str, marker: &str, label_ok: Option<&dyn Fn(&str) -> bool>) -> (String, usize) {
     let p = patterns();
     let prefix = marker_prefix(marker);
 
@@ -855,9 +735,7 @@ fn redact_assignments_impl(
             if let Some(ok) = label_ok {
                 if !ok(key)
                     || val.contains(marker)
-                    || val
-                        .trim_start_matches(|c| c == '"' || c == '\'')
-                        .starts_with(prefix.as_str())
+                    || val.trim_start_matches(|c| c == '"' || c == '\'').starts_with(prefix.as_str())
                 {
                     allowed = false;
                 }
@@ -903,9 +781,7 @@ fn redact_assignments_impl(
         let key = &after_eq[key_start..key_end];
         let val = &after_eq[val_start..val_end];
         out2.push_str(&after_eq[last..start]);
-        let recognised = p.pw_keyword.is_match(key)
-            || p.key_keyword.is_match(key)
-            || p.strong_keyword.is_match(key);
+        let recognised = p.pw_keyword.is_match(key) || p.key_keyword.is_match(key) || p.strong_keyword.is_match(key);
         let mut allowed = recognised;
         if allowed {
             if let Some(ok) = label_ok {
@@ -933,10 +809,7 @@ fn redact_assignments_impl(
 }
 
 fn starts_ci(s: &str, ascii_prefix: &str) -> bool {
-    s.as_bytes()
-        .get(..ascii_prefix.len())
-        .map(|b| b.eq_ignore_ascii_case(ascii_prefix.as_bytes()))
-        .unwrap_or(false)
+    s.as_bytes().get(..ascii_prefix.len()).map(|b| b.eq_ignore_ascii_case(ascii_prefix.as_bytes())).unwrap_or(false)
 }
 
 fn word_or_dot_before(text: &str, pos: usize) -> bool {
@@ -1202,9 +1075,8 @@ fn scrub_credential_classes(text: &str) -> String {
     for m in p.entropy_run.find_iter(&out) {
         let start = m.start();
         let end = m.end();
-        let left_ok = char_before(&out, start)
-            .map(|c| !(c.is_ascii_alphanumeric() || "_/.:=+-".contains(c)))
-            .unwrap_or(true);
+        let left_ok =
+            char_before(&out, start).map(|c| !(c.is_ascii_alphanumeric() || "_/.:=+-".contains(c))).unwrap_or(true);
         let right = char_after(&out, end);
         let right_ok = match right {
             None => true,
@@ -1228,9 +1100,8 @@ fn scrub_credential_classes(text: &str) -> String {
     for m in p.b64_run.find_iter(&out) {
         let start = m.start();
         let end = m.end();
-        let left_ok = char_before(&out, start)
-            .map(|c| !(c.is_ascii_alphanumeric() || "_/.:=+-".contains(c)))
-            .unwrap_or(true);
+        let left_ok =
+            char_before(&out, start).map(|c| !(c.is_ascii_alphanumeric() || "_/.:=+-".contains(c))).unwrap_or(true);
         let right = char_after(&out, end);
         let right_ok = match right {
             None => true,
@@ -1256,9 +1127,7 @@ pub fn has_key_shape(text: &str) -> bool {
     if p.pem_begin.is_match(text) {
         return true;
     }
-    p.key_shapes
-        .iter()
-        .any(|rule| apply_rule(text, rule, REDACTED).1 > 0)
+    p.key_shapes.iter().any(|rule| apply_rule(text, rule, REDACTED).1 > 0)
 }
 
 pub fn redact(text: &str) -> String {
@@ -1367,7 +1236,6 @@ pub fn luhn_ok(digits: &str) -> bool {
     tot % 10 == 0
 }
 
-
 pub fn is_card_number(digits: &str) -> bool {
     let n = digits.chars().count();
     CARD_MIN <= n && n <= CARD_MAX && luhn_ok(digits)
@@ -1380,14 +1248,7 @@ pub fn is_stamp(text: &str) -> bool {
         None => return false,
     };
     let num = |i: usize| -> Option<i32> { caps.get(i)?.as_str().parse::<i32>().ok() };
-    let (_y, mo, d, h, mi, se) = match (
-        num(1),
-        num(2),
-        num(3),
-        num(4),
-        num(5),
-        num(6),
-    ) {
+    let (_y, mo, d, h, mi, se) = match (num(1), num(2), num(3), num(4), num(5), num(6)) {
         (Some(y), Some(mo), Some(d), Some(h), Some(mi), Some(se)) => (y, mo, d, h, mi, se),
         _ => return false,
     };
@@ -1397,7 +1258,6 @@ pub fn is_stamp(text: &str) -> bool {
         && (0..=59).contains(&mi)
         && (0..=59).contains(&se)
 }
-
 
 fn scrub_cards(text: &str) -> String {
     let p = patterns();
@@ -1525,9 +1385,7 @@ fn is_cid(run: &str) -> bool {
     if run.chars().count() != 46 || !run.starts_with("Qm") {
         return false;
     }
-    run[2..]
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() && !"0OIl".contains(c))
+    run[2..].chars().all(|c| c.is_ascii_alphanumeric() && !"0OIl".contains(c))
 }
 
 pub fn looks_random(run: &str) -> bool {
@@ -1574,9 +1432,7 @@ pub fn scrub_obj(v: &Value) -> (Value, usize) {
                 }
                 Value::Object(out)
             }
-            Value::Array(arr) => {
-                Value::Array(arr.iter().map(|i| walk(i, changed)).collect())
-            }
+            Value::Array(arr) => Value::Array(arr.iter().map(|i| walk(i, changed)).collect()),
             other => other.clone(),
         }
     }
@@ -1589,10 +1445,7 @@ pub fn scrub_messages(v: &Value) -> (Value, usize) {
     fn walk(x: &Value, key: Option<&str>, changed: &mut usize) -> Value {
         match x {
             Value::String(s) => {
-                if s.chars().count() < 8
-                    || is_data_uri(s)
-                    || matches!(key, Some("id") | Some("tool_call_id"))
-                {
+                if s.chars().count() < 8 || is_data_uri(s) || matches!(key, Some("id") | Some("tool_call_id")) {
                     return Value::String(s.clone());
                 }
                 let out = redact_egress(s);
@@ -1611,11 +1464,7 @@ pub fn scrub_messages(v: &Value) -> (Value, usize) {
                 }
                 Value::Object(out)
             }
-            Value::Array(arr) => Value::Array(
-                arr.iter()
-                    .map(|i| walk(i, key, changed))
-                    .collect(),
-            ),
+            Value::Array(arr) => Value::Array(arr.iter().map(|i| walk(i, key, changed)).collect()),
             other => other.clone(),
         }
     }
@@ -1641,9 +1490,7 @@ pub fn scrub_log_obj(v: &Value) -> (Value, usize) {
                 }
                 Value::Object(out)
             }
-            Value::Array(arr) => {
-                Value::Array(arr.iter().map(|i| walk(i, changed)).collect())
-            }
+            Value::Array(arr) => Value::Array(arr.iter().map(|i| walk(i, changed)).collect()),
             Value::Number(n) => {
                 let digits = if let Some(i) = n.as_i64() {
                     Some(i.unsigned_abs().to_string())
@@ -1718,18 +1565,12 @@ pub fn scrub_log_file<P: AsRef<Path>>(path: P, limit_bytes: usize) -> Result<usi
     let body = format!("{}\n", out.join("\n"));
     if let Err(e) = fs::write(&tmp, body.as_bytes()) {
         let _ = fs::remove_file(&tmp);
-        let base = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or_else(|| path.to_str().unwrap_or("log"));
+        let base = path.file_name().and_then(|s| s.to_str()).unwrap_or_else(|| path.to_str().unwrap_or("log"));
         return Err(ScrubFailed(format!("{base}: {}", io_error_text(&e))));
     }
     if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
-        let base = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or_else(|| path.to_str().unwrap_or("log"));
+        let base = path.file_name().and_then(|s| s.to_str()).unwrap_or_else(|| path.to_str().unwrap_or("log"));
         return Err(ScrubFailed(format!("{base}: {}", io_error_text(&e))));
     }
     Ok(changed)
@@ -1750,7 +1591,6 @@ pub fn scrub_logs<P: AsRef<Path>>(data_dir: P) -> Result<usize, ScrubFailed> {
     }
     Ok(changed)
 }
-
 
 pub fn cut<T: AsRef<str>>(text: T, n: usize) -> String {
     let red = redact(text.as_ref());
@@ -1776,14 +1616,8 @@ mod tests {
         }
         assert_eq!(redact("CPU=30"), "CPU=30");
         assert_eq!(redact("KEYBOARD=us"), "KEYBOARD=us");
-        assert_eq!(
-            redact("SSH_AUTH_SOCK=$HOME/.ssh/agent.sock"),
-            "SSH_AUTH_SOCK=$HOME/.ssh/agent.sock"
-        );
-        assert_eq!(
-            redact("the password: it changed yesterday"),
-            "the password: it changed yesterday"
-        );
+        assert_eq!(redact("SSH_AUTH_SOCK=$HOME/.ssh/agent.sock"), "SSH_AUTH_SOCK=$HOME/.ssh/agent.sock");
+        assert_eq!(redact("the password: it changed yesterday"), "the password: it changed yesterday");
     }
 
     #[test]
@@ -1899,7 +1733,11 @@ mod tests {
             let needle = if val.starts_with("-----BEGIN") {
                 val.lines().nth(1).unwrap()
             } else if let Some((_, rhs)) = val.split_once('=') {
-                if !val.starts_with("eyJ") && !val.starts_with("ATATT3") { rhs } else { val.as_str() }
+                if !val.starts_with("eyJ") && !val.starts_with("ATATT3") {
+                    rhs
+                } else {
+                    val.as_str()
+                }
             } else {
                 val.as_str()
             };
@@ -1926,10 +1764,7 @@ mod tests {
         }
 
         let end_tok = "a9B8c7D6e5F4g3H2i1J0_k9L8m7N6o5P4q3R2s1-";
-        for s in [
-            format!("the key is {end_tok}."),
-            format!("the key is {end_tok}. Next"),
-        ] {
+        for s in [format!("the key is {end_tok}."), format!("the key is {end_tok}. Next")] {
             assert!(!redact(&s).contains(end_tok), "{s}");
             assert!(!redact_credentials(&s).contains(end_tok), "{s}");
         }
@@ -1992,9 +1827,7 @@ mod tests {
             for n in [24usize, 28, 32, 40, 43, 48, 64] {
                 for _ in 0..150 {
                     let s = loop {
-                        let cand: String = (0..n)
-                            .map(|_| alpha[next_usize(alpha.len())] as char)
-                            .collect();
+                        let cand: String = (0..n).map(|_| alpha[next_usize(alpha.len())] as char).collect();
                         let bytes = cand.as_bytes();
                         if bytes.first() != Some(&b'+')
                             && bytes.first() != Some(&b'/')
@@ -2078,7 +1911,9 @@ mod said_password_tests {
         assert!(t.contains("PIN is [password not kept] and") && !t.contains("4421"), "{t}");
         let (t, _) = hide_said_passwords("password: hunter2!");
         assert!(!t.contains("hunter2"), "{t}");
-        for keep in ["the password is wrong", "my pin is ready", "the locker code is 4411", "I changed my password yesterday"] {
+        for keep in
+            ["the password is wrong", "my pin is ready", "the locker code is 4411", "I changed my password yesterday"]
+        {
             assert_eq!(hide_said_passwords(keep).0, keep);
         }
     }

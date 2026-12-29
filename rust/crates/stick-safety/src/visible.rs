@@ -33,10 +33,7 @@ where
     let dd = match data_dir {
         Some(d) => d.trim_end_matches('/'),
         None => {
-            dd_owned = data_dir_slot()
-                .read()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            dd_owned = data_dir_slot().read().unwrap_or_else(|e| e.into_inner()).clone();
             dd_owned.as_str()
         }
     };
@@ -44,10 +41,8 @@ where
         out = out.replace(&format!("{dd}/"), "").replace(dd, "");
     }
     if out.contains("no network") {
-        out = NO_NET
-            .get_or_init(|| Regex::new(r"\s*[\(\[]no network[\)\]]").unwrap())
-            .replace_all(&out, "")
-            .into_owned();
+        out =
+            NO_NET.get_or_init(|| Regex::new(r"\s*[\(\[]no network[\)\]]").unwrap()).replace_all(&out, "").into_owned();
     }
     if out.is_empty() || !out.contains('#') {
         return out;
@@ -60,9 +55,8 @@ where
     };
 
     let before = out.clone();
-    let paren = PAREN_ID.get_or_init(|| {
-        Regex::new(r"(?i)[ \t]*[(\[]\s*(?:(?:task|job|watch|reminder)\s*)?#\d+\s*[)\]]").unwrap()
-    });
+    let paren = PAREN_ID
+        .get_or_init(|| Regex::new(r"(?i)[ \t]*[(\[]\s*(?:(?:task|job|watch|reminder)\s*)?#\d+\s*[)\]]").unwrap());
     out = paren
         .replace_all(&out, |caps: &regex::Captures<'_>| {
             let m = caps.get(0).unwrap().as_str();
@@ -74,10 +68,8 @@ where
         })
         .into_owned();
 
-    out = TASK_ID
-        .get_or_init(|| Regex::new(r"\b[Tt]ask\s+#\d+\b").unwrap())
-        .replace_all(&out, "your task")
-        .into_owned();
+    out =
+        TASK_ID.get_or_init(|| Regex::new(r"\b[Tt]ask\s+#\d+\b").unwrap()).replace_all(&out, "your task").into_owned();
     out = WATCH_ID
         .get_or_init(|| Regex::new(r"\b[Ww]atch\s+#\d+\b").unwrap())
         .replace_all(&out, "your watch")
@@ -107,17 +99,11 @@ where
     if out == before {
         return out;
     }
-    out = SPACE_PUNCT
-        .get_or_init(|| Regex::new(r"[ \t]+([.,;:!?])").unwrap())
-        .replace_all(&out, "$1")
-        .into_owned();
+    out = SPACE_PUNCT.get_or_init(|| Regex::new(r"[ \t]+([.,;:!?])").unwrap()).replace_all(&out, "$1").into_owned();
     // Collapse double spaces after non-space without lookbehind.
     let multi = MULTI_SPACE.get_or_init(|| Regex::new(r"(\S) {2,}").unwrap());
     out = multi.replace_all(&out, "$1 ").into_owned();
-    TRAIL_SPACE
-        .get_or_init(|| Regex::new(r"(?m)[ \t]+$").unwrap())
-        .replace_all(&out, "")
-        .into_owned()
+    TRAIL_SPACE.get_or_init(|| Regex::new(r"(?m)[ \t]+$").unwrap()).replace_all(&out, "").into_owned()
 }
 
 pub fn strip_placeholders(text: &str) -> String {

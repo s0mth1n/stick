@@ -32,11 +32,7 @@ pub fn attachment_parts(payload: &Value) -> Vec<AttachmentPart> {
         let Some(obj) = part.as_object() else {
             continue;
         };
-        let filename = obj
-            .get("filename")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let filename = obj.get("filename").and_then(Value::as_str).unwrap_or("").to_string();
         let body = obj.get("body").and_then(Value::as_object);
         if !filename.is_empty() {
             let mime = obj
@@ -45,27 +41,10 @@ pub fn attachment_parts(payload: &Value) -> Vec<AttachmentPart> {
                 .filter(|s| !s.is_empty())
                 .unwrap_or("application/octet-stream")
                 .to_string();
-            let size = body
-                .and_then(|b| b.get("size"))
-                .and_then(Value::as_u64)
-                .unwrap_or(0) as usize;
-            let id = body
-                .and_then(|b| b.get("attachmentId"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            let data = body
-                .and_then(|b| b.get("data"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            out.push(AttachmentPart {
-                filename,
-                mime,
-                size,
-                id,
-                data,
-            });
+            let size = body.and_then(|b| b.get("size")).and_then(Value::as_u64).unwrap_or(0) as usize;
+            let id = body.and_then(|b| b.get("attachmentId")).and_then(Value::as_str).unwrap_or("").to_string();
+            let data = body.and_then(|b| b.get("data")).and_then(Value::as_str).unwrap_or("").to_string();
+            out.push(AttachmentPart { filename, mime, size, id, data });
         }
         if let Some(parts) = obj.get("parts").and_then(Value::as_array) {
             for sub in parts {
@@ -90,10 +69,7 @@ pub fn human_size(size: usize) -> String {
 /// Strip directory prefixes, control bytes, and dot-only names from a sender's filename.
 pub fn safe_filename(raw: &str) -> String {
     let tail = raw.rsplit(['/', '\\']).next().unwrap_or("");
-    let cleaned: String = tail
-        .chars()
-        .filter(|c| !c.is_control() && *c != '"' && *c != '\0')
-        .collect();
+    let cleaned: String = tail.chars().filter(|c| !c.is_control() && *c != '"' && *c != '\0').collect();
     let trimmed = cleaned.trim();
     if trimmed.is_empty() || trimmed.chars().all(|c| c == '.') {
         "attachment".to_string()
@@ -155,10 +131,8 @@ pub fn build_raw_multipart(
         headers.push("Content-Type: text/plain; charset=utf-8".to_string());
         format!("{}\r\n\r\n{}", headers.join("\r\n"), body)
     } else {
-        let boundary = format!(
-            "stick_{}",
-            stick_safety::crypto::random_hex(8).unwrap_or_else(|_| "0123456789abcdef".to_string())
-        );
+        let boundary =
+            format!("stick_{}", stick_safety::crypto::random_hex(8).unwrap_or_else(|_| "0123456789abcdef".to_string()));
         headers.push(format!("Content-Type: multipart/mixed; boundary=\"{boundary}\""));
         let mut buf = format!(
             "{}\r\n\r\n--{boundary}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{body}\r\n",
@@ -205,10 +179,7 @@ pub async fn fetch_attachment(
         if !(200..300).contains(&status) {
             return Err(format!("Gmail attachment fetch failed (HTTP {status})"));
         }
-        body.get("data")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
+        body.get("data").and_then(Value::as_str).unwrap_or("").to_string()
     } else {
         return Err("attachment part carries neither id nor inline data".to_string());
     };
@@ -245,19 +216,12 @@ pub async fn draft_fields(
     let subject = header_of(msg, "Subject");
     let payload = msg.get("payload").unwrap_or(&Value::Null);
     let body = part_text(payload);
-    let attach = attachment_parts(payload)
-        .into_iter()
-        .map(|a| a.filename)
-        .collect();
+    let attach = attachment_parts(payload).into_iter().map(|a| a.filename).collect();
     Ok((to, cc, bcc, subject, body, attach))
 }
 
 /// Fetch the recipient and reply subject that `reply_to` resolves to.
-pub async fn reply_recipient(
-    auth: &GoogleAuth,
-    base_url: &str,
-    reply_to: &str,
-) -> Result<(String, String), String> {
+pub async fn reply_recipient(auth: &GoogleAuth, base_url: &str, reply_to: &str) -> Result<(String, String), String> {
     let base = base_url.trim_end_matches('/');
     let url = format!(
         "{base}/messages/{}?format=metadata&metadataHeaders=Subject&metadataHeaders=From&metadataHeaders=Reply-To",
@@ -298,8 +262,7 @@ pub fn html_to_text(html: &str) -> String {
     static SCRIPT_STYLE: OnceLock<Regex> = OnceLock::new();
     static BLOCK: OnceLock<Regex> = OnceLock::new();
     static TAG: OnceLock<Regex> = OnceLock::new();
-    let ss = SCRIPT_STYLE
-        .get_or_init(|| Regex::new(r"(?is)<(?:script|style)[^>]*>.*?</(?:script|style)>").unwrap());
+    let ss = SCRIPT_STYLE.get_or_init(|| Regex::new(r"(?is)<(?:script|style)[^>]*>.*?</(?:script|style)>").unwrap());
     let blk = BLOCK.get_or_init(|| {
         Regex::new(
             r"(?i)</?(?:p|div|br|hr|tr|td|th|li|ul|ol|h[1-6]|section|article|header|footer|table|blockquote|center)\b[^>]*>",
@@ -319,13 +282,7 @@ pub fn html_to_text(html: &str) -> String {
         .join("\n")
 }
 
-pub fn build_raw(
-    to: &str,
-    subject: &str,
-    body: &str,
-    in_reply_to: Option<&str>,
-    references: Option<&str>,
-) -> String {
+pub fn build_raw(to: &str, subject: &str, body: &str, in_reply_to: Option<&str>, references: Option<&str>) -> String {
     let mut headers = vec![
         format!("To: {}", to.replace(['\r', '\n'], " ")),
         format!("Subject: {}", subject.replace(['\r', '\n'], " ")),
@@ -352,16 +309,8 @@ pub fn part_text(payload: &Value) -> String {
             if !data.is_empty() {
                 if let Ok(bytes) = base64::decode(data) {
                     let s = String::from_utf8_lossy(&bytes).into_owned();
-                    let mime = payload
-                        .get("mimeType")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_ascii_lowercase();
-                    return if mime.contains("html") {
-                        html_to_text(&s)
-                    } else {
-                        s
-                    };
+                    let mime = payload.get("mimeType").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+                    return if mime.contains("html") { html_to_text(&s) } else { s };
                 }
             }
         }
@@ -370,11 +319,7 @@ pub fn part_text(payload: &Value) -> String {
     let mut html_acc = Vec::new();
     if let Some(parts) = payload.get("parts").and_then(Value::as_array) {
         for p in parts {
-            let mime = p
-                .get("mimeType")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_ascii_lowercase();
+            let mime = p.get("mimeType").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
             let txt = part_text(p);
             if txt.trim().is_empty() {
                 continue;
@@ -400,12 +345,8 @@ fn header_of(msg: &Value, name: &str) -> String {
         .and_then(|p| p.get("headers"))
         .and_then(Value::as_array)
         .and_then(|arr| {
-            arr.iter().find(|h| {
-                h.get("name")
-                    .and_then(Value::as_str)
-                    .map(|n| n.eq_ignore_ascii_case(name))
-                    .unwrap_or(false)
-            })
+            arr.iter()
+                .find(|h| h.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case(name)).unwrap_or(false))
         })
         .and_then(|h| h.get("value"))
         .and_then(Value::as_str)
@@ -420,12 +361,7 @@ fn wrap_untrusted_mail(content: &str) -> String {
     )
 }
 
-pub async fn mail_search(
-    auth: &GoogleAuth,
-    base_url: &str,
-    query: &str,
-    limit: usize,
-) -> Result<String, String> {
+pub async fn mail_search(auth: &GoogleAuth, base_url: &str, query: &str, limit: usize) -> Result<String, String> {
     let base = base_url.trim_end_matches('/');
     let q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
     let max_n = limit.clamp(1, 20);
@@ -445,9 +381,10 @@ pub async fn mail_search(
         let Some(id) = m.get("id").and_then(Value::as_str) else {
             continue;
         };
-        let detail_url = format!("{base}/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date");
-        if let Ok((200..=299, d)) = auth.call("GET", &detail_url, None, Duration::from_secs(12)).await
-        {
+        let detail_url = format!(
+            "{base}/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date"
+        );
+        if let Ok((200..=299, d)) = auth.call("GET", &detail_url, None, Duration::from_secs(12)).await {
             let from = header_of(&d, "From");
             let subj = header_of(&d, "Subject");
             let date = header_of(&d, "Date");
@@ -508,24 +445,17 @@ pub async fn mail_draft(
     let base = base_url.trim_end_matches('/');
     let raw = build_raw(to, subject, body_text, None, None);
     let payload = json!({ "message": { "raw": raw } });
-    let (status, created) = auth
-        .call("POST", &format!("{base}/drafts"), Some(&payload), Duration::from_secs(12))
-        .await?;
+    let (status, created) =
+        auth.call("POST", &format!("{base}/drafts"), Some(&payload), Duration::from_secs(12)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Gmail draft failed (HTTP {status})"));
     }
-    let draft_id = created
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "Gmail draft response missing id".to_string())?;
+    let draft_id =
+        created.get("id").and_then(Value::as_str).ok_or_else(|| "Gmail draft response missing id".to_string())?;
     // Read back the draft before reporting success.
-    let (v_status, _) = auth
-        .call("GET", &format!("{base}/drafts/{draft_id}"), None, Duration::from_secs(12))
-        .await?;
+    let (v_status, _) = auth.call("GET", &format!("{base}/drafts/{draft_id}"), None, Duration::from_secs(12)).await?;
     if !(200..300).contains(&v_status) {
-        return Err(format!(
-            "draft {draft_id} was created, but read-back verification failed (HTTP {v_status})"
-        ));
+        return Err(format!("draft {draft_id} was created, but read-back verification failed (HTTP {v_status})"));
     }
     Ok(format!("Draft saved (id: {draft_id}) to {to} — \"{subject}\"."))
 }
@@ -551,25 +481,16 @@ pub async fn mail_send(
             msg["threadId"] = json!(tid.trim());
         }
     }
-    let (status, sent) = auth
-        .call("POST", &format!("{base}/messages/send"), Some(&msg), Duration::from_secs(15))
-        .await?;
+    let (status, sent) =
+        auth.call("POST", &format!("{base}/messages/send"), Some(&msg), Duration::from_secs(15)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Gmail send failed (HTTP {status})"));
     }
-    let msg_id = sent
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "Gmail send response missing message id".to_string())?;
+    let msg_id =
+        sent.get("id").and_then(Value::as_str).ok_or_else(|| "Gmail send response missing message id".to_string())?;
     // Read back labels and say "sent" ONLY when SENT is confirmed.
-    let (v_status, verified) = auth
-        .call(
-            "GET",
-            &format!("{base}/messages/{msg_id}?format=minimal"),
-            None,
-            Duration::from_secs(12),
-        )
-        .await?;
+    let (v_status, verified) =
+        auth.call("GET", &format!("{base}/messages/{msg_id}?format=minimal"), None, Duration::from_secs(12)).await?;
     let confirmed_sent = (200..300).contains(&v_status)
         && verified
             .get("labelIds")
@@ -577,9 +498,7 @@ pub async fn mail_send(
             .map(|labels| labels.iter().any(|l| l.as_str() == Some("SENT")))
             .unwrap_or(false);
     if !confirmed_sent {
-        return Err(format!(
-            "Gmail accepted message {msg_id}, but SENT label could not be confirmed on read-back."
-        ));
+        return Err(format!("Gmail accepted message {msg_id}, but SENT label could not be confirmed on read-back."));
     }
     Ok(format!("Email sent to {to} — \"{subject}\" (id: {msg_id})."))
 }

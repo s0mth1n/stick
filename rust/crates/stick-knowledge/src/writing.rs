@@ -55,8 +55,20 @@ fn sign_off(body: &str) -> Option<String> {
         return None;
     }
     let known = [
-        "thanks", "thank you", "thanks a lot", "best", "best regards", "regards", "cheers", "warm regards",
-        "kind regards", "thx", "ty", "sincerely", "take care", "talk soon",
+        "thanks",
+        "thank you",
+        "thanks a lot",
+        "best",
+        "best regards",
+        "regards",
+        "cheers",
+        "warm regards",
+        "kind regards",
+        "thx",
+        "ty",
+        "sincerely",
+        "take care",
+        "talk soon",
     ];
     for cand in [lines[n - 1], lines[n - 2]] {
         let core = cand.trim_end_matches([',', '!', '.']).to_lowercase();
@@ -115,7 +127,8 @@ fn share(part: usize, all: usize) -> &'static str {
 /// A few plain lines on how he writes, from the mails he sent; `None` when
 /// fewer than three have words of his own.
 pub fn profile(bodies: &[String]) -> Option<String> {
-    let mails: Vec<String> = bodies.iter().map(|b| own_words(b)).filter(|b| b.split_whitespace().count() >= 3).collect();
+    let mails: Vec<String> =
+        bodies.iter().map(|b| own_words(b)).filter(|b| b.split_whitespace().count() >= 3).collect();
     let n = mails.len();
     if n < 3 {
         return None;
@@ -142,22 +155,29 @@ pub fn profile(bodies: &[String]) -> Option<String> {
     words.sort_unstable();
     let median = words[n / 2];
     let middles: Vec<String> = mails.iter().map(|m| middle(m)).collect();
-    let sentences: usize = middles
-        .iter()
-        .map(|m| m.split(['.', '!', '?', '\n']).filter(|s| !s.trim().is_empty()).count().max(1))
-        .sum();
+    let sentences: usize =
+        middles.iter().map(|m| m.split(['.', '!', '?', '\n']).filter(|s| !s.trim().is_empty()).count().max(1)).sum();
     let per_sentence = middles.iter().map(|m| m.split_whitespace().count()).sum::<usize>() / sentences.max(1);
     lines.push(format!("- Mails run about {median} words; sentences about {per_sentence} words."));
     let lower_start = mails
         .iter()
         .filter(|m| {
-            let body_start = m.lines().map(str::trim).filter(|l| !l.is_empty()).nth(usize::from(greeting(m).is_some())).unwrap_or("");
+            let body_start = m
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .nth(usize::from(greeting(m).is_some()))
+                .unwrap_or("");
             body_start.chars().next().is_some_and(char::is_lowercase)
         })
         .count();
     let lower_i = mails.iter().filter(|m| m.contains(" i ") || m.starts_with("i ")).count();
     if lower_start * 100 / n >= 30 || lower_i * 100 / n >= 30 {
-        lines.push(format!("- Writes in lower case {} (\"i\" for \"I\" {}).", share(lower_start.max(lower_i), n), share(lower_i, n)));
+        lines.push(format!(
+            "- Writes in lower case {} (\"i\" for \"I\" {}).",
+            share(lower_start.max(lower_i), n),
+            share(lower_i, n)
+        ));
     } else {
         lines.push("- Uses normal capitals.".to_string());
     }
@@ -199,9 +219,14 @@ mod tests {
 
     #[test]
     fn a_lower_case_no_greeting_writer_is_described_as_such() {
-        let sent: Vec<String> = ["sure, i can do that tmrw", "ya send it over i'll check", "done 👍 lmk if anything else", "i think friday works"]
-            .map(String::from)
-            .to_vec();
+        let sent: Vec<String> = [
+            "sure, i can do that tmrw",
+            "ya send it over i'll check",
+            "done 👍 lmk if anything else",
+            "i think friday works",
+        ]
+        .map(String::from)
+        .to_vec();
         let p = profile(&sent).unwrap();
         assert!(p.contains("no greeting") && p.contains("no sign-off"), "{p}");
         assert!(p.contains("lower case"), "{p}");

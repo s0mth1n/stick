@@ -155,7 +155,9 @@ fn every_test_the_tested_page_names_exists() {
         .split('`')
         .skip(1)
         .step_by(2)
-        .filter(|t| t.matches('_').count() >= 2 && t.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'))
+        .filter(|t| {
+            t.matches('_').count() >= 2 && t.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        })
         .collect();
     assert!(named.len() >= 20, "the page names only {} tests", named.len());
     let missing: Vec<&&str> = named.iter().filter(|t| !known.contains(**t)).collect();

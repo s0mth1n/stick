@@ -170,9 +170,7 @@ pub fn match_targeted_stop(text: &str, forwarded: bool) -> Option<(StopIntent, S
             let trimmed = rest.trim();
             // Reject preposition-led everyday phrases ("stop by the shop",
             // "stop at the light", "stop in ten minutes").
-            if ["by ", "at ", "in ", "for ", "before ", "after ", "when ", "if "]
-                .iter()
-                .any(|p| trimmed.starts_with(p))
+            if ["by ", "at ", "in ", "for ", "before ", "after ", "when ", "if "].iter().any(|p| trimmed.starts_with(p))
             {
                 return None;
             }

@@ -30,16 +30,9 @@ pub fn build_xlsx(sheet_name: &str, rows: &[Vec<String>]) -> Result<Vec<u8>, Str
             return Err(format!("too many columns (max {MAX_COLS})"));
         }
     }
-    let clean_name: String = sheet_name
-        .chars()
-        .filter(|c| !matches!(c, '\\' | '/' | '?' | '*' | '[' | ']' | ':'))
-        .take(31)
-        .collect();
-    let sname = if clean_name.trim().is_empty() {
-        "Sheet1"
-    } else {
-        clean_name.trim()
-    };
+    let clean_name: String =
+        sheet_name.chars().filter(|c| !matches!(c, '\\' | '/' | '?' | '*' | '[' | ']' | ':')).take(31).collect();
+    let sname = if clean_name.trim().is_empty() { "Sheet1" } else { clean_name.trim() };
 
     let mut sheet_rows = String::new();
     for (r_idx, row) in rows.iter().enumerate() {
@@ -49,10 +42,7 @@ pub fn build_xlsx(sheet_name: &str, rows: &[Vec<String>]) -> Result<Vec<u8>, Str
             let cell_ref = format!("{}{}", column_name(c_idx), rnum);
             if let Ok(num) = val.trim().parse::<f64>() {
                 if !val.trim().is_empty() && num.is_finite() && !val.trim().starts_with('0') || val.trim() == "0" {
-                    sheet_rows.push_str(&format!(
-                        "<c r=\"{cell_ref}\"><v>{}</v></c>",
-                        val.trim()
-                    ));
+                    sheet_rows.push_str(&format!("<c r=\"{cell_ref}\"><v>{}</v></c>", val.trim()));
                     continue;
                 }
             }

@@ -28,7 +28,8 @@ async fn a_real_speech_model_hears_a_spoken_reminder() {
 /// server, no service, no key.
 #[tokio::test]
 async fn a_local_whisper_hears_a_spoken_reminder() {
-    let (Ok(model), Ok(clip)) = (std::env::var("STICK_LOCAL_WHISPER_MODEL"), std::env::var("STICK_REAL_ASR_CLIP")) else {
+    let (Ok(model), Ok(clip)) = (std::env::var("STICK_LOCAL_WHISPER_MODEL"), std::env::var("STICK_REAL_ASR_CLIP"))
+    else {
         eprintln!("skipped: no whisper.cpp model here");
         return;
     };
@@ -56,15 +57,22 @@ async fn a_reply_spoken_on_this_computer_is_heard_back() {
     };
     let tts = stick_media::tts::TtsConfig::default();
     assert!(stick_media::tts::can_speak(&tts), "espeak-ng and ffmpeg should be on the runner");
-    let audio = stick_media::tts::synthesize(&tts, &stick_media::tts::ReqwestTtsTransport::new(), "Your parcel arrives on Friday morning.", "alloy")
-        .await
-        .unwrap();
+    let audio = stick_media::tts::synthesize(
+        &tts,
+        &stick_media::tts::ReqwestTtsTransport::new(),
+        "Your parcel arrives on Friday morning.",
+        "alloy",
+    )
+    .await
+    .unwrap();
     let mut cfg = AsrConfig::default();
     cfg.engine = "local".to_string();
     cfg.model = model;
     cfg.prompt = String::new();
     cfg.env = std::env::vars().collect();
-    let heard = transcribe_note(&cfg, &ReqwestAsrTransport::new(), "reply.ogg", "audio/ogg", audio, Some(3.0), &[]).await.unwrap();
+    let heard = transcribe_note(&cfg, &ReqwestAsrTransport::new(), "reply.ogg", "audio/ogg", audio, Some(3.0), &[])
+        .await
+        .unwrap();
     println!("spoken and heard back: {heard}");
     let low = heard.to_lowercase();
     assert!(low.contains("parcel") && low.contains("friday"), "heard: {heard}");

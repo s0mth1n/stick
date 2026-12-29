@@ -4,7 +4,15 @@ use proptest::prelude::*;
 use stick_core::dates::{self, ParsedWhen};
 use stick_core::{elide, tz, words};
 
-const ZONES: &[&str] = &["Asia/Kolkata", "UTC", "America/New_York", "Europe/London", "Australia/Sydney", "Pacific/Chatham", "Asia/Kathmandu"];
+const ZONES: &[&str] = &[
+    "Asia/Kolkata",
+    "UTC",
+    "America/New_York",
+    "Europe/London",
+    "Australia/Sydney",
+    "Pacific/Chatham",
+    "Asia/Kathmandu",
+];
 const DAYS: &[&str] = &["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
 fn now() -> impl Strategy<Value = f64> {

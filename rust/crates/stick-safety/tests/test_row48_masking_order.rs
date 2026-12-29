@@ -56,11 +56,7 @@ fn hidden_pipe_into_interpreter_is_carded() {
         r#"python3 -c 'import os; os.system("echo hi | sh")'"#,
     ];
     for cmd in carded {
-        assert!(
-            matches!(tier(cmd), risk::HIGH | risk::BLOCK),
-            "{cmd} => {}",
-            tier(cmd)
-        );
+        assert!(matches!(tier(cmd), risk::HIGH | risk::BLOCK), "{cmd} => {}", tier(cmd));
     }
 }
 

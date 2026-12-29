@@ -16,18 +16,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
 pub const READ_ONLY_COMMANDS: &[&str] = &["LOGIN", "EXAMINE", "SEARCH", "FETCH", "NOOP", "LOGOUT", "CAPABILITY"];
-pub const MUTATING_COMMANDS: &[&str] = &[
-    "STORE",
-    "COPY",
-    "MOVE",
-    "EXPUNGE",
-    "APPEND",
-    "DELETE",
-    "SUBSCRIBE",
-    "UNSUBSCRIBE",
-    "CREATE",
-    "RENAME",
-];
+pub const MUTATING_COMMANDS: &[&str] =
+    &["STORE", "COPY", "MOVE", "EXPUNGE", "APPEND", "DELETE", "SUBSCRIBE", "UNSUBSCRIBE", "CREATE", "RENAME"];
 
 #[derive(Debug, Clone)]
 pub struct MailAccount {
@@ -41,15 +31,9 @@ pub struct MailAccount {
 }
 
 pub fn check_read_only_command(cmd_line: &str) -> Result<(), String> {
-    let verb = cmd_line
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .to_ascii_uppercase();
+    let verb = cmd_line.split_whitespace().next().unwrap_or("").to_ascii_uppercase();
     if MUTATING_COMMANDS.contains(&verb.as_str()) {
-        return Err(format!(
-            "refused mutating IMAP command '{verb}' on read-only mailbox path"
-        ));
+        return Err(format!("refused mutating IMAP command '{verb}' on read-only mailbox path"));
     }
     if verb == "SELECT" {
         return Err("refused SELECT on read-only mailbox path; use EXAMINE".to_string());
@@ -65,11 +49,8 @@ pub fn check_read_only_command(cmd_line: &str) -> Result<(), String> {
 
 /// Resolve mailbox password strictly through host-scoped `stick_safety::secrets::resolve`.
 pub fn resolve_password(account: &MailAccount, for_smtp: bool) -> Result<String, String> {
-    let (scheme, host) = if for_smtp {
-        ("smtp", account.smtp_host.as_str())
-    } else {
-        ("imap", account.imap_host.as_str())
-    };
+    let (scheme, host) =
+        if for_smtp { ("smtp", account.smtp_host.as_str()) } else { ("imap", account.imap_host.as_str()) };
     let placeholder = format!("{{{{secret:{}}}}}", account.secret_name);
     let url = format!("{scheme}://{host}");
     stick_safety::secrets::resolve(&placeholder, &url).map_err(|e| e.to_string())
@@ -137,10 +118,7 @@ pub struct DecodedEmail {
 /// Decode a raw RFC 5322 email (headers with RFC 2047 encoded words, base64/QP,
 /// simple multipart, and HTML-to-text fallback).
 pub fn decode_message(raw: &str) -> DecodedEmail {
-    let (hdr_block, body_block) = raw
-        .split_once("\r\n\r\n")
-        .or_else(|| raw.split_once("\n\n"))
-        .unwrap_or((raw, ""));
+    let (hdr_block, body_block) = raw.split_once("\r\n\r\n").or_else(|| raw.split_once("\n\n")).unwrap_or((raw, ""));
     let mut from = String::new();
     let mut to = String::new();
     let mut subject = String::new();
@@ -202,13 +180,7 @@ pub fn decode_message(raw: &str) -> DecodedEmail {
             text.trim().to_string()
         }
     };
-    DecodedEmail {
-        from,
-        to,
-        subject,
-        date,
-        body,
-    }
+    DecodedEmail { from, to, subject, date, body }
 }
 
 fn extract_boundary(ct: &str) -> Option<String> {
@@ -244,9 +216,7 @@ impl PlainImapTransport {
                 "refusing plaintext IMAP to non-loopback host {host} (use a local TLS tunnel or add tokio-rustls)"
             ));
         }
-        let stream = TcpStream::connect((host, port))
-            .await
-            .map_err(|e| format!("imap connect failed: {e}"))?;
+        let stream = TcpStream::connect((host, port)).await.map_err(|e| format!("imap connect failed: {e}"))?;
         let (r, w) = stream.into_split();
         let mut reader = BufReader::new(r);
         let mut greeting = String::new();
@@ -260,25 +230,15 @@ impl ImapTransport for PlainImapTransport {
     async fn run_command(&mut self, tag: &str, cmd: &str) -> Result<Vec<String>, String> {
         check_read_only_command(cmd)?;
         let line = format!("{tag} {cmd}\r\n");
-        self.writer
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|e| format!("imap write failed: {e}"))?;
-        self.writer
-            .flush()
-            .await
-            .map_err(|e| format!("imap flush failed: {e}"))?;
+        self.writer.write_all(line.as_bytes()).await.map_err(|e| format!("imap write failed: {e}"))?;
+        self.writer.flush().await.map_err(|e| format!("imap flush failed: {e}"))?;
         let mut lines = Vec::new();
         let ok_pfx = format!("{tag} OK");
         let no_pfx = format!("{tag} NO");
         let bad_pfx = format!("{tag} BAD");
         loop {
             let mut buf = String::new();
-            let n = self
-                .reader
-                .read_line(&mut buf)
-                .await
-                .map_err(|e| format!("imap read failed: {e}"))?;
+            let n = self.reader.read_line(&mut buf).await.map_err(|e| format!("imap read failed: {e}"))?;
             if n == 0 {
                 break;
             }
@@ -311,31 +271,19 @@ impl PlainSmtpTransport {
                 "refusing plaintext SMTP to non-loopback host {host} (use a local TLS tunnel or add tokio-rustls)"
             ));
         }
-        let stream = TcpStream::connect((host, port))
-            .await
-            .map_err(|e| format!("smtp connect failed: {e}"))?;
+        let stream = TcpStream::connect((host, port)).await.map_err(|e| format!("smtp connect failed: {e}"))?;
         let (r, w) = stream.into_split();
         let mut reader = BufReader::new(r);
         let mut greeting = String::new();
         let _ = reader.read_line(&mut greeting).await;
-        Ok(Self {
-            reader,
-            writer: w,
-            last_noop: 0,
-        })
+        Ok(Self { reader, writer: w, last_noop: 0 })
     }
 
     async fn cmd(&mut self, line: &str) -> Result<String, String> {
-        self.writer
-            .write_all(format!("{line}\r\n").as_bytes())
-            .await
-            .map_err(|e| e.to_string())?;
+        self.writer.write_all(format!("{line}\r\n").as_bytes()).await.map_err(|e| e.to_string())?;
         self.writer.flush().await.map_err(|e| e.to_string())?;
         let mut resp = String::new();
-        self.reader
-            .read_line(&mut resp)
-            .await
-            .map_err(|e| e.to_string())?;
+        self.reader.read_line(&mut resp).await.map_err(|e| e.to_string())?;
         Ok(resp)
     }
 }
@@ -356,24 +304,15 @@ impl SmtpTransport for PlainSmtpTransport {
         if !dt.starts_with("354") {
             return Err(format!("smtp DATA rejected: {dt}"));
         }
-        self.writer
-            .write_all(format!("{raw_msg}\r\n.\r\n").as_bytes())
-            .await
-            .map_err(|e| e.to_string())?;
+        self.writer.write_all(format!("{raw_msg}\r\n.\r\n").as_bytes()).await.map_err(|e| e.to_string())?;
         self.writer.flush().await.map_err(|e| e.to_string())?;
         let mut done = String::new();
-        self.reader
-            .read_line(&mut done)
-            .await
-            .map_err(|e| e.to_string())?;
+        self.reader.read_line(&mut done).await.map_err(|e| e.to_string())?;
         if !done.starts_with('2') {
             return Err(format!("smtp body rejected: {done}"));
         }
         if let Ok(noop) = self.cmd("NOOP").await {
-            self.last_noop = noop
-                .get(..3)
-                .and_then(|s| s.parse::<u16>().ok())
-                .unwrap_or(0);
+            self.last_noop = noop.get(..3).and_then(|s| s.parse::<u16>().ok()).unwrap_or(0);
         }
         let _ = self.cmd("QUIT").await;
         Ok(())
@@ -392,13 +331,9 @@ pub async fn imap_fetch_recent(
 ) -> Result<Vec<DecodedEmail>, String> {
     let safe_user = user.replace('"', "");
     let safe_pass = password.replace('"', "");
-    transport
-        .run_command("A1", &format!("LOGIN \"{safe_user}\" \"{safe_pass}\""))
-        .await?;
+    transport.run_command("A1", &format!("LOGIN \"{safe_user}\" \"{safe_pass}\"")).await?;
     let safe_folder = folder.replace('"', "");
-    transport
-        .run_command("A2", &format!("EXAMINE \"{safe_folder}\""))
-        .await?;
+    transport.run_command("A2", &format!("EXAMINE \"{safe_folder}\"")).await?;
     let search_lines = transport.run_command("A3", "SEARCH ALL").await?;
     let mut ids = Vec::new();
     for ln in &search_lines {
@@ -453,10 +388,7 @@ where
         body
     );
     transport.send_mail(from, to, &raw).await?;
-    Ok((
-        format!("Email sent from {from} to {to} — \"{subject}\"."),
-        transport.last_noop_code(),
-    ))
+    Ok((format!("Email sent from {from} to {to} — \"{subject}\"."), transport.last_noop_code()))
 }
 
 /// Approval-gated send helper: `approved` MUST return `true` before anything touches SMTP.
@@ -471,7 +403,5 @@ pub async fn send_gated<F>(
 where
     F: FnOnce() -> bool,
 {
-    send_gated_code(transport, from, to, subject, body, approved)
-        .await
-        .map(|(msg, _)| msg)
+    send_gated_code(transport, from, to, subject, body, approved).await.map(|(msg, _)| msg)
 }

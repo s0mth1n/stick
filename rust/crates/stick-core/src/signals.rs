@@ -90,7 +90,6 @@ impl InterruptSignal {
         }
         notified.await;
     }
-
 }
 
 impl Default for InterruptSignal {
@@ -135,10 +134,7 @@ mod tests {
                 tokio::spawn(async move { s.notified().await })
             };
             sig.fire();
-            tokio::time::timeout(Duration::from_secs(1), waiter)
-                .await
-                .expect("waiter must wake")
-                .expect("task ok");
+            tokio::time::timeout(Duration::from_secs(1), waiter).await.expect("waiter must wake").expect("task ok");
         }
     }
 }

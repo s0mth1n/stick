@@ -108,10 +108,7 @@ pub fn shown(code: &str) -> String {
 }
 
 fn read_file(path: &Path) -> Value {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or(Value::Null)
+    std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
 }
 
 /// The code still waiting to be sent, for the operator's health report.
@@ -142,19 +139,14 @@ impl Pairing {
                 .into_iter()
                 .filter_map(|(k, x)| Some((k, (x.get(0)?.as_u64()? as u32, x.get(1)?.as_f64()?))))
                 .collect(),
-            notices: pairs("notices")
-                .into_iter()
-                .filter_map(|(k, x)| Some((k, x.as_f64()?)))
-                .collect(),
+            notices: pairs("notices").into_iter().filter_map(|(k, x)| Some((k, x.as_f64()?))).collect(),
             path,
         }
     }
 
     fn save(&self) -> std::io::Result<()> {
-        let senders: BTreeMap<String, (u32, f64)> =
-            self.senders.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-        let notices: BTreeMap<String, f64> =
-            self.notices.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let senders: BTreeMap<String, (u32, f64)> = self.senders.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let notices: BTreeMap<String, f64> = self.notices.iter().map(|(k, v)| (k.to_string(), *v)).collect();
         let body = json!({
             "code": self.code,
             "expires": self.expires,

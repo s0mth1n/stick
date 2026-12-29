@@ -62,11 +62,7 @@ pub fn add_months(y: i64, m: u32, d: u32, months: i32) -> (i64, u32, u32) {
 
 /// Shortest duration string that never prints a zero unit (`45s`, `30min`, `2h`, `3d`).
 pub fn dur(seconds: f64) -> String {
-    let s = if seconds.is_finite() {
-        seconds.max(0.0)
-    } else {
-        0.0
-    };
+    let s = if seconds.is_finite() { seconds.max(0.0) } else { 0.0 };
     if s < 60.0 {
         format!("{}s", (s.round() as i64).max(1))
     } else if s < 3600.0 {
@@ -175,13 +171,27 @@ fn monthly_cron(low: &str) -> Option<String> {
 }
 
 const DAY_NAMES: [(&str, &str); 7] = [
-    ("sunday", "sun"), ("monday", "mon"), ("tuesday", "tue"), ("wednesday", "wed"),
-    ("thursday", "thu"), ("friday", "fri"), ("saturday", "sat"),
+    ("sunday", "sun"),
+    ("monday", "mon"),
+    ("tuesday", "tue"),
+    ("wednesday", "wed"),
+    ("thursday", "thu"),
+    ("friday", "fri"),
+    ("saturday", "sat"),
 ];
 const MONTH_NAMES: [(&str, &str); 12] = [
-    ("january", "jan"), ("february", "feb"), ("march", "mar"), ("april", "apr"), ("may", "may"),
-    ("june", "jun"), ("july", "jul"), ("august", "aug"), ("september", "sep"),
-    ("october", "oct"), ("november", "nov"), ("december", "dec"),
+    ("january", "jan"),
+    ("february", "feb"),
+    ("march", "mar"),
+    ("april", "apr"),
+    ("may", "may"),
+    ("june", "jun"),
+    ("july", "jul"),
+    ("august", "aug"),
+    ("september", "sep"),
+    ("october", "oct"),
+    ("november", "nov"),
+    ("december", "dec"),
 ];
 
 /// The ways people say a time, in any order: "tomorrow 9am", "7pm",
@@ -222,10 +232,8 @@ fn parse_when_words(low: &str, now: f64, zone: &tz::Zone) -> Option<ParsedWhen> 
             month = Some(m as u32 + 1);
         } else if let Some((y, m, d)) = parse_iso_date(w) {
             (year, month, mday) = (Some(y), Some(m), Some(d));
-        } else if let Some(d) = ["st", "nd", "rd", "th"]
-            .iter()
-            .find_map(|s| w.strip_suffix(s))
-            .and_then(|n| n.parse::<u32>().ok())
+        } else if let Some(d) =
+            ["st", "nd", "rd", "th"].iter().find_map(|s| w.strip_suffix(s)).and_then(|n| n.parse::<u32>().ok())
         {
             mday = Some(d);
         } else if let Some(y) = w
@@ -472,22 +480,10 @@ mod tests {
 
     #[test]
     fn parses_plain_word_schedules_and_reminders() {
-        assert_eq!(
-            parse_when_simple("every day at 8am", 0.0, "UTC"),
-            Some(ParsedWhen::Cron("0 8 * * *".to_string()))
-        );
-        assert_eq!(
-            parse_when_simple("daily at 7:30pm", 0.0, "UTC"),
-            Some(ParsedWhen::Cron("30 19 * * *".to_string()))
-        );
-        assert_eq!(
-            parse_when_simple("every 30 minutes", 0.0, "UTC"),
-            Some(ParsedWhen::Every(1800))
-        );
-        assert_eq!(
-            parse_when_simple("in 2 hours", 1000.0, "UTC"),
-            Some(ParsedWhen::Once(8200.0))
-        );
+        assert_eq!(parse_when_simple("every day at 8am", 0.0, "UTC"), Some(ParsedWhen::Cron("0 8 * * *".to_string())));
+        assert_eq!(parse_when_simple("daily at 7:30pm", 0.0, "UTC"), Some(ParsedWhen::Cron("30 19 * * *".to_string())));
+        assert_eq!(parse_when_simple("every 30 minutes", 0.0, "UTC"), Some(ParsedWhen::Every(1800)));
+        assert_eq!(parse_when_simple("in 2 hours", 1000.0, "UTC"), Some(ParsedWhen::Once(8200.0)));
     }
 
     #[test]

@@ -38,10 +38,7 @@ pub fn scope_words(scope: &str) -> &'static str {
 
 /// Trim `COUNT=` and `UNTIL=` from an RRULE while keeping `FREQ=` and all other rules.
 pub fn cut_rule(rrule: &str, until_token: &str) -> String {
-    let body = rrule
-        .trim()
-        .strip_prefix("RRULE:")
-        .unwrap_or(rrule.trim());
+    let body = rrule.trim().strip_prefix("RRULE:").unwrap_or(rrule.trim());
     let mut parts: Vec<String> = body
         .split(';')
         .map(str::trim)
@@ -102,11 +99,8 @@ pub fn format_time(ev: &Value) -> String {
         .and_then(|s| s.get("dateTime").or_else(|| s.get("date")))
         .and_then(Value::as_str)
         .unwrap_or("unknown");
-    let end = ev
-        .get("end")
-        .and_then(|s| s.get("dateTime").or_else(|| s.get("date")))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let end =
+        ev.get("end").and_then(|s| s.get("dateTime").or_else(|| s.get("date"))).and_then(Value::as_str).unwrap_or("");
     if end.is_empty() {
         start.to_string()
     } else {
@@ -141,10 +135,7 @@ pub async fn calendar_list(
     let mut lines = Vec::new();
     for ev in items {
         let id = ev.get("id").and_then(Value::as_str).unwrap_or("");
-        let title = ev
-            .get("summary")
-            .and_then(Value::as_str)
-            .unwrap_or("(untitled)");
+        let title = ev.get("summary").and_then(Value::as_str).unwrap_or("(untitled)");
         lines.push(format!("- [{id}] {} | {title}", format_time(ev)));
     }
     Ok(lines.join("\n"))
@@ -180,9 +171,7 @@ pub async fn calendar_manage(
                 json!({ "summary": title, "start": { "dateTime": s }, "end": { "dateTime": e } })
             };
             let url = format!("{base}/calendars/primary/events?sendUpdates={notify}");
-            let (status, created) = auth
-                .call("POST", &url, Some(&payload), Duration::from_secs(12))
-                .await?;
+            let (status, created) = auth.call("POST", &url, Some(&payload), Duration::from_secs(12)).await?;
             if !(200..300).contains(&status) {
                 return Err(format!("Calendar create failed (HTTP {status})"));
             }
@@ -190,45 +179,29 @@ pub async fn calendar_manage(
                 .get("id")
                 .and_then(Value::as_str)
                 .ok_or_else(|| "Calendar create response missing id".to_string())?;
-            Ok(format!(
-                "Created \"{title}\" ({s} -> {e}, id: {id}, notified: {}).",
-                notify_words(notify)
-            ))
+            Ok(format!("Created \"{title}\" ({s} -> {e}, id: {id}, notified: {}).", notify_words(notify)))
         }
         "update" | "delete" => {
-            let id = event_id
-                .filter(|s| !s.trim().is_empty())
-                .ok_or_else(|| "missing event_id".to_string())?;
+            let id = event_id.filter(|s| !s.trim().is_empty()).ok_or_else(|| "missing event_id".to_string())?;
             let get_url = format!("{base}/calendars/primary/events/{id}");
-            let (gs, existing) = auth
-                .call("GET", &get_url, None, Duration::from_secs(12))
-                .await?;
+            let (gs, existing) = auth.call("GET", &get_url, None, Duration::from_secs(12)).await?;
             if !(200..300).contains(&gs) {
                 return Err(format!("Could not fetch event {id} (HTTP {gs})"));
             }
-            let is_recurring = existing.get("recurrence").is_some()
-                || existing.get("recurringEventId").is_some();
+            let is_recurring = existing.get("recurrence").is_some() || existing.get("recurringEventId").is_some();
             if is_recurring {
                 let sc = scope.unwrap_or("").trim().to_ascii_lowercase();
                 if !matches!(sc.as_str(), "one" | "following" | "all") {
-                    return Err(
-                        "That event is recurring. Specify scope: one, following, or all."
-                            .to_string(),
-                    );
+                    return Err("That event is recurring. Specify scope: one, following, or all.".to_string());
                 }
             }
             if op_l == "delete" {
                 let del_url = format!("{base}/calendars/primary/events/{id}?sendUpdates={notify}");
-                let (ds, _) = auth
-                    .call("DELETE", &del_url, None, Duration::from_secs(12))
-                    .await?;
+                let (ds, _) = auth.call("DELETE", &del_url, None, Duration::from_secs(12)).await?;
                 if !(200..300).contains(&ds) && ds != 204 {
                     return Err(format!("Calendar delete failed (HTTP {ds})"));
                 }
-                return Ok(format!(
-                    "Deleted event {id} (notified: {}).",
-                    notify_words(notify)
-                ));
+                return Ok(format!("Deleted event {id} (notified: {}).", notify_words(notify)));
             }
             let mut patch = json!({});
             if let Some(t) = summary {
@@ -257,23 +230,14 @@ pub async fn calendar_manage(
                     patch["end"] = json!({ "dateTime": ne });
                 }
             } else if let Some(ne) = end {
-                patch["end"] = if ne.len() == 10 {
-                    json!({ "date": ne })
-                } else {
-                    json!({ "dateTime": ne })
-                };
+                patch["end"] = if ne.len() == 10 { json!({ "date": ne }) } else { json!({ "dateTime": ne }) };
             }
             let patch_url = format!("{base}/calendars/primary/events/{id}?sendUpdates={notify}");
-            let (ps, _) = auth
-                .call("PATCH", &patch_url, Some(&patch), Duration::from_secs(12))
-                .await?;
+            let (ps, _) = auth.call("PATCH", &patch_url, Some(&patch), Duration::from_secs(12)).await?;
             if !(200..300).contains(&ps) {
                 return Err(format!("Calendar update failed (HTTP {ps})"));
             }
-            Ok(format!(
-                "Updated event {id} (notified: {}).",
-                notify_words(notify)
-            ))
+            Ok(format!("Updated event {id} (notified: {}).", notify_words(notify)))
         }
         other => Err(format!("unsupported calendar operation: {other}")),
     }
@@ -285,16 +249,11 @@ pub fn compute_free_gaps(
     time_max: &str,
     busy_ranges: &[(String, String)],
 ) -> Result<Vec<(String, String)>, String> {
-    let min_dt = DateTime::parse_from_rfc3339(time_min)
-        .map_err(|e| format!("bad time_min: {e}"))?
-        .with_timezone(&Utc);
-    let max_dt = DateTime::parse_from_rfc3339(time_max)
-        .map_err(|e| format!("bad time_max: {e}"))?
-        .with_timezone(&Utc);
+    let min_dt = DateTime::parse_from_rfc3339(time_min).map_err(|e| format!("bad time_min: {e}"))?.with_timezone(&Utc);
+    let max_dt = DateTime::parse_from_rfc3339(time_max).map_err(|e| format!("bad time_max: {e}"))?.with_timezone(&Utc);
     let mut parsed: Vec<(NaiveDateTime, NaiveDateTime)> = Vec::new();
     for (s, e) in busy_ranges {
-        if let (Ok(sd), Ok(ed)) = (DateTime::parse_from_rfc3339(s), DateTime::parse_from_rfc3339(e))
-        {
+        if let (Ok(sd), Ok(ed)) = (DateTime::parse_from_rfc3339(s), DateTime::parse_from_rfc3339(e)) {
             parsed.push((sd.naive_utc(), ed.naive_utc()));
         }
     }
@@ -330,23 +289,14 @@ pub async fn calendar_freebusy(
     time_max: &str,
 ) -> Result<String, String> {
     let base = base_url.trim_end_matches('/');
-    let items: Vec<Value> = calendar_ids
-        .iter()
-        .map(|id| json!({ "id": id }))
-        .collect();
+    let items: Vec<Value> = calendar_ids.iter().map(|id| json!({ "id": id })).collect();
     let payload = json!({
         "timeMin": time_min,
         "timeMax": time_max,
         "items": items
     });
-    let (status, body) = auth
-        .call(
-            "POST",
-            &format!("{base}/freeBusy"),
-            Some(&payload),
-            Duration::from_secs(12),
-        )
-        .await?;
+    let (status, body) =
+        auth.call("POST", &format!("{base}/freeBusy"), Some(&payload), Duration::from_secs(12)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Calendar freebusy failed (HTTP {status})"));
     }
@@ -354,21 +304,15 @@ pub async fn calendar_freebusy(
     let mut blind = Vec::new();
     if let Some(cals) = body.get("calendars").and_then(Value::as_object) {
         for (cid, info) in cals {
-            if info
-                .get("errors")
-                .and_then(Value::as_array)
-                .map(|a| !a.is_empty())
-                .unwrap_or(false)
-            {
+            if info.get("errors").and_then(Value::as_array).map(|a| !a.is_empty()).unwrap_or(false) {
                 blind.push(cid.clone());
                 continue;
             }
             if let Some(arr) = info.get("busy").and_then(Value::as_array) {
                 for b in arr {
-                    if let (Some(s), Some(e)) = (
-                        b.get("start").and_then(Value::as_str),
-                        b.get("end").and_then(Value::as_str),
-                    ) {
+                    if let (Some(s), Some(e)) =
+                        (b.get("start").and_then(Value::as_str), b.get("end").and_then(Value::as_str))
+                    {
                         busy.push((s.to_string(), e.to_string()));
                     }
                 }
@@ -378,10 +322,7 @@ pub async fn calendar_freebusy(
     let gaps = compute_free_gaps(time_min, time_max, &busy)?;
     let mut lines = Vec::new();
     if !blind.is_empty() {
-        lines.push(format!(
-            "Warning: could not read availability for: {}.",
-            blind.join(", ")
-        ));
+        lines.push(format!("Warning: could not read availability for: {}.", blind.join(", ")));
     }
     if gaps.is_empty() {
         lines.push("No free slots in that range.".to_string());

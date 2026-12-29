@@ -30,14 +30,7 @@ pub struct NightGate {
 
 impl Default for NightGate {
     fn default() -> Self {
-        Self {
-            calls: 0,
-            tokens: 0,
-            raises: 0,
-            unknown: false,
-            limit_calls: CALLS,
-            limit_tokens: INPUT_TOKENS,
-        }
+        Self { calls: 0, tokens: 0, raises: 0, unknown: false, limit_calls: CALLS, limit_tokens: INPUT_TOKENS }
     }
 }
 
@@ -48,10 +41,8 @@ pub fn estimate_tokens(text: &str) -> u64 {
 /// Midnight to midnight for YYYY-MM-DD (UTC-based day bounds; the owner-day
 /// label comes from the configured timezone at call sites).
 pub fn day_bounds(day: &str) -> Result<(f64, f64), String> {
-    let p: Vec<i64> = day
-        .split('-')
-        .map(|s| s.parse().map_err(|_| format!("bad day: {day}")))
-        .collect::<Result<_, _>>()?;
+    let p: Vec<i64> =
+        day.split('-').map(|s| s.parse().map_err(|_| format!("bad day: {day}"))).collect::<Result<_, _>>()?;
     if p.len() != 3 {
         return Err(format!("bad day: {day}"));
     }
@@ -60,10 +51,8 @@ pub fn day_bounds(day: &str) -> Result<(f64, f64), String> {
 }
 
 pub fn week_days(day: &str) -> Result<Vec<String>, String> {
-    let p: Vec<i64> = day
-        .split('-')
-        .map(|s| s.parse().map_err(|_| format!("bad day: {day}")))
-        .collect::<Result<_, _>>()?;
+    let p: Vec<i64> =
+        day.split('-').map(|s| s.parse().map_err(|_| format!("bad day: {day}"))).collect::<Result<_, _>>()?;
     if p.len() != 3 {
         return Err(format!("bad day: {day}"));
     }
@@ -111,16 +100,14 @@ fn day_rows(store: &dyn Store, start: f64, end: f64) -> Vec<(i64, String, String
     let Ok(conn) = open_db(store) else {
         return Vec::new();
     };
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT id, role, content FROM messages WHERE session='chat' AND ts>=? AND ts<=? ORDER BY id",
-    ) else {
+    let Ok(mut stmt) =
+        conn.prepare("SELECT id, role, content FROM messages WHERE session='chat' AND ts>=? AND ts<=? ORDER BY id")
+    else {
         return Vec::new();
     };
-    stmt.query_map(rusqlite::params![start, end], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-    })
-    .map(|rows| rows.filter_map(Result::ok).collect())
-    .unwrap_or_default()
+    stmt.query_map(rusqlite::params![start, end], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
 }
 
 fn period_get(store: &dyn Store, kind: &str, key: &str) -> Option<(i64, String, String, String, i64, String)> {
@@ -128,16 +115,7 @@ fn period_get(store: &dyn Store, kind: &str, key: &str) -> Option<(i64, String, 
     conn.query_row(
         "SELECT id, body, source_ids, input_hash, tokens, model FROM memory_periods WHERE kind=? AND key=?",
         rusqlite::params![kind, key],
-        |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-            ))
-        },
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
     )
     .ok()
 }
@@ -209,9 +187,7 @@ pub fn gate_record_usage(gate: &mut NightGate, est: u64, got: Option<u64>) -> Re
         }
         _ => {
             gate.unknown = true;
-            Err(FoldError::UnknownUsage(
-                "the provider returned no usage for this call".to_string(),
-            ))
+            Err(FoldError::UnknownUsage("the provider returned no usage for this call".to_string()))
         }
     }
 }
@@ -245,18 +221,13 @@ where
     let digest = input_hash(&rows);
     if let Some(existing) = period_get(store, "day", day) {
         if existing.3 == digest {
-            return (
-                "skipped".to_string(),
-                format!("{day} is already folded and the day has not changed"),
-            );
+            return ("skipped".to_string(), format!("{day} is already folded and the day has not changed"));
         }
     }
     let text = transcript(&rows, 12_000);
     let est = match gate_check(gate, PROMPT, &text, day) {
         Ok(e) => e,
-        Err(FoldError::NightCeiling(m)) | Err(FoldError::UnknownUsage(m)) => {
-            return ("limited".to_string(), m)
-        }
+        Err(FoldError::NightCeiling(m)) | Err(FoldError::UnknownUsage(m)) => return ("limited".to_string(), m),
     };
     let (body, got) = match chat(PROMPT.to_string(), text.clone()).await {
         Ok(v) => v,
@@ -284,10 +255,7 @@ where
     if let Err(e) = period_put(store, "day", day, body.trim(), &ids, &digest, spent, model, now) {
         return ("failed".to_string(), e);
     }
-    (
-        "folded".to_string(),
-        format!("{day}: {} messages, {spent} tokens", rows.len()),
-    )
+    ("folded".to_string(), format!("{day}: {} messages, {spent} tokens", rows.len()))
 }
 
 /// Fold one week from its day folds.
@@ -321,36 +289,20 @@ where
         }
     }
     if folded.is_empty() {
-        return (
-            "skipped".to_string(),
-            format!("no day in the week of {day} was folded"),
-        );
+        return ("skipped".to_string(), format!("no day in the week of {day} was folded"));
     }
-    let text = folded
-        .iter()
-        .map(|(k, _, body)| format!("{k}: {body}"))
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let hash_input = folded
-        .iter()
-        .map(|(k, _, body)| format!("{k}\x1f{body}"))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let text = folded.iter().map(|(k, _, body)| format!("{k}: {body}")).collect::<Vec<_>>().join("\n\n");
+    let hash_input = folded.iter().map(|(k, _, body)| format!("{k}\x1f{body}")).collect::<Vec<_>>().join("\n");
     let digest = hex_encode(&sha256(hash_input.as_bytes()))[..32].to_string();
     let key = &days[0];
     if let Some(existing) = period_get(store, "week", key) {
         if existing.3 == digest {
-            return (
-                "skipped".to_string(),
-                format!("the week of {key} is already folded and unchanged"),
-            );
+            return ("skipped".to_string(), format!("the week of {key} is already folded and unchanged"));
         }
     }
     let est = match gate_check(gate, WEEK_PROMPT, &text, key) {
         Ok(e) => e,
-        Err(FoldError::NightCeiling(m)) | Err(FoldError::UnknownUsage(m)) => {
-            return ("limited".to_string(), m)
-        }
+        Err(FoldError::NightCeiling(m)) | Err(FoldError::UnknownUsage(m)) => return ("limited".to_string(), m),
     };
     let (body, got) = match chat(WEEK_PROMPT.to_string(), text.clone()).await {
         Ok(v) => v,
@@ -362,10 +314,7 @@ where
         return ("limited".to_string(), m);
     }
     if body.trim().is_empty() {
-        return (
-            "failed".to_string(),
-            format!("the model answered nothing for the week of {key}"),
-        );
+        return ("failed".to_string(), format!("the model answered nothing for the week of {key}"));
     }
     // re-hash the folded days
     let mut now_input = Vec::new();
@@ -385,10 +334,7 @@ where
     if let Err(e) = period_put(store, "week", key, body.trim(), &ids, &digest, spent, model, now) {
         return ("failed".to_string(), e);
     }
-    (
-        "folded".to_string(),
-        format!("week of {key}: {} days, {spent} tokens", folded.len()),
-    )
+    ("folded".to_string(), format!("week of {key}: {} days, {spent} tokens", folded.len()))
 }
 
 #[cfg(test)]
@@ -413,21 +359,12 @@ mod tests {
         let est = gate_check(&mut gate, "p", "text", "day").unwrap();
         assert_eq!(gate.calls, 1);
         // unknown usage closes the gate
-        assert!(matches!(
-            gate_record_usage(&mut gate, est, None),
-            Err(FoldError::UnknownUsage(_))
-        ));
-        assert!(matches!(
-            gate_check(&mut gate, "p", "text", "next"),
-            Err(FoldError::UnknownUsage(_))
-        ));
+        assert!(matches!(gate_record_usage(&mut gate, est, None), Err(FoldError::UnknownUsage(_))));
+        assert!(matches!(gate_check(&mut gate, "p", "text", "next"), Err(FoldError::UnknownUsage(_))));
         // the ceiling is checked before the call and a raise never exceeds it
         let mut g2 = NightGate::default();
         g2.calls = MAX_CALLS;
         g2.limit_calls = MAX_CALLS;
-        assert!(matches!(
-            gate_check(&mut g2, "p", "text", "x"),
-            Err(FoldError::NightCeiling(_))
-        ));
+        assert!(matches!(gate_check(&mut g2, "p", "text", "x"), Err(FoldError::NightCeiling(_))));
     }
 }

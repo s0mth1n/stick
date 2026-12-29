@@ -1,16 +1,10 @@
 use stick_web::pagewatch::{
-    describe, diff, fingerprint, judge, lines, mask, phrases, phrases_str, rule, view, Rule,
-    FOCUS_MAX, IGNORE_MAX,
+    describe, diff, fingerprint, judge, lines, mask, phrases, phrases_str, rule, view, Rule, FOCUS_MAX, IGNORE_MAX,
 };
 
 #[test]
 fn news_that_looks_like_noise_is_kept() {
-    for kept in [
-        "Departs 14:05",
-        "Concert moved to 5 Jan 2027",
-        "Only 2 left in stock",
-        "Price Rs. 1,999",
-    ] {
+    for kept in ["Departs 14:05", "Concert moved to 5 Jan 2027", "Only 2 left in stock", "Price Rs. 1,999"] {
         assert_eq!(mask(kept), kept, "{kept}");
     }
     for gone in [
@@ -30,10 +24,7 @@ fn news_that_looks_like_noise_is_kept() {
 fn a_noise_free_page_keeps_the_text_an_older_build_hashed() {
     assert_eq!(fingerprint("price 100 rupees"), "price 100 rupees");
     // Whitespace and noise collapse, so a rewritten clock is not a change.
-    assert_eq!(
-        fingerprint("Price 10\nUpdated at 10:00:01"),
-        fingerprint("Price   10   Updated at 11:00:01")
-    );
+    assert_eq!(fingerprint("Price 10\nUpdated at 10:00:01"), fingerprint("Price   10   Updated at 11:00:01"));
     assert_eq!(mask("Price 10\nUpdated at 10:00:01"), "Price 10\n\u{2026}");
 }
 
@@ -61,10 +52,7 @@ fn a_moved_number_is_one_change_and_a_clock_is_not_reported() {
     assert!(said.contains("A2 6,499"), "{said}");
     assert!(said.contains("A2 5,999"), "{said}");
     assert!(!said.contains("A1"), "{said}");
-    assert_eq!(
-        diff("Price 10\nUpdated at 10:00:01", "Price 10\nUpdated at 11:00:01", 2),
-        ""
-    );
+    assert_eq!(diff("Price 10\nUpdated at 10:00:01", "Price 10\nUpdated at 11:00:01", 2), "");
 }
 
 #[test]
@@ -76,71 +64,15 @@ fn the_diff_limits_what_it_quotes_and_counts_the_rest() {
 #[test]
 fn his_words_become_a_rule() {
     let cases: Vec<(&str, Option<Rule>)> = vec![
-        (
-            "tell me when it drops below 2000",
-            Some(Rule::Num {
-                op: "<",
-                limit: 2000.0,
-                subject: String::new(),
-            }),
-        ),
-        (
-            "price is under 5000",
-            Some(Rule::Num {
-                op: "<",
-                limit: 5000.0,
-                subject: "price".into(),
-            }),
-        ),
-        (
-            "rent drops to 25,000",
-            Some(Rule::Num {
-                op: "<=",
-                limit: 25000.0,
-                subject: "rent".into(),
-            }),
-        ),
-        (
-            "rating goes over 4.5",
-            Some(Rule::Num {
-                op: ">",
-                limit: 4.5,
-                subject: "rating".into(),
-            }),
-        ),
-        (
-            "iphone under rs 60k",
-            Some(Rule::Num {
-                op: "<",
-                limit: 60000.0,
-                subject: String::new(),
-            }),
-        ),
-        (
-            "when \"Sold out\" disappears",
-            Some(Rule::Text {
-                want: false,
-                text: "Sold out".into(),
-            }),
-        ),
-        (
-            "no longer says Out of stock",
-            Some(Rule::Text {
-                want: false,
-                text: "Out of stock".into(),
-            }),
-        ),
-        (
-            "back in stock appears",
-            Some(Rule::Text {
-                want: true,
-                text: "back in stock".into(),
-            }),
-        ),
-        ("the page says registration open", Some(Rule::Text {
-            want: true,
-            text: "registration open".into(),
-        })),
+        ("tell me when it drops below 2000", Some(Rule::Num { op: "<", limit: 2000.0, subject: String::new() })),
+        ("price is under 5000", Some(Rule::Num { op: "<", limit: 5000.0, subject: "price".into() })),
+        ("rent drops to 25,000", Some(Rule::Num { op: "<=", limit: 25000.0, subject: "rent".into() })),
+        ("rating goes over 4.5", Some(Rule::Num { op: ">", limit: 4.5, subject: "rating".into() })),
+        ("iphone under rs 60k", Some(Rule::Num { op: "<", limit: 60000.0, subject: String::new() })),
+        ("when \"Sold out\" disappears", Some(Rule::Text { want: false, text: "Sold out".into() })),
+        ("no longer says Out of stock", Some(Rule::Text { want: false, text: "Out of stock".into() })),
+        ("back in stock appears", Some(Rule::Text { want: true, text: "back in stock".into() })),
+        ("the page says registration open", Some(Rule::Text { want: true, text: "registration open".into() })),
         ("the tickets are on sale", None),
         ("the sale has started", None),
     ];
@@ -155,36 +87,16 @@ fn an_operator_word_with_no_number_does_not_end_the_search() {
     // as the Python pattern reads it in the same pass.
     assert_eq!(
         rule("price under review, price below 100"),
-        Some(Rule::Num {
-            op: "<",
-            limit: 100.0,
-            subject: "price".into(),
-        })
+        Some(Rule::Num { op: "<", limit: 100.0, subject: "price".into() })
     );
-    assert_eq!(
-        rule("price or lower than 10"),
-        Some(Rule::Num {
-            op: "<",
-            limit: 10.0,
-            subject: "price".into(),
-        })
-    );
+    assert_eq!(rule("price or lower than 10"), Some(Rule::Num { op: "<", limit: 10.0, subject: "price".into() }));
 }
 
 #[test]
 fn a_rule_is_described_in_plain_words() {
-    assert_eq!(
-        describe(&rule("rent drops to 25,000").unwrap()),
-        "rent <= 25000"
-    );
-    assert_eq!(
-        describe(&rule("tell me when it drops below 2000").unwrap()),
-        "the price < 2000"
-    );
-    assert_eq!(
-        describe(&rule("\"Sold out\" disappears").unwrap()),
-        "\"Sold out\" disappears"
-    );
+    assert_eq!(describe(&rule("rent drops to 25,000").unwrap()), "rent <= 25000");
+    assert_eq!(describe(&rule("tell me when it drops below 2000").unwrap()), "the price < 2000");
+    assert_eq!(describe(&rule("\"Sold out\" disappears").unwrap()), "\"Sold out\" disappears");
 }
 
 #[test]

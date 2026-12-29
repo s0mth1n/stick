@@ -35,24 +35,15 @@ fn document_is_rendered_from_rows_we_hold() {
 
 #[test]
 fn row_cannot_carry_two_values_in_one_cell() {
-    let (row, problems) = rows::accept(
-        &json!({"dep": "07:25/07:30", "arr": "09:35", "flight": "6E 2375"}),
-        None,
-        None,
-        None,
-    );
+    let (row, problems) =
+        rows::accept(&json!({"dep": "07:25/07:30", "arr": "09:35", "flight": "6E 2375"}), None, None, None);
     assert!(row.is_none());
     assert!(problems.iter().any(|p| p.text.contains("holds two values")), "{problems:?}");
 }
 
 #[test]
 fn span_over_12h_is_not_a_row() {
-    let (row, problems) = rows::accept(
-        &json!({"dep": "00:15", "arr": "22:00", "flight": "6E 6671"}),
-        None,
-        None,
-        None,
-    );
+    let (row, problems) = rows::accept(&json!({"dep": "00:15", "arr": "22:00", "flight": "6E 6671"}), None, None, None);
     assert!(row.is_none());
     assert!(problems.iter().any(|p| p.text.contains("not a flight")), "{problems:?}");
 }
@@ -60,17 +51,9 @@ fn span_over_12h_is_not_a_row() {
 #[test]
 fn invented_designator_is_refused() {
     for code in ["AKJ620C", "AKJ1802", "ZZ9999"] {
-        let (row, problems) = rows::accept(
-            &json!({"dep": "09:10", "arr": "11:00", "flight": code}),
-            None,
-            None,
-            None,
-        );
+        let (row, problems) = rows::accept(&json!({"dep": "09:10", "arr": "11:00", "flight": code}), None, None, None);
         assert!(row.is_none(), "{code}");
-        assert!(
-            problems.iter().any(|p| p.text.contains("not an airline code")),
-            "{problems:?}"
-        );
+        assert!(problems.iter().any(|p| p.text.contains("not an airline code")), "{problems:?}");
     }
 }
 
@@ -149,27 +132,15 @@ fn deployment_can_extend_designator_set() {
     let dir = std::env::temp_dir().join(format!("stick-codes-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    fs::write(
-        dir.join("airline_codes.json"),
-        json!({"codes": {"XX": "Test Air"}}).to_string(),
-    )
-    .unwrap();
+    fs::write(dir.join("airline_codes.json"), json!({"codes": {"XX": "Test Air"}}).to_string()).unwrap();
     let codes = rows::load_codes(Some(&dir));
-    let (row, probs) = rows::accept(
-        &json!({"dep": "09:10", "arr": "11:00", "flight": "XX1234"}),
-        None,
-        Some(&codes),
-        None,
-    );
+    let (row, probs) =
+        rows::accept(&json!({"dep": "09:10", "arr": "11:00", "flight": "XX1234"}), None, Some(&codes), None);
     assert!(row.is_some() && probs.is_empty(), "{probs:?}");
 
     let base_codes = rows::load_codes(None);
-    let (row2, probs2) = rows::accept(
-        &json!({"dep": "09:10", "arr": "11:00", "flight": "XX1234"}),
-        None,
-        Some(&base_codes),
-        None,
-    );
+    let (row2, probs2) =
+        rows::accept(&json!({"dep": "09:10", "arr": "11:00", "flight": "XX1234"}), None, Some(&base_codes), None);
     assert!(row2.is_none());
     assert!(probs2[0].text.contains("XX1234"), "{probs2:?}");
     let _ = fs::remove_dir_all(&dir);
@@ -177,18 +148,10 @@ fn deployment_can_extend_designator_set() {
 
 #[test]
 fn note_in_internal_register_never_reaches_document() {
-    let (accepted, _) = rows::accept_all(
-        &[json!({"dep": "08:50", "arr": "11:15", "flight": "QP 1802"})],
-        None,
-        None,
-    );
+    let (accepted, _) = rows::accept_all(&[json!({"dep": "08:50", "arr": "11:15", "flight": "QP 1802"})], None, None);
     let body = rows::render_body(
         &accepted,
-        &[
-            "A row was removed because the guard refused it.",
-            "",
-            "Fares are from ixigo on 10 December 2026.",
-        ],
+        &["A row was removed because the guard refused it.", "", "Fares are from ixigo on 10 December 2026."],
     );
     assert!(!body.contains("removed") && !body.contains("guard"), "{body}");
     assert!(body.contains("Fares are from ixigo"), "{body}");
@@ -334,11 +297,7 @@ fn title_with_window_rewrites_unmatched_time_in_any_notation() {
         None,
         None,
     );
-    let out12 = rows::title_with_window(
-        "Flights Pune to Delhi, 10 December 2026 - 9am IST Departure",
-        &accepted,
-        90,
-    );
+    let out12 = rows::title_with_window("Flights Pune to Delhi, 10 December 2026 - 9am IST Departure", &accepted, 90);
     assert!(out12.contains("nothing at 09:00") && out12.contains("00:10 to 05:10"), "{out12}");
     assert!(!out12.contains("9am"), "{out12}");
     assert!(out12.starts_with("Flights Pune to Delhi, 10 December 2026"), "{out12}");
@@ -364,12 +323,20 @@ fn title_with_window_rewrites_unmatched_time_in_any_notation() {
 fn set_checks_scope_and_checked_close_behave() {
     let dup_rows = vec![
         Row {
-            dep: Some(70), arr: Some(200), flight: "6E 819".into(), airline: "IndiGo".into(),
-            stops: Some(0), ..Default::default()
+            dep: Some(70),
+            arr: Some(200),
+            flight: "6E 819".into(),
+            airline: "IndiGo".into(),
+            stops: Some(0),
+            ..Default::default()
         },
         Row {
-            dep: Some(70), arr: Some(240), flight: "6E 819".into(), airline: "IndiGo".into(),
-            stops: Some(0), ..Default::default()
+            dep: Some(70),
+            arr: Some(240),
+            flight: "6E 819".into(),
+            airline: "IndiGo".into(),
+            stops: Some(0),
+            ..Default::default()
         },
     ];
     let set_probs = rows::check_set(&dup_rows);
@@ -378,12 +345,20 @@ fn set_checks_scope_and_checked_close_behave() {
 
     let speed_rows = vec![
         Row {
-            dep: Some(60), arr: Some(300), flight: "6E 101".into(), airline: "IndiGo".into(),
-            stops: Some(0), ..Default::default()
+            dep: Some(60),
+            arr: Some(300),
+            flight: "6E 101".into(),
+            airline: "IndiGo".into(),
+            stops: Some(0),
+            ..Default::default()
         },
         Row {
-            dep: Some(60), arr: Some(200), flight: "AI 202".into(), airline: "Air India".into(),
-            stops: Some(1), ..Default::default()
+            dep: Some(60),
+            arr: Some(200),
+            flight: "AI 202".into(),
+            airline: "Air India".into(),
+            stops: Some(1),
+            ..Default::default()
         },
     ];
     let sp = rows::check_set(&speed_rows);
@@ -395,8 +370,13 @@ fn set_checks_scope_and_checked_close_behave() {
     assert_eq!(both, "");
 
     let mut derived = Row {
-        dep: Some(445), arr: Some(575), flight: "6E 2375".into(), airline: "IndiGo".into(),
-        fare: Some(696500), fare_source: "ixigo".into(), ..Default::default()
+        dep: Some(445),
+        arr: Some(575),
+        flight: "6E 2375".into(),
+        airline: "IndiGo".into(),
+        fare: Some(696500),
+        fare_source: "ixigo".into(),
+        ..Default::default()
     };
     derived.mark_derived("airline");
     let close = rows::checked_close(&[derived], true);

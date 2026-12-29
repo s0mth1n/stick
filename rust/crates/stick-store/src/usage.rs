@@ -26,10 +26,7 @@ impl Rates {
     }
 
     pub fn or(self, fallback: Rates) -> Rates {
-        Rates {
-            input: self.input.or(fallback.input),
-            output: self.output.or(fallback.output),
-        }
+        Rates { input: self.input.or(fallback.input), output: self.output.or(fallback.output) }
     }
 }
 
@@ -43,38 +40,22 @@ pub fn sane_rate(rate: f64) -> Option<f64> {
 
 fn validate_finite_cap(v: f64, name: &str) -> Result<f64, StoreError> {
     if !v.is_finite() || v < 0.0 || v > 1e12 {
-        return Err(StoreError::Sqlite(format!(
-            "{name} must be a finite number, 0 or more"
-        )));
+        return Err(StoreError::Sqlite(format!("{name} must be a finite number, 0 or more")));
     }
     Ok(v)
 }
 
 /// Resolve per-dimension USD/1M-token rates. Config wins; `price_from_catalog: false`
 /// treats 0 as explicit free rather than unknown.
-pub fn resolved_rates(
-    p: &ProviderConfig,
-    catalog: Option<&HashMap<String, Rates>>,
-) -> Rates {
+pub fn resolved_rates(p: &ProviderConfig, catalog: Option<&HashMap<String, Rates>>) -> Rates {
     let pin = sane_rate(p.price_in).filter(|&v| v > 0.0);
     let pout = sane_rate(p.price_out).filter(|&v| v > 0.0);
-    let cfg = Rates {
-        input: pin,
-        output: pout,
-    };
+    let cfg = Rates { input: pin, output: pout };
     if !p.price_from_catalog {
-        return Rates {
-            input: Some(cfg.input.unwrap_or(0.0)),
-            output: Some(cfg.output.unwrap_or(0.0)),
-        };
+        return Rates { input: Some(cfg.input.unwrap_or(0.0)), output: Some(cfg.output.unwrap_or(0.0)) };
     }
-    let cat_hit = catalog.and_then(|c| {
-        c.get(&p.model).or_else(|| {
-            p.model
-                .rsplit_once('/')
-                .and_then(|(_, suffix)| c.get(suffix))
-        })
-    });
+    let cat_hit = catalog
+        .and_then(|c| c.get(&p.model).or_else(|| p.model.rsplit_once('/').and_then(|(_, suffix)| c.get(suffix))));
     match cat_hit {
         Some(r) => cfg.or(*r),
         None => cfg,
@@ -92,8 +73,7 @@ pub fn cost_of(
     catalog: Option<&HashMap<String, Rates>>,
 ) -> (f64, bool) {
     let r = resolved_rates(p, catalog);
-    let cost = (prompt.max(0) as f64 * r.input.unwrap_or(0.0)
-        + completion.max(0) as f64 * r.output.unwrap_or(0.0))
+    let cost = (prompt.max(0) as f64 * r.input.unwrap_or(0.0) + completion.max(0) as f64 * r.output.unwrap_or(0.0))
         / 1_000_000.0;
     // Per-dimension unpriced tracking: if prompt tokens have no input rate OR
     // completion tokens have no output rate, the spend is partially blind.
@@ -140,11 +120,7 @@ pub fn get_budget(store: &dyn Store) -> BudgetCap {
     serde_json::from_str::<BudgetCap>(&raw).unwrap_or_default()
 }
 
-pub fn set_budget(
-    store: &dyn Store,
-    usd: Option<f64>,
-    tokens: Option<u64>,
-) -> Result<BudgetCap, StoreError> {
+pub fn set_budget(store: &dyn Store, usd: Option<f64>, tokens: Option<u64>) -> Result<BudgetCap, StoreError> {
     let mut b = get_budget(store);
     if let Some(u) = usd {
         b.usd = validate_finite_cap(u, "usd")?;
@@ -158,8 +134,8 @@ pub fn set_budget(
 }
 
 pub fn day_total(store: &dyn Store, tz_name: &str, now: f64, days_back: i64) -> UsageDayTotal {
-    let day = tz::day_offset(tz_name, now, days_back)
-        .unwrap_or_else(|_| tz::day_offset("UTC", now, days_back).unwrap());
+    let day =
+        tz::day_offset(tz_name, now, days_back).unwrap_or_else(|_| tz::day_offset("UTC", now, days_back).unwrap());
     store.usage_day_total(&day).unwrap_or_default()
 }
 
@@ -199,10 +175,7 @@ pub fn pending_notices(store: &dyn Store, tz_name: &str, now: f64) -> Vec<&'stat
     let raw = store.kv_get("usage_notified").ok().flatten().unwrap_or_default();
     let (d, got) = raw.split_once(':').unwrap_or(("", ""));
     let mut sent: Vec<String> = if d == today {
-        got.split(',')
-            .filter(|s| !s.is_empty())
-            .map(ToString::to_string)
-            .collect()
+        got.split(',').filter(|s| !s.is_empty()).map(ToString::to_string).collect()
     } else {
         Vec::new()
     };
@@ -224,15 +197,8 @@ pub fn pending_notices(store: &dyn Store, tz_name: &str, now: f64) -> Vec<&'stat
     out
 }
 
-pub fn blind_providers(
-    providers: &[ProviderConfig],
-    catalog: Option<&HashMap<String, Rates>>,
-) -> Vec<String> {
-    providers
-        .iter()
-        .filter(|p| p.enabled && !is_priced(p, catalog))
-        .map(|p| p.name.clone())
-        .collect()
+pub fn blind_providers(providers: &[ProviderConfig], catalog: Option<&HashMap<String, Rates>>) -> Vec<String> {
+    providers.iter().filter(|p| p.enabled && !is_priced(p, catalog)).map(|p| p.name.clone()).collect()
 }
 
 pub fn free_by_config(providers: &[ProviderConfig]) -> Vec<String> {
@@ -269,11 +235,7 @@ pub fn blind_warning_due(
     catalog: Option<&HashMap<String, Rates>>,
 ) -> Option<String> {
     let text = blind_warning(store, providers, catalog);
-    let key = if text.is_empty() {
-        String::new()
-    } else {
-        format!("{}|{text}", get_budget(store).usd)
-    };
+    let key = if text.is_empty() { String::new() } else { format!("{}|{text}", get_budget(store).usd) };
     if store.kv_get("cap_blind_warned").ok().flatten().unwrap_or_default() == key {
         return None;
     }
@@ -284,12 +246,9 @@ pub fn blind_warning_due(
 /// Zero-LLM 7-day vs prior-7-day digest. Empty when both weeks have zero calls.
 pub fn weekly_digest(store: &dyn Store, tz_name: &str, now: f64) -> String {
     let today = tz::day_offset(tz_name, now, 0).unwrap_or_else(|_| tz::day_in("UTC", now).unwrap());
-    let w1_start =
-        tz::day_offset(tz_name, now, 6).unwrap_or_else(|_| tz::day_offset("UTC", now, 6).unwrap());
-    let w2_start =
-        tz::day_offset(tz_name, now, 13).unwrap_or_else(|_| tz::day_offset("UTC", now, 13).unwrap());
-    let w2_end =
-        tz::day_offset(tz_name, now, 7).unwrap_or_else(|_| tz::day_offset("UTC", now, 7).unwrap());
+    let w1_start = tz::day_offset(tz_name, now, 6).unwrap_or_else(|_| tz::day_offset("UTC", now, 6).unwrap());
+    let w2_start = tz::day_offset(tz_name, now, 13).unwrap_or_else(|_| tz::day_offset("UTC", now, 13).unwrap());
+    let w2_end = tz::day_offset(tz_name, now, 7).unwrap_or_else(|_| tz::day_offset("UTC", now, 7).unwrap());
     let this = store.usage_span_total(&w1_start, &today).unwrap_or_default();
     let last = store.usage_span_total(&w2_start, &w2_end).unwrap_or_default();
     if this.calls == 0 && last.calls == 0 {
@@ -297,10 +256,7 @@ pub fn weekly_digest(store: &dyn Store, tz_name: &str, now: f64) -> String {
     }
     let by_prov = store.usage_by_provider(&w1_start).unwrap_or_default();
     let top = if let Some(r) = by_prov.iter().max_by(|a, b| {
-        a.cost
-            .partial_cmp(&b.cost)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.tokens.cmp(&b.tokens))
+        a.cost.partial_cmp(&b.cost).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.tokens.cmp(&b.tokens))
     }) {
         if r.cost > 0.0 {
             format!(" Top driver: {} (${:.2}).", r.provider, r.cost)
@@ -310,11 +266,7 @@ pub fn weekly_digest(store: &dyn Store, tz_name: &str, now: f64) -> String {
     } else {
         String::new()
     };
-    let note = if this.unpriced > 0 {
-        " USD leaves out unpriced providers."
-    } else {
-        ""
-    };
+    let note = if this.unpriced > 0 { " USD leaves out unpriced providers." } else { "" };
     format!(
         "Weekly spend: {} calls, {} tokens in, {} out, ${:.2} this week vs ${:.2} last week.{top}{note}",
         this.calls, this.prompt, this.completion, this.cost, last.cost
@@ -331,21 +283,13 @@ pub fn report(
     catalog: Option<&HashMap<String, Rates>>,
 ) -> String {
     let today_str = tz::day_in(tz_name, now).unwrap_or_else(|_| tz::day_in("UTC", now).unwrap());
-    let tomorrow_str =
-        tz::day_offset(tz_name, now, -1).unwrap_or_else(|_| tz::day_offset("UTC", now, -1).unwrap());
+    let tomorrow_str = tz::day_offset(tz_name, now, -1).unwrap_or_else(|_| tz::day_offset("UTC", now, -1).unwrap());
     let t = day_total(store, tz_name, now, 0);
     let yesterday = day_total(store, tz_name, now, 1);
     let b = get_budget(store);
     let mut lines = Vec::new();
-    let cost_part = if t.cost > 0.0 {
-        format!(", ${:.4}", t.cost)
-    } else {
-        String::new()
-    };
-    lines.push(format!(
-        "Today ({today_str}): {} call(s), {} tokens{cost_part}",
-        t.calls, t.tokens
-    ));
+    let cost_part = if t.cost > 0.0 { format!(", ${:.4}", t.cost) } else { String::new() };
+    lines.push(format!("Today ({today_str}): {} call(s), {} tokens{cost_part}", t.calls, t.tokens));
     if b.usd > 0.0 || b.tokens > 0 {
         let mut caps = Vec::new();
         if b.usd > 0.0 {
@@ -357,11 +301,7 @@ pub fn report(
             caps.push(format!("{} tokens/day ({left} left)", b.tokens));
         }
         let pct = (fraction(store, tz_name, now) * 100.0).round() as i64;
-        let hit_note = if over_budget(store, tz_name, now) {
-            ", hit: background work paused"
-        } else {
-            ""
-        };
+        let hit_note = if over_budget(store, tz_name, now) { ", hit: background work paused" } else { "" };
         lines.push(format!(
             "Cap: {} ({pct}% used{hit_note}), resets {tomorrow_str} 00:00 {}",
             caps.join(" / "),
@@ -370,20 +310,14 @@ pub fn report(
     } else {
         lines.push("Cap: none set (nothing pauses on its own)".to_string());
     }
-    lines.push(format!(
-        "Yesterday: {} call(s), {} tokens",
-        yesterday.calls, yesterday.tokens
-    ));
+    lines.push(format!("Yesterday: {} call(s), {} tokens", yesterday.calls, yesterday.tokens));
     let blind = blind_providers(providers, catalog);
     if !blind.is_empty() {
         lines.push(format!("Unpriced routes: {}", blind.join(", ")));
     }
     let free = free_by_config(providers);
     if !free.is_empty() {
-        lines.push(format!(
-            "Free by your config: {} (counted at zero, not unknown)",
-            free.join(", ")
-        ));
+        lines.push(format!("Free by your config: {} (counted at zero, not unknown)", free.join(", ")));
     }
     lines.join("\n")
 }

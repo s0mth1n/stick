@@ -129,9 +129,7 @@ async fn read_request(
         None => 0,
         Some(raw) => match raw.trim() {
             "" => 0,
-            s => s
-                .parse::<usize>()
-                .map_err(|_| (400, b"bad content-length".as_slice()))?,
+            s => s.parse::<usize>().map_err(|_| (400, b"bad content-length".as_slice()))?,
         },
     };
     if content_len > MAX_BODY {
@@ -209,18 +207,12 @@ async fn handle_conn(client: Arc<WhatsAppClient>, mut sock: TcpStream, peer: Soc
             return;
         }
         let expected = client.creds().verify_token.as_str();
-        if expected.is_empty()
-            || !stick_safety::crypto::constant_time_eq(token.as_bytes(), expected.as_bytes())
-        {
+        if expected.is_empty() || !stick_safety::crypto::constant_time_eq(token.as_bytes(), expected.as_bytes()) {
             eprintln!("[whatsapp] handshake refused: verify token does not match");
             send_response(&mut sock, 403, "text/plain", b"bad token").await;
             return;
         }
-        let reply = if challenge.is_empty() {
-            b"ok".as_slice()
-        } else {
-            challenge.as_bytes()
-        };
+        let reply = if challenge.is_empty() { b"ok".as_slice() } else { challenge.as_bytes() };
         send_response(&mut sock, 200, "text/plain", reply).await;
         return;
     }
@@ -230,10 +222,7 @@ async fn handle_conn(client: Arc<WhatsAppClient>, mut sock: TcpStream, peer: Soc
         return;
     }
 
-    let sig = headers
-        .get("x-hub-signature-256")
-        .map(String::as_str)
-        .unwrap_or("");
+    let sig = headers.get("x-hub-signature-256").map(String::as_str).unwrap_or("");
     if !signature_ok(&body, sig, &client.creds().app_secret) {
         client.note_bad_signature(&peer.ip().to_string());
         send_response(&mut sock, 403, "text/plain", b"bad signature").await;

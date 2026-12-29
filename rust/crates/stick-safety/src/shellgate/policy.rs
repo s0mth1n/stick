@@ -9,9 +9,7 @@ use crate::pathutil;
 use super::allowlist::is_known_safe;
 use super::ast_view::{iter_commands, iter_pipelines, parse, Command, Program, Word};
 use super::rails::{classify_program, decision, Context, Decision, ALLOW, ASK};
-use super::resolve::{
-    inline_code_flags, resolve_ref, Resolved, COMMAND_RUNNERS, SHELL_RUNNERS,
-};
+use super::resolve::{inline_code_flags, resolve_ref, Resolved, COMMAND_RUNNERS, SHELL_RUNNERS};
 use super::substitute::static_script_text;
 
 pub const MAX_SCRIPT_DEPTH: usize = 3;
@@ -105,9 +103,7 @@ fn classify_source(source: &str, ctx: &Context, config: &Config, depth: usize) -
                     let Some(arg_s) = arg.as_deref() else {
                         if let Some(word) = res.words.get(index) {
                             if word.dynamic
-                                && flags.iter().any(|f| {
-                                    word.text.starts_with(f) && word.text.len() > f.len()
-                                })
+                                && flags.iter().any(|f| word.text.starts_with(f) && word.text.len() > f.len())
                             {
                                 return decision(
                                     ASK,
@@ -133,9 +129,7 @@ fn classify_source(source: &str, ctx: &Context, config: &Config, depth: usize) -
                         return decision(
                             ASK,
                             "opaque-code",
-                            format!(
-                                "This runs {base} code that is built at run time, so I cannot tell what it does."
-                            ),
+                            format!("This runs {base} code that is built at run time, so I cannot tell what it does."),
                             clip120(&command.text),
                         );
                     }
@@ -170,10 +164,7 @@ fn classify_source(source: &str, ctx: &Context, config: &Config, depth: usize) -
         );
     }
 
-    let names: BTreeSet<&str> = resolved
-        .iter()
-        .map(|(_, r)| r.basename.as_deref().unwrap_or("?"))
-        .collect();
+    let names: BTreeSet<&str> = resolved.iter().map(|(_, r)| r.basename.as_deref().unwrap_or("?")).collect();
     let detail = names.into_iter().collect::<Vec<_>>().join(", ");
 
     if is_known_safe(&program, &resolved) {
@@ -193,12 +184,7 @@ fn awk_can_exec(res: &Resolved) -> bool {
     })
 }
 
-fn check_piped_heredoc_scripts(
-    program: &Program,
-    ctx: &Context,
-    config: &Config,
-    depth: usize,
-) -> Option<Decision> {
+fn check_piped_heredoc_scripts(program: &Program, ctx: &Context, config: &Config, depth: usize) -> Option<Decision> {
     for stages in iter_pipelines(program) {
         let resolved: Vec<Resolved> = stages.iter().map(resolve_ref).collect();
         for (i, (cmd, res)) in stages.iter().zip(resolved.iter()).enumerate() {
@@ -255,9 +241,7 @@ fn check_piped_heredoc_scripts(
                                 return Some(decision(
                                     ASK,
                                     "opaque-code",
-                                    format!(
-                                        "This runs {base} code built at run time, so I cannot tell what it does."
-                                    ),
+                                    format!("This runs {base} code built at run time, so I cannot tell what it does."),
                                     clip120(&cmd.text),
                                 ));
                             }
@@ -362,13 +346,7 @@ fn recurse(source: &str, ctx: &Context, config: &Config, depth: usize) -> Option
     })
 }
 
-fn nested_script(
-    command: &Command,
-    res: &Resolved,
-    ctx: &Context,
-    config: &Config,
-    depth: usize,
-) -> Option<Decision> {
+fn nested_script(command: &Command, res: &Resolved, ctx: &Context, config: &Config, depth: usize) -> Option<Decision> {
     let base = res.basename.as_deref()?;
     if base == "eval" {
         let mut parts = Vec::new();
@@ -380,11 +358,7 @@ fn nested_script(
                 parts.push(lit);
                 continue;
             }
-            let resolved = if config.resolve_substitutions {
-                static_script_text(Some(word), depth)
-            } else {
-                None
-            };
+            let resolved = if config.resolve_substitutions { static_script_text(Some(word), depth) } else { None };
             let Some(text) = resolved else {
                 return Some(decision(
                     ASK,
@@ -422,20 +396,14 @@ fn nested_script(
         ScriptKind::Stdin => return None,
         ScriptKind::CFlag(s) | ScriptKind::Heredoc(s) => s,
         ScriptKind::Dynamic(word) => {
-            let resolved = if config.resolve_substitutions {
-                static_script_text(word, depth)
-            } else {
-                None
-            };
+            let resolved = if config.resolve_substitutions { static_script_text(word, depth) } else { None };
             match resolved {
                 Some(s) => s,
                 None => {
                     return Some(decision(
                         ASK,
                         "opaque-code",
-                        format!(
-                            "This runs {base} code built at run time, so I cannot tell what it does."
-                        ),
+                        format!("This runs {base} code built at run time, so I cannot tell what it does."),
                         clip120(&command.text),
                     ));
                 }
@@ -454,9 +422,7 @@ fn nested_script(
                 return Some(decision(
                     ASK,
                     "outside-script",
-                    format!(
-                        "This runs the script {path}, which is outside your workspace folder."
-                    ),
+                    format!("This runs the script {path}, which is outside your workspace folder."),
                     clip120(&command.text),
                 ));
             }

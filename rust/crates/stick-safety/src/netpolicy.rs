@@ -17,13 +17,7 @@ fn state() -> &'static RwLock<State> {
 fn norm(rules: &[String]) -> Vec<String> {
     rules
         .iter()
-        .map(|r| {
-            r.trim()
-                .to_lowercase()
-                .trim_start_matches(['*', '.'])
-                .trim_end_matches('.')
-                .to_string()
-        })
+        .map(|r| r.trim().to_lowercase().trim_start_matches(['*', '.']).trim_end_matches('.').to_string())
         .filter(|r| !r.is_empty())
         .collect()
 }
@@ -43,9 +37,7 @@ pub fn configure(allow: &[String], deny: &[String]) {
 }
 
 fn matches_rule(host: &str, rules: &[String]) -> bool {
-    rules
-        .iter()
-        .any(|r| host == r || host.ends_with(&format!(".{r}")))
+    rules.iter().any(|r| host == r || host.ends_with(&format!(".{r}")))
 }
 
 pub fn host_of(url: &str) -> String {
@@ -60,10 +52,7 @@ pub fn host_of(url: &str) -> String {
             }
         }
     };
-    let authority = after
-        .split(['/', '\\', '?', '#'])
-        .next()
-        .unwrap_or("");
+    let authority = after.split(['/', '\\', '?', '#']).next().unwrap_or("");
     let host_port = authority.rsplit('@').next().unwrap_or("");
     let host = if let Some(stripped) = host_port.strip_prefix('[') {
         stripped.split(']').next().unwrap_or("")
@@ -101,10 +90,7 @@ mod tests {
         assert_eq!(host_of("http://[::1]:8080/x"), "::1");
         assert_eq!(host_of("/relative/path"), "");
 
-        configure(
-            &["*.Example.COM.".to_string(), "bad.example.com".to_string()],
-            &["bad.example.com".to_string()],
-        );
+        configure(&["*.Example.COM.".to_string(), "bad.example.com".to_string()], &["bad.example.com".to_string()]);
         assert!(blocked("https://example.com/").is_empty());
         assert!(blocked("https://www.example.com/").is_empty());
         assert!(!blocked("https://bad.example.com/").is_empty());

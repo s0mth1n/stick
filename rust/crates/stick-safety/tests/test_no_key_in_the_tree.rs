@@ -29,10 +29,7 @@ fn walk(dir: &Path, patterns: &[(&'static str, Regex)], hits: &mut Vec<(String, 
     for entry in entries.flatten() {
         let p = entry.path();
         if p.is_dir() {
-            if matches!(
-                p.file_name().and_then(|s| s.to_str()),
-                Some("target" | ".git")
-            ) {
+            if matches!(p.file_name().and_then(|s| s.to_str()), Some("target" | ".git")) {
                 continue;
             }
             walk(&p, patterns, hits);
@@ -53,18 +50,14 @@ fn walk(dir: &Path, patterns: &[(&'static str, Regex)], hits: &mut Vec<(String, 
 
 #[test]
 fn rust_tree_carries_no_key_literal() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("crates dir");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("crates dir");
     let patterns = key_patterns();
     let mut hits = Vec::new();
     walk(root, &patterns, &mut hits);
     assert!(
         hits.is_empty(),
         "found key-shaped literals (values withheld): {:?}",
-        hits.iter()
-            .map(|(p, n, k)| format!("{p}:{n} ({k})"))
-            .collect::<Vec<_>>()
+        hits.iter().map(|(p, n, k)| format!("{p}:{n} ({k})")).collect::<Vec<_>>()
     );
 }
 

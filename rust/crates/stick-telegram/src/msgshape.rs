@@ -36,12 +36,8 @@ fn has_internal_marker(line: &str) -> bool {
     let low = line.to_ascii_lowercase();
     for marker in ["status:", "need_access:", "blocked:"] {
         if let Some(idx) = low.find(marker) {
-            let before_ok = idx == 0
-                || !low[..idx]
-                    .chars()
-                    .next_back()
-                    .map(|c| c.is_alphanumeric() || c == '_')
-                    .unwrap_or(false);
+            let before_ok =
+                idx == 0 || !low[..idx].chars().next_back().map(|c| c.is_alphanumeric() || c == '_').unwrap_or(false);
             if before_ok {
                 return true;
             }

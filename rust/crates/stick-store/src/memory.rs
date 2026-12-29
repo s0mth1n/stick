@@ -5,16 +5,15 @@
 use crate::decay;
 use crate::ftsquery;
 use crate::memory_rules as mr;
-use crate::recall_people;
 use crate::provenance;
+use crate::recall_people;
 use crate::SqliteStore;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use stick_core::redact::redact_literals;
 use stick_core::{
-    AuditRow, DecisionRow, FactHistoryChain, FactHistoryEntry, HistoryRow, MemoryRow,
-    MemoryWriteOutcome, MemoryWriteRequest, RecallConflict, RecallExplain, RecallOptions,
-    ScoredFact, StoreError,
+    AuditRow, DecisionRow, FactHistoryChain, FactHistoryEntry, HistoryRow, MemoryRow, MemoryWriteOutcome,
+    MemoryWriteRequest, RecallConflict, RecallExplain, RecallOptions, ScoredFact, StoreError,
 };
 
 fn trust_weight(trust: Option<&str>, status: &str) -> f64 {
@@ -60,14 +59,8 @@ fn is_tombstoned(c: &Connection, text: &str) -> bool {
     if key.is_empty() {
         return false;
     }
-    let found: Option<String> = c
-        .query_row(
-            "SELECT v FROM kv WHERE k='memory_tombstones'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()
-        .unwrap_or(None);
+    let found: Option<String> =
+        c.query_row("SELECT v FROM kv WHERE k='memory_tombstones'", [], |r| r.get(0)).optional().unwrap_or(None);
     let Some(json_str) = found else {
         return false;
     };
@@ -80,17 +73,9 @@ fn add_tombstone(c: &Connection, text: &str) {
     if key.is_empty() {
         return;
     }
-    let existing: Option<String> = c
-        .query_row(
-            "SELECT v FROM kv WHERE k='memory_tombstones'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()
-        .unwrap_or(None);
-    let mut list: Vec<String> = existing
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let existing: Option<String> =
+        c.query_row("SELECT v FROM kv WHERE k='memory_tombstones'", [], |r| r.get(0)).optional().unwrap_or(None);
+    let mut list: Vec<String> = existing.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     if !list.contains(&key) {
         list.push(key);
         if list.len() > 200 {
@@ -111,14 +96,8 @@ fn lift_tombstone(c: &Connection, text: &str) {
     if key.is_empty() {
         return;
     }
-    let existing: Option<String> = c
-        .query_row(
-            "SELECT v FROM kv WHERE k='memory_tombstones'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()
-        .unwrap_or(None);
+    let existing: Option<String> =
+        c.query_row("SELECT v FROM kv WHERE k='memory_tombstones'", [], |r| r.get(0)).optional().unwrap_or(None);
     let Some(json_str) = existing else {
         return;
     };
@@ -155,22 +134,10 @@ fn load_memory_vocab(c: &Connection) -> HashSet<String> {
 }
 
 fn index_memory_row(c: &Connection, id: i64, text: &str) -> Result<(), StoreError> {
-    c.execute(
-        "INSERT INTO memory_fts(rowid, text) VALUES (?, ?)",
-        params![id, text],
-    )
-    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-    let _ = c.execute(
-        "DELETE FROM vault_fts WHERE source='memory' AND ref=?",
-        [id.to_string()],
-    );
-    let idx_text: String = text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(2000)
-        .collect();
+    c.execute("INSERT INTO memory_fts(rowid, text) VALUES (?, ?)", params![id, text])
+        .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+    let _ = c.execute("DELETE FROM vault_fts WHERE source='memory' AND ref=?", [id.to_string()]);
+    let idx_text: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(2000).collect();
     if !idx_text.is_empty() {
         c.execute(
             "INSERT INTO vault_fts(source, ref, text) VALUES ('memory', ?, ?)",
@@ -182,14 +149,8 @@ fn index_memory_row(c: &Connection, id: i64, text: &str) -> Result<(), StoreErro
 }
 
 fn unindex_memory_row(c: &Connection, id: i64, old_text: &str) {
-    let _ = c.execute(
-        "INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', ?, ?)",
-        params![id, old_text],
-    );
-    let _ = c.execute(
-        "DELETE FROM vault_fts WHERE source='memory' AND ref=?",
-        [id.to_string()],
-    );
+    let _ = c.execute("INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', ?, ?)", params![id, old_text]);
+    let _ = c.execute("DELETE FROM vault_fts WHERE source='memory' AND ref=?", [id.to_string()]);
 }
 
 fn current_turn_seq_conn(c: &Connection) -> i64 {
@@ -278,13 +239,9 @@ fn insert_single_fact(
     // kind: the same fact filed as "person" by a tool and as "fact" from his
     // own words is still one fact.
     let live: Vec<MemoryRow> = {
-        let sql = format!(
-            "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL AND pinned=0 ORDER BY id ASC"
-        );
+        let sql = format!("SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL AND pinned=0 ORDER BY id ASC");
         let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
-        let rows = stmt
-            .query_map([], map_memory_row)
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        let rows = stmt.query_map([], map_memory_row).map_err(|e| StoreError::Sqlite(e.to_string()))?;
         let mut out = Vec::new();
         for r in rows {
             out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -294,10 +251,7 @@ fn insert_single_fact(
 
     for row in &live {
         let held = mr::fact_norm(&row.text);
-        if held == norm_new
-            || mr::bare_restatement(&norm_new, &held)
-            || mr::says_less(&row.text, &text)
-        {
+        if held == norm_new || mr::bare_restatement(&norm_new, &held) || mr::says_less(&row.text, &text) {
             if row.status == "tentative" && req.status == "confirmed" && owner_write {
                 c.execute(
                     "UPDATE memory SET status='confirmed', trust='owner', ts=?, standing=? WHERE id=?",
@@ -361,14 +315,7 @@ fn insert_single_fact(
         )
         .map_err(|e| StoreError::Sqlite(e.to_string()))?;
         unindex_memory_row(c, old_id, &old_text);
-        let _ = audit_conn(
-            c,
-            "memory",
-            "supersede",
-            Some(&format!("{old_id}->{new_id}")),
-            true,
-            req.now,
-        );
+        let _ = audit_conn(c, "memory", "supersede", Some(&format!("{old_id}->{new_id}")), true, req.now);
     }
 
     if let Some(old_row) = date_conflict_with {
@@ -383,15 +330,8 @@ fn insert_single_fact(
 }
 
 impl SqliteStore {
-    pub(crate) fn remember_impl(
-        &self,
-        req: &MemoryWriteRequest,
-    ) -> Result<MemoryWriteOutcome, StoreError> {
-        let owner_write = req
-            .trust
-            .as_deref()
-            .map(|t| t.eq_ignore_ascii_case("owner"))
-            .unwrap_or(false)
+    pub(crate) fn remember_impl(&self, req: &MemoryWriteRequest) -> Result<MemoryWriteOutcome, StoreError> {
+        let owner_write = req.trust.as_deref().map(|t| t.eq_ignore_ascii_case("owner")).unwrap_or(false)
             && !matches!(req.source.as_deref(), Some("dream") | Some("web") | Some("peer") | Some("whatsapp_import"));
 
         // Run injection/question checks on the whole text before splitting.
@@ -423,8 +363,7 @@ impl SqliteStore {
 
         let parts = mr::split_two_facts(&req.text);
         let tz = self.timezone.read().unwrap_or_else(|e| e.into_inner()).clone();
-        let today = stick_core::tz::fmt_in(&tz, req.ts.unwrap_or(req.now), "%Y-%m-%d")
-            .unwrap_or_default();
+        let today = stick_core::tz::fmt_in(&tz, req.ts.unwrap_or(req.now), "%Y-%m-%d").unwrap_or_default();
         self.with_conn(|c| {
             let _ = c.execute_batch("BEGIN IMMEDIATE");
             let res = (|| {
@@ -460,33 +399,23 @@ impl SqliteStore {
 
     pub(crate) fn memory_get_impl(&self, id: i64) -> Result<Option<MemoryRow>, StoreError> {
         self.with_conn(|c| {
-            let sql = format!(
-                "SELECT {MEM_COLS} FROM memory WHERE id=? AND superseded_by IS NULL"
-            );
-            c.query_row(&sql, [id], map_memory_row)
-                .optional()
-                .map_err(|e| StoreError::Sqlite(e.to_string()))
+            let sql = format!("SELECT {MEM_COLS} FROM memory WHERE id=? AND superseded_by IS NULL");
+            c.query_row(&sql, [id], map_memory_row).optional().map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
     pub(crate) fn memory_get_any_impl(&self, id: i64) -> Result<Option<MemoryRow>, StoreError> {
         self.with_conn(|c| {
             let sql = format!("SELECT {MEM_COLS} FROM memory WHERE id=?");
-            c.query_row(&sql, [id], map_memory_row)
-                .optional()
-                .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.query_row(&sql, [id], map_memory_row).optional().map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
     pub(crate) fn memory_all_live_impl(&self, limit: usize) -> Result<Vec<MemoryRow>, StoreError> {
         self.with_conn(|c| {
-            let sql = format!(
-                "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL ORDER BY id DESC LIMIT ?"
-            );
+            let sql = format!("SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL ORDER BY id DESC LIMIT ?");
             let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([limit as i64], map_memory_row)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([limit as i64], map_memory_row).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -499,9 +428,7 @@ impl SqliteStore {
         self.with_conn(|c| {
             let sql = format!("SELECT {MEM_COLS} FROM memory ORDER BY id ASC LIMIT ?");
             let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([limit as i64], map_memory_row)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([limit as i64], map_memory_row).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -513,21 +440,13 @@ impl SqliteStore {
     pub(crate) fn memory_pin_impl(&self, id: i64, pinned: bool) -> Result<bool, StoreError> {
         self.with_conn(|c| {
             let n = c
-                .execute(
-                    "UPDATE memory SET pinned=? WHERE id=?",
-                    params![if pinned { 1i64 } else { 0i64 }, id],
-                )
+                .execute("UPDATE memory SET pinned=? WHERE id=?", params![if pinned { 1i64 } else { 0i64 }, id])
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(n > 0)
         })
     }
 
-    pub(crate) fn memory_supersede_impl(
-        &self,
-        old_id: i64,
-        new_id: i64,
-        valid_to: f64,
-    ) -> Result<bool, StoreError> {
+    pub(crate) fn memory_supersede_impl(&self, old_id: i64, new_id: i64, valid_to: f64) -> Result<bool, StoreError> {
         self.with_conn(|c| {
             // Pinned rows are excluded from supersede (VISION V35).
             let old_text: Option<String> = c
@@ -554,25 +473,18 @@ impl SqliteStore {
         if q.is_empty() {
             return Ok(0);
         }
-        let q_words: Vec<String> = mr::normalize_words(&q)
-            .into_iter()
-            .filter(|w| !mr::is_stopword(w) && w.chars().count() >= 2)
-            .collect();
+        let q_words: Vec<String> =
+            mr::normalize_words(&q).into_iter().filter(|w| !mr::is_stopword(w) && w.chars().count() >= 2).collect();
         self.with_conn(|c| {
-            let sql = format!(
-                "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL AND pinned=0"
-            );
+            let sql = format!("SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL AND pinned=0");
             let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([], map_memory_row)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([], map_memory_row).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut hits = Vec::new();
             for r in rows {
                 let row = r.map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 let low = row.text.to_ascii_lowercase();
                 let matches_sub = low.contains(&q);
-                let matches_words = !q_words.is_empty()
-                    && q_words.iter().all(|w| low.contains(w));
+                let matches_words = !q_words.is_empty() && q_words.iter().all(|w| low.contains(w));
                 if matches_sub || matches_words {
                     hits.push(row);
                     continue;
@@ -631,10 +543,7 @@ impl SqliteStore {
         query: &str,
         opts: &RecallOptions,
     ) -> Result<(Vec<MemoryRow>, Vec<String>, RecallExplain), StoreError> {
-        let mut explain = RecallExplain {
-            query: query.to_string(),
-            ..Default::default()
-        };
+        let mut explain = RecallExplain { query: query.to_string(), ..Default::default() };
         let (kept, dropped, bridge_src) = mr::extract_query_words(query);
         explain.words = kept.clone();
         explain.dropped = dropped;
@@ -646,14 +555,8 @@ impl SqliteStore {
 
         self.with_conn(|c| {
             let vocab = load_memory_vocab(c);
-            let (expanded, respelled) = mr::expand_query_terms(
-                query,
-                &kept,
-                &bridge_src,
-                &vocab,
-                opts.respell,
-                opts.respell_min_stem,
-            );
+            let (expanded, respelled) =
+                mr::expand_query_terms(query, &kept, &bridge_src, &vocab, opts.respell, opts.respell_min_stem);
             explain.respelled = respelled;
             let fts_q = ftsquery::join(&expanded);
             let mut candidates: HashMap<i64, (MemoryRow, f64, String)> = HashMap::new();
@@ -692,13 +595,9 @@ impl SqliteStore {
             // token, punctuation, or missing FTS index entry).
             if candidates.is_empty() {
                 explain.table_scan = true;
-                let sql = format!(
-                    "SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL ORDER BY id DESC"
-                );
+                let sql = format!("SELECT {MEM_COLS} FROM memory WHERE superseded_by IS NULL ORDER BY id DESC");
                 let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
-                let rows = stmt
-                    .query_map([], map_memory_row)
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                let rows = stmt.query_map([], map_memory_row).map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 for r in rows.flatten() {
                     let low = r.text.to_ascii_lowercase();
                     if expanded.iter().any(|w| low.contains(w)) {
@@ -713,18 +612,12 @@ impl SqliteStore {
             // Numeric filter: if the query explicitly asks for a number, drop
             // rows that share none of those numbers (only when at least one row
             // matches the number, so a wrong-number ask still surfaces context).
-            let q_nums: Vec<&String> = kept
-                .iter()
-                .filter(|w| w.chars().all(|ch| ch.is_ascii_digit()))
-                .collect();
+            let q_nums: Vec<&String> = kept.iter().filter(|w| w.chars().all(|ch| ch.is_ascii_digit())).collect();
             if !q_nums.is_empty() {
-                let any_num_hit = candidates.values().any(|(r, _, _)| {
-                    q_nums.iter().any(|n| r.text.contains(n.as_str()))
-                });
+                let any_num_hit =
+                    candidates.values().any(|(r, _, _)| q_nums.iter().any(|n| r.text.contains(n.as_str())));
                 if any_num_hit {
-                    candidates.retain(|_, (r, _, _)| {
-                        q_nums.iter().any(|n| r.text.contains(n.as_str()))
-                    });
+                    candidates.retain(|_, (r, _, _)| q_nums.iter().any(|n| r.text.contains(n.as_str())));
                     order_seen.retain(|id| candidates.contains_key(id));
                 }
             }
@@ -747,11 +640,7 @@ impl SqliteStore {
                 return Ok((Vec::new(), Vec::new(), explain));
             }
 
-            let best_mag = raw_bm25
-                .values()
-                .copied()
-                .fold(0.0_f64, f64::max)
-                .max(1e-9);
+            let best_mag = raw_bm25.values().copied().fold(0.0_f64, f64::max).max(1e-9);
 
             // Compute exact VISION / store.py recall score.
             let mut ranked: Vec<(usize, MemoryRow, ScoredFact)> = Vec::new();
@@ -764,20 +653,12 @@ impl SqliteStore {
                         continue;
                     }
                 }
-                let lex = if lane == "fts" {
-                    (mag / best_mag).clamp(0.0, 1.0)
-                } else {
-                    0.5
-                };
+                let lex = if lane == "fts" { (mag / best_mag).clamp(0.0, 1.0) } else { 0.5 };
                 let sem = 0.0_f64;
                 let rel = 1.0 - (1.0 - lex) * (1.0 - sem);
                 let age_days = ((opts.now - row.ts).max(0.0)) / 86_400.0;
                 // VISION V35: standing and pinned rows keep full recency 1.0.
-                let rec = if row.pinned || row.standing {
-                    1.0
-                } else {
-                    0.5_f64.powf(age_days / 30.0)
-                };
+                let rec = if row.pinned || row.standing { 1.0 } else { 0.5_f64.powf(age_days / 30.0) };
                 let tw = trust_weight(row.trust.as_deref(), &row.status);
                 let score = 0.5 * rel + 0.3 * rec * rel + 0.2 * tw;
                 let sf = ScoredFact {
@@ -798,10 +679,7 @@ impl SqliteStore {
 
             // Sort descending by score; ties preserve incoming lane order.
             ranked.sort_by(|a, b| {
-                b.2.score
-                    .partial_cmp(&a.2.score)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then_with(|| a.0.cmp(&b.0))
+                b.2.score.partial_cmp(&a.2.score).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0))
             });
 
             explain.total_matched = ranked.len();
@@ -823,17 +701,10 @@ impl SqliteStore {
                         continue;
                     }
                     if mr::is_slot_code_pair(&a.text, &b.text) {
-                        let (winner, loser) = if (a.ts, a.id) >= (b.ts, b.id) {
-                            (a, b)
-                        } else {
-                            (b, a)
-                        };
+                        let (winner, loser) = if (a.ts, a.id) >= (b.ts, b.id) { (a, b) } else { (b, a) };
                         replaced_ids.insert(loser.id);
                         let when = decay::told_phrase(loser.ts, opts.now, "from");
-                        let note_str = format!(
-                            "(this replaced the other value he has, {when}: \"{}\")",
-                            loser.text
-                        );
+                        let note_str = format!("(this replaced the other value he has, {when}: \"{}\")", loser.text);
                         replaced_note.insert(winner.id, note_str.clone());
                         conflicts.push(RecallConflict {
                             winner_id: winner.id,
@@ -857,10 +728,8 @@ impl SqliteStore {
             let mut extra = 0;
             for name in recall_people::reached(c, query, &rows_out) {
                 for r in recall_people::facts_about(c, &name, 4) {
-                    let other_chat = opts
-                        .chat_id
-                        .as_ref()
-                        .is_some_and(|cid| r.chat_id.as_ref().is_some_and(|c| c != cid));
+                    let other_chat =
+                        opts.chat_id.as_ref().is_some_and(|cid| r.chat_id.as_ref().is_some_and(|c| c != cid));
                     let have = rows_out.iter().any(|x| x.id == r.id);
                     let stale = replaced_ids.contains(&r.id)
                         || rows_out.iter().any(|x| mr::is_slot_code_pair(&x.text, &r.text));
@@ -914,20 +783,12 @@ impl SqliteStore {
         Ok((rows, explain))
     }
 
-    pub(crate) fn memory_dump_impl(
-        &self,
-        limit: usize,
-        now: f64,
-    ) -> Result<Vec<String>, StoreError> {
+    pub(crate) fn memory_dump_impl(&self, limit: usize, now: f64) -> Result<Vec<String>, StoreError> {
         let rows = self.memory_all_live_impl(limit)?;
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             let dnote = decay::note(&row.text, row.ts, now, "you told me");
-            let tag = if row.status == "tentative" {
-                " [tentative]"
-            } else {
-                ""
-            };
+            let tag = if row.status == "tentative" { " [tentative]" } else { "" };
             if dnote.is_empty() {
                 out.push(format!("{}{tag}", row.text));
             } else {
@@ -937,16 +798,11 @@ impl SqliteStore {
         Ok(out)
     }
 
-    pub(crate) fn fact_history_impl(
-        &self,
-        id: i64,
-    ) -> Result<Option<FactHistoryChain>, StoreError> {
+    pub(crate) fn fact_history_impl(&self, id: i64) -> Result<Option<FactHistoryChain>, StoreError> {
         self.with_conn(|c| {
             let sql = format!("SELECT {MEM_COLS} FROM memory WHERE id=?");
-            let Some(mut cur) = c
-                .query_row(&sql, [id], map_memory_row)
-                .optional()
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?
+            let Some(mut cur) =
+                c.query_row(&sql, [id], map_memory_row).optional().map_err(|e| StoreError::Sqlite(e.to_string()))?
             else {
                 return Ok(None);
             };
@@ -972,15 +828,10 @@ impl SqliteStore {
             let mut seen = HashSet::new();
             seen.insert(cur.id);
             while let Some(target_id) = frontier.pop() {
-                let prev_sql = format!(
-                    "SELECT {MEM_COLS} FROM memory WHERE superseded_by=? ORDER BY id DESC"
-                );
-                let mut stmt = c
-                    .prepare_cached(&prev_sql)
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-                let rows = stmt
-                    .query_map([target_id], map_memory_row)
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                let prev_sql = format!("SELECT {MEM_COLS} FROM memory WHERE superseded_by=? ORDER BY id DESC");
+                let mut stmt = c.prepare_cached(&prev_sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                let rows =
+                    stmt.query_map([target_id], map_memory_row).map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 for r in rows.flatten() {
                     if seen.insert(r.id) {
                         before.push(FactHistoryEntry {
@@ -992,11 +843,7 @@ impl SqliteStore {
                     }
                 }
             }
-            Ok(Some(FactHistoryChain {
-                now_text: cur.text,
-                since_ts: cur.ts,
-                before,
-            }))
+            Ok(Some(FactHistoryChain { now_text: cur.text, since_ts: cur.ts, before }))
         })
     }
 
@@ -1013,9 +860,7 @@ impl SqliteStore {
     ) -> Result<i64, StoreError> {
         let dec = redact_literals(decision.trim());
         let why_s = why.map(|s| redact_literals(s.trim())).filter(|s| !s.is_empty());
-        let about_s = about
-            .map(|s| s.trim().to_ascii_lowercase())
-            .filter(|s| !s.is_empty());
+        let about_s = about.map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty());
         self.with_conn(|c| {
             let prev_ids: Vec<i64> = if let Some(ref ab) = about_s {
                 let mut stmt = c
@@ -1118,17 +963,10 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn decision_supersede_impl(
-        &self,
-        old_id: i64,
-        new_id: i64,
-    ) -> Result<bool, StoreError> {
+    pub(crate) fn decision_supersede_impl(&self, old_id: i64, new_id: i64) -> Result<bool, StoreError> {
         self.with_conn(|c| {
             let n = c
-                .execute(
-                    "UPDATE decisions SET superseded_by=? WHERE id=?",
-                    params![new_id, old_id],
-                )
+                .execute("UPDATE decisions SET superseded_by=? WHERE id=?", params![new_id, old_id])
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(n > 0)
         })
@@ -1212,9 +1050,7 @@ impl SqliteStore {
                     )
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 let rows: Vec<(i64, String, String, f64, Option<i64>)> = stmt
-                    .query_map([session], |r| {
-                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-                    })
+                    .query_map([session], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -1232,13 +1068,8 @@ impl SqliteStore {
                     )
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
                     let arch_id = c.last_insert_rowid();
-                    let idx_text: String = scrubbed
-                        .split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                        .chars()
-                        .take(2000)
-                        .collect();
+                    let idx_text: String =
+                        scrubbed.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(2000).collect();
                     if !idx_text.is_empty() {
                         let _ = c.execute(
                             "INSERT INTO vault_fts(source, ref, text) VALUES ('archive', ?, ?)",
@@ -1273,20 +1104,11 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn summary_save_impl(
-        &self,
-        session: &str,
-        summary: &str,
-        now: f64,
-    ) -> Result<i64, StoreError> {
+    pub(crate) fn summary_save_impl(&self, session: &str, summary: &str, now: f64) -> Result<i64, StoreError> {
         let safe = redact_literals(summary);
         self.with_conn(|c| {
             let upto: i64 = c
-                .query_row(
-                    "SELECT COALESCE(MAX(id), 0) FROM messages WHERE session=?",
-                    [session],
-                    |r| r.get(0),
-                )
+                .query_row("SELECT COALESCE(MAX(id), 0) FROM messages WHERE session=?", [session], |r| r.get(0))
                 .unwrap_or(0);
             c.execute(
                 "INSERT INTO summary_versions(session, text, upto, ts, kind) VALUES (?, ?, ?, ?, 'summary')",
@@ -1297,10 +1119,7 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn unsummarized_impl(
-        &self,
-        session: &str,
-    ) -> Result<Vec<(i64, String, String)>, StoreError> {
+    pub(crate) fn unsummarized_impl(&self, session: &str) -> Result<Vec<(i64, String, String)>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
                 .prepare_cached(
@@ -1339,30 +1158,18 @@ impl SqliteStore {
 
     pub(crate) fn summary_get_impl(&self, session: &str) -> Result<Option<String>, StoreError> {
         self.with_conn(|c| {
-            c.query_row(
-                "SELECT text FROM summary_versions WHERE session=? ORDER BY id DESC LIMIT 1",
-                [session],
-                |r| r.get(0),
-            )
+            c.query_row("SELECT text FROM summary_versions WHERE session=? ORDER BY id DESC LIMIT 1", [session], |r| {
+                r.get(0)
+            })
             .optional()
             .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
     /// The same search recall uses, so what was forgotten is not found here.
-    pub(crate) fn history_search_impl(
-        &self,
-        query: &str,
-        limit: usize,
-    ) -> Result<Vec<HistoryRow>, StoreError> {
+    pub(crate) fn history_search_impl(&self, query: &str, limit: usize) -> Result<Vec<HistoryRow>, StoreError> {
         let found = self.passages_impl(query, limit.max(1), 0)?;
-        Ok(found
-            .into_iter()
-            .map(|p| HistoryRow {
-                role: p.role,
-                content: redact_literals(&p.text),
-            })
-            .collect())
+        Ok(found.into_iter().map(|p| HistoryRow { role: p.role, content: redact_literals(&p.text) }).collect())
     }
 
     pub(crate) fn begin_turn_seq_impl(&self) -> Result<i64, StoreError> {
@@ -1381,7 +1188,6 @@ impl SqliteStore {
         self.with_conn(|c| Ok(current_turn_seq_conn(c)))
     }
 }
-
 
 /// Sentences of `text` that hold the forgotten thing are taken out, a run of
 /// them becoming one "[forgotten]". `None` when nothing matched.
@@ -1496,7 +1302,13 @@ pub(crate) fn forget_sentences(text: &str, phrases: &[String], words: &[String],
             let lead: String = piece.chars().take_while(|c| c.is_whitespace()).collect();
             out.push_str(&lead);
             out.push_str("[forgotten]");
-            let tail: String = piece.trim_end().chars().last().filter(|c| matches!(c, '.' | '!' | '?' | ',' | ';' | ':')).map(String::from).unwrap_or_default();
+            let tail: String = piece
+                .trim_end()
+                .chars()
+                .last()
+                .filter(|c| matches!(c, '.' | '!' | '?' | ',' | ';' | ':'))
+                .map(String::from)
+                .unwrap_or_default();
             out.push_str(&tail);
             if piece.ends_with('\n') {
                 out.push('\n');
@@ -1537,18 +1349,15 @@ pub(crate) fn forget_sentences(text: &str, phrases: &[String], words: &[String],
 /// and leaves the birthday where it was said (a sandbox run cut both).
 fn only_what_he_named(fact: &str, query: &str) -> String {
     let stem = |w: &str| w.to_lowercase().chars().take(5).collect::<String>();
-    let filler = ["forget", "that", "the", "about", "she", "her", "his", "him", "they", "and", "please", "what", "said"];
+    let filler =
+        ["forget", "that", "the", "about", "she", "her", "his", "him", "they", "and", "please", "what", "said"];
     let asked: HashSet<String> = query
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| w.len() >= 3 && !filler.contains(&w.to_lowercase().as_str()))
         .map(stem)
         .collect();
-    let clauses: Vec<&str> = fact
-        .split([',', ';'])
-        .flat_map(|c| c.split(" and "))
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-        .collect();
+    let clauses: Vec<&str> =
+        fact.split([',', ';']).flat_map(|c| c.split(" and ")).map(str::trim).filter(|c| !c.is_empty()).collect();
     let named: Vec<&str> = clauses
         .iter()
         .copied()
@@ -1585,8 +1394,7 @@ fn scrub_said<'a>(
             .collect();
         for (id, text) in rows {
             if let Some(kept) = forget_sentences(&text, &phrases, words, &facts) {
-                c.execute(&format!("UPDATE {table} SET {col}=? WHERE {key}=?"), params![kept, id])
-                    .map_err(e)?;
+                c.execute(&format!("UPDATE {table} SET {col}=? WHERE {key}=?"), params![kept, id]).map_err(e)?;
                 if table == "messages" {
                     c.execute(
                         "UPDATE vault_fts SET text=? WHERE source='message' AND ref=?",
@@ -1625,11 +1433,7 @@ impl SqliteStore {
             return Ok(report);
         }
         use stick_core::Store as _;
-        let start: usize = self
-            .kv_get("recall_probe_next")?
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(0)
-            % live.len();
+        let start: usize = self.kv_get("recall_probe_next")?.and_then(|s| s.parse().ok()).unwrap_or(0) % live.len();
         let picked: Vec<&MemoryRow> = live.iter().cycle().skip(start).take(sample.min(live.len())).collect();
         let found = |m: &MemoryRow| -> Result<bool, StoreError> {
             let mut opts = RecallOptions::new(now);

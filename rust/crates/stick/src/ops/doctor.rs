@@ -14,15 +14,8 @@ use stick_core::env::EnvSource;
 use stick_core::tz;
 use stick_store::{backup, migrations, ops};
 
-const PRIVATE_FILES: &[&str] = &[
-    "app_token",
-    "arc_token",
-    ".env",
-    "secrets.json",
-    "secrets.key",
-    "telegram_pairing.json",
-    "provider_env.json",
-];
+const PRIVATE_FILES: &[&str] =
+    &["app_token", "arc_token", ".env", "secrets.json", "secrets.key", "telegram_pairing.json", "provider_env.json"];
 const PRIVATE_WARN: &[&str] = &["stick.db", "log.jsonl"];
 
 #[derive(Debug, Clone)]
@@ -68,11 +61,7 @@ fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
 }
 
 fn disk_free_mb(path: &Path) -> Option<u64> {
-    let out = Command::new("df")
-        .args(["-Pm"])
-        .arg(path)
-        .output()
-        .ok()?;
+    let out = Command::new("df").args(["-Pm"]).arg(path).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -139,12 +128,7 @@ pub fn set_top_scalar(text: &str, key: &str, value: &str) -> Option<String> {
 pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f64) -> Vec<CheckItem> {
     let mut checks = Vec::new();
     let mut add = |id: &str, level: &'static str, message: String, fix: &str| {
-        checks.push(CheckItem {
-            id: id.to_string(),
-            level,
-            message,
-            fix: fix.to_string(),
-        });
+        checks.push(CheckItem { id: id.to_string(), level, message, fix: fix.to_string() });
     };
 
     let data_dir = &cfg.data_dir;
@@ -198,24 +182,13 @@ pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f6
         }
         match ops::ro_schema_status(data_dir) {
             Ok((ver, missing)) if missing.is_empty() => {
-                add(
-                    "schema",
-                    "ok",
-                    format!(
-                        "Schema version {ver} (build expects {}).",
-                        migrations::CURRENT
-                    ),
-                    "",
-                );
+                add("schema", "ok", format!("Schema version {ver} (build expects {}).", migrations::CURRENT), "");
             }
             Ok((ver, missing)) => {
                 add(
                     "schema",
                     "warn",
-                    format!(
-                        "Schema version {ver} is missing columns: {}.",
-                        missing.join(", ")
-                    ),
+                    format!("Schema version {ver} is missing columns: {}.", missing.join(", ")),
                     "Restart stick so startup adopts missing columns.",
                 );
             }
@@ -225,12 +198,7 @@ pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f6
         }
         match ops::ro_audit_counts(data_dir) {
             Ok((total, no_actor, no_action)) if no_actor == 0 && no_action == 0 => {
-                add(
-                    "audit",
-                    "ok",
-                    format!("{total} audit rows, every one with an actor and action."),
-                    "",
-                );
+                add("audit", "ok", format!("{total} audit rows, every one with an actor and action."), "");
             }
             Ok((total, no_actor, no_action)) => {
                 add(
@@ -244,12 +212,7 @@ pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f6
                 add("audit", "fail", format!("Audit table could not be read: {e}"), "");
             }
         }
-        add(
-            "activity",
-            "ok",
-            ops::ro_rollup_summary(data_dir, &cfg.timezone, now, 7),
-            "",
-        );
+        add("activity", "ok", ops::ro_rollup_summary(data_dir, &cfg.timezone, now, 7), "");
     }
 
     // Lock / stale pid.
@@ -370,12 +333,7 @@ pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f6
             "Set heartbeat_minutes (e.g. 60) in config.",
         );
     } else {
-        add(
-            "heartbeat",
-            "ok",
-            format!("Heartbeat every {} min.", cfg.heartbeat_minutes),
-            "",
-        );
+        add("heartbeat", "ok", format!("Heartbeat every {} min.", cfg.heartbeat_minutes), "");
     }
 
     // Backups / restore points.
@@ -433,12 +391,7 @@ pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f6
     if let Ok(meta) = fs::metadata(&db_path) {
         let mb = meta.len() / (1024 * 1024);
         if mb > 500 {
-            add(
-                "db_size",
-                "warn",
-                format!("The database is {mb} MB."),
-                "Run `stick budget` to review table bounds.",
-            );
+            add("db_size", "warn", format!("The database is {mb} MB."), "Run `stick budget` to review table bounds.");
         }
     }
 
@@ -467,12 +420,7 @@ pub fn check(cfg: &Config, cfg_path: Option<&Path>, env: &dyn EnvSource, now: f6
         }
     }
 
-    add(
-        "safety",
-        "skip",
-        "Redaction, risk scoring, and shell-gate checks belong to stick-safety.".to_string(),
-        "",
-    );
+    add("safety", "skip", "Redaction, risk scoring, and shell-gate checks belong to stick-safety.".to_string(), "");
     checks
 }
 
@@ -629,10 +577,7 @@ pub fn repair(cfg: &Config, cfg_path: Option<&Path>, now: f64, dry_run: bool) ->
         if let Ok(rd) = fs::read_dir(data_dir) {
             for entry in rd.flatten() {
                 let name = entry.file_name().to_string_lossy().to_string();
-                if !(name.ends_with(".tmp")
-                    || name.ends_with(".setting-tmp")
-                    || name.ends_with(".doctor-tmp"))
-                {
+                if !(name.ends_with(".tmp") || name.ends_with(".setting-tmp") || name.ends_with(".doctor-tmp")) {
                     continue;
                 }
                 let p = entry.path();
@@ -682,8 +627,7 @@ pub fn repair(cfg: &Config, cfg_path: Option<&Path>, now: f64, dry_run: bool) ->
                 } else if let Ok(text) = fs::read_to_string(path) {
                     if let Some(updated) = set_top_scalar(&text, "approval_mode", "smart") {
                         let tmp = path.with_extension("doctor-tmp");
-                        let res = fs::write(&tmp, updated)
-                            .and_then(|()| fs::rename(&tmp, path));
+                        let res = fs::write(&tmp, updated).and_then(|()| fs::rename(&tmp, path));
                         match res {
                             Ok(()) => done.push(RepairItem {
                                 id: "config:approval_mode".to_string(),
@@ -766,10 +710,7 @@ mod tests {
 
     fn temp_dir(label: &str) -> std::path::PathBuf {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-doctor-test-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-doctor-test-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p

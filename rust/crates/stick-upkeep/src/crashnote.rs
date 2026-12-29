@@ -47,16 +47,8 @@ pub fn read(data_dir: &Path) -> Option<CrashNote> {
     }
     Some(CrashNote {
         ts,
-        kind: v
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or("an error")
-            .to_string(),
-        msg: v
-            .get("msg")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        kind: v.get("type").and_then(Value::as_str).unwrap_or("an error").to_string(),
+        msg: v.get("msg").and_then(Value::as_str).unwrap_or("").to_string(),
     })
 }
 
@@ -81,14 +73,7 @@ pub fn read_clean(data_dir: &Path) -> Option<CleanStop> {
     if ts == 0.0 {
         return None;
     }
-    Some(CleanStop {
-        ts,
-        reason: v
-            .get("reason")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
-    })
+    Some(CleanStop { ts, reason: v.get("reason").and_then(Value::as_str).unwrap_or("").to_string() })
 }
 
 pub fn clear_clean(data_dir: &Path) {
@@ -96,19 +81,8 @@ pub fn clear_clean(data_dir: &Path) {
 }
 
 pub fn line(note: &CrashNote, restarts_in_hour: usize) -> String {
-    let name = if note.kind.is_empty() {
-        "an error"
-    } else {
-        &note.kind
-    };
-    let msg: String = note
-        .msg
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(160)
-        .collect();
+    let name = if note.kind.is_empty() { "an error" } else { &note.kind };
+    let msg: String = note.msg.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
     let mut said = if msg.is_empty() {
         format!(
             "I restarted because something inside me broke: {name}. That is a fault in Stick, not in anything you asked for."
@@ -136,10 +110,7 @@ mod tests {
     #[test]
     fn round_trips_crash_and_clean_markers() {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "stick-crashnote-{}-{id}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("stick-crashnote-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 

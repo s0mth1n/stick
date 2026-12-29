@@ -34,17 +34,12 @@ pub(crate) fn re_money() -> &'static Regex {
 
 fn re_duration() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?i)\b(\d{1,2}(?:\.\d+)?)\s*h(?:\s*(\d{1,2})\s*m?)?\b|\b(\d{2,3})\s*min")
-            .unwrap()
-    })
+    RE.get_or_init(|| Regex::new(r"(?i)\b(\d{1,2}(?:\.\d+)?)\s*h(?:\s*(\d{1,2})\s*m?)?\b|\b(\d{2,3})\s*min").unwrap())
 }
 
 fn re_stops() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?i)\b(non[\s-]?stop|direct|1\s*stop|one\s*stop|2\s*stops|via\s+\w+)\b").unwrap()
-    })
+    RE.get_or_init(|| Regex::new(r"(?i)\b(non[\s-]?stop|direct|1\s*stop|one\s*stop|2\s*stops|via\s+\w+)\b").unwrap())
 }
 
 fn re_airline() -> &'static Regex {
@@ -75,8 +70,7 @@ fn re_discount() -> &'static Regex {
 fn re_claim() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)\b(\d{1,3})\s+(?:flights?|results?|options?)(?:\s+(?:found|available|listed|shown))?")
-            .unwrap()
+        Regex::new(r"(?i)\b(\d{1,3})\s+(?:flights?|results?|options?)(?:\s+(?:found|available|listed|shown))?").unwrap()
     })
 }
 
@@ -102,10 +96,7 @@ pub struct ParsedRow {
 
 impl ParsedRow {
     pub fn flight(&self) -> &str {
-        self.cells
-            .get("flight")
-            .map(|c| c.text.as_str())
-            .unwrap_or("")
+        self.cells.get("flight").map(|c| c.text.as_str()).unwrap_or("")
     }
 }
 
@@ -172,11 +163,7 @@ pub fn norm_url(url: &str) -> String {
         }
     }
     let path_raw = u.path();
-    let path = if path_raw == "/" {
-        ""
-    } else {
-        path_raw.trim_end_matches('/')
-    };
+    let path = if path_raw == "/" { "" } else { path_raw.trim_end_matches('/') };
     match u.query() {
         Some(q) if !q.is_empty() => format!("{scheme}://{host}{path}?{q}"),
         _ => format!("{scheme}://{host}{path}"),
@@ -209,22 +196,14 @@ fn trimmed_cell(body: &str, base: usize, m_start: usize, m_end: usize, name: &st
     let trail = raw.len() - raw.trim_end().len();
     let start = base + m_start + lead;
     let end = base + m_end - trail;
-    Cell {
-        field: name.to_string(),
-        text: body[start..end].to_string(),
-        start,
-        end,
-    }
+    Cell { field: name.to_string(), text: body[start..end].to_string(), start, end }
 }
 
 pub(crate) fn stated_minutes(text: &str) -> Option<i64> {
     let cap = re_duration().captures(text)?;
     if let Some(h_m) = cap.get(1) {
         let hours: f64 = h_m.as_str().parse().ok()?;
-        let mins: i64 = cap
-            .get(2)
-            .and_then(|m| m.as_str().parse().ok())
-            .unwrap_or(0);
+        let mins: i64 = cap.get(2).and_then(|m| m.as_str().parse().ok()).unwrap_or(0);
         return Some((hours * 60.0).round() as i64 + mins);
     }
     if let Some(m_m) = cap.get(3) {
@@ -280,10 +259,7 @@ fn is_sent_end_at(text: &str, idx: usize) -> bool {
     if !matches!(b, b'.' | b';' | b'?' | b'!') {
         return false;
     }
-    text[idx + 1..]
-        .chars()
-        .next()
-        .map_or(true, char::is_whitespace)
+    text[idx + 1..].chars().next().map_or(true, char::is_whitespace)
 }
 
 fn clause_start(text: &str, pos: usize, floor: usize) -> usize {
@@ -309,10 +285,8 @@ fn clause_end(text: &str, pos: usize, ceiling: usize) -> usize {
 }
 
 fn air_rows(text: &str) -> Vec<(usize, usize, String, String)> {
-    let marks: Vec<(usize, usize, String)> = re_airline()
-        .find_iter(text)
-        .map(|m| (m.start(), m.end(), m.as_str().trim().to_string()))
-        .collect();
+    let marks: Vec<(usize, usize, String)> =
+        re_airline().find_iter(text).map(|m| (m.start(), m.end(), m.as_str().trim().to_string())).collect();
     let mut out = Vec::new();
     for (i, (start, end, name)) in marks.iter().enumerate() {
         let nxt = marks.get(i + 1).map(|m| m.0).unwrap_or(text.len());
@@ -353,10 +327,7 @@ fn claim_of(text: &str) -> (Option<i64>, String) {
         return (None, String::new());
     };
     let n = cap.get(1).and_then(|m| m.as_str().parse::<i64>().ok());
-    let words = cap
-        .get(0)
-        .map(|m| m.as_str().trim().to_string())
-        .unwrap_or_default();
+    let words = cap.get(0).map(|m| m.as_str().trim().to_string()).unwrap_or_default();
     (n, words)
 }
 
@@ -383,20 +354,9 @@ pub fn parse_page(text: &str) -> ParseResult {
             let clocks: Vec<_> = re_clock().find_iter(&seg).collect();
             let (dep, arr) = (clocks[0], clocks[1]);
             let between = &seg[dep.end()..arr.start()];
-            let mut row = ParsedRow {
-                line_start: start,
-                line_end: aend + seg.len(),
-                ..Default::default()
-            };
-            row.cells.insert(
-                "airline".to_string(),
-                Cell {
-                    field: "airline".to_string(),
-                    text: name,
-                    start,
-                    end: aend,
-                },
-            );
+            let mut row = ParsedRow { line_start: start, line_end: aend + seg.len(), ..Default::default() };
+            row.cells
+                .insert("airline".to_string(), Cell { field: "airline".to_string(), text: name, start, end: aend });
             row.cells.insert(
                 "dep".to_string(),
                 Cell {
@@ -422,10 +382,8 @@ pub fn parse_page(text: &str) -> ParseResult {
                 );
             }
             if let Some(st) = re_stops().find(between) {
-                row.cells.insert(
-                    "stops".to_string(),
-                    trimmed_cell(text, aend + dep.end(), st.start(), st.end(), "stops"),
-                );
+                row.cells
+                    .insert("stops".to_string(), trimmed_cell(text, aend + dep.end(), st.start(), st.end(), "stops"));
             }
             let money: Vec<Cell> = re_money()
                 .captures_iter(&seg)
@@ -436,12 +394,7 @@ pub fn parse_page(text: &str) -> ParseResult {
                     let trail = raw.len() - raw.trim_end().len();
                     let s = aend + g.start() + lead;
                     let e = aend + g.end() - trail;
-                    Some(Cell {
-                        field: "fare".to_string(),
-                        text: text[s..e].to_string(),
-                        start: s,
-                        end: e,
-                    })
+                    Some(Cell { field: "fare".to_string(), text: text[s..e].to_string(), start: s, end: e })
                 })
                 .collect();
             if !money.is_empty() {
@@ -467,13 +420,7 @@ pub fn parse_page(text: &str) -> ParseResult {
             .filter(|c| !taken.contains(&(dend + c.get(0).unwrap().start())))
             .map(|c| {
                 let m = c.get(0).unwrap();
-                (
-                    dend + m.start(),
-                    dend + m.end(),
-                    m.as_str().to_string(),
-                    c[1].to_string(),
-                    c[2].to_string(),
-                )
+                (dend + m.start(), dend + m.end(), m.as_str().to_string(), c[1].to_string(), c[2].to_string())
             })
             .collect();
         let left: Vec<_> = re_clock()
@@ -481,13 +428,7 @@ pub fn parse_page(text: &str) -> ParseResult {
             .filter(|c| !taken.contains(&(cstart + c.get(0).unwrap().start())))
             .map(|c| {
                 let m = c.get(0).unwrap();
-                (
-                    cstart + m.start(),
-                    cstart + m.end(),
-                    m.as_str().to_string(),
-                    c[1].to_string(),
-                    c[2].to_string(),
-                )
+                (cstart + m.start(), cstart + m.end(), m.as_str().to_string(), c[1].to_string(), c[2].to_string())
             })
             .collect();
 
@@ -499,14 +440,16 @@ pub fn parse_page(text: &str) -> ParseResult {
             res.ambiguous.push((
                 lineno(text, *start),
                 flight.clone(),
-                "a pair of times printed on each side of this flight, so which pair belongs to it cannot be said".to_string(),
+                "a pair of times printed on each side of this flight, so which pair belongs to it cannot be said"
+                    .to_string(),
             ));
             continue;
         } else if !left.is_empty() && !right.is_empty() {
             res.ambiguous.push((
                 lineno(text, *start),
                 flight.clone(),
-                "one time printed on each side of this flight and a pair on neither, so its own times cannot be read".to_string(),
+                "one time printed on each side of this flight and a pair on neither, so its own times cannot be read"
+                    .to_string(),
             ));
             continue;
         } else {
@@ -515,8 +458,7 @@ pub fn parse_page(text: &str) -> ParseResult {
         };
 
         if clock_to_minutes(&dep.3, &dep.4).is_none() || clock_to_minutes(&arr.3, &arr.4).is_none() {
-            res.unread
-                .push((lineno(text, *start), "a time that is not a clock".to_string()));
+            res.unread.push((lineno(text, *start), "a time that is not a clock".to_string()));
             continue;
         }
         taken.insert(dep.0);
@@ -527,37 +469,18 @@ pub fn parse_page(text: &str) -> ParseResult {
         let line_end = floor_char_boundary(text, raw_end).max(arr.1);
         let seg = &text[line_start..line_end];
 
-        let mut row = ParsedRow {
-            line_start,
-            line_end,
-            ..Default::default()
-        };
+        let mut row = ParsedRow { line_start, line_end, ..Default::default() };
         row.cells.insert(
             "flight".to_string(),
-            Cell {
-                field: "flight".to_string(),
-                text: flight.clone(),
-                start: *start,
-                end: *start + flight.len(),
-            },
+            Cell { field: "flight".to_string(), text: flight.clone(), start: *start, end: *start + flight.len() },
         );
         row.cells.insert(
             "dep".to_string(),
-            Cell {
-                field: "dep".to_string(),
-                text: dep.2.clone(),
-                start: dep.0,
-                end: dep.1,
-            },
+            Cell { field: "dep".to_string(), text: dep.2.clone(), start: dep.0, end: dep.1 },
         );
         row.cells.insert(
             "arr".to_string(),
-            Cell {
-                field: "arr".to_string(),
-                text: arr.2.clone(),
-                start: arr.0,
-                end: arr.1,
-            },
+            Cell { field: "arr".to_string(), text: arr.2.clone(), start: arr.0, end: arr.1 },
         );
 
         let money: Vec<Cell> = re_money()
@@ -569,12 +492,7 @@ pub fn parse_page(text: &str) -> ParseResult {
                 let trail = raw.len() - raw.trim_end().len();
                 let s = line_start + g.start() + lead;
                 let e = line_start + g.end() - trail;
-                Some(Cell {
-                    field: "fare".to_string(),
-                    text: text[s..e].to_string(),
-                    start: s,
-                    end: e,
-                })
+                Some(Cell { field: "fare".to_string(), text: text[s..e].to_string(), start: s, end: e })
             })
             .collect();
         if !money.is_empty() {
@@ -585,22 +503,14 @@ pub fn parse_page(text: &str) -> ParseResult {
             row.prices = money;
         }
         if let Some(dur) = re_duration().find(seg) {
-            row.cells.insert(
-                "duration".to_string(),
-                trimmed_cell(text, line_start, dur.start(), dur.end(), "duration"),
-            );
+            row.cells
+                .insert("duration".to_string(), trimmed_cell(text, line_start, dur.start(), dur.end(), "duration"));
         }
         if let Some(st) = re_stops().find(seg) {
-            row.cells.insert(
-                "stops".to_string(),
-                trimmed_cell(text, line_start, st.start(), st.end(), "stops"),
-            );
+            row.cells.insert("stops".to_string(), trimmed_cell(text, line_start, st.start(), st.end(), "stops"));
         }
         if let Some(air) = re_airline().find(seg) {
-            row.cells.insert(
-                "airline".to_string(),
-                trimmed_cell(text, line_start, air.start(), air.end(), "airline"),
-            );
+            row.cells.insert("airline".to_string(), trimmed_cell(text, line_start, air.start(), air.end(), "airline"));
         }
         res.rows.push(row);
     }
@@ -610,14 +520,8 @@ pub fn parse_page(text: &str) -> ParseResult {
     for row in res.rows {
         let key = (
             row.flight().to_string(),
-            row.cells
-                .get("dep")
-                .map(|c| c.text.clone())
-                .unwrap_or_default(),
-            row.cells
-                .get("arr")
-                .map(|c| c.text.clone())
-                .unwrap_or_default(),
+            row.cells.get("dep").map(|c| c.text.clone()).unwrap_or_default(),
+            row.cells.get("arr").map(|c| c.text.clone()).unwrap_or_default(),
         );
         if !seen.insert(key.clone()) {
             res.repeats.push(key);
@@ -663,8 +567,7 @@ pub fn locate(text: &str, cell: &Cell, row: &ParsedRow) -> String {
     }
     let segment = &text[row.line_start..row.line_end];
     if POSITIONAL.contains(&cell.field.as_str()) && segment.matches(&cell.text).count() != 1 {
-        return "the row's line prints this text more than once, so which one it is cannot be said"
-            .to_string();
+        return "the row's line prints this text more than once, so which one it is cannot be said".to_string();
     }
     String::new()
 }
@@ -699,14 +602,9 @@ pub fn re_extract(text: &str, row: &ParsedRow, name: &str) -> String {
     match name {
         "dep" | "arr" => {
             let want = norm_hm(&cell.text);
-            let clocks: Vec<String> = re_clock()
-                .captures_iter(line)
-                .map(|c| norm_hm(&format!("{}:{}", &c[1], &c[2])))
-                .collect();
-            let order: Vec<&str> = ["dep", "arr"]
-                .into_iter()
-                .filter(|n| row.cells.contains_key(*n))
-                .collect();
+            let clocks: Vec<String> =
+                re_clock().captures_iter(line).map(|c| norm_hm(&format!("{}:{}", &c[1], &c[2]))).collect();
+            let order: Vec<&str> = ["dep", "arr"].into_iter().filter(|n| row.cells.contains_key(*n)).collect();
             let Some(idx) = order.iter().position(|n| *n == name) else {
                 return format!("{name}: the row's line carries fewer clocks than cells");
             };
@@ -722,18 +620,11 @@ pub fn re_extract(text: &str, row: &ParsedRow, name: &str) -> String {
             String::new()
         }
         "flight" => {
-            let bare = |s: &str| -> String {
-                s.to_ascii_uppercase()
-                    .chars()
-                    .filter(|c| c.is_ascii_alphanumeric())
-                    .collect()
-            };
+            let bare =
+                |s: &str| -> String { s.to_ascii_uppercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect() };
             let want = bare(&cell.text);
             if !want.is_empty() && !bare(line).contains(&want) {
-                return format!(
-                    "flight: the row's line does not carry {} when its spacing is normalised",
-                    cell.text
-                );
+                return format!("flight: the row's line does not carry {} when its spacing is normalised", cell.text);
             }
             String::new()
         }
@@ -803,22 +694,10 @@ const READER_WORDS: &[(&str, &str)] = &[
         "prices and the page does not say which is charged",
         "each flight prints more than one price and the page does not say which is charged",
     ),
-    (
-        "prints this text more than once",
-        "the same value is printed more than once for one flight",
-    ),
-    (
-        "wrong columns",
-        "the times and the duration printed for a flight disagree",
-    ),
-    (
-        "does not carry this text",
-        "a value could not be found again on the page",
-    ),
-    (
-        "outside the row",
-        "a value was read from outside the flight it belongs to",
-    ),
+    ("prints this text more than once", "the same value is printed more than once for one flight"),
+    ("wrong columns", "the times and the duration printed for a flight disagree"),
+    ("does not carry this text", "a value could not be found again on the page"),
+    ("outside the row", "a value was read from outside the flight it belongs to"),
 ];
 
 fn reader_reason(problems: &[String]) -> &'static str {
@@ -835,11 +714,7 @@ fn reader_reason(problems: &[String]) -> &'static str {
             }
         }
     }
-    counts
-        .into_iter()
-        .reduce(|best, cur| if cur.1 > best.1 { cur } else { best })
-        .map(|(w, _)| w)
-        .unwrap_or("")
+    counts.into_iter().reduce(|best, cur| if cur.1 > best.1 { cur } else { best }).map(|(w, _)| w).unwrap_or("")
 }
 
 /// What to tell the reader when a page could not be read, in their words.

@@ -57,16 +57,8 @@ pub fn info(store: &dyn Store, key: &str, who: &str) -> Option<DeadMark> {
     }
     let rec = read_obj(store, &qualified(key, who)).or_else(|| legacy(store, key, who))?;
     let ts = rec.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
-    let why = rec
-        .get("why")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    Some(DeadMark {
-        who: who.to_string(),
-        ts,
-        why,
-    })
+    let why = rec.get("why").and_then(Value::as_str).unwrap_or("").to_string();
+    Some(DeadMark { who: who.to_string(), ts, why })
 }
 
 pub fn marked(store: &dyn Store, key: &str, who: &str) -> bool {
@@ -107,11 +99,7 @@ where
     let Some(rec) = info(store, key, who) else {
         return String::new();
     };
-    let when = if rec.ts > 0.0 {
-        fmt_time(rec.ts)
-    } else {
-        "earlier".to_string()
-    };
+    let when = if rec.ts > 0.0 { fmt_time(rec.ts) } else { "earlier".to_string() };
     let reason = if rec.why.is_empty() {
         String::new()
     } else {

@@ -34,12 +34,7 @@ fn image_part_bytes(part: &serde_json::Value) -> usize {
         .and_then(|u| u.get("url"))
         .and_then(serde_json::Value::as_str)
         .map(str::len)
-        .or_else(|| {
-            part.get("source")
-                .and_then(|s| s.get("data"))
-                .and_then(serde_json::Value::as_str)
-                .map(str::len)
-        })
+        .or_else(|| part.get("source").and_then(|s| s.get("data")).and_then(serde_json::Value::as_str).map(str::len))
         .unwrap_or_else(|| part.to_string().len())
 }
 
@@ -65,10 +60,7 @@ pub fn strip_all_images_in_values(messages: &mut [serde_json::Value]) -> usize {
 
 /// Strip oldest inline images first until total image payload bytes <= `budget_chars`
 /// (HTTP 413 recovery keeping the newest photo).
-pub fn emergency_strip_large_images(
-    messages: &mut [serde_json::Value],
-    budget_chars: usize,
-) -> usize {
+pub fn emergency_strip_large_images(messages: &mut [serde_json::Value], budget_chars: usize) -> usize {
     let mut locs: Vec<(usize, usize, usize)> = Vec::new();
     let mut total = 0usize;
     for (mi, msg) in messages.iter().enumerate() {
@@ -87,10 +79,7 @@ pub fn emergency_strip_large_images(
         if total <= budget_chars {
             break;
         }
-        if let Some(arr) = messages[mi]
-            .get_mut("content")
-            .and_then(serde_json::Value::as_array_mut)
-        {
+        if let Some(arr) = messages[mi].get_mut("content").and_then(serde_json::Value::as_array_mut) {
             arr[pi] = strip_image_placeholder("[older image omitted to fit request size limit]");
             total = total.saturating_sub(sz);
             stripped += 1;
@@ -101,11 +90,7 @@ pub fn emergency_strip_large_images(
 
 /// Decay oldest tool/history images once total image bytes exceed `trigger_bytes`,
 /// stopping at `keep_bytes` while always preserving the single newest image.
-pub fn decay_old_tool_images(
-    messages: &mut [serde_json::Value],
-    trigger_bytes: usize,
-    keep_bytes: usize,
-) -> usize {
+pub fn decay_old_tool_images(messages: &mut [serde_json::Value], trigger_bytes: usize, keep_bytes: usize) -> usize {
     let mut locs: Vec<(usize, usize, usize)> = Vec::new();
     let mut total = 0usize;
     for (mi, msg) in messages.iter().enumerate() {
@@ -128,10 +113,7 @@ pub fn decay_old_tool_images(
         if idx == last_idx || total <= keep_bytes {
             break;
         }
-        if let Some(arr) = messages[mi]
-            .get_mut("content")
-            .and_then(serde_json::Value::as_array_mut)
-        {
+        if let Some(arr) = messages[mi].get_mut("content").and_then(serde_json::Value::as_array_mut) {
             arr[pi] = strip_image_placeholder("[older image trimmed to save memory]");
             total = total.saturating_sub(sz);
             stripped += 1;

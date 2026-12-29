@@ -17,6 +17,9 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y bubblewrap xvfb ffmpeg
       # Ubuntu 24.04 blocks the namespaces bubblewrap needs.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      # One formatting style (rust/rustfmt.toml) for every file.
+      - run: cargo fmt --all -- --check
+        working-directory: rust
       - run: cargo test --locked --no-fail-fast
         working-directory: rust
 

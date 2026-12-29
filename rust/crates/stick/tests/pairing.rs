@@ -152,13 +152,7 @@ impl Box_ {
 
     fn start(&mut self) {
         let log = std::fs::File::create(self.dir.join("log")).unwrap();
-        let child = self
-            .command()
-            .arg(&self.config)
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap();
+        let child = self.command().arg(&self.config).stdout(Stdio::null()).stderr(log).spawn().unwrap();
         self.child = Some(child);
     }
 

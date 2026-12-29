@@ -34,19 +34,164 @@ const NEIGHBOUR: f64 = 0.1;
 const ALIKE: f32 = 0.35;
 
 const COMMON: &[&str] = &[
-    "a", "about", "after", "again", "all", "also", "am", "an", "and", "any", "are", "as", "at", "be", "because",
-    "been", "before", "being", "between", "both", "but", "by", "can", "could", "did", "do", "does", "doing",
-    "during", "each", "for", "from", "further", "had", "has", "have", "having", "he", "her", "here", "hers",
-    "him", "his", "how", "i", "if", "in", "into", "is", "it", "its", "just", "me", "more", "most", "my", "no",
-    "nor", "not", "now", "of", "off", "on", "once", "only", "or", "other", "our", "out", "over", "own", "same",
-    "she", "should", "so", "some", "such", "than", "that", "the", "their", "them", "then", "there", "these",
-    "they", "this", "those", "through", "to", "too", "under", "until", "up", "very", "was", "we", "were",
-    "what", "when", "where", "which", "while", "who", "whom", "why", "will", "with", "would", "you", "your",
-    "tell", "told", "remind", "remember", "please", "previous", "conversation", "chat", "earlier", "mentioned",
+    "a",
+    "about",
+    "after",
+    "again",
+    "all",
+    "also",
+    "am",
+    "an",
+    "and",
+    "any",
+    "are",
+    "as",
+    "at",
+    "be",
+    "because",
+    "been",
+    "before",
+    "being",
+    "between",
+    "both",
+    "but",
+    "by",
+    "can",
+    "could",
+    "did",
+    "do",
+    "does",
+    "doing",
+    "during",
+    "each",
+    "for",
+    "from",
+    "further",
+    "had",
+    "has",
+    "have",
+    "having",
+    "he",
+    "her",
+    "here",
+    "hers",
+    "him",
+    "his",
+    "how",
+    "i",
+    "if",
+    "in",
+    "into",
+    "is",
+    "it",
+    "its",
+    "just",
+    "me",
+    "more",
+    "most",
+    "my",
+    "no",
+    "nor",
+    "not",
+    "now",
+    "of",
+    "off",
+    "on",
+    "once",
+    "only",
+    "or",
+    "other",
+    "our",
+    "out",
+    "over",
+    "own",
+    "same",
+    "she",
+    "should",
+    "so",
+    "some",
+    "such",
+    "than",
+    "that",
+    "the",
+    "their",
+    "them",
+    "then",
+    "there",
+    "these",
+    "they",
+    "this",
+    "those",
+    "through",
+    "to",
+    "too",
+    "under",
+    "until",
+    "up",
+    "very",
+    "was",
+    "we",
+    "were",
+    "what",
+    "when",
+    "where",
+    "which",
+    "while",
+    "who",
+    "whom",
+    "why",
+    "will",
+    "with",
+    "would",
+    "you",
+    "your",
+    "tell",
+    "told",
+    "remind",
+    "remember",
+    "please",
+    "previous",
+    "conversation",
+    "chat",
+    "earlier",
+    "mentioned",
     // Small talk, in English and Hinglish: nothing to look up.
-    "ok", "okay", "thanks", "thank", "hi", "hey", "hello", "yes", "yeah", "yep", "sure", "cool", "nice", "great",
-    "good", "fine", "lol", "haha", "bro", "got", "done", "hai", "haan", "nahi", "kya", "ka", "ki", "ko", "se",
-    "mein", "aur", "bhai", "yaar", "acha", "achha", "theek",
+    "ok",
+    "okay",
+    "thanks",
+    "thank",
+    "hi",
+    "hey",
+    "hello",
+    "yes",
+    "yeah",
+    "yep",
+    "sure",
+    "cool",
+    "nice",
+    "great",
+    "good",
+    "fine",
+    "lol",
+    "haha",
+    "bro",
+    "got",
+    "done",
+    "hai",
+    "haan",
+    "nahi",
+    "kya",
+    "ka",
+    "ki",
+    "ko",
+    "se",
+    "mein",
+    "aur",
+    "bhai",
+    "yaar",
+    "acha",
+    "achha",
+    "theek",
 ];
 
 /// Cut at line and sentence ends, packing up to a passage's length.
@@ -94,9 +239,8 @@ pub(crate) fn index(
     content: &str,
     ts: f64,
 ) -> Result<(), StoreError> {
-    let mut stmt = c
-        .prepare_cached("INSERT INTO passages(message_id, role, ts, text, v) VALUES (?, ?, ?, ?, ?)")
-        .map_err(sql)?;
+    let mut stmt =
+        c.prepare_cached("INSERT INTO passages(message_id, role, ts, text, v) VALUES (?, ?, ?, ?, ?)").map_err(sql)?;
     for text in cut(content) {
         let vector = model.and_then(|m| m.embed(&text)).map(|v| embed::pack(&v));
         stmt.execute(params![message_id, role, ts, text, vector]).map_err(sql)?;
@@ -175,7 +319,9 @@ pub(crate) fn forget(c: &Connection, phrase: &str, words: &[String]) -> Result<(
     // An empty row is left in its place, so that the next start does not read
     // the message in again.
     let mut blank = c
-        .prepare_cached("INSERT INTO passages(message_id, role, ts, text) SELECT message_id, role, ts, '' FROM passages WHERE id=?")
+        .prepare_cached(
+            "INSERT INTO passages(message_id, role, ts, text) SELECT message_id, role, ts, '' FROM passages WHERE id=?",
+        )
         .map_err(sql)?;
     let mut remove = c.prepare_cached("DELETE FROM passages WHERE id=?").map_err(sql)?;
     for id in gone {
@@ -210,10 +356,8 @@ fn search(
             None => return Ok(Vec::new()),
         }
     };
-    let words: Vec<String> = ftsquery::terms(query, 48)
-        .into_iter()
-        .filter(|w| !COMMON.contains(&w.to_lowercase().as_str()))
-        .collect();
+    let words: Vec<String> =
+        ftsquery::terms(query, 48).into_iter().filter(|w| !COMMON.contains(&w.to_lowercase().as_str())).collect();
     if words.is_empty() {
         return Ok(Vec::new());
     }
@@ -235,9 +379,8 @@ fn search(
     }
     if let Some(q) = model.and_then(|m| m.embed(query)) {
         let mut near: Vec<(f32, i64)> = Vec::new();
-        let mut stmt = c
-            .prepare_cached("SELECT id, v FROM passages WHERE v IS NOT NULL AND message_id <= ?")
-            .map_err(sql)?;
+        let mut stmt =
+            c.prepare_cached("SELECT id, v FROM passages WHERE v IS NOT NULL AND message_id <= ?").map_err(sql)?;
         let mut rows = stmt.query([newest]).map_err(sql)?;
         while let Some(row) = rows.next().map_err(sql)? {
             let id: i64 = row.get(0).map_err(sql)?;
@@ -277,20 +420,12 @@ fn search(
         })
         .collect();
     best.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
-    let mut get = c
-        .prepare_cached("SELECT message_id, role, ts, text FROM passages WHERE id=?")
-        .map_err(sql)?;
+    let mut get = c.prepare_cached("SELECT message_id, role, ts, text FROM passages WHERE id=?").map_err(sql)?;
     let mut out = Vec::with_capacity(limit.min(best.len()));
     for (score, _, id) in best.into_iter().take(limit) {
         out.push(
             get.query_row([id], |r| {
-                Ok(Passage {
-                    message_id: r.get(0)?,
-                    role: r.get(1)?,
-                    ts: r.get(2)?,
-                    text: r.get(3)?,
-                    score,
-                })
+                Ok(Passage { message_id: r.get(0)?, role: r.get(1)?, ts: r.get(2)?, text: r.get(3)?, score })
             })
             .map_err(sql)?,
         );
@@ -308,11 +443,8 @@ const CHARS_A_HIT: usize = 400;
 /// What was said before or after `hit`: the reply to what he said, or what he
 /// said that got this reply.
 fn partner(c: &Connection, hit: &Passage) -> Option<Passage> {
-    let (other, role) = if hit.role == "assistant" {
-        (hit.message_id - 1, "user")
-    } else {
-        (hit.message_id + 1, "assistant")
-    };
+    let (other, role) =
+        if hit.role == "assistant" { (hit.message_id - 1, "user") } else { (hit.message_id + 1, "assistant") };
     c.query_row(
         "SELECT message_id, role, ts, text FROM passages WHERE message_id=? AND role=? AND text != '' ORDER BY id LIMIT 1",
         params![other, role],

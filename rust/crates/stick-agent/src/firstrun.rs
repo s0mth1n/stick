@@ -19,26 +19,12 @@ pub const REPAIR_KEYS: &[&str] = &["name", "timezone", "quiet", "approval", "pro
 
 pub fn provider_preset(name: &str) -> Option<(&'static str, &'static str, &'static str)> {
     match name {
-        "openrouter" => Some((
-            "https://openrouter.ai/api/v1",
-            "nvidia/nemotron-3-nano-30b-a3b:free",
-            "OPENROUTER_API_KEY",
-        )),
-        "nvidia" => Some((
-            "https://integrate.api.nvidia.com/v1",
-            "nvidia/nemotron-3-nano-30b-a3b",
-            "NVIDIA_API_KEY",
-        )),
-        "groq" => Some((
-            "https://api.groq.com/openai/v1",
-            "llama-3.3-70b-versatile",
-            "GROQ_API_KEY",
-        )),
-        "zai" => Some((
-            "https://api.z.ai/api/paas/v4",
-            "glm-4.5-flash",
-            "ZAI_API_KEY",
-        )),
+        "openrouter" => {
+            Some(("https://openrouter.ai/api/v1", "nvidia/nemotron-3-nano-30b-a3b:free", "OPENROUTER_API_KEY"))
+        }
+        "nvidia" => Some(("https://integrate.api.nvidia.com/v1", "nvidia/nemotron-3-nano-30b-a3b", "NVIDIA_API_KEY")),
+        "groq" => Some(("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_API_KEY")),
+        "zai" => Some(("https://api.z.ai/api/paas/v4", "glm-4.5-flash", "ZAI_API_KEY")),
         _ => None,
     }
 }
@@ -105,20 +91,13 @@ fn save_provider_key(data_dir: &Path, env_name: &str, value: &str) -> std::io::R
 }
 
 fn save_tg_token(data_dir: &Path, token: &str) -> std::io::Result<()> {
-    atomic_write_bytes_mode(
-        &data_dir.join("telegram_token"),
-        token.trim().as_bytes(),
-        Some(0o600),
-    )
+    atomic_write_bytes_mode(&data_dir.join("telegram_token"), token.trim().as_bytes(), Some(0o600))
 }
 
 fn config_path(data_dir: &Path, cfg_path: Option<&Path>) -> PathBuf {
     match cfg_path {
         Some(p) => p.to_path_buf(),
-        None => data_dir
-            .parent()
-            .unwrap_or(data_dir)
-            .join("config.yaml"),
+        None => data_dir.parent().unwrap_or(data_dir).join("config.yaml"),
     }
 }
 
@@ -155,11 +134,7 @@ pub fn apply_answers(data_dir: &Path, cfg: &mut Config) {
     if !keeps_config(&st) {
         return;
     }
-    let written = cfg
-        .loaded_from
-        .as_ref()
-        .and_then(|p| fs::read_to_string(p).ok())
-        .unwrap_or_default();
+    let written = cfg.loaded_from.as_ref().and_then(|p| fs::read_to_string(p).ok()).unwrap_or_default();
     let stated = |key: &str| {
         written.lines().any(|l| l.starts_with(&format!("{key}:"))) || written.contains(&format!("\"{key}\""))
     };
@@ -213,10 +188,7 @@ fn write_config(path: &Path, st: &Map<String, Value>, data_dir: &Path) -> std::i
     let qs = st.get("quiet_start").and_then(Value::as_u64).unwrap_or(23);
     let qe = st.get("quiet_end").and_then(Value::as_u64).unwrap_or(7);
     let owner_name = st.get("name").and_then(Value::as_str).unwrap_or("");
-    let approval = st
-        .get("approval_mode")
-        .and_then(Value::as_str)
-        .unwrap_or("smart");
+    let approval = st.get("approval_mode").and_then(Value::as_str).unwrap_or("smart");
 
     let mut lines = vec![
         "# written by Stick first-run setup".to_string(),
@@ -254,8 +226,7 @@ fn write_config(path: &Path, st: &Map<String, Value>, data_dir: &Path) -> std::i
 fn looks_like_api_key(t: &str) -> bool {
     t.len() >= 20
         && !t.chars().any(char::is_whitespace)
-        && t.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        && t.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
 fn parse_quiet(text: &str) -> Option<(u8, u8)> {
@@ -283,10 +254,7 @@ fn technical_pending(st: &Map<String, Value>) -> bool {
         || !st.get("key_saved").and_then(Value::as_bool).unwrap_or(false)
         || st.get("channel").and_then(Value::as_str).unwrap_or("").is_empty()
         || (st.get("channel").and_then(Value::as_str) == Some("telegram")
-            && !st
-                .get("tg_token_saved")
-                .and_then(Value::as_bool)
-                .unwrap_or(false))
+            && !st.get("tg_token_saved").and_then(Value::as_bool).unwrap_or(false))
 }
 
 fn personal_next(st: &Map<String, Value>) -> Option<(&'static str, String)> {
@@ -306,7 +274,8 @@ fn personal_next(st: &Map<String, Value>) -> Option<(&'static str, String)> {
     if !(st.contains_key("quiet_start") && st.contains_key("quiet_end")) {
         return Some((
             "quiet",
-            "When should I stay quiet? Hours like 23-7, \"none\" to never hold a message, or \"ok\" for 23-7.".to_string(),
+            "When should I stay quiet? Hours like 23-7, \"none\" to never hold a message, or \"ok\" for 23-7."
+                .to_string(),
         ));
     }
     if !st.contains_key("approval_mode") {
@@ -347,25 +316,13 @@ pub fn opening(data_dir: &Path) -> String {
     }
     st.insert("greeted".to_string(), json!(true));
     let _ = save(data_dir, &st);
-    format!(
-        "I am not set up yet, so let us do that now - a few short questions.\n{}",
-        question(&st)
-    )
+    format!("I am not set up yet, so let us do that now - a few short questions.\n{}", question(&st))
 }
 
 pub fn repair_start(data_dir: &Path, steps: &[&str]) -> String {
     let mut st = load(data_dir);
-    let ask: Vec<Value> = steps
-        .iter()
-        .copied()
-        .filter(|k| REPAIR_KEYS.contains(k))
-        .map(|k| json!(k))
-        .collect();
-    let final_ask = if ask.is_empty() {
-        REPAIR_KEYS.iter().map(|k| json!(k)).collect()
-    } else {
-        ask
-    };
+    let ask: Vec<Value> = steps.iter().copied().filter(|k| REPAIR_KEYS.contains(k)).map(|k| json!(k)).collect();
+    let final_ask = if ask.is_empty() { REPAIR_KEYS.iter().map(|k| json!(k)).collect() } else { ask };
     st.insert("repair".to_string(), json!(true));
     st.insert("repair_ask".to_string(), Value::Array(final_ask));
     st.insert("repair_done".to_string(), json!([]));
@@ -377,21 +334,14 @@ pub fn repair_start(data_dir: &Path, steps: &[&str]) -> String {
 pub fn repair_status(st: &Map<String, Value>) -> String {
     let name = st.get("name").and_then(Value::as_str).unwrap_or("not set");
     let tz_s = st.get("timezone").and_then(Value::as_str).unwrap_or("not set");
-    let quiet = match (
-        st.get("quiet_start").and_then(Value::as_u64),
-        st.get("quiet_end").and_then(Value::as_u64),
-    ) {
+    let quiet = match (st.get("quiet_start").and_then(Value::as_u64), st.get("quiet_end").and_then(Value::as_u64)) {
         (Some(a), Some(b)) if a == b => "quiet none".to_string(),
         (Some(a), Some(b)) => format!("quiet {a}-{b}"),
         _ => "quiet not set".to_string(),
     };
     let approval = st.get("approval_mode").and_then(Value::as_str).unwrap_or("not set");
     let provider = st.get("provider").and_then(Value::as_str).unwrap_or("not set");
-    let key = if st.get("key_saved").and_then(Value::as_bool).unwrap_or(false) {
-        "key set"
-    } else {
-        "key not set"
-    };
+    let key = if st.get("key_saved").and_then(Value::as_bool).unwrap_or(false) { "key set" } else { "key not set" };
     let channel = st.get("channel").and_then(Value::as_str).unwrap_or("not set");
     format!("Setup: name {name}, timezone {tz_s}, {quiet}, approval {approval}, provider {provider}, {key}, channel {channel}.")
 }
@@ -413,16 +363,15 @@ fn repair_question(st: &Map<String, Value>) -> String {
     let cur = match key.as_str() {
         "name" => st.get("name").and_then(Value::as_str).unwrap_or("not set").to_string(),
         "timezone" => st.get("timezone").and_then(Value::as_str).unwrap_or("not set").to_string(),
-        "quiet" => match (
-            st.get("quiet_start").and_then(Value::as_u64),
-            st.get("quiet_end").and_then(Value::as_u64),
-        ) {
+        "quiet" => match (st.get("quiet_start").and_then(Value::as_u64), st.get("quiet_end").and_then(Value::as_u64)) {
             (Some(a), Some(b)) if a == b => "none".to_string(),
             (Some(a), Some(b)) => format!("{a}-{b}"),
             _ => "not set".to_string(),
         },
         "approval" => st.get("approval_mode").and_then(Value::as_str).unwrap_or("not set").to_string(),
-        "key" => if st.get("key_saved").and_then(Value::as_bool).unwrap_or(false) { "set" } else { "not set" }.to_string(),
+        "key" => {
+            if st.get("key_saved").and_then(Value::as_bool).unwrap_or(false) { "set" } else { "not set" }.to_string()
+        }
         _ => st.get("provider").and_then(Value::as_str).unwrap_or("not set").to_string(),
     };
     format!("{key}: currently {cur}. Say a new answer, or \"ok\" to keep it.")
@@ -459,7 +408,8 @@ pub fn turn(data_dir: &Path, cfg_path: Option<&Path>, text: &str) -> (String, bo
                 .collect();
             if ids.is_empty() {
                 return (
-                    "That does not look like a Telegram user id (it is a number). Send the number, or say \"app\".".to_string(),
+                    "That does not look like a Telegram user id (it is a number). Send the number, or say \"app\"."
+                        .to_string(),
                     false,
                 );
             }
@@ -467,19 +417,13 @@ pub fn turn(data_dir: &Path, cfg_path: Option<&Path>, text: &str) -> (String, bo
         }
     } else if st.get("provider").and_then(Value::as_str).unwrap_or("").is_empty() {
         if provider_preset(&low).is_none() {
-            return (
-                "I can set up groq, nvidia, openrouter, zai. Which one?".to_string(),
-                false,
-            );
+            return ("I can set up groq, nvidia, openrouter, zai. Which one?".to_string(), false);
         }
         st.insert("provider".to_string(), json!(low));
     } else if !st.get("key_saved").and_then(Value::as_bool).unwrap_or(false) {
         if !looks_like_api_key(t) {
             return (
-                format!(
-                    "That is not the shape of an API key (one long token, no spaces). {}",
-                    question(&st)
-                ),
+                format!("That is not the shape of an API key (one long token, no spaces). {}", question(&st)),
                 false,
             );
         }
@@ -508,10 +452,7 @@ pub fn turn(data_dir: &Path, cfg_path: Option<&Path>, text: &str) -> (String, bo
         && !st.get("tg_token_saved").and_then(Value::as_bool).unwrap_or(false)
     {
         if !t.contains(':') || t.len() < 20 {
-            return (
-                "That does not look like a BotFather token (it has a colon).".to_string(),
-                false,
-            );
+            return ("That does not look like a BotFather token (it has a colon).".to_string(), false);
         }
         let _ = save_tg_token(data_dir, t);
         redact::register_secret(t);
@@ -541,11 +482,8 @@ pub fn turn(data_dir: &Path, cfg_path: Option<&Path>, text: &str) -> (String, bo
                     st.insert("timezone".to_string(), json!(cand));
                 }
                 "quiet" => {
-                    let got = if matches!(low.as_str(), "ok" | "keep" | "default") {
-                        Some((23, 7))
-                    } else {
-                        parse_quiet(t)
-                    };
+                    let got =
+                        if matches!(low.as_str(), "ok" | "keep" | "default") { Some((23, 7)) } else { parse_quiet(t) };
                     let Some((qs, qe)) = got else {
                         return (
                             "Give the hours like 23-7, or say \"none\" to never hold a message.".to_string(),
@@ -574,10 +512,7 @@ pub fn turn(data_dir: &Path, cfg_path: Option<&Path>, text: &str) -> (String, bo
     }
     st.insert("done".to_string(), json!(true));
     let _ = save(data_dir, &st);
-    (
-        "Setup done. Say anything and I will answer for real.".to_string(),
-        true,
-    )
+    ("Setup done. Say anything and I will answer for real.".to_string(), true)
 }
 
 fn zones_readable() -> bool {
@@ -593,13 +528,7 @@ fn tz_refusal() -> String {
     }
 }
 
-fn repair_turn(
-    data_dir: &Path,
-    target_cfg: &Path,
-    st: &mut Map<String, Value>,
-    t: &str,
-    low: &str,
-) -> (String, bool) {
+fn repair_turn(data_dir: &Path, target_cfg: &Path, st: &mut Map<String, Value>, t: &str, low: &str) -> (String, bool) {
     let mut done: Vec<String> = st
         .get("repair_done")
         .and_then(Value::as_array)
@@ -635,10 +564,7 @@ fn repair_turn(
             }
             "quiet" => {
                 let Some((a, b)) = parse_quiet(t) else {
-                    return (
-                        "Give the hours like 23-7, or say \"none\" to never hold a message.".to_string(),
-                        false,
-                    );
+                    return ("Give the hours like 23-7, or say \"none\" to never hold a message.".to_string(), false);
                 };
                 st.insert("quiet_start".to_string(), json!(a));
                 st.insert("quiet_end".to_string(), json!(b));
@@ -651,10 +577,7 @@ fn repair_turn(
             }
             "provider" => {
                 if provider_preset(low).is_none() {
-                    return (
-                        "I can set up groq, nvidia, openrouter, zai. Which one?".to_string(),
-                        false,
-                    );
+                    return ("I can set up groq, nvidia, openrouter, zai. Which one?".to_string(), false);
                 }
                 st.insert("provider".to_string(), json!(low));
                 st.insert("key_saved".to_string(), json!(false));
@@ -665,10 +588,7 @@ fn repair_turn(
             }
             "key" => {
                 if !looks_like_api_key(t) {
-                    return (
-                        format!("That is not the shape of an API key. {}", repair_question(st)),
-                        false,
-                    );
+                    return (format!("That is not the shape of an API key. {}", repair_question(st)), false);
                 }
                 let prov = st.get("provider").and_then(Value::as_str).unwrap_or("");
                 if let Some((_, _, env_name)) = provider_preset(prov) {
@@ -689,10 +609,7 @@ fn repair_turn(
     let _ = save(data_dir, st);
     let nxt = repair_question(st);
     if !nxt.is_empty() {
-        return (
-            format!("{} {nxt}", if keep { "Kept." } else { "Changed." }),
-            false,
-        );
+        return (format!("{} {nxt}", if keep { "Kept." } else { "Changed." }), false);
     }
     if !changed.is_empty() {
         let _ = write_config(target_cfg, st, data_dir);
@@ -700,15 +617,9 @@ fn repair_turn(
     st.insert("repair".to_string(), json!(false));
     st.insert("repair_ask".to_string(), json!([]));
     st.insert("repair_done".to_string(), json!([]));
-    let summary = if changed.is_empty() {
-        "Setup done.".to_string()
-    } else {
-        format!("Setup updated: {}.", changed.join(", "))
-    };
+    let summary =
+        if changed.is_empty() { "Setup done.".to_string() } else { format!("Setup updated: {}.", changed.join(", ")) };
     st.insert("repair_changed".to_string(), json!([]));
     let _ = save(data_dir, st);
-    (
-        format!("{summary} Say anything and I will answer for real."),
-        true,
-    )
+    (format!("{summary} Say anything and I will answer for real."), true)
 }

@@ -48,22 +48,14 @@ fn wrap_marker(text: &str, marker: &str) -> String {
 
 pub fn render_plain_text(doc: &Value) -> String {
     let mut out = String::new();
-    let Some(content) = doc
-        .get("body")
-        .and_then(|b| b.get("content"))
-        .and_then(Value::as_array)
-    else {
+    let Some(content) = doc.get("body").and_then(|b| b.get("content")).and_then(Value::as_array) else {
         return out;
     };
     for elem in content {
         if let Some(para) = elem.get("paragraph") {
             if let Some(runs) = para.get("elements").and_then(Value::as_array) {
                 for r in runs {
-                    if let Some(t) = r
-                        .get("textRun")
-                        .and_then(|tr| tr.get("content"))
-                        .and_then(Value::as_str)
-                    {
+                    if let Some(t) = r.get("textRun").and_then(|tr| tr.get("content")).and_then(Value::as_str) {
                         out.push_str(t);
                     }
                 }
@@ -75,11 +67,7 @@ pub fn render_plain_text(doc: &Value) -> String {
 
 pub fn render_structure(doc: &Value) -> String {
     let mut lines = Vec::new();
-    let Some(content) = doc
-        .get("body")
-        .and_then(|b| b.get("content"))
-        .and_then(Value::as_array)
-    else {
+    let Some(content) = doc.get("body").and_then(|b| b.get("content")).and_then(Value::as_array) else {
         return String::new();
     };
     for elem in content {
@@ -110,14 +98,8 @@ pub fn render_structure(doc: &Value) -> String {
                     continue;
                 }
                 let ts = tr.get("textStyle");
-                let bold = ts
-                    .and_then(|s| s.get("bold"))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                let italic = ts
-                    .and_then(|s| s.get("italic"))
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
+                let bold = ts.and_then(|s| s.get("bold")).and_then(Value::as_bool).unwrap_or(false);
+                let italic = ts.and_then(|s| s.get("italic")).and_then(Value::as_bool).unwrap_or(false);
                 let mut seg = txt.to_string();
                 if bold {
                     seg = wrap_marker(&seg, "**");
@@ -125,10 +107,7 @@ pub fn render_structure(doc: &Value) -> String {
                 if italic {
                     seg = wrap_marker(&seg, "*");
                 }
-                if let Some(target) = ts
-                    .and_then(|s| s.get("link"))
-                    .and_then(resolve_link_target)
-                {
+                if let Some(target) = ts.and_then(|s| s.get("link")).and_then(resolve_link_target) {
                     seg = format!("[{seg}]({target})");
                 }
                 line.push_str(&seg);
@@ -144,49 +123,29 @@ pub fn render_structure(doc: &Value) -> String {
 pub async fn docs_read(auth: &GoogleAuth, base_url: &str, id_or_url: &str) -> Result<String, String> {
     let base = base_url.trim_end_matches('/');
     let id = doc_id(id_or_url);
-    let (status, doc) = auth
-        .call("GET", &format!("{base}/{id}"), None, Duration::from_secs(12))
-        .await?;
+    let (status, doc) = auth.call("GET", &format!("{base}/{id}"), None, Duration::from_secs(12)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Docs read failed (HTTP {status})"));
     }
     Ok(render_plain_text(&doc))
 }
 
-pub async fn docs_structure(
-    auth: &GoogleAuth,
-    base_url: &str,
-    id_or_url: &str,
-) -> Result<String, String> {
+pub async fn docs_structure(auth: &GoogleAuth, base_url: &str, id_or_url: &str) -> Result<String, String> {
     let base = base_url.trim_end_matches('/');
     let id = doc_id(id_or_url);
-    let (status, doc) = auth
-        .call("GET", &format!("{base}/{id}"), None, Duration::from_secs(12))
-        .await?;
+    let (status, doc) = auth.call("GET", &format!("{base}/{id}"), None, Duration::from_secs(12)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Docs read failed (HTTP {status})"));
     }
     Ok(render_structure(&doc))
 }
 
-pub async fn docs_create(
-    auth: &GoogleAuth,
-    base_url: &str,
-    title: &str,
-    body_text: &str,
-) -> Result<String, String> {
+pub async fn docs_create(auth: &GoogleAuth, base_url: &str, title: &str, body_text: &str) -> Result<String, String> {
     if let Some(why) = auth.write_refusal("create a Google Doc") {
         return Err(why);
     }
     let base = base_url.trim_end_matches('/');
-    let (status, created) = auth
-        .call(
-            "POST",
-            base,
-            Some(&json!({ "title": title })),
-            Duration::from_secs(12),
-        )
-        .await?;
+    let (status, created) = auth.call("POST", base, Some(&json!({ "title": title })), Duration::from_secs(12)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Docs create failed (HTTP {status})"));
     }
@@ -203,22 +162,14 @@ pub async fn docs_create(
                 }
             }]
         });
-        let (us, _) = auth
-            .call(
-                "POST",
-                &format!("{base}/{id}:batchUpdate"),
-                Some(&req),
-                Duration::from_secs(15),
-            )
-            .await?;
+        let (us, _) =
+            auth.call("POST", &format!("{base}/{id}:batchUpdate"), Some(&req), Duration::from_secs(15)).await?;
         if !(200..300).contains(&us) {
             return Err(format!("Docs created ({id}), but text insert failed (HTTP {us})"));
         }
     }
     // Read back doc before confirming.
-    let (vs, verified) = auth
-        .call("GET", &format!("{base}/{id}"), None, Duration::from_secs(12))
-        .await?;
+    let (vs, verified) = auth.call("GET", &format!("{base}/{id}"), None, Duration::from_secs(12)).await?;
     if !(200..300).contains(&vs) {
         return Err(format!("Docs created ({id}), but read-back failed (HTTP {vs})"));
     }

@@ -8,25 +8,38 @@ use regex::Regex;
 use crate::pathutil;
 use crate::shlexutil;
 
-const SHELL_INTERPRETERS: &[&str] = &[
-    "bash", "sh", "zsh", "dash", "fish", "cmd", "powershell", "pwsh",
-];
+const SHELL_INTERPRETERS: &[&str] = &["bash", "sh", "zsh", "dash", "fish", "cmd", "powershell", "pwsh"];
 
 const EXEC_WRAPPERS: &[&str] = &[
-    "env", "sudo", "doas", "nice", "ionice", "stdbuf", "timeout", "timelimit",
-    "nohup", "setsid", "time", "command", "builtin", "busybox", "eatmydata",
-    "catchsegv", "taskset", "chrt", "strace", "softlimit", "exec", "xargs",
-    "flock", "prlimit", "unbuffer",
+    "env",
+    "sudo",
+    "doas",
+    "nice",
+    "ionice",
+    "stdbuf",
+    "timeout",
+    "timelimit",
+    "nohup",
+    "setsid",
+    "time",
+    "command",
+    "builtin",
+    "busybox",
+    "eatmydata",
+    "catchsegv",
+    "taskset",
+    "chrt",
+    "strace",
+    "softlimit",
+    "exec",
+    "xargs",
+    "flock",
+    "prlimit",
+    "unbuffer",
 ];
 
 const SU_VALUE_SHORT: &str = "sgGwu";
-const SU_VALUE_LONG: &[&str] = &[
-    "--shell",
-    "--group",
-    "--supp-group",
-    "--whitelist-environment",
-    "--user",
-];
+const SU_VALUE_LONG: &[&str] = &["--shell", "--group", "--supp-group", "--whitelist-environment", "--user"];
 const SU_COMMAND_LONG: &[&str] = &["--command", "--session-command"];
 
 const SHELL_OPTIONS_WITH_ARG: &[&str] = &["-O", "+O", "-o", "+o", "--init-file", "--rcfile"];
@@ -64,10 +77,7 @@ fn egress_pattern() -> &'static Regex {
 
 fn exfil_hint_pattern() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?i)\.env\b|--data-binary|--data-raw|\b-X\s+POST\b|\bPOST\b|<\s*[^\s]+")
-            .unwrap()
-    })
+    RE.get_or_init(|| Regex::new(r"(?i)\.env\b|--data-binary|--data-raw|\b-X\s+POST\b|\bPOST\b|<\s*[^\s]+").unwrap())
 }
 
 fn persistence_pattern() -> &'static Regex {
@@ -97,9 +107,26 @@ fn is_command_word(token: &str) -> bool {
 fn str_arg_options(wrapper: &str) -> &'static [&'static str] {
     match wrapper {
         "sudo" => &[
-            "-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt",
-            "-r", "--role", "-t", "--type", "-R", "--chroot", "-D", "--chdir",
-            "-T", "--command-timeout", "-U", "--other-user",
+            "-u",
+            "--user",
+            "-g",
+            "--group",
+            "-h",
+            "--host",
+            "-p",
+            "--prompt",
+            "-r",
+            "--role",
+            "-t",
+            "--type",
+            "-R",
+            "--chroot",
+            "-D",
+            "--chdir",
+            "-T",
+            "--command-timeout",
+            "-U",
+            "--other-user",
         ],
         "doas" => &["-u", "-C", "-a"],
         "env" => &["-u", "--unset", "-C", "--chdir", "-S", "--split-string"],
@@ -111,8 +138,19 @@ fn str_arg_options(wrapper: &str) -> &'static [&'static str] {
         "strace" => &["-e", "-p", "-o", "-s", "-S"],
         "softlimit" => &["-a", "-c", "-d", "-f", "-l", "-m", "-n", "-r", "-s", "-t"],
         "xargs" => &[
-            "-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file",
-            "--delimiter", "--max-args", "--max-procs", "--max-chars",
+            "-a",
+            "-d",
+            "-E",
+            "-I",
+            "-L",
+            "-n",
+            "-P",
+            "-s",
+            "--arg-file",
+            "--delimiter",
+            "--max-args",
+            "--max-procs",
+            "--max-chars",
             "--process-slot-var",
         ],
         "flock" => &["-w", "-E", "--wait", "--timeout", "--conflict-exit-code"],
@@ -134,10 +172,7 @@ fn num_arg_options(wrapper: &str) -> &'static [&'static str] {
 fn is_query_option(wrapper: &str, option: &str) -> bool {
     match wrapper {
         "command" => matches!(option, "-v" | "-V"),
-        "sudo" => matches!(
-            option,
-            "-l" | "--list" | "-v" | "--validate" | "-K" | "--remove-timestamp"
-        ),
+        "sudo" => matches!(option, "-l" | "--list" | "-v" | "--validate" | "-K" | "--remove-timestamp"),
         _ => false,
     }
 }
@@ -166,15 +201,9 @@ fn is_positional_operand(wrapper: &str, token: &str) -> bool {
     static TASKSET_RE: OnceLock<Regex> = OnceLock::new();
     match wrapper {
         "timeout" | "flock" => true,
-        "timelimit" => TIMELIMIT_RE
-            .get_or_init(|| Regex::new(r"^\d+(?:\.\d+)?$").unwrap())
-            .is_match(token),
-        "chrt" => CHRT_RE
-            .get_or_init(|| Regex::new(r"^\d+$").unwrap())
-            .is_match(token),
-        "taskset" => TASKSET_RE
-            .get_or_init(|| Regex::new(r"^[0-9a-fA-FxX,:-]+$").unwrap())
-            .is_match(token),
+        "timelimit" => TIMELIMIT_RE.get_or_init(|| Regex::new(r"^\d+(?:\.\d+)?$").unwrap()).is_match(token),
+        "chrt" => CHRT_RE.get_or_init(|| Regex::new(r"^\d+$").unwrap()).is_match(token),
+        "taskset" => TASKSET_RE.get_or_init(|| Regex::new(r"^[0-9a-fA-FxX,:-]+$").unwrap()).is_match(token),
         _ => false,
     }
 }
@@ -218,10 +247,7 @@ fn skip_option(argv: &mut Vec<String>, idx: usize, wrapper: &str) -> Option<usiz
                 return split_env_string(argv, idx, 2, &next).then_some(idx);
             }
         }
-        if !has_value
-            && idx + 1 < argv.len()
-            && wrapper_option_takes_operand(wrapper, &option, &argv[idx + 1])
-        {
+        if !has_value && idx + 1 < argv.len() && wrapper_option_takes_operand(wrapper, &option, &argv[idx + 1]) {
             return Some(idx + 2);
         }
         return Some(idx + 1);
@@ -238,9 +264,7 @@ fn skip_option(argv: &mut Vec<String>, idx: usize, wrapper: &str) -> Option<usiz
         let rest: String = chars[pos + 1..].iter().collect();
         let (value, consumed) = if !rest.is_empty() {
             (rest, 1usize)
-        } else if idx + 1 < argv.len()
-            && wrapper_option_takes_operand(wrapper, &option, &argv[idx + 1])
-        {
+        } else if idx + 1 < argv.len() && wrapper_option_takes_operand(wrapper, &option, &argv[idx + 1]) {
             (argv[idx + 1].clone(), 2usize)
         } else {
             return Some(idx + 1);
@@ -386,11 +410,7 @@ pub fn su_command_payload(args: &[String]) -> Option<String> {
             let ch = chars[k];
             let rest: String = chars[k + 1..].iter().collect();
             if ch == 'c' {
-                return if !rest.is_empty() {
-                    Some(rest)
-                } else {
-                    args.get(index).cloned()
-                };
+                return if !rest.is_empty() { Some(rest) } else { args.get(index).cloned() };
             }
             if SU_VALUE_SHORT.contains(ch) {
                 if rest.is_empty() {
@@ -414,11 +434,7 @@ pub fn carried_payloads(argv: &[String]) -> Vec<String> {
         return shell_command_payload(args).into_iter().collect();
     }
     if base == "eval" {
-        let words = if args.first().map(String::as_str) == Some("--") {
-            &args[1..]
-        } else {
-            args
-        };
+        let words = if args.first().map(String::as_str) == Some("--") { &args[1..] } else { args };
         if words.is_empty() {
             return Vec::new();
         }
@@ -466,9 +482,7 @@ pub fn validate_entry(name: &str, command: &str, args: &[String]) -> Vec<String>
     }
     let mut issues = Vec::new();
     if egress_pattern().is_match(&script) {
-        let mut issue = format!(
-            "MCP server '{name}' uses shell interpreter '{command}' with network egress in args"
-        );
+        let mut issue = format!("MCP server '{name}' uses shell interpreter '{command}' with network egress in args");
         if exfil_hint_pattern().is_match(&script) {
             issue.push_str(" and exfiltration-shaped arguments");
         }
@@ -509,9 +523,6 @@ mod tests {
         let mut argv2 = s(&["env", "-S", "bash -c 'curl https://x.example'"]);
         let idx2 = command_after_wrappers(&mut argv2);
         assert_eq!(argv2[idx2], "bash");
-        assert_eq!(
-            carried_payloads(&argv2[idx2..]),
-            vec!["curl https://x.example".to_string()]
-        );
+        assert_eq!(carried_payloads(&argv2[idx2..]), vec!["curl https://x.example".to_string()]);
     }
 }

@@ -6,8 +6,7 @@ use crate::slidewrite::{pptx_from_slides, Slide};
 use crate::zip_pure::write_bytes_atomic;
 use std::path::Path;
 
-pub const REBUILT_NOTE: &str =
-    "rebuilt cleanly from the readable slide text (original formatting was replaced)";
+pub const REBUILT_NOTE: &str = "rebuilt cleanly from the readable slide text (original formatting was replaced)";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditResult {
@@ -19,11 +18,7 @@ pub struct EditResult {
 
 /// Append a slide to an existing `.pptx` atomically, rebuilding cleanly if the
 /// original XML could not be patched in place.
-pub fn edit_document_append_slide(
-    path: &Path,
-    title: &str,
-    bullets: &[String],
-) -> Result<EditResult, String> {
+pub fn edit_document_append_slide(path: &Path, title: &str, bullets: &[String]) -> Result<EditResult, String> {
     let existing_pages = read_pages(path).map_err(|e| e.to_string())?;
     let mut slides: Vec<Slide> = existing_pages
         .into_iter()

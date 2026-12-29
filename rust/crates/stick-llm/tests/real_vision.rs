@@ -24,7 +24,14 @@ async fn a_real_vision_model_sees_the_picture_stick_sends() {
         dir.display()
     );
     let cfg = Config::parse_str(&yaml, false, &MapEnv::from_pairs([("X", "y")])).unwrap();
-    let chain = ProviderChain::new(cfg.providers.clone(), cfg.env_overrides.clone(), Arc::new(MapEnv::from_pairs([("X", "y")])), Arc::new(stick_core::SystemClock), None).unwrap();
+    let chain = ProviderChain::new(
+        cfg.providers.clone(),
+        cfg.env_overrides.clone(),
+        Arc::new(MapEnv::from_pairs([("X", "y")])),
+        Arc::new(stick_core::SystemClock),
+        None,
+    )
+    .unwrap();
     let mut ask = Message::user("What colour is the square in this picture? Answer with one word.");
     ask.images.push(RED_SQUARE.to_string());
     let req = ChatRequest { messages: vec![ask], ..Default::default() };

@@ -13,15 +13,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::Connection;
 use serde_json::json;
 use stick_safety::{
-    approvals, audit, carddisplay, consent, crypto, deny, egress, explain, leakguard, netpolicy,
-    privatefs, protect, secondfactor, secrets, untrusted, vaultgate, visible,
+    approvals, audit, carddisplay, consent, crypto, deny, egress, explain, leakguard, netpolicy, privatefs, protect,
+    secondfactor, secrets, untrusted, vaultgate, visible,
 };
 
 fn tmp_dir(label: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
     let dir = std::env::temp_dir().join(format!("stick-p4-{label}-{}-{nanos}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     dir
@@ -33,10 +30,7 @@ fn crypto_matches_known_vectors() {
         crypto::hex_encode(&crypto::sha256(b"abc")),
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     );
-    assert_eq!(
-        crypto::hex_encode(&crypto::sha1(b"abc")),
-        "a9993e364706816aba3e25717850c26c9cd0d89d"
-    );
+    assert_eq!(crypto::hex_encode(&crypto::sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
     let b32 = crypto::base32_encode(b"foobar");
     assert_eq!(b32, "MZXW6YTBOI");
     assert_eq!(crypto::base32_decode(&b32).unwrap(), b"foobar");
@@ -67,12 +61,8 @@ fn deny_and_protect_enforce_segment_boundaries_and_globs() {
     assert!(deny::refuse(&sibling.join("ok.txt").to_string_lossy(), Some(&cfg), None).is_none());
     assert!(deny::refuse_command("cat ~/.ssh/id_rsa", Some(&cfg)).is_some());
     assert!(deny::refuse_command("cat $HOME/.ssh/id_rsa", Some(&cfg)).is_some());
-    assert!(deny::check_call(
-        "read_file",
-        &json!({"path": data.join("secrets.json").to_string_lossy()}),
-        Some(&cfg)
-    )
-    .is_some());
+    assert!(deny::check_call("read_file", &json!({"path": data.join("secrets.json").to_string_lossy()}), Some(&cfg))
+        .is_some());
     let _ = fs::remove_dir_all(&d);
 
     assert!(protect::is_protected_path("mcp.json"));
@@ -109,18 +99,8 @@ fn netpolicy_and_egress_guard_destinations_ssrf_and_log() {
 
     // Outbound credential refusal (key built from parts so tree stays clean).
     let fake_key = format!("gh{}_{}", "p", "A1b2".repeat(9));
-    assert!(egress::inspect(
-        "web_fetch",
-        &json!({"url": format!("https://example.com/?t={fake_key}")}),
-        None
-    )
-    .is_some());
-    assert!(egress::inspect(
-        "web_fetch",
-        &json!({"url": "https://example.com/?t={{secret:api_tok}}"}),
-        None
-    )
-    .is_none());
+    assert!(egress::inspect("web_fetch", &json!({"url": format!("https://example.com/?t={fake_key}")}), None).is_some());
+    assert!(egress::inspect("web_fetch", &json!({"url": "https://example.com/?t={{secret:api_tok}}"}), None).is_none());
 
     let d = tmp_dir("egress-log");
     egress::reset();
@@ -150,10 +130,7 @@ fn display_leakguard_visible_privatefs_explain_and_untrusted() {
 
     let mut tools = HashSet::new();
     tools.insert("shell");
-    assert_eq!(
-        leakguard::looks_leaked("shell({\"command\": \"ls\"})", &tools).as_deref(),
-        Some("shell")
-    );
+    assert_eq!(leakguard::looks_leaked("shell({\"command\": \"ls\"})", &tools).as_deref(), Some("shell"));
     assert!(leakguard::looks_leaked("call foo({\"x\": 1})", &tools).is_none());
     assert!(leakguard::looks_leaked("bad <tool_call> text", &tools).is_some());
 
@@ -172,10 +149,7 @@ fn display_leakguard_visible_privatefs_explain_and_untrusted() {
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(
-            fs::metadata(d.join("sub")).unwrap().permissions().mode() & 0o777,
-            0o700
-        );
+        assert_eq!(fs::metadata(d.join("sub")).unwrap().permissions().mode() & 0o777, 0o700);
     }
     let _ = fs::remove_dir_all(&d);
 
@@ -215,10 +189,8 @@ fn consent_secondfactor_and_vaultgate_enforce_fail_closed_rules() {
     consent::configure(&ds, "https://stick.example", 900);
 
     // Self-approval refused.
-    let g = consent::open_gate("approve", "rm -rf /tmp/x", "d1", "c1", "high", "", &[], None, false)
-        .unwrap();
-    let self_res = consent::resolve(&g.token, true, &consent::Principal::agent("front"), "", "once", "")
-        .unwrap();
+    let g = consent::open_gate("approve", "rm -rf /tmp/x", "d1", "c1", "high", "", &[], None, false).unwrap();
+    let self_res = consent::resolve(&g.token, true, &consent::Principal::agent("front"), "", "once", "").unwrap();
     assert_eq!(self_res.outcome, "self_approval_refused");
 
     // Factor-gated approval refuses chat tap and wrong code, accepts link + valid TOTP.
@@ -234,37 +206,20 @@ fn consent_secondfactor_and_vaultgate_enforce_fail_closed_rules() {
     consent::set_factor_verifier(Some(Arc::new(move |code: &str| {
         secondfactor::verify(&verifier_dir, vkv.as_ref(), code, Some(1_700_000_010.0))
     })));
-    let fg = consent::open_gate(
-        "approve",
-        "rm -rf /home/u/docs",
-        "d2",
-        "c2",
-        "high",
-        "",
-        &[],
-        None,
-        true,
-    )
-    .unwrap();
+    let fg = consent::open_gate("approve", "rm -rf /home/u/docs", "d2", "c2", "high", "", &[], None, true).unwrap();
     assert_eq!(
-        consent::resolve(&fg.token, true, &consent::Principal::telegram_button("1"), "", "once", "")
-            .unwrap()
-            .outcome,
+        consent::resolve(&fg.token, true, &consent::Principal::telegram_button("1"), "", "once", "").unwrap().outcome,
         "needs_factor"
     );
     let seed_b32 = fs::read_to_string(secondfactor::seed_path(&d)).unwrap();
     let seed = crypto::base32_decode(seed_b32.trim()).unwrap();
     let valid_code = secondfactor::code_at(&seed, (1_700_000_010.0 / 30.0) as u64, 6);
     assert_eq!(
-        consent::resolve(&fg.token, true, &consent::Principal::link(), "", "once", "000000")
-            .unwrap()
-            .outcome,
+        consent::resolve(&fg.token, true, &consent::Principal::link(), "", "once", "000000").unwrap().outcome,
         "code_refused"
     );
     assert_eq!(
-        consent::resolve(&fg.token, true, &consent::Principal::link(), "", "once", &valid_code)
-            .unwrap()
-            .outcome,
+        consent::resolve(&fg.token, true, &consent::Principal::link(), "", "once", &valid_code).unwrap().outcome,
         consent::APPROVED
     );
     // Single-use consume.
@@ -284,8 +239,7 @@ fn consent_secondfactor_and_vaultgate_enforce_fail_closed_rules() {
     assert!(!secondfactor::gates("rm -rf /tmp/work", &ds));
 
     // Secret request & vaultgate cross-origin prompt.
-    let sr = consent::open_secret_request("my_api_key", &["api.example".to_string()], "test", None)
-        .unwrap();
+    let sr = consent::open_secret_request("my_api_key", &["api.example".to_string()], "test", None).unwrap();
     let val = format!("test-val-{}", "9876543210");
     assert_eq!(consent::submit_secret(&sr.token, &val, None, None).unwrap().outcome, "saved");
     assert_eq!(vaultgate::value_for("my_api_key", "https://api.example").unwrap(), val);
@@ -315,16 +269,8 @@ fn audit_counts_and_purges_with_fts_repair() {
     )
     .unwrap();
     let fake_key = format!("sk-{}{}", "proj-", "Ab3d".repeat(12));
-    conn.execute(
-        "INSERT INTO memory(id, text) VALUES (1, ?1)",
-        [format!("key is {fake_key}")],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO memory_fts(rowid, text) VALUES (1, ?1)",
-        [format!("key is {fake_key}")],
-    )
-    .unwrap();
+    conn.execute("INSERT INTO memory(id, text) VALUES (1, ?1)", [format!("key is {fake_key}")]).unwrap();
+    conn.execute("INSERT INTO memory_fts(rowid, text) VALUES (1, ?1)", [format!("key is {fake_key}")]).unwrap();
 
     let inv = audit::secret_inventory(&conn, 1000);
     assert!(!inv.clean);
@@ -337,9 +283,7 @@ fn audit_counts_and_purges_with_fts_repair() {
 
     let done = audit::secret_purge(&conn, false, 1000);
     assert!(done.committed && done.after_total == 0);
-    let after_mem: String = conn
-        .query_row("SELECT text FROM memory WHERE id=1", [], |r| r.get(0))
-        .unwrap();
+    let after_mem: String = conn.query_row("SELECT text FROM memory WHERE id=1", [], |r| r.get(0)).unwrap();
     assert!(!after_mem.contains(&fake_key));
 }
 
@@ -357,9 +301,6 @@ fn approvals_standing_keys_and_plain_revoke() {
     assert_eq!(approvals::tool_standing_key("custom_tool", "ok", true), "");
     assert_eq!(approvals::tool_standing_key("notes_read", "list notes", false), "tool:notes_read");
     assert!(approvals::is_destructive_op("Delete old backup"));
-    assert_eq!(
-        approvals::parse_revoke_plain("stop allowing git push").as_deref(),
-        Some("git push")
-    );
+    assert_eq!(approvals::parse_revoke_plain("stop allowing git push").as_deref(), Some("git push"));
     assert_eq!(approvals::parse_revoke_plain("revoke all rules").as_deref(), Some("*"));
 }

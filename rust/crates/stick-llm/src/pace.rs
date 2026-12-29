@@ -71,11 +71,7 @@ impl Pacer {
     }
 
     fn tokens(&self, p: &ProviderConfig, background: bool, rate: f64, now: f64) -> f64 {
-        let (tokens, at) = self
-            .buckets
-            .get(&(ceiling(p), background))
-            .copied()
-            .unwrap_or((rate, now));
+        let (tokens, at) = self.buckets.get(&(ceiling(p), background)).copied().unwrap_or((rate, now));
         rate.min(tokens + (now - at).max(0.0) * rate / 60.0)
     }
 
@@ -99,8 +95,7 @@ impl Pacer {
         }
         if let Some(rate) = self.rate(p) {
             let tokens = self.tokens(p, background, rate, now);
-            self.buckets
-                .insert((ceiling(p), background), ((tokens - 1.0).max(0.0), now));
+            self.buckets.insert((ceiling(p), background), ((tokens - 1.0).max(0.0), now));
         }
         0.0
     }
@@ -108,11 +103,7 @@ impl Pacer {
     /// The provider answered 429.
     pub(crate) fn slowed(&mut self, p: &ProviderConfig, now: f64) {
         let rate = self.rate(p).unwrap_or(START_RPM);
-        let learned = self.learned.entry(ceiling(p)).or_insert(Learned {
-            rate,
-            ok: 0,
-            cut_at: 0.0,
-        });
+        let learned = self.learned.entry(ceiling(p)).or_insert(Learned { rate, ok: 0, cut_at: 0.0 });
         learned.ok = 0;
         if now - learned.cut_at < DOWN_GAP_SECS {
             return;
@@ -149,12 +140,7 @@ mod tests {
     use super::*;
 
     fn provider(url: &str, rpm: u32) -> ProviderConfig {
-        ProviderConfig {
-            name: "p".into(),
-            base_url: url.into(),
-            rpm,
-            ..ProviderConfig::default()
-        }
+        ProviderConfig { name: "p".into(), base_url: url.into(), rpm, ..ProviderConfig::default() }
     }
 
     #[test]
@@ -195,17 +181,11 @@ mod tests {
 
     #[test]
     fn a_local_server_is_not_paced() {
-        for url in [
-            "http://127.0.0.1:8080/v1",
-            "http://localhost/v1",
-            "http://[::1]:11434/v1",
-            "http://192.168.1.4:8000/v1",
-        ] {
+        for url in
+            ["http://127.0.0.1:8080/v1", "http://localhost/v1", "http://[::1]:11434/v1", "http://192.168.1.4:8000/v1"]
+        {
             assert_eq!(Pacer::default().rate(&provider(url, 0)), None, "{url}");
         }
-        assert_eq!(
-            Pacer::default().rate(&provider("https://integrate.api.nvidia.com/v1", 0)),
-            Some(START_RPM)
-        );
+        assert_eq!(Pacer::default().rate(&provider("https://integrate.api.nvidia.com/v1", 0)), Some(START_RPM));
     }
 }

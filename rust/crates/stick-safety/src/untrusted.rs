@@ -39,9 +39,7 @@ const MAGIC: &[(&[u8], &str)] = &[
 fn expected_kind(ext: &str) -> &'static str {
     match ext {
         ".pdf" => "pdf",
-        ".docx" | ".xlsx" | ".pptx" | ".docm" | ".xlsm" | ".pptm" | ".odt" | ".ods" | ".epub" => {
-            "zip"
-        }
+        ".docx" | ".xlsx" | ".pptx" | ".docm" | ".xlsm" | ".pptm" | ".odt" | ".ods" | ".epub" => "zip",
         ".doc" | ".xls" | ".ppt" => "ole",
         ".png" => "png",
         ".jpg" | ".jpeg" => "jpeg",
@@ -53,8 +51,7 @@ fn expected_kind(ext: &str) -> &'static str {
 fn macro_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
-        Regex::new(r"(?i)(vbaProject\.bin|word/vbaData\.xml|xl/vbaProject\.bin|ppt/vbaProject\.bin)")
-            .unwrap()
+        Regex::new(r"(?i)(vbaProject\.bin|word/vbaData\.xml|xl/vbaProject\.bin|ppt/vbaProject\.bin)").unwrap()
     })
 }
 
@@ -64,16 +61,8 @@ fn exec_re() -> &'static Regex {
 }
 
 fn pdf_active_bytes(blob: &[u8]) -> bool {
-    const NEEDLES: &[&[u8]] = &[
-        b"/Launch",
-        b"/JavaScript",
-        b"/JS",
-        b"/EmbeddedFile",
-        b"/RichMedia",
-    ];
-    NEEDLES.iter().any(|needle| {
-        blob.windows(needle.len()).any(|w| w == *needle)
-    })
+    const NEEDLES: &[&[u8]] = &[b"/Launch", b"/JavaScript", b"/JS", b"/EmbeddedFile", b"/RichMedia"];
+    NEEDLES.iter().any(|needle| blob.windows(needle.len()).any(|w| w == *needle))
 }
 
 #[derive(Clone, Debug, Default)]
@@ -110,9 +99,8 @@ fn inspect_zip(file: &mut File, size: u64, info: &mut FileInfo) {
         info.malformed = true;
         return;
     }
-    let Some(eocd_pos) = (0..=tail.len().saturating_sub(22))
-        .rev()
-        .find(|&i| tail[i..i + 4] == [0x50, 0x4b, 0x05, 0x06])
+    let Some(eocd_pos) =
+        (0..=tail.len().saturating_sub(22)).rev().find(|&i| tail[i..i + 4] == [0x50, 0x4b, 0x05, 0x06])
     else {
         info.malformed = true;
         return;
@@ -172,14 +160,8 @@ fn inspect_zip(file: &mut File, size: u64, info: &mut FileInfo) {
 }
 
 pub fn sniff(path: &Path) -> FileInfo {
-    let ext = path
-        .extension()
-        .map(|s| format!(".{}", s.to_string_lossy().to_lowercase()))
-        .unwrap_or_default();
-    let mut info = FileInfo {
-        ext: ext.clone(),
-        ..FileInfo::default()
-    };
+    let ext = path.extension().map(|s| format!(".{}", s.to_string_lossy().to_lowercase())).unwrap_or_default();
+    let mut info = FileInfo { ext: ext.clone(), ..FileInfo::default() };
     let Ok(mut f) = File::open(path) else {
         return info;
     };
@@ -210,10 +192,7 @@ pub fn sniff(path: &Path) -> FileInfo {
 
 pub fn refuse_reason(path: &Path) -> Option<String> {
     let info = sniff(path);
-    let name = path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     if info.size > MAX_BYTES {
         return Some(format!(
             "refused: {name} is {} MB and the limit for a file I read is {} MB. Nothing was opened.",

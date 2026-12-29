@@ -9,8 +9,7 @@ pub fn is_fence(line: &str) -> bool {
     let Some(rest) = trimmed.strip_prefix("```") else {
         return false;
     };
-    rest.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'.' | b'#' | b'-'))
+    rest.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'.' | b'#' | b'-'))
 }
 
 fn fence_lang(line: &str) -> &str {
@@ -30,10 +29,7 @@ fn is_list_item(line: &str) -> bool {
         digits += 1;
     }
     if digits > 0 && digits < bytes.len() && matches!(bytes[digits], b'.' | b')') {
-        return bytes
-            .get(digits + 1)
-            .map(|b| b.is_ascii_whitespace())
-            .unwrap_or(false);
+        return bytes.get(digits + 1).map(|b| b.is_ascii_whitespace()).unwrap_or(false);
     }
     false
 }
@@ -139,11 +135,7 @@ fn format_line_outside_backticks(line: &str) -> String {
 }
 
 fn format_inline(input: &str, strip_heading: bool) -> String {
-    let mut work = if strip_heading {
-        strip_heading_prefix(input).to_string()
-    } else {
-        input.to_string()
-    };
+    let mut work = if strip_heading { strip_heading_prefix(input).to_string() } else { input.to_string() };
     work = rewrite_links(&work);
     work = rewrite_double_delim(&work, "**", '*', false);
     work = rewrite_double_delim(&work, "__", '_', true);
@@ -195,8 +187,8 @@ fn rewrite_links(input: &str) -> String {
             continue;
         };
         let url = &after_open[..end_paren];
-        let valid_url = (url.starts_with("http://") || url.starts_with("https://"))
-            && !url.chars().any(char::is_whitespace);
+        let valid_url =
+            (url.starts_with("http://") || url.starts_with("https://")) && !url.chars().any(char::is_whitespace);
         if valid_url {
             out.push_str(label);
             out.push_str(": ");
@@ -231,9 +223,7 @@ fn rewrite_double_delim(input: &str, delim: &str, single: char, word_bounded: bo
         while let Some(rel) = input[search..].find(delim) {
             let pos = search + rel;
             if pos > inner_start {
-                if !word_bounded
-                    || !is_word_or_underscore(input[pos + delim.len()..].chars().next())
-                {
+                if !word_bounded || !is_word_or_underscore(input[pos + delim.len()..].chars().next()) {
                     matched_close = Some(pos);
                     break;
                 }
@@ -285,16 +275,12 @@ fn build_units(lines: &[&str]) -> Vec<Unit> {
                 i = close + 1;
                 continue;
             }
-            out.push(Unit::Text {
-                lines: vec![line.to_string()],
-            });
+            out.push(Unit::Text { lines: vec![line.to_string()] });
             i += 1;
             continue;
         }
         if line.trim().is_empty() {
-            out.push(Unit::Blank {
-                line: line.to_string(),
-            });
+            out.push(Unit::Blank { line: line.to_string() });
             i += 1;
             continue;
         }
@@ -344,14 +330,9 @@ fn bind_headings(units: Vec<Unit>) -> Vec<Unit> {
             }
         }
         match &units[i] {
-            Unit::Fence { lang, lines } => bound.push(Unit::Fence {
-                lang: lang.clone(),
-                lines: lines.clone(),
-            }),
+            Unit::Fence { lang, lines } => bound.push(Unit::Fence { lang: lang.clone(), lines: lines.clone() }),
             Unit::Blank { line } => bound.push(Unit::Blank { line: line.clone() }),
-            Unit::Text { lines } => bound.push(Unit::Text {
-                lines: lines.clone(),
-            }),
+            Unit::Text { lines } => bound.push(Unit::Text { lines: lines.clone() }),
         }
         i += 1;
     }
@@ -524,11 +505,7 @@ fn split_fence(lang: &str, lines: &[String], limit: usize) -> Vec<String> {
                 let mut best = 1usize;
                 while lo <= hi {
                     let mid = (lo + hi) / 2;
-                    let byte_end = if mid == chars.len() {
-                        line.len()
-                    } else {
-                        chars[mid].0
-                    };
+                    let byte_end = if mid == chars.len() { line.len() } else { chars[mid].0 };
                     if utf16_len(&render(&[line[..byte_end].to_string()])) <= limit {
                         best = mid;
                         lo = mid + 1;
@@ -538,11 +515,7 @@ fn split_fence(lang: &str, lines: &[String], limit: usize) -> Vec<String> {
                         hi = mid - 1;
                     }
                 }
-                let split_byte = if best >= chars.len() {
-                    line.len()
-                } else {
-                    chars[best].0
-                };
+                let split_byte = if best >= chars.len() { line.len() } else { chars[best].0 };
                 parts.push(vec![line[..split_byte].to_string()]);
                 line = &line[split_byte..];
                 if line.is_empty() {
@@ -596,11 +569,7 @@ pub fn split_whatsapp(text: &str, limit: usize) -> Vec<String> {
                     out.extend(split_fence(&lang, &lines, limit));
                     continue;
                 }
-                let joined = if cur.is_empty() {
-                    rendered.clone()
-                } else {
-                    format!("{cur}\n{rendered}")
-                };
+                let joined = if cur.is_empty() { rendered.clone() } else { format!("{cur}\n{rendered}") };
                 if utf16_len(&joined) > limit {
                     if !cur.trim().is_empty() {
                         cur = take_part(&mut out, cur, "\n", &rendered, limit);
@@ -621,11 +590,7 @@ pub fn split_whatsapp(text: &str, limit: usize) -> Vec<String> {
                     out.extend(split_long(&rendered, limit));
                     continue;
                 }
-                let joined = if cur.is_empty() {
-                    rendered.clone()
-                } else {
-                    format!("{cur}\n{rendered}")
-                };
+                let joined = if cur.is_empty() { rendered.clone() } else { format!("{cur}\n{rendered}") };
                 if utf16_len(&joined) > limit {
                     if !cur.trim().is_empty() {
                         cur = take_part(&mut out, cur, "\n", &rendered, limit);

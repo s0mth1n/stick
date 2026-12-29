@@ -38,10 +38,7 @@ pub struct Rates {
 
 impl Rates {
     pub fn is_empty(&self) -> bool {
-        self.input.is_none()
-            && self.output.is_none()
-            && self.cached_input.is_none()
-            && self.cache_write.is_none()
+        self.input.is_none() && self.output.is_none() && self.cached_input.is_none() && self.cache_write.is_none()
     }
 
     /// Per-dimension precedence: `self` wins, `fallback` fills gaps.
@@ -55,10 +52,7 @@ impl Rates {
     }
 
     pub fn to_usage_rates(self) -> stick_store::usage::Rates {
-        stick_store::usage::Rates {
-            input: self.input,
-            output: self.output,
-        }
+        stick_store::usage::Rates { input: self.input, output: self.output }
     }
 }
 
@@ -103,19 +97,11 @@ fn snapshot() -> &'static Mutex<Snapshot> {
 }
 
 pub fn current() -> Catalog {
-    snapshot()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .catalog
-        .clone()
+    snapshot().lock().unwrap_or_else(|e| e.into_inner()).catalog.clone()
 }
 
 pub fn source() -> String {
-    snapshot()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .source
-        .clone()
+    snapshot().lock().unwrap_or_else(|e| e.into_inner()).source.clone()
 }
 
 pub fn set_snapshot(catalog: Catalog, src: &str) {
@@ -147,9 +133,7 @@ pub fn parse_catalog(payload: &Value) -> Catalog {
             if rates.is_empty() {
                 continue;
             }
-            out.entry(prov_key.clone())
-                .or_default()
-                .insert(model_id.clone(), rates);
+            out.entry(prov_key.clone()).or_default().insert(model_id.clone(), rates);
         }
     }
     out
@@ -188,11 +172,7 @@ pub fn config_rates(provider: &ProviderConfig) -> Rates {
     // 0.0 in config defaults means unset so the catalog can fill it.
     let pin = sane(provider.price_in).filter(|&v| v > 0.0);
     let pout = sane(provider.price_out).filter(|&v| v > 0.0);
-    Rates {
-        input: pin,
-        output: pout,
-        ..Default::default()
-    }
+    Rates { input: pin, output: pout, ..Default::default() }
 }
 
 pub fn resolved(provider: &ProviderConfig) -> Rates {
@@ -216,12 +196,10 @@ pub fn usage_rates_map(catalog: &Catalog) -> HashMap<String, stick_store::usage:
     let mut out = HashMap::new();
     for models in catalog.values() {
         for (model_id, rates) in models {
-            out.entry(model_id.clone())
-                .or_insert_with(|| rates.to_usage_rates());
+            out.entry(model_id.clone()).or_insert_with(|| rates.to_usage_rates());
             if let Some((_, suffix)) = model_id.rsplit_once('/') {
                 if !suffix.is_empty() {
-                    out.entry(suffix.to_string())
-                        .or_insert_with(|| rates.to_usage_rates());
+                    out.entry(suffix.to_string()).or_insert_with(|| rates.to_usage_rates());
                 }
             }
         }
@@ -241,10 +219,7 @@ pub fn load(data_dir: &Path, now: f64) -> Catalog {
     let Ok(blob) = serde_json::from_str::<Value>(&raw) else {
         return Catalog::new();
     };
-    let fetched_at = blob
-        .get("fetched_at")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
+    let fetched_at = blob.get("fetched_at").and_then(Value::as_f64).unwrap_or(0.0);
     if now - fetched_at > CACHE_TTL {
         return Catalog::new();
     }
@@ -267,10 +242,7 @@ pub fn load(data_dir: &Path, now: f64) -> Catalog {
                 cache_write: sane_json(ro.get("cache_write")),
             };
             if !r.is_empty() {
-                catalog
-                    .entry(prov.clone())
-                    .or_default()
-                    .insert(model.clone(), r);
+                catalog.entry(prov.clone()).or_default().insert(model.clone(), r);
             }
         }
     }
@@ -325,11 +297,8 @@ pub fn apply_response(data_dir: &Path, status: u16, body: &[u8], now: f64) -> Ca
 
 /// Fetch the catalog once through `Egress::guarded_get`. Never errors into a turn.
 pub async fn refresh(data_dir: &Path, egress: &Egress, now: f64) -> Catalog {
-    let opts = GetOptions {
-        timeout: Duration::from_secs_f64(FETCH_TIMEOUT),
-        max_bytes: Some(MAX_BODY),
-        ..Default::default()
-    };
+    let opts =
+        GetOptions { timeout: Duration::from_secs_f64(FETCH_TIMEOUT), max_bytes: Some(MAX_BODY), ..Default::default() };
     match egress.guarded_get(CATALOG_URL, &opts).await {
         Ok(resp) => apply_response(data_dir, resp.status, &resp.body, now),
         Err(_) => current(),
@@ -345,10 +314,7 @@ mod tests {
 
     fn temp_dir(label: &str) -> std::path::PathBuf {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-pricing-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-pricing-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p

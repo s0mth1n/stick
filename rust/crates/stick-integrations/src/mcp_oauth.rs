@@ -49,11 +49,8 @@ fn pending() -> &'static Mutex<HashMap<String, Pending>> {
 
 /// The secret that holds a server's token.
 pub fn secret_name(server: &str) -> String {
-    let safe: String = server
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
-        .take(24)
-        .collect();
+    let safe: String =
+        server.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).take(24).collect();
     format!("MCP_OAUTH_{safe}")
 }
 
@@ -91,9 +88,16 @@ async fn get_json(egress: &Egress, url: &str, allowed: &[String]) -> Option<Valu
 pub async fn discover(egress: &Egress, server_url: &str, allowed: &[String]) -> Result<AuthMeta, String> {
     let (o, p) = (origin(server_url), path_of(server_url));
     let mut auth_server = o.clone();
-    for url in [format!("{o}/.well-known/oauth-protected-resource{p}"), format!("{o}/.well-known/oauth-protected-resource")] {
+    for url in
+        [format!("{o}/.well-known/oauth-protected-resource{p}"), format!("{o}/.well-known/oauth-protected-resource")]
+    {
         if let Some(meta) = get_json(egress, &url, allowed).await {
-            if let Some(first) = meta.get("authorization_servers").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str) {
+            if let Some(first) = meta
+                .get("authorization_servers")
+                .and_then(Value::as_array)
+                .and_then(|a| a.first())
+                .and_then(Value::as_str)
+            {
                 auth_server = first.trim_end_matches('/').to_string();
             }
             break;
@@ -108,7 +112,11 @@ pub async fn discover(egress: &Egress, server_url: &str, allowed: &[String]) -> 
         if let Some(meta) = get_json(egress, &url, allowed).await {
             let field = |k: &str| meta.get(k).and_then(Value::as_str).map(str::to_string);
             if let (Some(a), Some(t)) = (field("authorization_endpoint"), field("token_endpoint")) {
-                return Ok(AuthMeta { authorization_endpoint: a, token_endpoint: t, registration_endpoint: field("registration_endpoint") });
+                return Ok(AuthMeta {
+                    authorization_endpoint: a,
+                    token_endpoint: t,
+                    registration_endpoint: field("registration_endpoint"),
+                });
             }
         }
     }
@@ -162,7 +170,10 @@ pub async fn begin(egress: &Egress, server: &str, server_url: &str, allowed: &[S
         }
     }
     let Some(reg) = meta.registration_endpoint.clone() else {
-        return Err(format!("{} does not let a new app register itself, so it needs a client id from its owner", stick_web::host_of(server_url)));
+        return Err(format!(
+            "{} does not let a new app register itself, so it needs a client id from its owner",
+            stick_web::host_of(server_url)
+        ));
     };
     let body = json!({
         "client_name": "Stick",
@@ -194,7 +205,14 @@ pub async fn begin(egress: &Egress, server: &str, server_url: &str, allowed: &[S
     );
     pending().lock().unwrap_or_else(|e| e.into_inner()).insert(
         server.to_string(),
-        Pending { verifier, state, client_id, token_endpoint: meta.token_endpoint, resource: server_url.to_string(), allowed },
+        Pending {
+            verifier,
+            state,
+            client_id,
+            token_endpoint: meta.token_endpoint,
+            resource: server_url.to_string(),
+            allowed,
+        },
     );
     Ok(link)
 }
@@ -209,7 +227,16 @@ fn query_value(pasted: &str, key: &str) -> Option<String> {
 
 /// Saves a token reply in the secret store; the refresh token is kept when
 /// the server sends no new one.
-fn keep(server: &str, reply: &Value, client_id: &str, token_endpoint: &str, resource: &str, allowed: &[String], old_refresh: Option<&str>, now: f64) -> Result<String, String> {
+fn keep(
+    server: &str,
+    reply: &Value,
+    client_id: &str,
+    token_endpoint: &str,
+    resource: &str,
+    allowed: &[String],
+    old_refresh: Option<&str>,
+    now: f64,
+) -> Result<String, String> {
     let access = reply.get("access_token").and_then(Value::as_str).unwrap_or("").to_string();
     if access.is_empty() {
         return Err("the server sent no access token".to_string());
@@ -287,7 +314,12 @@ pub async fn bearer(egress: &Egress, server: &str, allowed: &[String], now: f64)
     if refresh.is_empty() {
         return None;
     }
-    let body = form(&[("grant_type", "refresh_token"), ("refresh_token", &refresh), ("client_id", &s("client_id")), ("resource", &s("resource"))]);
+    let body = form(&[
+        ("grant_type", "refresh_token"),
+        ("refresh_token", &refresh),
+        ("client_id", &s("client_id")),
+        ("resource", &s("resource")),
+    ]);
     let reply = token_call(egress, &s("token_endpoint"), allowed, body).await.ok()?;
     keep(server, &reply, &s("client_id"), &s("token_endpoint"), &s("resource"), allowed, Some(&refresh), now).ok()
 }

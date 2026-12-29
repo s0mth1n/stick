@@ -36,10 +36,7 @@ pub fn encrypt(key: &[u8], plain: &[u8], now: u64) -> Option<String> {
     let mut token = vec![VERSION];
     token.extend_from_slice(&now.to_be_bytes());
     token.extend_from_slice(&iv);
-    token.extend(
-        cbc::Encryptor::<aes::Aes128>::new(&enc.into(), &iv.into())
-            .encrypt_padded_vec_mut::<Pkcs7>(plain),
-    );
+    token.extend(cbc::Encryptor::<aes::Aes128>::new(&enc.into(), &iv.into()).encrypt_padded_vec_mut::<Pkcs7>(plain));
     let mut mac = Hmac::<Sha256>::new_from_slice(&sign).ok()?;
     mac.update(&token);
     token.extend_from_slice(&mac.finalize().into_bytes());
@@ -58,9 +55,7 @@ pub fn decrypt(key: &[u8], token: &str) -> Option<Vec<u8>> {
     mac.update(signed);
     mac.verify_slice(tag).ok()?;
     let iv: [u8; 16] = signed[9..HEADER].try_into().ok()?;
-    cbc::Decryptor::<aes::Aes128>::new(&enc.into(), &iv.into())
-        .decrypt_padded_vec_mut::<Pkcs7>(&signed[HEADER..])
-        .ok()
+    cbc::Decryptor::<aes::Aes128>::new(&enc.into(), &iv.into()).decrypt_padded_vec_mut::<Pkcs7>(&signed[HEADER..]).ok()
 }
 
 #[cfg(test)]

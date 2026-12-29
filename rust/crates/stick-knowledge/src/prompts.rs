@@ -59,25 +59,73 @@ pub const COMPARE_HINT: &str =
 pub const NOW_HEAD: &str = "\nNow, for this turn:\n";
 
 pub fn now_block(today: &str, tz: &str, now: &str, utc: &str, untrusted_id: &str) -> String {
-    let now = if utc.is_empty() {
-        now.to_string()
-    } else {
-        format!("{now}, which is {utc} UTC")
-    };
-    let id = if untrusted_id.is_empty() {
-        "unset"
-    } else {
-        untrusted_id
-    };
-    format!(
-        "{NOW_HEAD}Today is {today} and his time is {now}. His timezone is {tz}.\nThe turn's id is {id}.\n"
-    )
+    let now = if utc.is_empty() { now.to_string() } else { format!("{now}, which is {utc} UTC") };
+    let id = if untrusted_id.is_empty() { "unset" } else { untrusted_id };
+    // Asked about "the weather in December" with no place, a free model went
+    // by a web search and answered for Phoenix, then Chicago.
+    let place = country_of_zone(tz)
+        .map(|c| format!(" That is {c} time: when a place matters and he names none, go by where he lives if you know it, else {c}, or ask him; never answer for a city in another country."))
+        .unwrap_or_default();
+    format!("{NOW_HEAD}Today is {today} and his time is {now}. His timezone is {tz}.{place}\nThe turn's id is {id}.\n")
+}
+
+/// The country a time zone name points to, for the zones most people use.
+pub fn country_of_zone(tz: &str) -> Option<&'static str> {
+    let z = tz.trim();
+    Some(match z {
+        "Asia/Kolkata" | "Asia/Calcutta" => "India",
+        "Asia/Karachi" => "Pakistan",
+        "Asia/Dhaka" => "Bangladesh",
+        "Asia/Kathmandu" => "Nepal",
+        "Asia/Colombo" => "Sri Lanka",
+        "Asia/Dubai" => "the UAE",
+        "Asia/Singapore" => "Singapore",
+        "Asia/Tokyo" => "Japan",
+        "Asia/Shanghai" => "China",
+        "Asia/Hong_Kong" => "Hong Kong",
+        "Asia/Seoul" => "South Korea",
+        "Asia/Jakarta" => "Indonesia",
+        "Asia/Manila" => "the Philippines",
+        "Europe/London" => "the UK",
+        "Europe/Dublin" => "Ireland",
+        "Europe/Paris" => "France",
+        "Europe/Berlin" => "Germany",
+        "Europe/Madrid" => "Spain",
+        "Europe/Rome" => "Italy",
+        "Europe/Amsterdam" => "the Netherlands",
+        "Africa/Lagos" => "Nigeria",
+        "Africa/Nairobi" => "Kenya",
+        "Africa/Johannesburg" => "South Africa",
+        "Africa/Cairo" => "Egypt",
+        "Australia/Sydney" | "Australia/Melbourne" | "Australia/Brisbane" | "Australia/Perth" => "Australia",
+        "Pacific/Auckland" => "New Zealand",
+        "America/Sao_Paulo" => "Brazil",
+        "America/Mexico_City" => "Mexico",
+        "America/Toronto" | "America/Vancouver" => "Canada",
+        "America/New_York" | "America/Chicago" | "America/Denver" | "America/Los_Angeles" | "America/Phoenix" => {
+            "the US"
+        }
+        _ => return None,
+    })
 }
 
 pub const PROMPT_TOOLS: [&str; 16] = [
-    "delegate_task", "recall", "history_search", "remember", "note_task", "task_status",
-    "schedule_task", "set_reminder", "watch_add", "web_search", "web_fetch", "remember",
-    "need_access", "write_file", "file_done", "read_file",
+    "delegate_task",
+    "recall",
+    "history_search",
+    "remember",
+    "note_task",
+    "task_status",
+    "schedule_task",
+    "set_reminder",
+    "watch_add",
+    "web_search",
+    "web_fetch",
+    "remember",
+    "need_access",
+    "write_file",
+    "file_done",
+    "read_file",
 ];
 
 /// Capability block built from the live tool list and config switches.
@@ -175,5 +223,18 @@ mod pages_line_tests {
         cfg.public_base_url = "https://box.example".to_string();
         let on = capabilities(&cfg, &[]);
         assert!(on.contains("Pages is on") && on.contains("helpers that run at once"), "{on}");
+    }
+}
+
+#[cfg(test)]
+mod zone_tests {
+    use super::*;
+
+    #[test]
+    fn his_country_comes_from_his_time_zone_when_no_place_is_named() {
+        let b = now_block("Tue 29 Dec", "Asia/Kolkata", "14:00", "08:30", "7");
+        assert!(b.contains("That is India time") && b.contains("never answer for a city in another country"), "{b}");
+        assert!(!now_block("Tue 29 Dec", "Etc/GMT+3", "14:00", "", "7").contains("That is"));
+        assert_eq!(country_of_zone("America/Chicago"), Some("the US"));
     }
 }

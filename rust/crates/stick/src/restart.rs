@@ -65,12 +65,8 @@ pub fn restart_line(
 /// Records this unclean restart and returns how many fell in the last hour,
 /// this one included.
 fn count_unclean_restart(store: &dyn Store, now: f64) -> usize {
-    let mut stamps: Vec<f64> = store
-        .kv_get(RESTARTS_KEY)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let mut stamps: Vec<f64> =
+        store.kv_get(RESTARTS_KEY).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     stamps.retain(|t| now - t < 86_400.0 && *t <= now);
     stamps.push(now);
     let keep = stamps.len().saturating_sub(50);
@@ -84,9 +80,7 @@ fn count_unclean_restart(store: &dyn Store, now: f64) -> usize {
 /// When this machine last started, from the kernel's own record.
 pub fn server_boot_time() -> Option<f64> {
     let stat = std::fs::read_to_string("/proc/stat").ok()?;
-    stat.lines()
-        .find_map(|l| l.strip_prefix("btime "))
-        .and_then(|v| v.trim().parse::<f64>().ok())
+    stat.lines().find_map(|l| l.strip_prefix("btime ")).and_then(|v| v.trim().parse::<f64>().ok())
 }
 
 #[cfg(test)]

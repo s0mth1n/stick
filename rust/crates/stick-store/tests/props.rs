@@ -12,7 +12,11 @@ const NOW: f64 = 1_766_000_000.0;
 struct Tmp(std::path::PathBuf);
 impl Tmp {
     fn new() -> Self {
-        let p = std::env::temp_dir().join(format!("stick-props-mem-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let p = std::env::temp_dir().join(format!(
+            "stick-props-mem-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         Tmp(p)
@@ -24,7 +28,15 @@ impl Drop for Tmp {
     }
 }
 
-const WHO: &[&str] = &["the shoot", "the dentist visit", "dad's flight", "the team call", "the gym class", "the parcel pickup", "meera's party"];
+const WHO: &[&str] = &[
+    "the shoot",
+    "the dentist visit",
+    "dad's flight",
+    "the team call",
+    "the gym class",
+    "the parcel pickup",
+    "meera's party",
+];
 const DAYS: &[&str] = &["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 fn live(s: &SqliteStore) -> Vec<String> {

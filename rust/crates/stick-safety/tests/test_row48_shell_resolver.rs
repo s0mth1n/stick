@@ -18,9 +18,7 @@ fn rendered(cmd: &str) -> String {
 }
 
 fn opt(args: &[&str]) -> Vec<Option<String>> {
-    args.iter()
-        .map(|a| if *a == "?" { None } else { Some((*a).to_string()) })
-        .collect()
+    args.iter().map(|a| if *a == "?" { None } else { Some((*a).to_string()) }).collect()
 }
 
 #[test]
@@ -57,10 +55,7 @@ fn quoted_path_nested_and_grouped_flags_are_blocked() {
         assert_eq!(tier(cmd), risk::BLOCK, "{cmd}");
     }
 
-    for cmd in [
-        "bash -- -c 'r\"m\" -rf /'",
-        "bash script.sh -c 'r\"m\" -rf /'",
-    ] {
+    for cmd in ["bash -- -c 'r\"m\" -rf /'", "bash script.sh -c 'r\"m\" -rf /'"] {
         assert!(!rendered(cmd).contains('\n'), "{cmd}");
         assert!(!matches!(tier(cmd), risk::HIGH | risk::BLOCK), "{cmd}");
     }
@@ -115,7 +110,10 @@ fn ordinary_commands_script_files_and_resolver_units() {
     assert_eq!(shellresolve::script_operand(&opt(&["-c", "x"]), "bash"), (true, Some("x".into()), false));
     assert_eq!(shellresolve::script_operand(&opt(&["-xc", "x"]), "bash"), (true, Some("x".into()), false));
     assert_eq!(shellresolve::script_operand(&opt(&["-cx", "x"]), "bash"), (true, Some("x".into()), false));
-    assert_eq!(shellresolve::script_operand(&opt(&["-o", "pipefail", "-c", "x"]), "bash"), (true, Some("x".into()), false));
+    assert_eq!(
+        shellresolve::script_operand(&opt(&["-o", "pipefail", "-c", "x"]), "bash"),
+        (true, Some("x".into()), false)
+    );
     assert!(!shellresolve::script_operand(&opt(&["--", "-c", "x"]), "bash").0);
     assert!(!shellresolve::script_operand(&opt(&["script.sh", "-c", "x"]), "bash").0);
     assert!(shellresolve::script_operand(&opt(&["-c"]), "bash").0);

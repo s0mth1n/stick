@@ -8,9 +8,7 @@ use crate::WhatsAppClient;
 use async_trait::async_trait;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use stick_core::{
-    Channel, ChannelError, InboundEvent, OutboundMessage, SendReceipt, Store,
-};
+use stick_core::{Channel, ChannelError, InboundEvent, OutboundMessage, SendReceipt, Store};
 use tokio::task::JoinHandle;
 
 type PollResult = Result<Vec<InboundEvent>, ChannelError>;
@@ -26,12 +24,7 @@ pub struct DualChannel {
 
 impl DualChannel {
     pub fn new(tg: Arc<dyn Channel>, wa: Arc<WhatsAppClient>, store: Arc<dyn Store>) -> Self {
-        Self {
-            tg,
-            wa,
-            store,
-            tg_inflight: tokio::sync::Mutex::new(None),
-        }
+        Self { tg, wa, store, tg_inflight: tokio::sync::Mutex::new(None) }
     }
 
     pub fn last_channel(&self) -> String {

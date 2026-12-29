@@ -61,12 +61,7 @@ pub struct GoogleConfig {
 
 impl GoogleConfig {
     pub fn from_env(data_dir: &Path, env: &HashMap<String, String>) -> Self {
-        let get = |k: &str| {
-            env.get(k)
-                .cloned()
-                .or_else(|| std::env::var(k).ok())
-                .unwrap_or_default()
-        };
+        let get = |k: &str| env.get(k).cloned().or_else(|| std::env::var(k).ok()).unwrap_or_default();
         let write_flag = get("STICK_GOOGLE_WRITE").to_ascii_lowercase();
         let write_enabled = matches!(write_flag.as_str(), "1" | "true" | "yes" | "on");
         Self {
@@ -83,10 +78,7 @@ impl GoogleConfig {
 }
 
 pub fn now_unix() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 pub fn find_code(text: &str) -> Option<String> {
@@ -112,10 +104,8 @@ pub fn strip_code(text: &str) -> String {
 
 pub fn split_code(raw: &str) -> (String, Option<String>) {
     let code = find_code(raw).unwrap_or_else(|| raw.trim().to_string());
-    let state = stick_safety::re::new(r"[?&]state=([^&\s]+)")
-        .ok()
-        .and_then(|r| r.captures(raw))
-        .map(|c| c[1].to_string());
+    let state =
+        stick_safety::re::new(r"[?&]state=([^&\s]+)").ok().and_then(|r| r.captures(raw)).map(|c| c[1].to_string());
     (code, state)
 }
 
@@ -133,9 +123,8 @@ impl GoogleAuth {
             .timeout(Duration::from_secs(12))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
-        let initial = fs::read_to_string(&cfg.token_path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<TokenRecord>(&s).ok());
+        let initial =
+            fs::read_to_string(&cfg.token_path).ok().and_then(|s| serde_json::from_str::<TokenRecord>(&s).ok());
         if let Some(ref t) = initial {
             if !t.access_token.is_empty() {
                 stick_safety::redact::register_secret(&t.access_token);
@@ -144,11 +133,7 @@ impl GoogleAuth {
                 stick_safety::redact::register_secret(&t.refresh_token);
             }
         }
-        Self {
-            cfg,
-            client,
-            token: Arc::new(Mutex::new(initial)),
-        }
+        Self { cfg, client, token: Arc::new(Mutex::new(initial)) }
     }
 
     pub fn missing(&self) -> Vec<&'static str> {
@@ -171,17 +156,13 @@ impl GoogleAuth {
         }
     }
 
-
     pub fn write_refusal(&self, action: &str) -> Option<String> {
         if self.cfg.write_enabled {
             None
         } else {
-            Some(format!(
-                "Google write access is turned off, so I did not {action}."
-            ))
+            Some(format!("Google write access is turned off, so I did not {action}."))
         }
     }
-
 
     fn save_token(&self, tok: &TokenRecord) {
         if !tok.access_token.is_empty() {
@@ -204,10 +185,8 @@ impl GoogleAuth {
             "code={}&client_id={}&client_secret={}&redirect_uri={}&grant_type=authorization_code",
             url::form_urlencoded::byte_serialize(code.as_bytes()).collect::<String>(),
             url::form_urlencoded::byte_serialize(self.cfg.client_id.as_bytes()).collect::<String>(),
-            url::form_urlencoded::byte_serialize(self.cfg.client_secret.as_bytes())
-                .collect::<String>(),
-            url::form_urlencoded::byte_serialize(self.cfg.redirect_uri.as_bytes())
-                .collect::<String>(),
+            url::form_urlencoded::byte_serialize(self.cfg.client_secret.as_bytes()).collect::<String>(),
+            url::form_urlencoded::byte_serialize(self.cfg.redirect_uri.as_bytes()).collect::<String>(),
         );
         let resp = self
             .client
@@ -218,26 +197,15 @@ impl GoogleAuth {
             .await
             .map_err(|e| format!("token exchange failed: {e}"))?;
         let status = resp.status().as_u16();
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("bad token response: {e}"))?;
+        let body: Value = resp.json().await.map_err(|e| format!("bad token response: {e}"))?;
         if !(200..300).contains(&status) {
             return Err(format!("token exchange rejected (HTTP {status})"));
         }
-        let access_token = body
-            .get("access_token")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let access_token = body.get("access_token").and_then(Value::as_str).unwrap_or("").to_string();
         if access_token.is_empty() {
             return Err("token response missing access_token".to_string());
         }
-        let refresh_token = body
-            .get("refresh_token")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let refresh_token = body.get("refresh_token").and_then(Value::as_str).unwrap_or("").to_string();
         let expires_in = body.get("expires_in").and_then(Value::as_f64).unwrap_or(3600.0);
         let rec = TokenRecord {
             access_token,
@@ -270,8 +238,7 @@ impl GoogleAuth {
             "refresh_token={}&client_id={}&client_secret={}&grant_type=refresh_token",
             url::form_urlencoded::byte_serialize(refresh_token.as_bytes()).collect::<String>(),
             url::form_urlencoded::byte_serialize(self.cfg.client_id.as_bytes()).collect::<String>(),
-            url::form_urlencoded::byte_serialize(self.cfg.client_secret.as_bytes())
-                .collect::<String>(),
+            url::form_urlencoded::byte_serialize(self.cfg.client_secret.as_bytes()).collect::<String>(),
         );
         let resp = self
             .client
@@ -282,18 +249,11 @@ impl GoogleAuth {
             .await
             .map_err(|e| format!("token refresh failed: {e}"))?;
         let status = resp.status().as_u16();
-        let body: Value = resp
-            .json()
-            .await
-            .map_err(|e| format!("bad refresh response: {e}"))?;
+        let body: Value = resp.json().await.map_err(|e| format!("bad refresh response: {e}"))?;
         if !(200..300).contains(&status) {
             return Err(format!("token refresh rejected (HTTP {status})"));
         }
-        let access_token = body
-            .get("access_token")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let access_token = body.get("access_token").and_then(Value::as_str).unwrap_or("").to_string();
         if access_token.is_empty() {
             return Err("refresh response missing access_token".to_string());
         }
@@ -359,19 +319,15 @@ impl GoogleAuth {
         let mut retries = 0usize;
         loop {
             let tok = self.require().await?;
-            let m = reqwest::Method::from_bytes(method.as_bytes())
-                .map_err(|e| format!("bad http method: {e}"))?;
+            let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| format!("bad http method: {e}"))?;
             let mut req = self.client.request(m, url).timeout(timeout);
-            let auth_val = HeaderValue::from_str(&format!("Bearer {tok}"))
-                .map_err(|e| format!("bad token header: {e}"))?;
+            let auth_val =
+                HeaderValue::from_str(&format!("Bearer {tok}")).map_err(|e| format!("bad token header: {e}"))?;
             req = req.header(AUTHORIZATION, auth_val);
             if let Some((ct, ref bytes)) = payload {
                 req = req.header(CONTENT_TYPE, ct).body(bytes.clone());
             }
-            let resp = req
-                .send()
-                .await
-                .map_err(|e| format!("google request failed: {e}"))?;
+            let resp = req.send().await.map_err(|e| format!("google request failed: {e}"))?;
             let status = resp.status().as_u16();
             if status == 401 && !refreshed_once {
                 refreshed_once = true;
@@ -391,11 +347,7 @@ impl GoogleAuth {
                 tokio::time::sleep(wait).await;
                 continue;
             }
-            let bytes = resp
-                .bytes()
-                .await
-                .map_err(|e| format!("google body read failed: {e}"))?
-                .to_vec();
+            let bytes = resp.bytes().await.map_err(|e| format!("google body read failed: {e}"))?.to_vec();
             return Ok((status, bytes));
         }
     }

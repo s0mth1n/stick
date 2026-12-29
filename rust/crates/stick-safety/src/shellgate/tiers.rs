@@ -7,12 +7,7 @@
 use super::policy::{classify, Config};
 use super::rails::{Decision, ALLOW, ASK, REFUSE};
 
-pub const BLOCK_RULES: &[&str] = &[
-    "catastrophic-delete",
-    "raw-disk-op",
-    "fork-bomb",
-    "permission-change",
-];
+pub const BLOCK_RULES: &[&str] = &["catastrophic-delete", "raw-disk-op", "fork-bomb", "permission-change"];
 
 pub const CONSENT_RULES: &[&str] = &[
     "opaque-code",
@@ -36,27 +31,16 @@ fn severity(tier: &str) -> u8 {
 }
 
 pub fn decide(command: &str, workspace: &str, home: Option<&str>, private_tmp: bool) -> Decision {
-    let cfg = Config {
-        private_tmp,
-        ..Config::default()
-    };
+    let cfg = Config { private_tmp, ..Config::default() };
     classify(command, workspace, home, Some(&cfg))
 }
 
 pub fn tier_for(decision: &Decision) -> &'static str {
     if decision.verdict == REFUSE {
-        return if BLOCK_RULES.contains(&decision.rule) {
-            "block"
-        } else {
-            "high"
-        };
+        return if BLOCK_RULES.contains(&decision.rule) { "block" } else { "high" };
     }
     if decision.verdict == ASK {
-        return if CONSENT_RULES.contains(&decision.rule) {
-            "consent"
-        } else {
-            "high"
-        };
+        return if CONSENT_RULES.contains(&decision.rule) { "consent" } else { "high" };
     }
     ""
 }

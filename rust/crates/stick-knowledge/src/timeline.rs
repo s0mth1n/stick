@@ -29,19 +29,13 @@ fn format_when(ts: f64, tz: &str) -> String {
     }
     let zone = stick_core::tz::resolve_zone(tz).unwrap_or_else(|_| stick_core::tz::Zone::utc());
     let ldt = zone.local_datetime(ts);
-    format!(
-        "{:04}-{:02}-{:02} {:02}:{:02}",
-        ldt.year, ldt.month, ldt.day, ldt.hour, ldt.minute
-    )
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", ldt.year, ldt.month, ldt.day, ldt.hour, ldt.minute)
 }
 
 pub fn export_stamp(now: f64, tz: &str) -> String {
     let zone = stick_core::tz::resolve_zone(tz).unwrap_or_else(|_| stick_core::tz::Zone::utc());
     let ldt = zone.local_datetime(now);
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        ldt.year, ldt.month, ldt.day, ldt.hour, ldt.minute, ldt.second
-    )
+    format!("{:04}{:02}{:02}-{:02}{:02}{:02}", ldt.year, ldt.month, ldt.day, ldt.hour, ldt.minute, ldt.second)
 }
 
 fn export_redact(text: &str) -> (String, Vec<&'static str>) {
@@ -72,11 +66,7 @@ fn export_redact(text: &str) -> (String, Vec<&'static str>) {
 
 /// Build the full owner-readable export matching `backend/stick/export.py`.
 /// Returns `(markdown, counts_json, redacted_count)`.
-pub fn build_export(
-    store: &dyn Store,
-    now: f64,
-    tz: &str,
-) -> Result<(String, serde_json::Value, usize), String> {
+pub fn build_export(store: &dyn Store, now: f64, tz: &str) -> Result<(String, serde_json::Value, usize), String> {
     let conn = open_db(store)?;
     let mut redacted: Vec<&'static str> = Vec::new();
     let mut lines: Vec<String> = vec![
@@ -138,17 +128,11 @@ pub fn build_export(
             None => format!("from {src}"),
         };
         let st = if status.is_empty() { "confirmed" } else { status.as_str() };
-        lines.push(format!(
-            "- {safe_t} - you told me {} ({where_s}; {st}; {kind})",
-            format_when(*ts, tz)
-        ));
+        lines.push(format!("- {safe_t} - you told me {} ({where_s}; {st}; {kind})", format_when(*ts, tz)));
     }
     lines.push(String::new());
 
-    lines.push(format!(
-        "## Retired facts ({}) - no longer current",
-        retired_facts.len()
-    ));
+    lines.push(format!("## Retired facts ({}) - no longer current", retired_facts.len()));
     lines.push(String::new());
     if retired_facts.is_empty() {
         lines.push("- none".to_string());
@@ -182,11 +166,7 @@ pub fn build_export(
     for (day, text, ts) in &daily_notes {
         let (safe_t, mut red) = export_redact(text);
         redacted.append(&mut red);
-        let label = if day.is_empty() {
-            format_when(*ts, tz)
-        } else {
-            day.clone()
-        };
+        let label = if day.is_empty() { format_when(*ts, tz) } else { day.clone() };
         lines.push(format!("- {label}: {safe_t}"));
     }
     for (_, _, text, ts, source, _, _, _) in &notes_in_memory {
@@ -214,10 +194,7 @@ pub fn build_export(
     for (text, due, status, origin) in &commits {
         let (safe_t, mut red) = export_redact(text);
         redacted.append(&mut red);
-        let due_s = due
-            .filter(|d| *d > 0.0)
-            .map(|d| format!(", due {}", format_when(d, tz)))
-            .unwrap_or_default();
+        let due_s = due.filter(|d| *d > 0.0).map(|d| format!(", due {}", format_when(d, tz))).unwrap_or_default();
         let src = origin.as_deref().filter(|s| !s.is_empty()).unwrap_or("chat");
         lines.push(format!("- {safe_t} - {status}{due_s} (from {src})"));
     }
@@ -264,11 +241,7 @@ pub fn build_export(
     }
     for (name, rel, notes, source, created) in &people {
         let (safe_n, _) = export_redact(name);
-        let rel_s = rel
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(|r| format!(" ({r})"))
-            .unwrap_or_default();
+        let rel_s = rel.as_deref().filter(|s| !s.is_empty()).map(|r| format!(" ({r})")).unwrap_or_default();
         let note_s = if let Some(n) = notes.as_deref().filter(|s| !s.is_empty()) {
             let (sn, mut red) = export_redact(n);
             redacted.append(&mut red);
@@ -277,10 +250,7 @@ pub fn build_export(
             String::new()
         };
         let src = source.as_deref().filter(|s| !s.is_empty()).unwrap_or("chat");
-        lines.push(format!(
-            "- {safe_n}{rel_s}{note_s} - {src}, first seen {}",
-            format_when(*created, tz)
-        ));
+        lines.push(format!("- {safe_n}{rel_s}{note_s} - {src}, first seen {}", format_when(*created, tz)));
     }
     lines.push(String::new());
 
@@ -343,7 +313,10 @@ pub fn build_export(
 
     lines.push("## What is not in this file".to_string());
     lines.push(String::new());
-    lines.push("- your chat history and the message text a fact came from (only the fact and the message id are here)".to_string());
+    lines.push(
+        "- your chat history and the message text a fact came from (only the fact and the message id are here)"
+            .to_string(),
+    );
     lines.push("- the key store, tokens and passwords: never exported, and anything that looked like one above is marked [redacted]".to_string());
     lines.push("- files, pages and search results: they are not mine to copy".to_string());
 
@@ -409,11 +382,7 @@ pub fn period(text: &str, now: f64, tz: &str) -> Option<(f64, f64, String)> {
         let wd = stick_core::dates::weekday_sun0(y, mo, d) as i64; // 0=Sunday
         let mon_offset = if wd == 0 { 6 } else { wd - 1 };
         let this_mon = start_of_day - mon_offset as f64 * 86_400.0;
-        let start = if low.contains("last") {
-            this_mon - 7.0 * 86_400.0
-        } else {
-            this_mon
-        };
+        let start = if low.contains("last") { this_mon - 7.0 * 86_400.0 } else { this_mon };
         return Some((start, start + 7.0 * 86_400.0, text.to_string()));
     }
     if low.contains("yesterday") {
@@ -444,13 +413,7 @@ pub fn period(text: &str, now: f64, tz: &str) -> Option<(f64, f64, String)> {
 }
 
 /// -> {ok, period, entries, total, shown, left_out, empty, text...}.
-pub fn learned(
-    store: &dyn Store,
-    text: &str,
-    now: f64,
-    tz: &str,
-    limit: usize,
-) -> serde_json::Value {
+pub fn learned(store: &dyn Store, text: &str, now: f64, tz: &str, limit: usize) -> serde_json::Value {
     let label_in = if text.trim().is_empty() { "last month" } else { text };
     let Some((start, end, label)) = period(label_in, now, tz) else {
         return serde_json::json!({
@@ -504,11 +467,11 @@ pub fn learned(
                 } else {
                     "no date".to_string()
                 });
-                if let Ok((nt, nts)) = conn.query_row(
-                    "SELECT text, ts FROM memory WHERE id=?",
-                    rusqlite::params![new_id],
-                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?)),
-                ) {
+                if let Ok((nt, nts)) =
+                    conn.query_row("SELECT text, ts FROM memory WHERE id=?", rusqlite::params![new_id], |r| {
+                        Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?))
+                    })
+                {
                     e["replaced_by"] = serde_json::json!(safe(&nt));
                     e["replaced_on"] = serde_json::json!(day_of(nts, tz));
                 }
@@ -569,10 +532,7 @@ pub fn learned(
 /// The answer he reads: newest first, bounded, honest when empty.
 pub fn render(res: &serde_json::Value, tz: &str) -> String {
     if res["ok"].as_bool() != Some(true) {
-        return format!(
-            "error: {}",
-            res["why"].as_str().unwrap_or("unknown period")
-        );
+        return format!("error: {}", res["why"].as_str().unwrap_or("unknown period"));
     }
     let start = res["start"].as_f64().unwrap_or(0.0);
     let end = res["end"].as_f64().unwrap_or(0.0);
@@ -583,9 +543,7 @@ pub fn render(res: &serde_json::Value, tz: &str) -> String {
             "nothing was learned between {span} ({label}): no facts, notes or commitments from that time. I looked at facts, notes and commitments only, and I did not reach for the nearest thing instead."
         );
     }
-    let mut out = vec![format!(
-        "what I learned between {span} ({label}), newest first:"
-    )];
+    let mut out = vec![format!("what I learned between {span} ({label}), newest first:")];
     let empty = Vec::new();
     for e in res["entries"].as_array().unwrap_or(&empty) {
         let when = e["when"].as_str().unwrap_or("no date");
@@ -611,14 +569,8 @@ pub fn render(res: &serde_json::Value, tz: &str) -> String {
                 e["replaced_by"].as_str().unwrap_or("a later value")
             ));
         } else if kind == "commitment" {
-            let due = e["due"]
-                .as_str()
-                .map(|d| format!(", due {d}"))
-                .unwrap_or_default();
-            out.push(format!(
-                "- {when} [commitment] {text}{due} ({})",
-                e["status"].as_str().unwrap_or("open")
-            ));
+            let due = e["due"].as_str().map(|d| format!(", due {d}")).unwrap_or_default();
+            out.push(format!("- {when} [commitment] {text}{due} ({})", e["status"].as_str().unwrap_or("open")));
         } else {
             out.push(format!("- {when} [{kind}] {text}{tail}"));
         }
@@ -627,9 +579,7 @@ pub fn render(res: &serde_json::Value, tz: &str) -> String {
     let shown = res["shown"].as_u64().unwrap_or(0);
     let left = res["left_out"].as_u64().unwrap_or(0);
     if left > 0 {
-        out.push(format!(
-            "showing {shown} of {total}; {left} older entries were left out."
-        ));
+        out.push(format!("showing {shown} of {total}; {left} older entries were left out."));
     } else {
         out.push(format!("{total} entries, none left out."));
     }

@@ -16,6 +16,4 @@ pub mod tiers;
 
 pub use policy::{classify, Config, BLIND_SPOTS, MAX_SCRIPT_DEPTH};
 pub use rails::{Context, Decision, ALLOW, ASK, RAIL_ORDER, REFUSE};
-pub use tiers::{
-    decide, explain, raise_tier, raise_tier_opts, tier_for, BLOCK_RULES, CONSENT_RULES,
-};
+pub use tiers::{decide, explain, raise_tier, raise_tier_opts, tier_for, BLOCK_RULES, CONSENT_RULES};

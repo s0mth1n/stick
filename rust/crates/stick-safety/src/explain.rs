@@ -45,17 +45,11 @@ fn kind_of(verb: &str, args: &[String], wrapped: &[String], said: &str, data_dir
     if effect::in_verbs("net", verb) {
         return "net";
     }
-    if said.contains("outside")
-        || effect::paths(said)
-            .into_iter()
-            .any(|p| !effect::inside(&p, data_dir))
-    {
+    if said.contains("outside") || effect::paths(said).into_iter().any(|p| !effect::inside(&p, data_dir)) {
         return "outside";
     }
     if effect::in_verbs("write", verb)
-        || ["writes ", "puts ", "adds to ", "rewrites "]
-            .iter()
-            .any(|p| said.starts_with(p))
+        || ["writes ", "puts ", "adds to ", "rewrites "].iter().any(|p| said.starts_with(p))
     {
         return "write";
     }
@@ -143,37 +137,26 @@ pub fn explain(command: &str, data_dir: &str) -> Explanation {
     }
 
     for p in effect::paths(&c) {
-        let where_ = if effect::inside(&p, data_dir) {
-            "your folder"
-        } else {
-            "outside your folder"
-        };
+        let where_ = if effect::inside(&p, data_dir) { "your folder" } else { "outside your folder" };
         if !res.touches.iter().any(|(existing, _)| existing == &p) {
             res.touches.push((p, where_.to_string()));
         }
     }
     res.network = effect::hosts(&c);
     for (kind, said, _) in &step_rows {
-        if matches!(
-            *kind,
-            "delete" | "write" | "outside" | "device" | "daemon" | "install"
-        ) && !res.changes.contains(said)
+        if matches!(*kind, "delete" | "write" | "outside" | "device" | "daemon" | "install")
+            && !res.changes.contains(said)
         {
             res.changes.push(said.clone());
         }
     }
     for (_, said, verb) in &step_rows {
         if said.contains("don't recognise") || said.contains("cannot say what it does") {
-            res.unknown.push(if !verb.is_empty() {
-                verb.clone()
-            } else {
-                said.clone()
-            });
+            res.unknown.push(if !verb.is_empty() { verb.clone() } else { said.clone() });
         }
     }
     if piped && !res.network.is_empty() {
-        res.unknown
-            .push(format!("the script it downloads from {}", res.network[0]));
+        res.unknown.push(format!("the script it downloads from {}", res.network[0]));
     }
     res.text = render(&res);
     res
@@ -196,19 +179,11 @@ fn render(r: &Explanation) -> String {
     }
     if !r.touches.is_empty() {
         lines.push(String::new());
-        let joined = r
-            .touches
-            .iter()
-            .map(|(p, w)| format!("{p} ({w})"))
-            .collect::<Vec<_>>()
-            .join("; ");
+        let joined = r.touches.iter().map(|(p, w)| format!("{p} ({w})")).collect::<Vec<_>>().join("; ");
         lines.push(format!("What it touches: {joined}"));
     }
     if !r.network.is_empty() {
-        lines.push(format!(
-            "What it reaches on the network: {}",
-            r.network.join(", ")
-        ));
+        lines.push(format!("What it reaches on the network: {}", r.network.join(", ")));
     }
     if !r.changes.is_empty() {
         lines.push(format!("What it would change: {}", r.changes.join("; ")));

@@ -20,12 +20,7 @@ fn url_lead() -> &'static Regex {
 
 fn emoji() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(
-            r"[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}\x{1F000}-\x{1F2FF}\x{FE0F}\x{200D}]",
-        )
-        .unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}\x{1F000}-\x{1F2FF}\x{FE0F}\x{200D}]").unwrap())
 }
 
 fn header() -> &'static Regex {
@@ -60,9 +55,7 @@ fn word() -> &'static Regex {
 
 fn orphan() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"(?i)^\s*(?:it|its|that|this|they|them|those|these|he|she|there)\b").unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"(?i)^\s*(?:it|its|that|this|they|them|those|these|he|she|there)\b").unwrap())
 }
 
 fn machinery() -> &'static Regex {
@@ -77,9 +70,7 @@ fn machinery() -> &'static Regex {
 
 fn self_reference() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:i|i'm|i'll|i've|my|me|we|we're|we'll|our)\b").unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"(?i)\b(?:i|i'm|i'll|i've|my|me|we|we're|we'll|our)\b").unwrap())
 }
 
 fn progress() -> &'static Regex {
@@ -94,9 +85,7 @@ fn progress() -> &'static Regex {
 
 fn step_label() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"(?i)^\s*step\s*(?:\d+|one|two|three|four|five)\b\s*[:.)-]?").unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"(?i)^\s*step\s*(?:\d+|one|two|three|four|five)\b\s*[:.)-]?").unwrap())
 }
 
 fn ordinary_agent() -> &'static Regex {
@@ -220,10 +209,7 @@ pub(crate) fn map_outside_fences(text: &str, f: impl Fn(&str) -> String) -> Stri
 }
 
 pub fn narrates_machinery(text: &str) -> String {
-    let steps: Vec<&str> = text
-        .split('\n')
-        .filter(|ln| step_label().is_match(ln))
-        .collect();
+    let steps: Vec<&str> = text.split('\n').filter(|ln| step_label().is_match(ln)).collect();
     for ln in steps {
         if machinery().is_match(ln) || (our_work().is_match(ln) && !second_person().is_match(ln)) {
             return ln.trim().chars().take(120).collect();
@@ -233,9 +219,7 @@ pub fn narrates_machinery(text: &str) -> String {
     let re = stick_safety::re::new(r"[.!?]\s+").unwrap();
     for sentence in re.split(&ordinary) {
         let sentence = sentence.trim_end_matches(['.', '!', '?']);
-        if machinery().is_match(sentence)
-            && (self_reference().is_match(sentence) || progress().is_match(sentence))
-        {
+        if machinery().is_match(sentence) && (self_reference().is_match(sentence) || progress().is_match(sentence)) {
             return sentence.trim().chars().take(120).collect();
         }
     }
@@ -302,9 +286,7 @@ pub fn clean_reply(reply: &str, user_text: &str) -> String {
     }
     let markup_off = |t: &str| {
         let no_headers = header().replace_all(t, "");
-        bold()
-            .replace_all(&no_headers, "$1")
-            .into_owned()
+        bold().replace_all(&no_headers, "$1").into_owned()
     };
     out = map_outside_fences(&out, markup_off);
     let collapsed = stick_safety::re::new(r"[ \t]+\n").unwrap().replace_all(&out, "\n");
@@ -322,10 +304,7 @@ mod tests {
 
     #[test]
     fn style_cleans_openers_markup_emoji_and_restated_opening() {
-        assert_eq!(
-            clean_reply("Great question! The fare is Rs 4,200 🙂", "what is the fare"),
-            "The fare is Rs 4,200"
-        );
+        assert_eq!(clean_reply("Great question! The fare is Rs 4,200 🙂", "what is the fare"), "The fare is Rs 4,200");
         assert_eq!(clean_reply("**Saved** 3 rows", ""), "Saved 3 rows");
         assert_eq!(
             clean_reply("You asked about Goa. The fare is Rs 4,200.", "you asked about goa"),
@@ -354,14 +333,8 @@ mod address_tests {
 
     #[test]
     fn sentences_about_our_own_machinery_are_dropped() {
-        assert_eq!(
-            drop_narration("The worker is running now. Your flight is at 6."),
-            "Your flight is at 6."
-        );
-        assert_eq!(
-            drop_narration("Here it is.\nI'll let you know once it's done."),
-            "Here it is."
-        );
+        assert_eq!(drop_narration("The worker is running now. Your flight is at 6."), "Your flight is at 6.");
+        assert_eq!(drop_narration("Here it is.\nI'll let you know once it's done."), "Here it is.");
         let kept = "The workers at the site are on strike.\n```\nI'll spin up a worker\n```";
         assert_eq!(drop_narration(kept), kept);
         let only = "My tool call failed.";

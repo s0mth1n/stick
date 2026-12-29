@@ -16,13 +16,8 @@ pub const KV_COUNT: &str = "diskfull_count";
 pub const KV_SAID: &str = "diskfull_said";
 pub const MAX_SPILL: usize = 200;
 
-const FULL_WORDS: &[&str] = &[
-    "database or disk is full",
-    "disk i/o error",
-    "disk is full",
-    "no space left on device",
-    "file too large",
-];
+const FULL_WORDS: &[&str] =
+    &["database or disk is full", "disk i/o error", "disk is full", "no space left on device", "file too large"];
 
 fn is_full_errno(raw: Option<i32>) -> bool {
     match raw {
@@ -44,7 +39,6 @@ pub fn is_full_io(err: &io::Error) -> bool {
     is_full_errno(err.raw_os_error()) || is_full_msg(&err.to_string())
 }
 
-
 fn load_json(store: &dyn Store, key: &str) -> Option<Value> {
     let raw = store.kv_get(key).ok().flatten()?;
     if raw.is_empty() {
@@ -58,9 +52,7 @@ fn raw_str(store: &dyn Store, key: &str) -> String {
 }
 
 pub fn held(store: &dyn Store) -> Vec<Value> {
-    load_json(store, KV_SPILL)
-        .and_then(|v| v.as_array().cloned())
-        .unwrap_or_default()
+    load_json(store, KV_SPILL).and_then(|v| v.as_array().cloned()).unwrap_or_default()
 }
 
 pub fn active(store: &dyn Store) -> bool {
@@ -82,10 +74,7 @@ pub fn spill(store: &dyn Store, kind: &str, payload: Value, now: f64) -> usize {
     if let Ok(encoded) = serde_json::to_string(&items) {
         let _ = store.kv_set(KV_SPILL, &encoded);
     }
-    let count = load_json(store, KV_COUNT)
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0)
-        + 1;
+    let count = load_json(store, KV_COUNT).and_then(|v| v.as_u64()).unwrap_or(0) + 1;
     let _ = store.kv_set(KV_COUNT, &count.to_string());
     if raw_str(store, KV_SINCE).is_empty() {
         let _ = store.kv_set(KV_SINCE, &now.to_string());
@@ -100,17 +89,11 @@ pub fn line(store: &dyn Store) -> String {
     }
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     for it in &items {
-        let k = it
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or("write")
-            .to_string();
+        let k = it.get("kind").and_then(Value::as_str).unwrap_or("write").to_string();
         *kinds.entry(k).or_insert(0) += 1;
     }
-    let what: Vec<String> = kinds
-        .into_iter()
-        .map(|(k, n)| format!("{n} {k}{}", if n == 1 { "" } else { "s" }))
-        .collect();
+    let what: Vec<String> =
+        kinds.into_iter().map(|(k, n)| format!("{n} {k}{}", if n == 1 { "" } else { "s" })).collect();
     let verb = if items.len() == 1 { "is" } else { "are" };
     format!(
         "disk: writes are failing for space, so {} {verb} held and will be written when there is room. Nothing was lost; the disk guard says how much is free.",
@@ -166,11 +149,7 @@ where
         let _ = store.kv_set(KV_SINCE, "");
         let _ = store.kv_set(KV_COUNT, "0");
     }
-    DrainReport {
-        written: done,
-        left: left.len(),
-        failed,
-    }
+    DrainReport { written: done, left: left.len(), failed }
 }
 
 /// Atomic all-or-nothing file write (`<path>.part` + fsync + rename).
@@ -209,10 +188,7 @@ mod tests {
 
     fn temp_dir(label: &str) -> PathBuf {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-diskfull-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-diskfull-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p

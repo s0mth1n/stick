@@ -30,10 +30,7 @@ pub fn parse_start_ticks(stat_line: &str) -> Option<String> {
 }
 
 pub fn start_ticks(pid: u32) -> String {
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|raw| parse_start_ticks(&raw))
-        .unwrap_or_default()
+    fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|raw| parse_start_ticks(&raw)).unwrap_or_default()
 }
 
 pub fn write_running_build(data_dir: &Path, pid: Option<u32>) -> std::io::Result<String> {
@@ -61,15 +58,8 @@ pub fn read_running_build(data_dir: &Path) -> Option<RunningBuild> {
     let build = parts[0].to_string();
     let pid: u32 = parts[1].parse().ok()?;
     let ticks = parts[2].to_string();
-    let live = !ticks.is_empty()
-        && Path::new(&format!("/proc/{pid}")).is_dir()
-        && start_ticks(pid) == ticks;
-    Some(RunningBuild {
-        build,
-        pid,
-        ticks,
-        live,
-    })
+    let live = !ticks.is_empty() && Path::new(&format!("/proc/{pid}")).is_dir() && start_ticks(pid) == ticks;
+    Some(RunningBuild { build, pid, ticks, live })
 }
 
 pub fn remove_running_build(data_dir: &Path) {

@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use stick_agent::Agent;
-use stick_core::{AccessMode, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_core::env::MapEnv;
 use stick_core::signals::new_soft_interrupt_queue;
+use stick_core::{AccessMode, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_core::{Channel, Config, FakeClock, InterruptSignal, Store};
 use stick_llm::ProviderChain;
 use stick_store::SqliteStore;
@@ -29,10 +29,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(label: &str) -> Self {
         let id = DIR_SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-e2e-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-e2e-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         Self(p)
@@ -64,12 +61,7 @@ async fn read_http_request(sock: &mut TcpStream) -> Option<(String, String)> {
         }
     };
     let head = String::from_utf8_lossy(&buf[..header_end]).to_string();
-    let path = head
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .unwrap_or("")
-        .to_string();
+    let path = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("").to_string();
     let content_len = head
         .lines()
         .find_map(|line| {
@@ -88,8 +80,7 @@ async fn read_http_request(sock: &mut TcpStream) -> Option<(String, String)> {
         }
         buf.extend_from_slice(&tmp[..n]);
     }
-    let body = String::from_utf8_lossy(&buf[header_end..(header_end + content_len).min(buf.len())])
-        .to_string();
+    let body = String::from_utf8_lossy(&buf[header_end..(header_end + content_len).min(buf.len())]).to_string();
     Some((path, body))
 }
 
@@ -144,7 +135,9 @@ async fn spawn_fake_telegram(batches: Vec<Vec<Value>>) -> (String, Arc<Mutex<Fak
                 let resp = {
                     let mut st = st_c.lock().unwrap();
                     match method {
-                        "getMe" => json!({"ok": true, "result": {"id": 999, "is_bot": true, "username": "stick_test_bot"}}),
+                        "getMe" => {
+                            json!({"ok": true, "result": {"id": 999, "is_bot": true, "username": "stick_test_bot"}})
+                        }
                         "setMyCommands" => {
                             st.commands_set.push(body);
                             json!({"ok": true, "result": true})
@@ -182,10 +175,7 @@ async fn spawn_fake_model(
 ) -> (String, Arc<Mutex<FakeModelState>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let state = Arc::new(Mutex::new(FakeModelState {
-        responses: VecDeque::from(responses),
-        ..Default::default()
-    }));
+    let state = Arc::new(Mutex::new(FakeModelState { responses: VecDeque::from(responses), ..Default::default() }));
     let st_c = Arc::clone(&state);
     tokio::spawn(async move {
         loop {
@@ -201,11 +191,7 @@ async fn spawn_fake_model(
                 let (status, hdrs, resp) = {
                     let mut st = st_c.lock().unwrap();
                     st.requests.push(body);
-                    st.responses.pop_front().unwrap_or((
-                        500,
-                        vec![],
-                        json!({"error": {"message": "script exhausted"}}),
-                    ))
+                    st.responses.pop_front().unwrap_or((500, vec![], json!({"error": {"message": "script exhausted"}})))
                 };
                 write_json(&mut sock, status, &hdrs, &resp).await;
             });
@@ -297,12 +283,9 @@ async fn e2e_allowlist_stop_words_failover_cooldown_and_reply() {
     ];
 
     let (tg_url, tg_state) = spawn_fake_telegram(updates).await;
-    let (p1_url, p1_state) = spawn_fake_model(vec![(
-        429,
-        vec![("Retry-After", "120")],
-        json!({"error": {"message": "rate limited"}}),
-    )])
-    .await;
+    let (p1_url, p1_state) =
+        spawn_fake_model(vec![(429, vec![("Retry-After", "120")], json!({"error": {"message": "rate limited"}}))])
+            .await;
     let (p2_url, p2_state) = spawn_fake_model(vec![
         (
             200,
@@ -368,9 +351,7 @@ providers:
         )
         .unwrap(),
     );
-    let channel = Arc::new(
-        TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap(),
-    );
+    let channel = Arc::new(TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap());
     channel.setup().await.unwrap();
 
     let interrupt = InterruptSignal::new();
@@ -385,9 +366,7 @@ providers:
     );
 
     // Seed a running task so the stop word has real work to cancel.
-    store
-        .task_create("slow research", "check fares", Some(2), 1, None, 1_700_000_000.0)
-        .unwrap();
+    store.task_create("slow research", "check fares", Some(2), 1, None, 1_700_000_000.0).unwrap();
 
     // Poll 1: stranger -> ignored, offset still advances after batch finishes.
     let b1 = channel.poll().await.unwrap();
@@ -447,22 +426,15 @@ providers:
     assert_eq!(p2_state.lock().unwrap().requests.len(), 2);
     {
         let p2_req = &p2_state.lock().unwrap().requests[1];
-        let last_user = p2_req["messages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .rev()
-            .find(|m| m["role"] == "user")
-            .unwrap()["content"]
+        let last_user = p2_req["messages"].as_array().unwrap().iter().rev().find(|m| m["role"] == "user").unwrap()
+            ["content"]
             .as_str()
             .unwrap();
         assert_eq!(last_user, "tasks", "slash must be stripped before reaching model");
     }
 
     // Poll 6: forwarded "stop" must NOT trigger stop interception.
-    store
-        .task_create("keep running", "still working", Some(6), 1, None, 1_700_000_010.0)
-        .unwrap();
+    store.task_create("keep running", "still working", Some(6), 1, None, 1_700_000_010.0).unwrap();
     let b6 = channel.poll().await.unwrap();
     assert_eq!(b6.len(), 1);
     assert!(b6[0].is_forwarded());
@@ -534,9 +506,7 @@ async fn his_voice_rules_in_soul_md_reach_the_model() {
         )
         .unwrap(),
     );
-    let channel = Arc::new(
-        TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap(),
-    );
+    let channel = Arc::new(TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap());
     let agent = Agent::new(
         cfg.history_messages,
         Arc::clone(&store),
@@ -593,9 +563,7 @@ async fn something_that_cannot_be_read_is_said_not_dropped() {
         )
         .unwrap(),
     );
-    let channel = Arc::new(
-        TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap(),
-    );
+    let channel = Arc::new(TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap());
     let agent = Agent::new(
         cfg.history_messages,
         Arc::clone(&store),
@@ -615,11 +583,7 @@ async fn something_that_cannot_be_read_is_said_not_dropped() {
 
 /// One message from the owner against a scripted model: what was sent to him,
 /// what the model was asked, and the store afterwards.
-async fn one_turn(
-    label: &str,
-    text: &str,
-    replies: Vec<Value>,
-) -> (TempDir, Vec<String>, Vec<Value>, Arc<dyn Store>) {
+async fn one_turn(label: &str, text: &str, replies: Vec<Value>) -> (TempDir, Vec<String>, Vec<Value>, Arc<dyn Store>) {
     one_turn_with(label, text, replies, None).await
 }
 
@@ -640,8 +604,7 @@ async fn one_turn_with(
         }
     })]])
     .await;
-    let (model_url, model_state) =
-        spawn_fake_model(replies.into_iter().map(|r| (200, vec![], r)).collect()).await;
+    let (model_url, model_state) = spawn_fake_model(replies.into_iter().map(|r| (200, vec![], r)).collect()).await;
     let yaml = format!(
         "telegram:\n  enabled: true\n  token_env: STICK_TG_TOKEN\n  allowed_users: [424242]\npaths:\n  data: {}\nproviders:\n  - name: p1\n    base_url: {model_url}\n    api_key_env: KEY_P1\n    model: m\n",
         dir.path().display()
@@ -666,9 +629,7 @@ async fn one_turn_with(
         )
         .unwrap(),
     );
-    let channel = Arc::new(
-        TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap(),
-    );
+    let channel = Arc::new(TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).unwrap());
     let agent = Agent::new(
         cfg.history_messages,
         Arc::clone(&store),
@@ -685,13 +646,8 @@ async fn one_turn_with(
     };
     let batch = channel.poll().await.unwrap();
     agent.process_batch(batch).await;
-    let sent = tg_state
-        .lock()
-        .unwrap()
-        .sent_messages
-        .iter()
-        .map(|m| m["text"].as_str().unwrap_or("").to_string())
-        .collect();
+    let sent =
+        tg_state.lock().unwrap().sent_messages.iter().map(|m| m["text"].as_str().unwrap_or("").to_string()).collect();
     let requests = model_state.lock().unwrap().requests.clone();
     (dir, sent, requests, store)
 }
@@ -712,9 +668,7 @@ async fn a_cut_off_answer_is_asked_for_again() {
     )
     .await;
     assert_eq!(sent, ["Boil lentils with turmeric, temper with cumin and garlic."]);
-    let last = requests[1]["messages"].as_array().unwrap().last().unwrap()["content"]
-        .as_str()
-        .unwrap();
+    let last = requests[1]["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
     assert!(last.contains("cut off"), "{last}");
 }
 
@@ -729,16 +683,9 @@ async fn a_tool_call_written_as_text_is_run() {
         ],
     )
     .await;
-    assert!(
-        sent.iter().all(|s| !s.contains("set_reminder")),
-        "{sent:?}"
-    );
-    let result = requests[1]["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["role"] == "tool")
-        .expect("the call was run");
+    assert!(sent.iter().all(|s| !s.contains("set_reminder")), "{sent:?}");
+    let result =
+        requests[1]["messages"].as_array().unwrap().iter().find(|m| m["role"] == "tool").expect("the call was run");
     assert_eq!(result["tool_call_id"], "salvage1", "{result}");
     assert_eq!(store.reminders_upcoming(10).unwrap().len(), 1, "{result}");
 }
@@ -754,11 +701,9 @@ fn only_a_request_to_read_a_link_reads_it() {
         link_to_read("summarise this for me: https://example.com/read/me.").as_deref(),
         Some("https://example.com/read/me")
     );
-    for text in [
-        "save https://example.com/read for later",
-        "remind me to read https://example.com tonight",
-        "open the window",
-    ] {
+    for text in
+        ["save https://example.com/read for later", "remind me to read https://example.com tonight", "open the window"]
+    {
         assert_eq!(link_to_read(text), None, "{text}");
     }
 }
@@ -780,10 +725,7 @@ impl Tool for FakePage {
     }
 
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        Ok(ToolOutput::ok(format!(
-            "page at {}: the desk costs Rs 18500",
-            args["url"].as_str().unwrap_or("")
-        )))
+        Ok(ToolOutput::ok(format!("page at {}: the desk costs Rs 18500", args["url"].as_str().unwrap_or(""))))
     }
 }
 
@@ -817,11 +759,7 @@ fn only_a_plain_reminder_is_read_from_his_words() {
         ("please remind me to call mom at 11:30pm", "at 11:30pm", "call mom"),
         ("at 11pm remind me about the oven", "at 11pm", "the oven"),
     ] {
-        assert_eq!(
-            plain_reminder(said, now, "UTC"),
-            Some((when.to_string(), what.to_string())),
-            "{said}"
-        );
+        assert_eq!(plain_reminder(said, now, "UTC"), Some((when.to_string(), what.to_string())), "{said}");
     }
     for said in [
         "remind me to call mom",
@@ -873,13 +811,19 @@ async fn others_in_a_group_reach_the_group_turn_and_private_strangers_do_not() {
     );
     let cfg_path = dir.path().join("config.yaml");
     fs::write(&cfg_path, yaml).unwrap();
-    let env = MapEnv::from_pairs([("STICK_TG_API", tg_url.as_str()), ("STICK_TG_TOKEN", "123456:FAKE_TOKEN"), ("K", "sk-fake-123456")]);
+    let env = MapEnv::from_pairs([
+        ("STICK_TG_API", tg_url.as_str()),
+        ("STICK_TG_TOKEN", "123456:FAKE_TOKEN"),
+        ("K", "sk-fake-123456"),
+    ]);
     let cfg = Config::load_with_env(&cfg_path, &env).unwrap();
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&cfg.data_dir).unwrap());
-    let channel = TelegramClient::from_config(&cfg, Arc::clone(&store), Arc::new(FakeClock::new(1_700_000_000.0)), &env).unwrap();
+    let channel =
+        TelegramClient::from_config(&cfg, Arc::clone(&store), Arc::new(FakeClock::new(1_700_000_000.0)), &env).unwrap();
     channel.setup().await.unwrap();
     let events = channel.poll().await.unwrap();
-    let got: Vec<(i64, i64, bool, String)> = events.iter().map(|e| (e.chat_id, e.from_id, e.mentioned, e.text.clone())).collect();
+    let got: Vec<(i64, i64, bool, String)> =
+        events.iter().map(|e| (e.chat_id, e.from_id, e.mentioned, e.text.clone())).collect();
     assert_eq!(
         got,
         vec![

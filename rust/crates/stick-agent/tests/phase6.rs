@@ -76,10 +76,7 @@ async fn live_stick_web_search_cache_fetch_and_research() {
     let base = start_loopback_server(article, search_json).await;
     let host = stick_web::host_of(&base);
     let ip: IpAddr = "127.0.0.1".parse().unwrap();
-    let egress = Egress::new(
-        Policy::default(),
-        Arc::new(StaticResolver::new(vec![(host.clone(), vec![ip])])),
-    );
+    let egress = Egress::new(Policy::default(), Arc::new(StaticResolver::new(vec![(host.clone(), vec![ip])])));
     let cfg = SearchConfig {
         chain: vec![], // force fallback to loopback HTML/JSON engine
         ..Default::default()
@@ -138,8 +135,7 @@ async fn watches_noise_mask_rule_trigger_and_stop_by_words() {
         100.0,
     );
     assert!(a0.is_none() && !f0);
-    st.watch_update_state(wid, Some(&fp0), Some(&txt0), 200, 0, 160.0, None)
-        .unwrap();
+    st.watch_update_state(wid, Some(&fp0), Some(&txt0), 200, 0, 160.0, None).unwrap();
 
     // Noise-only change stays silent
     let w1 = st.watch_get(wid).unwrap().unwrap();
@@ -196,8 +192,8 @@ fn delivery_rules_v59_v60_v61_v62() {
     assert!(matches!(batches[2], DeliveryBatch::PhotoAlbum { ref items, .. } if items.len() == 2));
 
     // V60: zip only when asked
-    let zipped = delivery::plan_file_delivery(&[real_doc.clone(), scratch_doc], &work, "Q4 Plan", "Zipped.", true)
-        .unwrap();
+    let zipped =
+        delivery::plan_file_delivery(&[real_doc.clone(), scratch_doc], &work, "Q4 Plan", "Zipped.", true).unwrap();
     assert_eq!(zipped.len(), 1);
     assert!(matches!(zipped[0], DeliveryBatch::Zip { .. }));
 

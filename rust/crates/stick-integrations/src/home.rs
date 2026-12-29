@@ -75,7 +75,9 @@ impl Hub {
         let url = format!("{}{path}", self.base);
         let why = self.policy.blocked(&url);
         if !why.is_empty() {
-            return Err(format!("error: the network policy refuses the home hub's address ({why}), so nothing was contacted."));
+            return Err(format!(
+                "error: the network policy refuses the home hub's address ({why}), so nothing was contacted."
+            ));
         }
         if let Some(until) = *self.down_until.lock().unwrap_or_else(|e| e.into_inner()) {
             if until > Instant::now() {
@@ -97,8 +99,12 @@ impl Hub {
         };
         let status = answer.status().as_u16();
         match status {
-            401 | 403 => Err("error: the home hub refused the token, so nothing changed. The token needs replacing.".to_string()),
-            404 => Err(format!("error: the home hub does not know {label}, so nothing changed. The id in home.entities may be wrong.")),
+            401 | 403 => {
+                Err("error: the home hub refused the token, so nothing changed. The token needs replacing.".to_string())
+            }
+            404 => Err(format!(
+                "error: the home hub does not know {label}, so nothing changed. The id in home.entities may be wrong."
+            )),
             400.. => {
                 if status >= 500 {
                     rest();
@@ -123,7 +129,9 @@ impl Hub {
             .take(40)
             .collect();
         let attrs = data.get("attributes").cloned().unwrap_or(Value::Null);
-        if let Some(unit) = attrs.get("unit_of_measurement").and_then(Value::as_str).filter(|u| !u.is_empty() && u.len() <= 8) {
+        if let Some(unit) =
+            attrs.get("unit_of_measurement").and_then(Value::as_str).filter(|u| !u.is_empty() && u.len() <= 8)
+        {
             state = format!("{state} {unit}");
         }
         let bits: Vec<String> = ["current_temperature", "temperature", "brightness", "humidity"]
@@ -143,7 +151,9 @@ impl Hub {
         let domain = id.split('.').next().unwrap_or("");
         let (service, body, says) = if let Some(t) = degrees {
             if domain != "climate" {
-                return Err(format!("refused: {label} is not a thermostat, so its temperature cannot be set. Nothing changed."));
+                return Err(format!(
+                    "refused: {label} is not a thermostat, so its temperature cannot be set. Nothing changed."
+                ));
             }
             if !(0.0..=100.0).contains(&t) {
                 return Err("error: a temperature between 0 and 100 is needed. Nothing changed.".to_string());

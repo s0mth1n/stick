@@ -57,11 +57,7 @@ pub fn chunk_text(text: &str, max_chars: usize, overlap: usize) -> Vec<String> {
             let chars: Vec<char> = emitted.chars().collect();
             let tail_start = chars.len().saturating_sub(ov);
             let carry: String = chars[tail_start..].iter().collect();
-            cur = if carry.trim().is_empty() {
-                piece
-            } else {
-                format!("{} {piece}", carry.trim())
-            };
+            cur = if carry.trim().is_empty() { piece } else { format!("{} {piece}", carry.trim()) };
             if cur.chars().count() > limit {
                 let cchars: Vec<char> = cur.chars().collect();
                 let mut p = 0usize;
@@ -126,11 +122,7 @@ pub fn chunk_pages(pages: &[String], max_chars: usize, overlap: usize) -> Vec<Pa
     let mut idx = 0i64;
     for (p_i, page_text) in pages.iter().enumerate() {
         for piece in chunk_text(page_text, max_chars, overlap) {
-            out.push(PageChunk {
-                page: (p_i + 1) as i64,
-                idx,
-                text: piece,
-            });
+            out.push(PageChunk { page: (p_i + 1) as i64, idx, text: piece });
             idx += 1;
         }
     }
@@ -159,11 +151,7 @@ fn find_word(text: &str, word: &str) -> Option<usize> {
 
 /// Indexed documents named in `question`, in the order they appear.
 pub fn named_documents(store: &dyn Store, question: &str) -> Vec<String> {
-    let q = question
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase();
+    let q = question.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
     if q.is_empty() {
         return Vec::new();
     }
@@ -218,11 +206,7 @@ where
 
 /// Move passages from files named in `question` to the front, keeping others
 /// as fallback. Returns `(reordered, named_docs)`.
-pub fn prefer_named(
-    store: &dyn Store,
-    question: &str,
-    rows: Vec<DocumentChunk>,
-) -> (Vec<DocumentChunk>, Vec<String>) {
+pub fn prefer_named(store: &dyn Store, question: &str, rows: Vec<DocumentChunk>) -> (Vec<DocumentChunk>, Vec<String>) {
     let named = named_documents(store, question);
     if named.is_empty() || rows.is_empty() {
         return (rows, named);
@@ -249,9 +233,7 @@ pub fn index_document(store: &dyn Store, document: &str, path: &Path, now: f64) 
     let path_str = path.to_string_lossy().into_owned();
     let mut count = 0usize;
     for ch in chunks {
-        store
-            .add_document_chunk(document, &path_str, ch.page, ch.idx, &ch.text, now)
-            .map_err(|e| e.to_string())?;
+        store.add_document_chunk(document, &path_str, ch.page, ch.idx, &ch.text, now).map_err(|e| e.to_string())?;
         count += 1;
     }
     Ok(count)
@@ -260,12 +242,8 @@ pub fn index_document(store: &dyn Store, document: &str, path: &Path, now: f64) 
 /// Index every supported file under `dir`, skipping unchanged entries tracked
 /// in `kv["doc_backfill"]` (keyed by path, value `{mtime, size}`).
 pub fn backfill(store: &dyn Store, dir: &Path, now: f64) -> usize {
-    let mut state: HashMap<String, BackfillEntry> = store
-        .kv_get(KV_BACKFILL)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let mut state: HashMap<String, BackfillEntry> =
+        store.kv_get(KV_BACKFILL).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
     };
@@ -275,11 +253,7 @@ pub fn backfill(store: &dyn Store, dir: &Path, now: f64) -> usize {
         if !p.is_file() {
             continue;
         }
-        let ext = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         if !matches!(ext.as_str(), "txt" | "md" | "csv" | "pdf" | "docx" | "pptx" | "xlsx") {
             continue;
         }
@@ -299,11 +273,7 @@ pub fn backfill(store: &dyn Store, dir: &Path, now: f64) -> usize {
                 continue;
             }
         }
-        let doc_name = p
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("document")
-            .to_string();
+        let doc_name = p.file_name().and_then(|s| s.to_str()).unwrap_or("document").to_string();
         if index_document(store, &doc_name, &p, now).is_ok() {
             state.insert(key, BackfillEntry { mtime, size });
             indexed += 1;
@@ -336,16 +306,8 @@ fn is_identifier_line(line: &str) -> bool {
 /// Returns `Some(winner_is_b)` based on newer mtime (`mtime_b >= mtime_a`), or
 /// `None` if the two texts are genuinely different documents.
 pub fn supersedes(text_a: &str, mtime_a: f64, text_b: &str, mtime_b: f64) -> Option<bool> {
-    let lines_a: Vec<&str> = text_a
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    let lines_b: Vec<&str> = text_b
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
+    let lines_a: Vec<&str> = text_a.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let lines_b: Vec<&str> = text_b.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     if lines_a.is_empty() || lines_b.is_empty() {
         return None;
     }

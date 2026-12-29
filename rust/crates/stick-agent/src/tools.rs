@@ -12,12 +12,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use stick_core::clock::Clock;
 use stick_core::{
-    AccessMode, Channel, MemoryWriteOutcome, MemoryWriteRequest, OutboundMessage, RecallOptions,
-    Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec,
+    AccessMode, Channel, MemoryWriteOutcome, MemoryWriteRequest, OutboundMessage, RecallOptions, Store, Tool,
+    ToolContext, ToolError, ToolOutput, ToolSpec,
 };
 use stick_safety::{
-    approvals, carddisplay, consent, deny, egress, explain, protect, redact as safe_redact, risk,
-    secondfactor, secrets,
+    approvals, carddisplay, consent, deny, egress, explain, protect, redact as safe_redact, risk, secondfactor, secrets,
 };
 
 #[derive(Debug, Clone)]
@@ -79,12 +78,7 @@ pub trait AgentOps: Send + Sync {
         thread_id: Option<i64>,
     ) -> Result<(String, i64, String), String>;
 
-    async fn resume_task(
-        &self,
-        task_id: i64,
-        chat_id: i64,
-        thread_id: Option<i64>,
-    ) -> Result<String, String>;
+    async fn resume_task(&self, task_id: i64, chat_id: i64, thread_id: Option<i64>) -> Result<String, String>;
 
     fn steer_task(&self, task_id: i64, note: &str) -> Result<String, String>;
 }
@@ -138,10 +132,7 @@ impl ToolRegistry {
     }
 
     pub fn deny_match(&self, name: &str) -> Option<&str> {
-        self.deny_patterns
-            .iter()
-            .find(|p| glob_matches(p, name))
-            .map(String::as_str)
+        self.deny_patterns.iter().find(|p| glob_matches(p, name)).map(String::as_str)
     }
 
     /// Specs offered to the model. Deny-only: nothing is hidden by an allowlist.
@@ -158,24 +149,15 @@ impl ToolRegistry {
             .collect()
     }
 
-    pub async fn dispatch(
-        &self,
-        name: &str,
-        args: Value,
-        ctx: &ToolContext,
-    ) -> Result<ToolOutput, ToolError> {
+    pub async fn dispatch(&self, name: &str, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if let Some(pat) = self.deny_match(name) {
-            return Err(ToolError::Denied(format!(
-                "tool '{name}' is switched off by deny pattern '{pat}'"
-            )));
+            return Err(ToolError::Denied(format!("tool '{name}' is switched off by deny pattern '{pat}'")));
         }
         let Some(tool) = self.tools.get(name) else {
             return Err(ToolError::Failed(format!("unknown tool '{name}'")));
         };
         if ctx.read_only_task && tool.access_mode() != AccessMode::ReadOnly {
-            return Err(ToolError::Denied(format!(
-                "tool '{name}' writes state and this task is read-only"
-            )));
+            return Err(ToolError::Denied(format!("tool '{name}' writes state and this task is read-only")));
         }
         if let Some(why) = deny::check_call(name, &args, self.deny_cfg.as_ref()) {
             return Err(ToolError::Denied(why));
@@ -209,15 +191,11 @@ pub fn confine_to_work_dir(work_dir: &Path, raw_path: &str) -> Result<PathBuf, T
     if p.is_absolute() {
         let base_canon = fs::canonicalize(work_dir).unwrap_or_else(|_| work_dir.to_path_buf());
         if !p.starts_with(&base_canon) && !p.starts_with(work_dir) {
-            return Err(ToolError::Denied(
-                "cannot access files outside this job's own folder".to_string(),
-            ));
+            return Err(ToolError::Denied("cannot access files outside this job's own folder".to_string()));
         }
         // Reject parent components even inside an absolute path.
         if p.components().any(|c| matches!(c, Component::ParentDir)) {
-            return Err(ToolError::Denied(
-                "cannot traverse outside this job's own folder".to_string(),
-            ));
+            return Err(ToolError::Denied("cannot traverse outside this job's own folder".to_string()));
         }
         return stays_inside(work_dir, p.to_path_buf());
     }
@@ -227,9 +205,7 @@ pub fn confine_to_work_dir(work_dir: &Path, raw_path: &str) -> Result<PathBuf, T
             Component::Normal(seg) => clean.push(seg),
             Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(ToolError::Denied(
-                    "cannot access files outside this job's own folder".to_string(),
-                ));
+                return Err(ToolError::Denied("cannot access files outside this job's own folder".to_string()));
             }
         }
     }
@@ -250,9 +226,7 @@ fn stays_inside(base: &Path, target: PathBuf) -> Result<PathBuf, ToolError> {
     if there.is_some_and(|a| fs::canonicalize(a).is_ok_and(|real| real.starts_with(&base))) {
         return Ok(target);
     }
-    Err(ToolError::Denied(
-        "that is a link leading outside this job's own folder".to_string(),
-    ))
+    Err(ToolError::Denied("that is a link leading outside this job's own folder".to_string()))
 }
 
 fn index_text_file(store: &dyn Store, doc_name: &str, path: &Path, text: &str, now: f64) {
@@ -278,10 +252,7 @@ fn index_text_file(store: &dyn Store, doc_name: &str, path: &Path, text: &str, n
 
 fn is_text_ext(path: &Path) -> bool {
     matches!(
-        path.extension()
-            .and_then(|e| e.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .as_deref(),
+        path.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
         Some("md" | "txt" | "csv" | "json" | "html" | "htm" | "log" | "yaml" | "yml" | "toml")
     )
 }
@@ -364,18 +335,9 @@ impl Tool for WriteFileTool {
         }
         fs::write(&target, content).map_err(|e| ToolError::Failed(e.to_string()))?;
         record_produced_file(ctx, &target);
-        let name = target
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| raw_path.to_string());
+        let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| raw_path.to_string());
         if is_text_ext(&target) {
-            index_text_file(
-                self.store.as_ref(),
-                &name,
-                &target,
-                content,
-                self.clock.now_unix(),
-            );
+            index_text_file(self.store.as_ref(), &name, &target, content, self.clock.now_unix());
         }
         Ok(ToolOutput::ok(format!("Saved {name}.")))
     }
@@ -406,8 +368,8 @@ impl Tool for ReadFileTool {
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let raw_path = args.get("path").and_then(Value::as_str).unwrap_or("");
         let target = confine_to_work_dir(&ctx.work_dir, raw_path)?;
-        let content = fs::read_to_string(&target)
-            .map_err(|_| ToolError::Failed(format!("could not read {raw_path}")))?;
+        let content =
+            fs::read_to_string(&target).map_err(|_| ToolError::Failed(format!("could not read {raw_path}")))?;
         Ok(ToolOutput::ok(content))
     }
 }
@@ -496,30 +458,11 @@ impl Tool for FileDoneTool {
             return Err(ToolError::Failed(format!("file not found: {raw_path}")));
         }
         record_produced_file(ctx, &target);
-        let name = target
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| raw_path.to_string());
-        let kind = args
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or("document");
+        let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| raw_path.to_string());
+        let kind = args.get("kind").and_then(Value::as_str).unwrap_or("document");
         let now = self.clock.now_unix();
-        let _ = self.store.sent_file_add(
-            kind,
-            &name,
-            &target.to_string_lossy(),
-            None,
-            ctx.task_id,
-            now,
-        );
-        if is_text_ext(&target)
-            && self
-                .store
-                .recent_document_chunks(&name, 1)
-                .unwrap_or_default()
-                .is_empty()
-        {
+        let _ = self.store.sent_file_add(kind, &name, &target.to_string_lossy(), None, ctx.task_id, now);
+        if is_text_ext(&target) && self.store.recent_document_chunks(&name, 1).unwrap_or_default().is_empty() {
             if let Ok(content) = fs::read_to_string(&target) {
                 index_text_file(self.store.as_ref(), &name, &target, &content, now);
             }
@@ -602,9 +545,7 @@ impl Tool for NeedAccessTool {
         } else {
             format!("missing {kind}: {label} ({why})")
         };
-        Ok(ToolOutput::ok(format!(
-            "Recorded blocker: {report} Stop guessing and end with STATUS: BLOCKED."
-        )))
+        Ok(ToolOutput::ok(format!("Recorded blocker: {report} Stop guessing and end with STATUS: BLOCKED.")))
     }
 }
 
@@ -651,9 +592,7 @@ impl Tool for WaitNoteTool {
         };
         if let Some(tid) = ctx.task_id {
             let _ = self.store.task_set_status(tid, state, Some(cause));
-            let _ = self
-                .store
-                .task_note_add(tid, cause, "wait", self.clock.now_unix());
+            let _ = self.store.task_note_add(tid, cause, "wait", self.clock.now_unix());
         }
         Ok(ToolOutput::ok(format!("Marked {state}: {cause}")))
     }
@@ -701,27 +640,15 @@ impl Tool for HandbackTool {
             return Err(ToolError::InvalidArgs("tool is required".to_string()));
         }
         let fwd_args = args.get("args").cloned().unwrap_or_else(|| json!({}));
-        let reason = args
-            .get("reason")
-            .and_then(Value::as_str)
-            .unwrap_or("requires front role")
-            .to_string();
-        let needs_owner = args
-            .get("needs_owner")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        self.handbacks
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(tid)
-            .or_default()
-            .push(PendingHandback {
-                task_id: tid,
-                tool_name: tool_name.to_string(),
-                args: fwd_args,
-                reason,
-                needs_owner,
-            });
+        let reason = args.get("reason").and_then(Value::as_str).unwrap_or("requires front role").to_string();
+        let needs_owner = args.get("needs_owner").and_then(Value::as_bool).unwrap_or(false);
+        self.handbacks.lock().unwrap_or_else(|e| e.into_inner()).entry(tid).or_default().push(PendingHandback {
+            task_id: tid,
+            tool_name: tool_name.to_string(),
+            args: fwd_args,
+            reason,
+            needs_owner,
+        });
         Ok(ToolOutput::ok(format!(
             "Handed {tool_name} off to the {} role. Finish your part and report.",
             if needs_owner { "owner" } else { "front" }
@@ -767,25 +694,12 @@ impl Tool for DelegateTaskTool {
         let title = args.get("title").and_then(Value::as_str).unwrap_or("").trim();
         let brief = args.get("brief").and_then(Value::as_str).unwrap_or("").trim();
         if title.is_empty() || brief.is_empty() {
-            return Err(ToolError::InvalidArgs(
-                "title and brief are required".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("title and brief are required".to_string()));
         }
-        let restricted = args
-            .get("role_restricted")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let restricted = args.get("role_restricted").and_then(Value::as_bool).unwrap_or(false);
         let tid = self
             .ops
-            .delegate(
-                title,
-                brief,
-                ctx.origin_msg,
-                ctx.chat_id,
-                ctx.thread_id,
-                restricted,
-                ctx.task_id,
-            )
+            .delegate(title, brief, ctx.origin_msg, ctx.chat_id, ctx.thread_id, restricted, ctx.task_id)
             .await
             .map_err(ToolError::Failed)?;
         record_delegated_title(ctx, title);
@@ -810,9 +724,7 @@ pub fn record_delegated_title(ctx: &ToolContext, title: &str) {
 
 pub fn take_delegated_titles(ctx: &ToolContext) -> Vec<String> {
     let g = ctx.produced_files.lock().unwrap_or_else(|e| e.into_inner());
-    g.iter()
-        .filter_map(|s| s.strip_prefix("__delegated__:").map(ToString::to_string))
-        .collect()
+    g.iter().filter_map(|s| s.strip_prefix("__delegated__:").map(ToString::to_string)).collect()
 }
 
 pub struct ListTasksTool {
@@ -879,11 +791,10 @@ impl Tool for TaskStatusTool {
         let row = if let Some(tid) = args.get("task_id").and_then(Value::as_i64) {
             self.store.task_get(tid).ok().flatten()
         } else if let Some(name) = args.get("name").and_then(Value::as_str) {
-            self.store
-                .recent_tasks(30)
-                .unwrap_or_default()
-                .into_iter()
-                .find(|t| topic_overlap(name, &t.title, &t.brief) > 0 || t.title.to_ascii_lowercase().contains(&name.to_ascii_lowercase()))
+            self.store.recent_tasks(30).unwrap_or_default().into_iter().find(|t| {
+                topic_overlap(name, &t.title, &t.brief) > 0
+                    || t.title.to_ascii_lowercase().contains(&name.to_ascii_lowercase())
+            })
         } else {
             return Ok(ToolOutput::ok(format_jobs_status(self.store.as_ref())));
         };
@@ -894,18 +805,11 @@ impl Tool for TaskStatusTool {
             "parked" => "parked (paused)",
             other => other,
         };
-        let detail = t
-            .result
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("");
+        let detail = t.result.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("");
         if detail.is_empty() {
             Ok(ToolOutput::ok(format!("{}: {status_word}", t.title)))
         } else {
-            Ok(ToolOutput::ok(format!(
-                "{}: {status_word} — {detail}",
-                t.title
-            )))
+            Ok(ToolOutput::ok(format!("{}: {status_word} — {detail}", t.title)))
         }
     }
 }
@@ -944,11 +848,7 @@ impl Tool for StopTaskTool {
 
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let tid = resolve_task_id(self.store.as_ref(), &args)?;
-        let title = self
-            .ops
-            .stop_task_by_id(tid, "stopped by owner")
-            .await
-            .map_err(ToolError::Failed)?;
+        let title = self.ops.stop_task_by_id(tid, "stopped by owner").await.map_err(ToolError::Failed)?;
         Ok(ToolOutput::ok(format!("Stopped {title}.")))
     }
 }
@@ -1033,37 +933,18 @@ impl Tool for RedirectTaskTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let old_id = resolve_task_id(self.store.as_ref(), &args)?;
-        let new_title = args
-            .get("new_title")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        let new_brief = args
-            .get("new_brief")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
+        let new_title = args.get("new_title").and_then(Value::as_str).unwrap_or("").trim();
+        let new_brief = args.get("new_brief").and_then(Value::as_str).unwrap_or("").trim();
         if new_title.is_empty() || new_brief.is_empty() {
-            return Err(ToolError::InvalidArgs(
-                "new_title and new_brief are required".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("new_title and new_brief are required".to_string()));
         }
         let (old_title, _new_id, confirmed_new) = self
             .ops
-            .redirect_task(
-                old_id,
-                new_title,
-                new_brief,
-                ctx.origin_msg,
-                ctx.chat_id,
-                ctx.thread_id,
-            )
+            .redirect_task(old_id, new_title, new_brief, ctx.origin_msg, ctx.chat_id, ctx.thread_id)
             .await
             .map_err(ToolError::Failed)?;
         record_delegated_title(ctx, &confirmed_new);
-        Ok(ToolOutput::ok(format!(
-            "Stopped {old_title} and started {confirmed_new}."
-        )))
+        Ok(ToolOutput::ok(format!("Stopped {old_title} and started {confirmed_new}.")))
     }
 }
 
@@ -1113,16 +994,10 @@ impl Tool for ResumeTaskTool {
             } else if parked.len() == 1 {
                 parked[0].id
             } else {
-                return Err(ToolError::InvalidArgs(
-                    "specify which parked job to resume".to_string(),
-                ));
+                return Err(ToolError::InvalidArgs("specify which parked job to resume".to_string()));
             }
         };
-        let title = self
-            .ops
-            .resume_task(tid, ctx.chat_id, ctx.thread_id)
-            .await
-            .map_err(ToolError::Failed)?;
+        let title = self.ops.resume_task(tid, ctx.chat_id, ctx.thread_id).await.map_err(ToolError::Failed)?;
         Ok(ToolOutput::ok(format!("Resumed {title}.")))
     }
 }
@@ -1179,19 +1054,14 @@ impl Tool for AskDocumentTool {
         let mut hits = self.store.search_documents(&fts, 5).unwrap_or_default();
         if hits.is_empty() {
             if let Some(last) = self.store.recent_sent_files(1).unwrap_or_default().first() {
-                hits = self
-                    .store
-                    .recent_document_chunks(&last.name, 5)
-                    .unwrap_or_default();
+                hits = self.store.recent_document_chunks(&last.name, 5).unwrap_or_default();
             }
         }
         if hits.is_empty() {
             return Ok(ToolOutput::ok("No matching passages found in delivered documents."));
         }
-        let lines: Vec<String> = hits
-            .iter()
-            .map(|c| format!("[{} page {}] {}", c.document, c.page, c.text.trim()))
-            .collect();
+        let lines: Vec<String> =
+            hits.iter().map(|c| format!("[{} page {}] {}", c.document, c.page, c.text.trim())).collect();
         Ok(ToolOutput::ok(lines.join("\n")))
     }
 }
@@ -1232,13 +1102,9 @@ impl Tool for WorkStateTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let kind = args.get("kind").and_then(Value::as_str).unwrap_or("tasks");
         let id = args.get("id").and_then(|v| {
-            v.as_i64()
-                .or_else(|| v.as_str().and_then(|s| s.trim().trim_start_matches('#').parse().ok()))
+            v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().trim_start_matches('#').parse().ok()))
         });
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0);
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let facts = crate::workstate::Facts {
             store: self.store.as_ref(),
             timezone: &self.timezone,
@@ -1264,9 +1130,7 @@ fn resolve_task_id(store: &dyn Store, args: &Value) -> Result<i64, ToolError> {
     if let Some(name) = args.get("name").and_then(Value::as_str) {
         if let Some(t) = running.iter().find(|t| {
             topic_overlap(name, &t.title, &t.brief) > 0
-                || t.title
-                    .to_ascii_lowercase()
-                    .contains(&name.to_ascii_lowercase())
+                || t.title.to_ascii_lowercase().contains(&name.to_ascii_lowercase())
         }) {
             return Ok(t.id);
         }
@@ -1275,9 +1139,7 @@ fn resolve_task_id(store: &dyn Store, args: &Value) -> Result<i64, ToolError> {
     if running.len() == 1 {
         return Ok(running[0].id);
     }
-    Err(ToolError::InvalidArgs(
-        "specify task_id or name".to_string(),
-    ))
+    Err(ToolError::InvalidArgs("specify task_id or name".to_string()))
 }
 
 /// Whether a fact is the owner's own is read off his message: he asked for it
@@ -1290,9 +1152,18 @@ pub(crate) fn his_words_change_a_reminder(args: &mut Value, owner_text: &str) {
     };
     map.remove("his_change");
     let low = format!(" {} ", owner_text.to_lowercase().replace('\u{2019}', "'"));
-    let changes = [" actually", " make it ", " change it to", " change that to", " move it to", " instead", " push it to", " shift it to"]
-        .iter()
-        .any(|p| low.contains(p));
+    let changes = [
+        " actually",
+        " make it ",
+        " change it to",
+        " change that to",
+        " move it to",
+        " instead",
+        " push it to",
+        " shift it to",
+    ]
+    .iter()
+    .any(|p| low.contains(p));
     // "also remind me at 9" adds one
     let adds = [" also ", " another ", " too ", " too.", " as well", " one more"].iter().any(|p| low.contains(p));
     let changes = changes && !adds;
@@ -1315,13 +1186,8 @@ pub(crate) fn owner_words_decide_trust(args: &mut Value, owner_text: &str, is_wo
     };
     map.remove("trust");
     let lower = format!(" {} ", owner_text.to_lowercase().replace(['\u{2019}', '\''], ""));
-    let words: Vec<&str> = lower
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
-    let asked = words
-        .iter()
-        .any(|w| matches!(*w, "remember" | "save" | "note" | "store" | "keep"))
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let asked = words.iter().any(|w| matches!(*w, "remember" | "save" | "note" | "store" | "keep"))
         || lower.contains("dont forget")
         || lower.contains("do not forget");
     if asked && !is_worker {
@@ -1404,11 +1270,7 @@ impl Tool for RememberTool {
         let req = MemoryWriteRequest {
             kind: kind.to_string(),
             text: text.to_string(),
-            status: if trust == "owner" {
-                "confirmed".to_string()
-            } else {
-                "tentative".to_string()
-            },
+            status: if trust == "owner" { "confirmed".to_string() } else { "tentative".to_string() },
             source: Some("tool".to_string()),
             trust: Some(trust.to_string()),
             source_message_id: ctx.origin_msg,
@@ -1422,28 +1284,20 @@ impl Tool for RememberTool {
             MemoryWriteOutcome::ConfirmedExisting(id) => {
                 Ok(ToolOutput::ok(format!("Confirmed existing memory (#{id}).")))
             }
-            MemoryWriteOutcome::Split(ids) => {
-                Ok(ToolOutput::ok(format!("Remembered {} facts.", ids.len())))
-            }
+            MemoryWriteOutcome::Split(ids) => Ok(ToolOutput::ok(format!("Remembered {} facts.", ids.len()))),
             MemoryWriteOutcome::Deduplicated => Ok(ToolOutput::ok("Already remembered.")),
-            MemoryWriteOutcome::RefusedInjection => {
-                Ok(ToolOutput::err("Refused: looks like prompt injection."))
-            }
-            MemoryWriteOutcome::RefusedQuestion => {
-                Ok(ToolOutput::err("Refused: questions are not stored as facts."))
-            }
+            MemoryWriteOutcome::RefusedInjection => Ok(ToolOutput::err("Refused: looks like prompt injection.")),
+            MemoryWriteOutcome::RefusedQuestion => Ok(ToolOutput::err("Refused: questions are not stored as facts.")),
             MemoryWriteOutcome::RefusedInstruction => {
                 Ok(ToolOutput::err("Refused: instructions are not stored as facts."))
             }
             MemoryWriteOutcome::RefusedTombstoned => {
                 Ok(ToolOutput::err("Refused: the owner previously asked to forget that."))
             }
-            MemoryWriteOutcome::RefusedLooseAgrees => {
-                Ok(ToolOutput::ok("Already covered by an existing memory."))
+            MemoryWriteOutcome::RefusedLooseAgrees => Ok(ToolOutput::ok("Already covered by an existing memory.")),
+            MemoryWriteOutcome::DateConflict { old_text, new_text, .. } => {
+                Ok(ToolOutput::ok(format!("Kept both due to conflicting dates: \"{old_text}\" vs \"{new_text}\".")))
             }
-            MemoryWriteOutcome::DateConflict { old_text, new_text, .. } => Ok(ToolOutput::ok(format!(
-                "Kept both due to conflicting dates: \"{old_text}\" vs \"{new_text}\"."
-            ))),
         }
     }
 }
@@ -1460,11 +1314,7 @@ impl RecallTool {
         clock: Arc<dyn Clock>,
         trust_state: Arc<Mutex<crate::evidence::MemoryTrustState>>,
     ) -> Self {
-        Self {
-            store,
-            clock,
-            trust_state,
-        }
+        Self { store, clock, trust_state }
     }
 }
 
@@ -1492,24 +1342,15 @@ impl Tool for RecallTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let q = args.get("query").and_then(Value::as_str).unwrap_or("").trim();
         let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize;
-        let opts = RecallOptions {
-            limit: limit.clamp(1, 20),
-            ..RecallOptions::new(self.clock.now_unix())
-        };
-        let (rows, _) = self
-            .store
-            .memory_recall_rows(q, &opts)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let opts = RecallOptions { limit: limit.clamp(1, 20), ..RecallOptions::new(self.clock.now_unix()) };
+        let (rows, _) = self.store.memory_recall_rows(q, &opts).map_err(|e| ToolError::Failed(e.to_string()))?;
         {
             let mut ts = self.trust_state.lock().unwrap_or_else(|e| e.into_inner());
             for row in &rows {
                 ts.observe(crate::evidence::MemoryRoute::RecallTool, &row.status);
             }
         }
-        let (mut lines, _) = self
-            .store
-            .memory_recall(q, &opts)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let (mut lines, _) = self.store.memory_recall(q, &opts).map_err(|e| ToolError::Failed(e.to_string()))?;
         offer_refresh(self.store.as_ref(), &rows, &mut lines, opts.now);
         if lines.is_empty() {
             Ok(ToolOutput::ok("No matching memories."))
@@ -1537,7 +1378,10 @@ fn offer_refresh(store: &dyn Store, rows: &[stick_core::MemoryRow], lines: &mut 
         .min_by(|a, b| a.ts.total_cmp(&b.ts));
     let Some(row) = pick else { return };
     let Some(line) = lines.iter_mut().find(|l| l.contains(row.text.as_str())) else { return };
-    line.push_str(&format!(" - stale: offer once to update it (memory_refresh, fact_id {}) and take the new value if he gives one", row.id));
+    line.push_str(&format!(
+        " - stale: offer once to update it (memory_refresh, fact_id {}) and take the new value if he gives one",
+        row.id
+    ));
     let entry = state.entry(row.id.to_string()).or_insert_with(|| json!({}));
     entry["asked"] = json!(now);
     let _ = store.kv_set(KEY, &Value::Object(state).to_string());
@@ -1574,10 +1418,7 @@ impl Tool for ForgetTool {
 
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let q = args.get("query").and_then(Value::as_str).unwrap_or("").trim();
-        let n = self
-            .store
-            .memory_forget(q, self.clock.now_unix())
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let n = self.store.memory_forget(q, self.clock.now_unix()).map_err(|e| ToolError::Failed(e.to_string()))?;
         // his notes pages and their earlier versions lose it too
         stick_knowledge::vault::scrub(self.store.as_ref(), q);
         Ok(ToolOutput::ok(format!("Forgot {n} matching item(s).")))
@@ -1617,11 +1458,7 @@ impl Tool for FactHistoryTool {
             .get("id")
             .and_then(Value::as_i64)
             .ok_or_else(|| ToolError::InvalidArgs("id is required".to_string()))?;
-        let Some(chain) = self
-            .store
-            .fact_history(id)
-            .map_err(|e| ToolError::Failed(e.to_string()))?
-        else {
+        let Some(chain) = self.store.fact_history(id).map_err(|e| ToolError::Failed(e.to_string()))? else {
             return Ok(ToolOutput::ok("No fact found for that id."));
         };
         let mut lines = vec![format!("Now: {}", chain.now_text)];
@@ -1648,7 +1485,8 @@ impl Tool for RecordDecisionTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "record_decision".to_string(),
-            description: "Record an owner decision in the decisions ledger (decision, why, about, message id).".to_string(),
+            description: "Record an owner decision in the decisions ledger (decision, why, about, message id)."
+                .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1674,15 +1512,7 @@ impl Tool for RecordDecisionTool {
         let about = args.get("about").and_then(Value::as_str);
         let id = self
             .store
-            .decision_add(
-                decision,
-                why,
-                about,
-                self.clock.now_unix(),
-                ctx.origin_msg,
-                ctx.task_id,
-                Some("owner"),
-            )
+            .decision_add(decision, why, about, self.clock.now_unix(), ctx.origin_msg, ctx.task_id, Some("owner"))
             .map_err(|e| ToolError::Failed(e.to_string()))?;
         Ok(ToolOutput::ok(format!("Recorded decision #{id}: {decision}")))
     }
@@ -1721,14 +1551,8 @@ impl Tool for DecisionsTool {
 
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let about = args.get("about").and_then(Value::as_str);
-        let include_superseded = args
-            .get("include_superseded")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let rows = self
-            .store
-            .decisions(about, include_superseded, 20)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let include_superseded = args.get("include_superseded").and_then(Value::as_bool).unwrap_or(false);
+        let rows = self.store.decisions(about, include_superseded, 20).map_err(|e| ToolError::Failed(e.to_string()))?;
         if rows.is_empty() {
             return Ok(ToolOutput::ok("No matching decisions recorded."));
         }
@@ -1736,19 +1560,9 @@ impl Tool for DecisionsTool {
             .iter()
             .map(|d| {
                 let topic = d.about.as_deref().unwrap_or("general");
-                let why = d
-                    .why
-                    .as_deref()
-                    .map(|w| format!(", because {w}"))
-                    .unwrap_or_default();
-                let msg = d
-                    .source_message_id
-                    .map(|m| format!(" (his message #{m})"))
-                    .unwrap_or_default();
-                let sup = d
-                    .superseded_by
-                    .map(|s| format!(" [superseded by #{s}]"))
-                    .unwrap_or_default();
+                let why = d.why.as_deref().map(|w| format!(", because {w}")).unwrap_or_default();
+                let msg = d.source_message_id.map(|m| format!(" (his message #{m})")).unwrap_or_default();
+                let sup = d.superseded_by.map(|s| format!(" [superseded by #{s}]")).unwrap_or_default();
                 format!("Decision on {topic}: {}{why}{msg}{sup}", d.decision)
             })
             .collect();
@@ -1771,7 +1585,9 @@ impl Tool for HistorySearchTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "history_search".to_string(),
-            description: "Search everything said in this chat, by words and by meaning, for earlier details. Each hit is dated.".to_string(),
+            description:
+                "Search everything said in this chat, by words and by meaning, for earlier details. Each hit is dated."
+                    .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1790,10 +1606,7 @@ impl Tool for HistorySearchTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let q = args.get("query").and_then(Value::as_str).unwrap_or("").trim();
         let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(6) as usize;
-        let found = self
-            .store
-            .passages(q, limit.clamp(1, 20), 0)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let found = self.store.passages(q, limit.clamp(1, 20), 0).map_err(|e| ToolError::Failed(e.to_string()))?;
         if found.is_empty() {
             return Ok(ToolOutput::ok("Nothing said in this chat matched."));
         }
@@ -1886,29 +1699,24 @@ impl Tool for SetReminderTool {
                 )));
             }
             _ => {
-                return Err(ToolError::InvalidArgs(
-                    "say when, in words: 'in 2 hours', 'tomorrow at 9am'".to_string(),
-                ));
+                return Err(ToolError::InvalidArgs("say when, in words: 'in 2 hours', 'tomorrow at 9am'".to_string()));
             }
         };
         if due <= now {
-            return Err(ToolError::InvalidArgs(
-                "that time has already passed; ask for one that is ahead".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("that time has already passed; ask for one that is ahead".to_string()));
         }
         let low = text.to_lowercase();
-        let already = self
-            .store
-            .reminders_upcoming(50)
-            .map_err(|e| ToolError::Failed(e.to_string()))?
-            .into_iter()
-            .find(|r| {
+        let already =
+            self.store.reminders_upcoming(50).map_err(|e| ToolError::Failed(e.to_string()))?.into_iter().find(|r| {
                 let held = r.text.to_lowercase();
                 (r.due - due).abs() < 60.0 && (held.contains(&low) || low.contains(&held))
             });
         if let Some(r) = already {
             let at = stick_core::tz::fmt_in(&self.tz, r.due, "%a %H:%M").unwrap_or_default();
-            return Ok(ToolOutput::ok(format!("That one is already set, for {at}: {}. Nothing new was added.", r.text)));
+            return Ok(ToolOutput::ok(format!(
+                "That one is already set, for {at}: {}. Nothing new was added.",
+                r.text
+            )));
         }
         // "Actually make it 8 pm" moves the one he set a moment ago instead
         // of adding a second (a free model left both 7 and 8 pm reminders).
@@ -1931,9 +1739,7 @@ impl Tool for SetReminderTool {
                 )));
             }
         }
-        self.store
-            .reminder_add(due, text, ctx.origin_msg)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        self.store.reminder_add(due, text, ctx.origin_msg).map_err(|e| ToolError::Failed(e.to_string()))?;
         let when_str = stick_core::tz::fmt_in(&self.tz, due, "%a %Y-%m-%d %H:%M %Z")
             .unwrap_or_else(|_| stick_core::tz::fmt_in("UTC", due, "%a %Y-%m-%d %H:%M UTC").unwrap());
         Ok(ToolOutput::ok(format!("Reminder set for {when_str}: {text}")))
@@ -1966,10 +1772,7 @@ impl Tool for ListRemindersTool {
     }
 
     async fn call(&self, _args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let rows = self
-            .store
-            .reminders_upcoming(20)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let rows = self.store.reminders_upcoming(20).map_err(|e| ToolError::Failed(e.to_string()))?;
         if rows.is_empty() {
             return Ok(ToolOutput::ok("No upcoming reminders."));
         }
@@ -2026,63 +1829,40 @@ impl Tool for ScheduleJobTool {
         if text.is_empty() {
             return Err(ToolError::InvalidArgs("text is required".to_string()));
         }
-        let deliver = args
-            .get("deliver")
-            .and_then(Value::as_str)
-            .unwrap_or("chat");
+        let deliver = args.get("deliver").and_then(Value::as_str).unwrap_or("chat");
         if !matches!(deliver, "chat" | "silent") {
-            return Err(ToolError::InvalidArgs(
-                "deliver must be 'chat' or 'silent'".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("deliver must be 'chat' or 'silent'".to_string()));
         }
         let now = self.clock.now_unix();
-        let (every_secs, cron_expr, next_due, delete_after_run) =
-            if let Some(expr) = args.get("cron").and_then(Value::as_str) {
-                let nxt = crate::cron::cron_next(expr, now, &self.tz)
-                    .map_err(ToolError::InvalidArgs)?;
-                (None, Some(expr.trim().to_string()), nxt, false)
-            } else if let Some(ev) = args.get("every_seconds").and_then(Value::as_i64) {
-                if ev < 60 {
-                    return Err(ToolError::InvalidArgs(
-                        "every_seconds must be >= 60".to_string(),
-                    ));
+        let (every_secs, cron_expr, next_due, delete_after_run) = if let Some(expr) =
+            args.get("cron").and_then(Value::as_str)
+        {
+            let nxt = crate::cron::cron_next(expr, now, &self.tz).map_err(ToolError::InvalidArgs)?;
+            (None, Some(expr.trim().to_string()), nxt, false)
+        } else if let Some(ev) = args.get("every_seconds").and_then(Value::as_i64) {
+            if ev < 60 {
+                return Err(ToolError::InvalidArgs("every_seconds must be >= 60".to_string()));
+            }
+            (Some(ev), None, now + ev as f64, false)
+        } else if let Some(w) = args.get("when").and_then(Value::as_str) {
+            match stick_core::dates::parse_when_simple(w, now, &self.tz) {
+                Some(stick_core::dates::ParsedWhen::Cron(expr)) => {
+                    let nxt = crate::cron::cron_next(&expr, now, &self.tz).map_err(ToolError::InvalidArgs)?;
+                    (None, Some(expr), nxt, false)
                 }
-                (Some(ev), None, now + ev as f64, false)
-            } else if let Some(w) = args.get("when").and_then(Value::as_str) {
-                match stick_core::dates::parse_when_simple(w, now, &self.tz) {
-                    Some(stick_core::dates::ParsedWhen::Cron(expr)) => {
-                        let nxt = crate::cron::cron_next(&expr, now, &self.tz)
-                            .map_err(ToolError::InvalidArgs)?;
-                        (None, Some(expr), nxt, false)
-                    }
-                    Some(stick_core::dates::ParsedWhen::Every(secs)) => {
-                        (Some(secs as i64), None, now + secs as f64, false)
-                    }
-                    Some(stick_core::dates::ParsedWhen::Once(ts)) => (None, None, ts, true),
-                    None => {
-                        return Err(ToolError::InvalidArgs(format!(
-                            "could not read schedule time '{w}'"
-                        )));
-                    }
+                Some(stick_core::dates::ParsedWhen::Every(secs)) => (Some(secs as i64), None, now + secs as f64, false),
+                Some(stick_core::dates::ParsedWhen::Once(ts)) => (None, None, ts, true),
+                None => {
+                    return Err(ToolError::InvalidArgs(format!("could not read schedule time '{w}'")));
                 }
-            } else {
-                return Err(ToolError::InvalidArgs(
-                    "cron, every_seconds, or when is required".to_string(),
-                ));
-            };
+            }
+        } else {
+            return Err(ToolError::InvalidArgs("cron, every_seconds, or when is required".to_string()));
+        };
 
         let sid = self
             .store
-            .schedule_add(
-                every_secs,
-                next_due,
-                text,
-                cron_expr.as_deref(),
-                delete_after_run,
-                "owner",
-                "owner",
-                false,
-            )
+            .schedule_add(every_secs, next_due, text, cron_expr.as_deref(), delete_after_run, "owner", "owner", false)
             .map_err(|e| ToolError::Failed(e.to_string()))?;
         if deliver == "silent" {
             let _ = self.store.schedule_set_options(sid, "", deliver);
@@ -2094,9 +1874,7 @@ impl Tool for ScheduleJobTool {
         };
         let next_str = stick_core::tz::fmt_in(&self.tz, next_due, "%a %Y-%m-%d %H:%M %Z")
             .unwrap_or_else(|_| stick_core::tz::fmt_in("UTC", next_due, "%a %Y-%m-%d %H:%M UTC").unwrap());
-        Ok(ToolOutput::ok(format!(
-            "Scheduled \"{text}\" ({cad}); next run {next_str}."
-        )))
+        Ok(ToolOutput::ok(format!("Scheduled \"{text}\" ({cad}); next run {next_str}.")))
     }
 }
 
@@ -2116,7 +1894,9 @@ impl Tool for ListSchedulesTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "list_schedules".to_string(),
-            description: "List active scheduled jobs with cadence, next run, and the last two run outcomes (no internal ids).".to_string(),
+            description:
+                "List active scheduled jobs with cadence, next run, and the last two run outcomes (no internal ids)."
+                    .to_string(),
             parameters: json!({"type": "object", "properties": {}, "required": []}),
         }
     }
@@ -2126,10 +1906,7 @@ impl Tool for ListSchedulesTool {
     }
 
     async fn call(&self, _args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let rows = self
-            .store
-            .schedules_active()
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let rows = self.store.schedules_active().map_err(|e| ToolError::Failed(e.to_string()))?;
         if rows.is_empty() {
             return Ok(ToolOutput::ok("no scheduled jobs"));
         }
@@ -2150,11 +1927,7 @@ impl Tool for ListSchedulesTool {
                     } else {
                         String::new()
                     };
-                    let note = if r.note.trim().is_empty() {
-                        String::new()
-                    } else {
-                        format!(" — {}", r.note.trim())
-                    };
+                    let note = if r.note.trim().is_empty() { String::new() } else { format!(" — {}", r.note.trim()) };
                     parts.push(format!("{prefix}: {}{dur}{note}", r.status));
                 }
                 parts.join("; ")
@@ -2191,10 +1964,7 @@ impl Tool for IncidentsListTool {
     }
 
     async fn call(&self, _args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let rows = self
-            .store
-            .incidents_open()
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let rows = self.store.incidents_open().map_err(|e| ToolError::Failed(e.to_string()))?;
         if rows.is_empty() {
             return Ok(ToolOutput::ok("No open schedule incidents."));
         }
@@ -2254,10 +2024,7 @@ impl Tool for IncidentAckTool {
             .get("id")
             .and_then(Value::as_i64)
             .ok_or_else(|| ToolError::InvalidArgs("id is required".to_string()))?;
-        let ok = self
-            .store
-            .incident_ack(id, self.clock.now_unix())
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let ok = self.store.incident_ack(id, self.clock.now_unix()).map_err(|e| ToolError::Failed(e.to_string()))?;
         if ok {
             Ok(ToolOutput::ok("Acknowledged that incident."))
         } else {
@@ -2381,11 +2148,7 @@ fn read_file_capped(file: &mut File, cap: usize) -> String {
     let mut tail = Vec::new();
     let _ = file.read_to_end(&mut tail);
     let cut = size.saturating_sub((head_len + tail_len) as u64);
-    format!(
-        "{}\n[... {cut} bytes cut ...]\n{}",
-        String::from_utf8_lossy(&head),
-        String::from_utf8_lossy(&tail)
-    )
+    format!("{}\n[... {cut} bytes cut ...]\n{}", String::from_utf8_lossy(&head), String::from_utf8_lossy(&tail))
 }
 
 /// Run a shell command directly through `shellrun::run` (caller must already
@@ -2419,34 +2182,17 @@ pub async fn run_shell_raw(
     };
 
     let joined = tokio::task::spawn_blocking(move || {
-        let gate_env: Vec<(&str, &str)> = gate
-            .as_deref()
-            .map(|g| vec![(crate::keygate::ENV_NAME, g)])
-            .unwrap_or_default();
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
+        let gate_env: Vec<(&str, &str)> =
+            gate.as_deref().map(|g| vec![(crate::keygate::ENV_NAME, g)]).unwrap_or_default();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
         let tmp = std::env::temp_dir();
         let out_path = tmp.join(format!("stick-sh-{}-{nanos}.out", std::process::id()));
         let err_path = tmp.join(format!("stick-sh-{}-{nanos}.err", std::process::id()));
-        let mut fo = match File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&out_path)
-        {
+        let mut fo = match File::options().read(true).write(true).create(true).truncate(true).open(&out_path) {
             Ok(f) => f,
             Err(e) => return (126, format!("failed to open stdout file: {e}"), String::new(), String::new()),
         };
-        let mut fe = match File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&err_path)
-        {
+        let mut fe = match File::options().read(true).write(true).create(true).truncate(true).open(&err_path) {
             Ok(f) => f,
             Err(e) => {
                 let _ = fs::remove_file(&out_path);
@@ -2514,11 +2260,7 @@ pub struct ShellTool {
 }
 
 impl ShellTool {
-    pub fn new(
-        cfg: ShellConfig,
-        store: Arc<dyn Store>,
-        broker: Option<Arc<dyn ApprovalBroker>>,
-    ) -> Self {
+    pub fn new(cfg: ShellConfig, store: Arc<dyn Store>, broker: Option<Arc<dyn ApprovalBroker>>) -> Self {
         Self { cfg, store, broker, ask_always: false }
     }
 }
@@ -2548,12 +2290,7 @@ impl Tool for ShellTool {
     }
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let cmd = args
-            .get("command")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let cmd = args.get("command").and_then(Value::as_str).unwrap_or("").trim().to_string();
         let out = self.run(args, ctx).await;
         if let Err(ToolError::Denied(why)) = &out {
             record_command(self.store.as_ref(), ctx, &cmd, "blocked", why);
@@ -2563,21 +2300,14 @@ impl Tool for ShellTool {
 }
 
 fn record_command(store: &dyn Store, ctx: &ToolContext, cmd: &str, outcome: &str, detail: &str) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
     let data_dir = ctx.data_dir.to_string_lossy();
     crate::cmdrecord::record(store, &data_dir, cmd, outcome, detail, now);
 }
 
 impl ShellTool {
     async fn run(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let cmd = args
-            .get("command")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
+        let cmd = args.get("command").and_then(Value::as_str).unwrap_or("").trim();
         if cmd.is_empty() {
             return Err(ToolError::InvalidArgs("command is required".to_string()));
         }
@@ -2604,10 +2334,7 @@ impl ShellTool {
         }
         let tier = risk::classify_shell(cmd, &risk::default_high_patterns(), &data_dir_s);
         if tier == risk::BLOCK {
-            return Err(ToolError::Denied(format!(
-                "Refused: {}",
-                risk::plain(tier, cmd, &data_dir_s)
-            )));
+            return Err(ToolError::Denied(format!("Refused: {}", risk::plain(tier, cmd, &data_dir_s))));
         }
         let needs_factor = secondfactor::gates(cmd, &data_dir_s);
         let protected = protect::shell_mentions_protected(cmd);
@@ -2619,23 +2346,15 @@ impl ShellTool {
         let standing_ok = !self.ask_always
             && !needs_factor
             && !action_key.is_empty()
-            && self
-                .store
-                .rule_list()
-                .unwrap_or_default()
-                .iter()
-                .any(|(k, _)| k == &action_key);
+            && self.store.rule_list().unwrap_or_default().iter().any(|(k, _)| k == &action_key);
         if !standing_ok && needs_factor {
             // A card nobody can clear is worse than a refusal that says why.
             if let Some(why) = factor_refusal(std::path::Path::new(&data_dir_s)) {
                 return Err(ToolError::Denied(why));
             }
         }
-        if !standing_ok
-            && (self.ask_always || needs_factor || risk::needs_ask(tier, &self.cfg.approval_mode))
-        {
-            let summary =
-                carddisplay::sanitize_command_for_display(&risk::plain(tier, cmd, &data_dir_s), true);
+        if !standing_ok && (self.ask_always || needs_factor || risk::needs_ask(tier, &self.cfg.approval_mode)) {
+            let summary = carddisplay::sanitize_command_for_display(&risk::plain(tier, cmd, &data_dir_s), true);
             // A background job gets a card only for work inside what was asked:
             // a card for a whole-device action is one tap from doing it.
             if let Some(task) = ctx.task_id {
@@ -2672,19 +2391,11 @@ impl ShellTool {
                     .map_err(ToolError::Failed)?;
                 return Ok(ToolOutput::ok(msg));
             }
-            return Err(ToolError::Denied(format!(
-                "approval required ({tier}): {summary}"
-            )));
+            return Err(ToolError::Denied(format!("approval required ({tier}): {summary}")));
         }
         let wants_net = crate::shellrun::wants_network(cmd);
-        let timeout_s = args
-            .get("timeout_s")
-            .and_then(Value::as_u64)
-            .unwrap_or(self.cfg.timeout_s);
-        let scope = ctx
-            .task_id
-            .map(|id| format!("task:{id}"))
-            .unwrap_or_else(|| "front".to_string());
+        let timeout_s = args.get("timeout_s").and_then(Value::as_u64).unwrap_or(self.cfg.timeout_s);
+        let scope = ctx.task_id.map(|id| format!("task:{id}")).unwrap_or_else(|| "front".to_string());
         let commit_state = crate::commitguard::before(cmd, &ctx.work_dir);
         let mut out = run_shell_raw(
             cmd,
@@ -2711,11 +2422,7 @@ impl ShellTool {
 pub(crate) struct RepeatCommandTool(ShellTool);
 
 impl RepeatCommandTool {
-    pub(crate) fn new(
-        cfg: ShellConfig,
-        store: Arc<dyn Store>,
-        broker: Arc<dyn ApprovalBroker>,
-    ) -> Self {
+    pub(crate) fn new(cfg: ShellConfig, store: Arc<dyn Store>, broker: Arc<dyn ApprovalBroker>) -> Self {
         let mut shell = ShellTool::new(cfg, store, Some(broker));
         shell.ask_always = true;
         Self(shell)
@@ -2742,16 +2449,10 @@ impl Tool for RepeatCommandTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let which = args.get("which").and_then(Value::as_str).unwrap_or("").trim();
-        let number = if which.is_empty() {
-            1
-        } else {
-            which.trim_start_matches('#').parse::<usize>().unwrap_or(0)
-        };
+        let number = if which.is_empty() { 1 } else { which.trim_start_matches('#').parse::<usize>().unwrap_or(0) };
         let rows = crate::cmdrecord::rows(self.0.store.as_ref());
         let Some(row) = number.checked_sub(1).and_then(|i| rows.get(i)) else {
-            return Ok(ToolOutput::err(
-                "error: there is no command with that number. command_history lists them.",
-            ));
+            return Ok(ToolOutput::err("error: there is no command with that number. command_history lists them."));
         };
         // What was kept is redacted, so running it would run something else.
         if row["redacted"].as_bool().unwrap_or(false) {
@@ -2797,36 +2498,20 @@ impl Tool for CodeExecTool {
     }
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let language = args
-            .get("language")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let code = args
-            .get("code")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let language = args.get("language").and_then(Value::as_str).unwrap_or("").to_string();
+        let code = args.get("code").and_then(Value::as_str).unwrap_or("").to_string();
         if let Some(why) = deny::check_call("execute_code", &args, self.cfg.deny_cfg.as_ref()) {
             return Err(ToolError::Denied(why));
         }
-        if let Some(why) =
-            egress::inspect_shell("execute_code", &args, self.cfg.deny_cfg.as_ref())
-        {
+        if let Some(why) = egress::inspect_shell("execute_code", &args, self.cfg.deny_cfg.as_ref()) {
             return Err(ToolError::Denied(why));
         }
-        let timeout_s = args
-            .get("timeout_s")
-            .and_then(Value::as_u64)
-            .unwrap_or(crate::codeexec::DEFAULT_TIMEOUT_S);
+        let timeout_s = args.get("timeout_s").and_then(Value::as_u64).unwrap_or(crate::codeexec::DEFAULT_TIMEOUT_S);
         let work_dir = ctx.work_dir.clone();
         let data_dir_s = ctx.data_dir.to_string_lossy().into_owned();
         let sandbox = self.cfg.sandbox;
         let mem_mb = self.cfg.mem_mb;
-        let scope = ctx
-            .task_id
-            .map(|id| format!("task:{id}"))
-            .unwrap_or_else(|| "front".to_string());
+        let scope = ctx.task_id.map(|id| format!("task:{id}")).unwrap_or_else(|| "front".to_string());
         let res = tokio::task::spawn_blocking(move || {
             crate::codeexec::run(
                 &language,
@@ -2945,15 +2630,9 @@ pub(crate) async fn run_gated_tests(
         || secondfactor::gates(cmd, &data_dir_s)
         || (risk::needs_ask(tier, &cfg.approval_mode) && !own_check)
     {
-        return crate::codepatch::not_run(
-            cmd,
-            "that test command needs your approval, so run it with the shell tool",
-        );
+        return crate::codepatch::not_run(cmd, "that test command needs your approval, so run it with the shell tool");
     }
-    let scope = ctx
-        .task_id
-        .map(|id| format!("task:{id}"))
-        .unwrap_or_else(|| "front".to_string());
+    let scope = ctx.task_id.map(|id| format!("task:{id}")).unwrap_or_else(|| "front".to_string());
     let out = run_shell_raw(cmd, cwd, &ctx.data_dir, cfg, &scope, false, cfg.timeout_s).await;
     crate::codepatch::judge(cmd, out.ok, &out.text)
 }
@@ -3001,27 +2680,14 @@ impl Tool for CodePatchTool {
             .get("new")
             .and_then(Value::as_str)
             .ok_or_else(|| ToolError::InvalidArgs("new is required".to_string()))?;
-        let test_cmd = args
-            .get("test_command")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let test_cmd = args.get("test_command").and_then(Value::as_str).unwrap_or("");
         let target = confine_to_work_dir(&ctx.work_dir, raw_path)?;
         let data_dir_s = ctx.data_dir.to_string_lossy().into_owned();
-        if let Some(why) = deny::refuse(
-            &target.to_string_lossy(),
-            self.cfg.deny_cfg.as_ref(),
-            Some(&data_dir_s),
-        ) {
+        if let Some(why) = deny::refuse(&target.to_string_lossy(), self.cfg.deny_cfg.as_ref(), Some(&data_dir_s)) {
             return Err(ToolError::Denied(why));
         }
-        let res = crate::codepatch::apply(
-            &target,
-            old,
-            new,
-            Some(&ctx.data_dir),
-            Some(&ctx.work_dir),
-        )
-        .map_err(ToolError::Failed)?;
+        let res = crate::codepatch::apply(&target, old, new, Some(&ctx.data_dir), Some(&ctx.work_dir))
+            .map_err(ToolError::Failed)?;
         if res.ok {
             record_produced_file(ctx, &target);
         }
@@ -3055,7 +2721,9 @@ impl Tool for EditSetTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "edit_set".to_string(),
-            description: "Apply up to 12 exact edits atomically across files inside this job's folder (all-or-none rollback).".to_string(),
+            description:
+                "Apply up to 12 exact edits atomically across files inside this job's folder (all-or-none rollback)."
+                    .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -3100,28 +2768,15 @@ impl Tool for EditSetTool {
                 .and_then(Value::as_str)
                 .ok_or_else(|| ToolError::InvalidArgs("each edit requires new".to_string()))?;
             let target = confine_to_work_dir(&ctx.work_dir, raw_path)?;
-            if let Some(why) = deny::refuse(
-                &target.to_string_lossy(),
-                self.cfg.deny_cfg.as_ref(),
-                Some(&data_dir_s),
-            ) {
+            if let Some(why) = deny::refuse(&target.to_string_lossy(), self.cfg.deny_cfg.as_ref(), Some(&data_dir_s)) {
                 return Err(ToolError::Denied(why));
             }
-            edits.push(crate::editset::FileEdit {
-                path: target,
-                old: old.to_string(),
-                new: new.to_string(),
-            });
+            edits.push(crate::editset::FileEdit { path: target, old: old.to_string(), new: new.to_string() });
         }
-        let test_cmd = args
-            .get("test_command")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let mut res = crate::editset::edit_set(&edits, test_cmd, &ctx.work_dir)
-            .map_err(ToolError::Failed)?;
+        let test_cmd = args.get("test_command").and_then(Value::as_str).unwrap_or("");
+        let mut res = crate::editset::edit_set(&edits, test_cmd, &ctx.work_dir).map_err(ToolError::Failed)?;
         if !res.tests.command.is_empty() {
-            let tests =
-                run_gated_tests(&res.tests.command, &res.test_dir, ctx, &self.cfg).await;
+            let tests = run_gated_tests(&res.tests.command, &res.test_dir, ctx, &self.cfg).await;
             res.set_tests(tests);
         }
         if res.applied {
@@ -3164,14 +2819,9 @@ impl Tool for UndoTaskTool {
     }
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let action = args
-            .get("action")
-            .and_then(Value::as_str)
-            .unwrap_or("list")
-            .to_ascii_lowercase();
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("list").to_ascii_lowercase();
         if action == "list" {
-            let tasks = crate::checkpoints::list_tasks(&ctx.data_dir)
-                .map_err(ToolError::Failed)?;
+            let tasks = crate::checkpoints::list_tasks(&ctx.data_dir).map_err(ToolError::Failed)?;
             if tasks.is_empty() {
                 return Ok(ToolOutput::ok("No checkpointed task changes."));
             }
@@ -3190,15 +2840,12 @@ impl Tool for UndoTaskTool {
             return Ok(ToolOutput::ok(lines.join("\n")));
         }
         if action != "undo" {
-            return Err(ToolError::InvalidArgs(
-                "action must be 'list' or 'undo'".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("action must be 'list' or 'undo'".to_string()));
         }
         let key = if let Some(k) = args.get("key").and_then(Value::as_str) {
             k.to_string()
         } else {
-            let tasks = crate::checkpoints::list_tasks(&ctx.data_dir)
-                .map_err(ToolError::Failed)?;
+            let tasks = crate::checkpoints::list_tasks(&ctx.data_dir).map_err(ToolError::Failed)?;
             tasks
                 .first()
                 .map(|m| m.key.clone())
@@ -3212,11 +2859,7 @@ impl Tool for UndoTaskTool {
         let targets: Vec<String> = if let Some(p) = args.get("path").and_then(Value::as_str) {
             vec![p.to_string()]
         } else {
-            man.changes
-                .iter()
-                .filter(|(_, c)| c.undone.is_none())
-                .map(|(p, _)| p.clone())
-                .collect()
+            man.changes.iter().filter(|(_, c)| c.undone.is_none()).map(|(p, _)| p.clone()).collect()
         };
         if targets.is_empty() {
             return Ok(ToolOutput::ok("Nothing left to undo for that task."));
@@ -3247,10 +2890,7 @@ pub struct RequestSecretTool {
 
 impl RequestSecretTool {
     pub fn new(channel: Arc<dyn Channel>, public_base_url: String) -> Self {
-        Self {
-            channel,
-            public_base_url,
-        }
+        Self { channel, public_base_url }
     }
 }
 
@@ -3259,7 +2899,9 @@ impl Tool for RequestSecretTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "request_secret".to_string(),
-            description: "Send the owner a one-time secure form link to enter a secret (never ask for secrets in chat).".to_string(),
+            description:
+                "Send the owner a one-time secure form link to enter a secret (never ask for secrets in chat)."
+                    .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -3290,19 +2932,13 @@ impl Tool for RequestSecretTool {
         let hosts: Vec<String> = args
             .get("hosts")
             .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(ToString::to_string)
-                    .collect()
-            })
+            .map(|a| a.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
             .unwrap_or_default();
         let why = args.get("why").and_then(Value::as_str).unwrap_or("");
         let data_dir_s = ctx.data_dir.to_string_lossy().into_owned();
         let _ = secrets::configure(&data_dir_s);
         consent::configure(&data_dir_s, base, consent::DEFAULT_TTL);
-        let opened = consent::open_secret_request(name, &hosts, why, None)
-            .map_err(|e| ToolError::Failed(e.0))?;
+        let opened = consent::open_secret_request(name, &hosts, why, None).map_err(|e| ToolError::Failed(e.0))?;
         let mut msg = OutboundMessage::plain(
             ctx.chat_id,
             format!(
@@ -3312,14 +2948,9 @@ impl Tool for RequestSecretTool {
             None,
         );
         msg.thread_id = ctx.thread_id;
-        self.channel
-            .send(&msg)
-            .await
-            .map_err(|e| ToolError::Failed(format!("could not send secure link: {e}")))?;
+        self.channel.send(&msg).await.map_err(|e| ToolError::Failed(format!("could not send secure link: {e}")))?;
         // Never return the link or token to the model (VISION V81).
-        Ok(ToolOutput::ok(format!(
-            "Sent a one-time secure entry link for {name} in its own message."
-        )))
+        Ok(ToolOutput::ok(format!("Sent a one-time secure entry link for {name} in its own message.")))
     }
 }
 
@@ -3332,12 +2963,7 @@ pub struct GeneratePasswordTool {
 
 impl GeneratePasswordTool {
     pub fn new(channel: Arc<dyn Channel>, public_base_url: String) -> Self {
-        Self {
-            channel,
-            public_base_url,
-            nonces: crate::tools_approval::ApprovalNonces::new(),
-            broker: None,
-        }
+        Self { channel, public_base_url, nonces: crate::tools_approval::ApprovalNonces::new(), broker: None }
     }
 
     pub(crate) fn with_approval(mut self, broker: Arc<dyn ApprovalBroker>) -> Self {
@@ -3375,12 +3001,7 @@ impl Tool for GeneratePasswordTool {
         let hosts: Vec<String> = clean_args
             .get("hosts")
             .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(ToString::to_string)
-                    .collect()
-            })
+            .map(|a| a.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
             .unwrap_or_default();
         let length = clean_args.get("length").and_then(Value::as_u64).unwrap_or(24) as usize;
         let data_dir_s = ctx.data_dir.to_string_lossy().into_owned();
@@ -3408,18 +3029,10 @@ impl Tool for GeneratePasswordTool {
             );
             return self
                 .nonces
-                .ask_card(
-                    self.broker.as_deref(),
-                    ctx,
-                    "generate_password",
-                    clean_args,
-                    summary,
-                    String::new(),
-                )
+                .ask_card(self.broker.as_deref(), ctx, "generate_password", clean_args, summary, String::new())
                 .await;
         }
-        let meta = secrets::generate(name, Some(&hosts), None, length)
-            .map_err(|e| ToolError::Failed(e.0))?;
+        let meta = secrets::generate(name, Some(&hosts), None, length).map_err(|e| ToolError::Failed(e.0))?;
         let rev = meta.get("rev").and_then(Value::as_i64).unwrap_or(1);
         let mut link_sent = false;
         if !base.is_empty() {
@@ -3427,10 +3040,7 @@ impl Tool for GeneratePasswordTool {
             if let Ok(opened) = consent::open_reveal(name, rev, None, &hosts) {
                 let mut msg = OutboundMessage::plain(
                     ctx.chat_id,
-                    format!(
-                        "One-time link to view the generated password for {name}: {}",
-                        opened.gate.link
-                    ),
+                    format!("One-time link to view the generated password for {name}: {}", opened.gate.link),
                     None,
                 );
                 msg.thread_id = ctx.thread_id;
@@ -3510,36 +3120,19 @@ impl Tool for StandingRulesTool {
     }
 
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let action = args
-            .get("action")
-            .and_then(Value::as_str)
-            .unwrap_or("list")
-            .to_ascii_lowercase();
-        let rules = self
-            .store
-            .rule_list()
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let action = args.get("action").and_then(Value::as_str).unwrap_or("list").to_ascii_lowercase();
+        let rules = self.store.rule_list().map_err(|e| ToolError::Failed(e.to_string()))?;
         if action == "list" {
             if rules.is_empty() {
                 return Ok(ToolOutput::ok("No standing approval rules are saved."));
             }
-            let lines: Vec<String> = rules
-                .iter()
-                .map(|(k, _)| format!("- {}", approvals::rule_words(k)))
-                .collect();
+            let lines: Vec<String> = rules.iter().map(|(k, _)| format!("- {}", approvals::rule_words(k))).collect();
             return Ok(ToolOutput::ok(lines.join("\n")));
         }
         if action != "revoke" {
-            return Err(ToolError::InvalidArgs(
-                "action must be 'list' or 'revoke'".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("action must be 'list' or 'revoke'".to_string()));
         }
-        let target = args
-            .get("target")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_lowercase();
+        let target = args.get("target").and_then(Value::as_str).unwrap_or("").trim().to_lowercase();
         if target.is_empty() {
             return Err(ToolError::InvalidArgs("target is required".to_string()));
         }
@@ -3547,9 +3140,7 @@ impl Tool for StandingRulesTool {
             .into_iter()
             .map(|(k, _)| k)
             .filter(|k| {
-                target == "*"
-                    || k.to_lowercase() == target
-                    || approvals::rule_words(k).to_lowercase().contains(&target)
+                target == "*" || k.to_lowercase() == target || approvals::rule_words(k).to_lowercase().contains(&target)
             })
             .collect();
         if matched.is_empty() {
@@ -3561,10 +3152,7 @@ impl Tool for StandingRulesTool {
                 removed.push(approvals::rule_words(&k));
             }
         }
-        Ok(ToolOutput::ok(format!(
-            "Revoked standing rule(s): {}.",
-            removed.join(", ")
-        )))
+        Ok(ToolOutput::ok(format!("Revoked standing rule(s): {}.", removed.join(", "))))
     }
 }
 

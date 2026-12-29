@@ -39,8 +39,7 @@ use stick_core::log::log_line;
 use stick_core::redact::redact_literals;
 use stick_core::types::{Attachment, AttachmentKind};
 use stick_core::{
-    Button, Channel, ChannelError, Config, InboundEvent, InboundKind, OutboundMessage,
-    SendReceipt, Store,
+    Button, Channel, ChannelError, Config, InboundEvent, InboundKind, OutboundMessage, SendReceipt, Store,
 };
 use stick_safety::crypto::hex_encode;
 use stick_safety::visible::strip_placeholders;
@@ -116,22 +115,9 @@ const DEAD_SIGNS: &[&str] = &[
     "invalid whatsapp number",
 ];
 
-const WINDOW_SIGNS: &[&str] = &[
-    "131047",
-    "re-engagement",
-    "reengagement",
-    "24 hour",
-    "24-hour",
-    "window closed",
-];
+const WINDOW_SIGNS: &[&str] = &["131047", "re-engagement", "reengagement", "24 hour", "24-hour", "window closed"];
 
-const FLOOD_SIGNS: &[&str] = &[
-    "130429",
-    "131056",
-    "rate limit",
-    "too many requests",
-    "429",
-];
+const FLOOD_SIGNS: &[&str] = &["130429", "131056", "rate limit", "too many requests", "429"];
 
 const TRANSIENT_SIGNS: &[&str] = &[
     "130429",
@@ -247,8 +233,7 @@ pub fn signature_ok(body: &[u8], header: &str, app_secret: &str) -> bool {
 
 /// Compute `sha256=<hex>` matching Meta's webhook signature header format.
 pub fn sign_body(body: &[u8], app_secret: &str) -> String {
-    let mut mac =
-        HmacSha256::new_from_slice(app_secret.as_bytes()).expect("HMAC accepts any key length");
+    let mut mac = HmacSha256::new_from_slice(app_secret.as_bytes()).expect("HMAC accepts any key length");
     mac.update(body);
     let tag = mac.finalize().into_bytes();
     format!("sha256={}", hex_encode(&tag))
@@ -265,19 +250,11 @@ pub fn messages_of(payload: &Value) -> Vec<Value> {
             continue;
         };
         for change in changes {
-            let Some(messages) = change
-                .get("value")
-                .and_then(|v| v.get("messages"))
-                .and_then(Value::as_array)
-            else {
+            let Some(messages) = change.get("value").and_then(|v| v.get("messages")).and_then(Value::as_array) else {
                 continue;
             };
             for msg in messages {
-                let has_id = msg
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .map(|s| !s.is_empty())
-                    .unwrap_or(false);
+                let has_id = msg.get("id").and_then(Value::as_str).map(|s| !s.is_empty()).unwrap_or(false);
                 if msg.is_object() && has_id {
                     out.push(msg.clone());
                 }
@@ -286,8 +263,6 @@ pub fn messages_of(payload: &Value) -> Vec<Value> {
     }
     out
 }
-
-
 
 /// Extract a stated wait duration in seconds (`"retry after 120"`, `"flood_wait: 60"`),
 /// returning `0.0` when none is present.
@@ -375,10 +350,7 @@ pub fn may_have_landed(err: &ChannelError) -> bool {
 fn graph_error_text(status: u16, body: &str) -> String {
     if let Ok(val) = serde_json::from_str::<Value>(body) {
         if let Some(err) = val.get("error").and_then(Value::as_object) {
-            let msg = err
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or(body);
+            let msg = err.get("message").and_then(Value::as_str).unwrap_or(body);
             let code = err.get("code").and_then(|c| match c {
                 Value::Number(n) => Some(n.to_string()),
                 Value::String(s) if !s.is_empty() => Some(s.clone()),
@@ -407,11 +379,7 @@ fn wamid_from_json(val: &Value) -> String {
 }
 
 fn mime_for_name(name: &str) -> &'static str {
-    let ext = Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
+    let ext = Path::new(name).extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
@@ -435,10 +403,7 @@ fn mime_for_name(name: &str) -> &'static str {
 
 fn media_kind_for_name(name: &str) -> &'static str {
     let low = name.to_ascii_lowercase();
-    if (low.starts_with("voice-") && low.ends_with(".ogg"))
-        || low.ends_with(".ogg")
-        || low.ends_with(".opus")
-    {
+    if (low.starts_with("voice-") && low.ends_with(".ogg")) || low.ends_with(".ogg") || low.ends_with(".opus") {
         return "audio";
     }
     match Path::new(&low).extension().and_then(|e| e.to_str()).unwrap_or("") {
@@ -507,7 +472,6 @@ impl Credentials {
     pub fn ready(&self) -> bool {
         self.missing().is_empty()
     }
-
 }
 
 /// Load WhatsApp credentials with env vars winning over `data/messaging.json`.
@@ -527,10 +491,7 @@ pub fn load_credentials(cfg: &Config, env: &dyn EnvSource) -> Credentials {
                 return t.to_string();
             }
         }
-        saved
-            .get(key)
-            .map(|s| s.trim().to_string())
-            .unwrap_or_default()
+        saved.get(key).map(|s| s.trim().to_string()).unwrap_or_default()
     };
 
     let mut raw_allowed = cfg.whatsapp_allowed.clone();
@@ -669,20 +630,14 @@ impl WhatsAppClient {
             .build()
             .map_err(|e| ChannelError::Other(e.to_string()))?;
 
-        let seq = store
-            .kv_get("wa_seq")
-            .ok()
-            .flatten()
-            .and_then(|s| s.trim().parse::<i64>().ok())
-            .unwrap_or(0);
+        let seq = store.kv_get("wa_seq").ok().flatten().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0);
         let seen: BTreeMap<String, i64> = store
             .kv_get("wa_seen")
             .ok()
             .flatten()
             .and_then(|raw| serde_json::from_str::<BTreeMap<String, i64>>(&raw).ok())
             .unwrap_or_default();
-        let id_to_wamid: HashMap<i64, String> =
-            seen.iter().map(|(w, id)| (*id, w.clone())).collect();
+        let id_to_wamid: HashMap<i64, String> = seen.iter().map(|(w, id)| (*id, w.clone())).collect();
         let last_inbound: BTreeMap<String, f64> = store
             .kv_get(LAST_INBOUND_KEY)
             .ok()
@@ -698,11 +653,7 @@ impl WhatsAppClient {
         let last_to = creds.allowed.first().cloned().unwrap_or_default();
         let (inbound_tx, inbound_rx) = mpsc::unbounded_channel();
         let path_s = path.into();
-        let clean_path = if path_s.is_empty() {
-            DEFAULT_PATH.to_string()
-        } else {
-            path_s
-        };
+        let clean_path = if path_s.is_empty() { DEFAULT_PATH.to_string() } else { path_s };
 
         Ok(Self {
             creds,
@@ -738,7 +689,6 @@ impl WhatsAppClient {
         })
     }
 
-
     pub fn from_config(
         cfg: &Config,
         store: Arc<dyn Store>,
@@ -754,20 +704,14 @@ impl WhatsAppClient {
             return None;
         }
         if creds.allowed.is_empty() {
-            eprintln!(
-                "[whatsapp] not started: no allowed numbers (the allowlist is what makes a sender the owner)"
-            );
+            eprintln!("[whatsapp] not started: no allowed numbers (the allowlist is what makes a sender the owner)");
             return None;
         }
         if creds.verify_token.is_empty() {
-            eprintln!(
-                "[whatsapp] no verify token set: Meta's GET handshake will be refused until one is"
-            );
+            eprintln!("[whatsapp] no verify token set: Meta's GET handshake will be refused until one is");
         }
-        let graph = env
-            .get("STICK_WA_GRAPH")
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_GRAPH.to_string());
+        let graph =
+            env.get("STICK_WA_GRAPH").filter(|s| !s.trim().is_empty()).unwrap_or_else(|| DEFAULT_GRAPH.to_string());
         let version = env
             .get("STICK_WA_API_VERSION")
             .filter(|s| !s.trim().is_empty())
@@ -794,11 +738,7 @@ impl WhatsAppClient {
         }
     }
 
-    pub fn from_config_system(
-        cfg: &Config,
-        store: Arc<dyn Store>,
-        env: &dyn EnvSource,
-    ) -> Option<Self> {
+    pub fn from_config_system(cfg: &Config, store: Arc<dyn Store>, env: &dyn EnvSource) -> Option<Self> {
         Self::from_config(cfg, store, Arc::new(SystemClock), env)
     }
 
@@ -823,21 +763,12 @@ impl WhatsAppClient {
     }
 
     pub fn owns_chat_id(&self, chat_id: i64) -> bool {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .id_to_phone
-            .contains_key(&chat_id)
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).id_to_phone.contains_key(&chat_id)
     }
 
     pub fn has_message_id(&self, message_id: i64) -> bool {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .id_to_wamid
-            .contains_key(&message_id)
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).id_to_wamid.contains_key(&message_id)
     }
-
 
     fn resolve_recipient(&self, chat_id: i64) -> String {
         let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -857,14 +788,8 @@ impl WhatsAppClient {
 
     pub fn last_inbound_ts(&self, number: &str) -> Option<f64> {
         let d = digits(number);
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .last_inbound
-            .get(&d)
-            .copied()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).last_inbound.get(&d).copied()
     }
-
 
     /// True when we recorded an inbound message from `number` and 24 hours have passed.
     pub fn window_closed(&self, number: &str) -> bool {
@@ -873,7 +798,6 @@ impl WhatsAppClient {
         };
         self.clock.now_unix() - ts >= WINDOW_SECS
     }
-
 
     fn record_inbound_ts(&self, number: &str) {
         let d = digits(number);
@@ -894,18 +818,12 @@ impl WhatsAppClient {
         }
     }
 
-
     pub fn target_dead(&self, number: &str) -> bool {
         deadmark::marked(self.store.as_ref(), DEAD_KEY, &digits(number))
     }
 
-
     pub fn unconfirmed(&self) -> Vec<UnconfirmedRecord> {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .unconfirmed
-            .clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).unconfirmed.clone()
     }
 
     /// Map a Meta `wamid` to a stable integer above `ID_BASE` and report whether
@@ -950,30 +868,14 @@ impl WhatsAppClient {
         eprintln!("[whatsapp] stranger message from={who} (not on the allowlist: ignored)");
         let mut fields = Map::new();
         fields.insert("from".to_string(), json!(who));
-        log_line(
-            self.store.data_dir(),
-            "whatsapp_stranger_ignored",
-            self.clock.now_unix(),
-            fields,
-        );
+        log_line(self.store.data_dir(), "whatsapp_stranger_ignored", self.clock.now_unix(), fields);
     }
 
     fn note_unsupported(&self, kind: &str, number: &str) {
         let mut fields = Map::new();
-        fields.insert(
-            "kind".to_string(),
-            json!(if kind.is_empty() { "unknown" } else { kind }),
-        );
-        fields.insert(
-            "from".to_string(),
-            json!(if number.is_empty() { "unknown" } else { number }),
-        );
-        log_line(
-            self.store.data_dir(),
-            "whatsapp_unsupported_ignored",
-            self.clock.now_unix(),
-            fields,
-        );
+        fields.insert("kind".to_string(), json!(if kind.is_empty() { "unknown" } else { kind }));
+        fields.insert("from".to_string(), json!(if number.is_empty() { "unknown" } else { number }));
+        log_line(self.store.data_dir(), "whatsapp_unsupported_ignored", self.clock.now_unix(), fields);
     }
 
     pub(crate) fn note_bad_signature(&self, peer: &str) {
@@ -1027,19 +929,14 @@ impl WhatsAppClient {
                 continue;
             };
             for change in changes {
-                let Some(statuses) = change
-                    .get("value")
-                    .and_then(|v| v.get("statuses"))
-                    .and_then(Value::as_array)
+                let Some(statuses) = change.get("value").and_then(|v| v.get("statuses")).and_then(Value::as_array)
                 else {
                     continue;
                 };
                 for st in statuses {
                     let status = st.get("status").and_then(Value::as_str).unwrap_or("");
                     if status == "delivered" || status == "read" {
-                        let recip = digits(
-                            st.get("recipient_id").and_then(Value::as_str).unwrap_or(""),
-                        );
+                        let recip = digits(st.get("recipient_id").and_then(Value::as_str).unwrap_or(""));
                         let wamid = st.get("id").and_then(Value::as_str).unwrap_or("");
                         self.resolve_one(&recip, wamid);
                     }
@@ -1143,12 +1040,7 @@ impl WhatsAppClient {
                     .unwrap_or(if kind == "sticker" { "image/webp" } else { "image/jpeg" })
                     .to_ascii_lowercase();
                 let ext = ext_from_mime(&mime, if kind == "sticker" { "webp" } else { "jpg" });
-                let caption = media
-                    .get("caption")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
+                let caption = media.get("caption").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 let text = if !caption.is_empty() {
                     caption
                 } else if kind == "sticker" {
@@ -1174,11 +1066,7 @@ impl WhatsAppClient {
             "voice" | "audio" => {
                 let media = msg.get(kind).unwrap_or(&Value::Null);
                 let id = media.get("id").and_then(Value::as_str).unwrap_or("");
-                let mime = media
-                    .get("mime_type")
-                    .and_then(Value::as_str)
-                    .unwrap_or("audio/ogg")
-                    .to_ascii_lowercase();
+                let mime = media.get("mime_type").and_then(Value::as_str).unwrap_or("audio/ogg").to_ascii_lowercase();
                 let ext = ext_from_mime(&mime, "ogg");
                 let duration_s = json_u64(media.get("duration"));
                 Some(base(
@@ -1199,23 +1087,14 @@ impl WhatsAppClient {
             "document" => {
                 let doc = msg.get("document").unwrap_or(&Value::Null);
                 let id = doc.get("id").and_then(Value::as_str).unwrap_or("");
-                let name = doc
-                    .get("filename")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("file")
-                    .to_string();
+                let name =
+                    doc.get("filename").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("file").to_string();
                 let mime = doc
                     .get("mime_type")
                     .and_then(Value::as_str)
                     .unwrap_or("application/octet-stream")
                     .to_ascii_lowercase();
-                let caption = doc
-                    .get("caption")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
+                let caption = doc.get("caption").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 Some(base(
                     InboundKind::Message,
                     caption,
@@ -1233,19 +1112,11 @@ impl WhatsAppClient {
             }
             "button" => {
                 let b = msg.get("button").unwrap_or(&Value::Null);
-                let text = b
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
+                let text = b.get("text").and_then(Value::as_str).unwrap_or("").trim().to_string();
                 let payload = b.get("payload").and_then(Value::as_str).unwrap_or("");
                 if !payload.is_empty() {
                     Some(base(
-                        InboundKind::Callback {
-                            callback_id: format!("wa:{payload}"),
-                            data: payload.to_string(),
-                        },
+                        InboundKind::Callback { callback_id: format!("wa:{payload}"), data: payload.to_string() },
                         text,
                         None,
                     ))
@@ -1255,29 +1126,14 @@ impl WhatsAppClient {
             }
             "interactive" => {
                 let inter = msg.get("interactive").unwrap_or(&Value::Null);
-                let reply = inter
-                    .get("button_reply")
-                    .or_else(|| inter.get("list_reply"))
-                    .unwrap_or(&Value::Null);
+                let reply = inter.get("button_reply").or_else(|| inter.get("list_reply")).unwrap_or(&Value::Null);
                 let id = reply.get("id").and_then(Value::as_str).unwrap_or("");
                 if id.is_empty() {
                     self.note_unsupported("interactive", number);
                     return None;
                 }
-                let title = reply
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim()
-                    .to_string();
-                Some(base(
-                    InboundKind::Callback {
-                        callback_id: format!("wa:{id}"),
-                        data: id.to_string(),
-                    },
-                    title,
-                    None,
-                ))
+                let title = reply.get("title").and_then(Value::as_str).unwrap_or("").trim().to_string();
+                Some(base(InboundKind::Callback { callback_id: format!("wa:{id}"), data: id.to_string() }, title, None))
             }
             "reaction" => None,
             other => {
@@ -1328,9 +1184,7 @@ impl WhatsAppClient {
         }
         self.stopping.store(false, Ordering::SeqCst);
         let addr = format!("{}:{}", self.host, self.port());
-        let listener = TcpListener::bind(&addr)
-            .await
-            .map_err(|e| format!("{addr}: {e}"))?;
+        let listener = TcpListener::bind(&addr).await.map_err(|e| format!("{addr}: {e}"))?;
         if let Ok(local) = listener.local_addr() {
             self.port.store(local.port(), Ordering::SeqCst);
         }
@@ -1343,20 +1197,11 @@ impl WhatsAppClient {
     pub async fn start_guarded(self: &Arc<Self>) -> bool {
         match self.start().await {
             Ok(()) => {
-                eprintln!(
-                    "[whatsapp] webhook listening on http://{}:{}{}",
-                    self.host,
-                    self.port(),
-                    self.path
-                );
+                eprintln!("[whatsapp] webhook listening on http://{}:{}{}", self.host, self.port(), self.path);
                 true
             }
             Err(e) => {
-                eprintln!(
-                    "[whatsapp] webhook did not start on {}:{}: {e}",
-                    self.host,
-                    self.port()
-                );
+                eprintln!("[whatsapp] webhook did not start on {}:{}: {e}", self.host, self.port());
                 false
             }
         }
@@ -1365,12 +1210,7 @@ impl WhatsAppClient {
     pub fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         self.stop_notify.notify_waiters();
-        if let Some(h) = self
-            .server_handle
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
+        if let Some(h) = self.server_handle.lock().unwrap_or_else(|e| e.into_inner()).take() {
             h.abort();
         }
     }
@@ -1396,16 +1236,12 @@ impl WhatsAppClient {
 
     async fn post_graph(&self, payload: &Value) -> Result<Value, ChannelError> {
         let url = format!("{}/{}/messages", self.base_url(), self.creds.phone_number_id);
-        let resp = self
-            .client
-            .post(&url)
-            .bearer_auth(&self.creds.access_token)
-            .json(payload)
-            .send()
-            .await
-            .map_err(|e| ChannelError::Transport {
-                never_left: e.is_connect() && !e.is_timeout(),
-                message: redact_literals(&e.without_url().to_string()),
+        let resp =
+            self.client.post(&url).bearer_auth(&self.creds.access_token).json(payload).send().await.map_err(|e| {
+                ChannelError::Transport {
+                    never_left: e.is_connect() && !e.is_timeout(),
+                    message: redact_literals(&e.without_url().to_string()),
+                }
             })?;
         let status = resp.status().as_u16();
         let body_text = resp.text().await.map_err(|e| ChannelError::Transport {
@@ -1433,14 +1269,7 @@ impl WhatsAppClient {
     }
 
     fn note_unconfirmed(&self, to: &str, text: &str, why: &str, did: Option<i64>) {
-        let first: String = text
-            .trim()
-            .lines()
-            .next()
-            .unwrap_or("")
-            .chars()
-            .take(60)
-            .collect();
+        let first: String = text.trim().lines().next().unwrap_or("").chars().take(60).collect();
         let now = self.clock.now_unix();
         let final_did = match did {
             Some(id) => Some(id),
@@ -1449,18 +1278,14 @@ impl WhatsAppClient {
         if let Some(id) = final_did {
             let _ = self.store.delivery_attempt(id, why, "unconfirmed", None, now);
         }
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .unconfirmed
-            .push(UnconfirmedRecord {
-                text: first.clone(),
-                to: digits(to),
-                why: why.to_string(),
-                delivery_id: final_did,
-                ts: now,
-                told: false,
-            });
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).unconfirmed.push(UnconfirmedRecord {
+            text: first.clone(),
+            to: digits(to),
+            why: why.to_string(),
+            delivery_id: final_did,
+            ts: now,
+            told: false,
+        });
         eprintln!("[whatsapp] unconfirmed, not resent: {first:?} ({why})");
     }
 
@@ -1490,19 +1315,9 @@ impl WhatsAppClient {
             } else if !item.name.is_empty() {
                 &item.name
             } else {
-                Path::new(&item.path)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("(file)")
+                Path::new(&item.path).file_name().and_then(|s| s.to_str()).unwrap_or("(file)")
             };
-            let summary: String = summary_src
-                .trim()
-                .lines()
-                .next()
-                .unwrap_or("(file)")
-                .chars()
-                .take(120)
-                .collect();
+            let summary: String = summary_src.trim().lines().next().unwrap_or("(file)").chars().take(120).collect();
             item.id = self.store.delivery_add("whatsapp", &item.kind, &summary, now).ok();
         }
         let serialized = {
@@ -1568,11 +1383,7 @@ impl WhatsAppClient {
     where
         F: Fn(bool) -> Value,
     {
-        let tries = if what == "send" && self.target_dead(to) {
-            1
-        } else {
-            SEND_TRIES
-        };
+        let tries = if what == "send" && self.target_dead(to) { 1 } else { SEND_TRIES };
         let mut delay = self.send_backoff_secs;
         let mut dup_mark = false;
         let mut last_err = ChannelError::Other("send failed".to_string());
@@ -1594,40 +1405,22 @@ impl WhatsAppClient {
                 }
                 Err(err) => {
                     let msg = err.to_string();
-                    let is_timeout = msg.to_ascii_lowercase().contains("timeout")
-                        || msg.to_ascii_lowercase().contains("timed out");
+                    let is_timeout =
+                        msg.to_ascii_lowercase().contains("timeout") || msg.to_ascii_lowercase().contains("timed out");
                     if is_timeout {
                         return Err((err, true));
                     }
                     let (kind, wait_s) = classify_send_error(&msg);
                     if kind == "dead" {
-                        deadmark::mark(
-                            self.store.as_ref(),
-                            DEAD_KEY,
-                            &digits(to),
-                            &msg,
-                            self.clock.now_unix(),
-                        );
+                        deadmark::mark(self.store.as_ref(), DEAD_KEY, &digits(to), &msg, self.clock.now_unix());
                         if let Some(id) = did {
-                            let _ = self.store.delivery_attempt(
-                                id,
-                                &msg,
-                                kind,
-                                wait_s,
-                                self.clock.now_unix(),
-                            );
+                            let _ = self.store.delivery_attempt(id, &msg, kind, wait_s, self.clock.now_unix());
                         }
                         return Err((err, false));
                     }
                     if kind == "window" {
                         if let Some(id) = did {
-                            let _ = self.store.delivery_attempt(
-                                id,
-                                &msg,
-                                kind,
-                                wait_s,
-                                self.clock.now_unix(),
-                            );
+                            let _ = self.store.delivery_attempt(id, &msg, kind, wait_s, self.clock.now_unix());
                         }
                         return Err((err, false));
                     }
@@ -1635,22 +1428,10 @@ impl WhatsAppClient {
                         dup_mark = true;
                         if let Some(id) = did {
                             let note = format!("dup_risk attempt={attempt}: {msg}");
-                            let _ = self.store.delivery_attempt(
-                                id,
-                                &note,
-                                kind,
-                                wait_s,
-                                self.clock.now_unix(),
-                            );
+                            let _ = self.store.delivery_attempt(id, &note, kind, wait_s, self.clock.now_unix());
                         }
                     } else if let Some(id) = did {
-                        let _ = self.store.delivery_attempt(
-                            id,
-                            &msg,
-                            kind,
-                            wait_s,
-                            self.clock.now_unix(),
-                        );
+                        let _ = self.store.delivery_attempt(id, &msg, kind, wait_s, self.clock.now_unix());
                     }
                     last_err = err;
                     if attempt == tries {
@@ -1677,36 +1458,17 @@ impl WhatsAppClient {
         existing_did: Option<i64>,
     ) -> Result<SendReceipt, ChannelError> {
         if to.is_empty() || text.is_empty() {
-            return Ok(SendReceipt {
-                message_id: None,
-                ambiguous: false,
-                chunks_sent: 0,
-                queued_tail: false,
-            });
+            return Ok(SendReceipt { message_id: None, ambiguous: false, chunks_sent: 0, queued_tail: false });
         }
         if !text.chars().any(|c| c.is_alphanumeric() || c == '?') {
-            return Ok(SendReceipt {
-                message_id: None,
-                ambiguous: false,
-                chunks_sent: 0,
-                queued_tail: false,
-            });
+            return Ok(SendReceipt { message_id: None, ambiguous: false, chunks_sent: 0, queued_tail: false });
         }
         let summary: String = text.lines().next().unwrap_or("").chars().take(120).collect();
-        let did = existing_did.or_else(|| {
-            self.store
-                .delivery_add("whatsapp", "text", &summary, self.clock.now_unix())
-                .ok()
-        });
+        let did =
+            existing_did.or_else(|| self.store.delivery_add("whatsapp", "text", &summary, self.clock.now_unix()).ok());
         if let Err(win_err) = self.check_window_for(to) {
             if let Some(id) = did {
-                let _ = self.store.delivery_attempt(
-                    id,
-                    &win_err.to_string(),
-                    "window",
-                    None,
-                    self.clock.now_unix(),
-                );
+                let _ = self.store.delivery_attempt(id, &win_err.to_string(), "window", None, self.clock.now_unix());
             }
             return Err(win_err);
         }
@@ -1716,11 +1478,7 @@ impl WhatsAppClient {
         for chunk in &chunks {
             let res = self
                 .post_with_retry("send", to, did, |dup| {
-                    let body = if dup {
-                        format!("{DUP_MARK}\n{chunk}")
-                    } else {
-                        chunk.clone()
-                    };
+                    let body = if dup { format!("{DUP_MARK}\n{chunk}") } else { chunk.clone() };
                     json!({
                         "messaging_product": "whatsapp",
                         "recipient_type": "individual",
@@ -1776,61 +1534,30 @@ impl WhatsAppClient {
         }
         deadmark::clear(self.store.as_ref(), DEAD_KEY, &digits(to));
         let out_id = self.remember_out(text);
-        Ok(SendReceipt {
-            message_id: Some(out_id),
-            ambiguous: false,
-            chunks_sent: sent_count,
-            queued_tail: false,
-        })
+        Ok(SendReceipt { message_id: Some(out_id), ambiguous: false, chunks_sent: sent_count, queued_tail: false })
     }
 
-    async fn send_buttons_inner(
-        &self,
-        to: &str,
-        text: &str,
-        buttons: &[Button],
-    ) -> Result<SendReceipt, ChannelError> {
+    async fn send_buttons_inner(&self, to: &str, text: &str, buttons: &[Button]) -> Result<SendReceipt, ChannelError> {
         if to.is_empty() || buttons.is_empty() {
-            return Ok(SendReceipt {
-                message_id: None,
-                ambiguous: false,
-                chunks_sent: 0,
-                queued_tail: false,
-            });
+            return Ok(SendReceipt { message_id: None, ambiguous: false, chunks_sent: 0, queued_tail: false });
         }
         let summary: String = text.lines().next().unwrap_or("").chars().take(120).collect();
-        let did = self
-            .store
-            .delivery_add("whatsapp", "text", &summary, self.clock.now_unix())
-            .ok();
+        let did = self.store.delivery_add("whatsapp", "text", &summary, self.clock.now_unix()).ok();
         if let Err(win_err) = self.check_window_for(to) {
             if let Some(id) = did {
-                let _ = self.store.delivery_attempt(
-                    id,
-                    &win_err.to_string(),
-                    "window",
-                    None,
-                    self.clock.now_unix(),
-                );
+                let _ = self.store.delivery_attempt(id, &win_err.to_string(), "window", None, self.clock.now_unix());
             }
             return Err(win_err);
         }
 
         // Cloud API accepts at most 3 reply buttons with 20-char titles; fall back to text.
-        if buttons.len() > BUTTON_MAX
-            || buttons
-                .iter()
-                .any(|b| b.label.chars().count() > BUTTON_TITLE)
-        {
+        if buttons.len() > BUTTON_MAX || buttons.iter().any(|b| b.label.chars().count() > BUTTON_TITLE) {
             let labels: Vec<&str> = buttons.iter().map(|b| b.label.as_str()).collect();
             let fallback = format!("{text}\n\n{}", labels.join(" / "));
             return self.send_text_inner(to, &fallback, did).await;
         }
 
-        let body_text: String = if text.is_empty() { "?" } else { text }
-            .chars()
-            .take(1024)
-            .collect();
+        let body_text: String = if text.is_empty() { "?" } else { text }.chars().take(1024).collect();
         let btn_json: Vec<Value> = buttons
             .iter()
             .map(|b| {
@@ -1844,10 +1571,7 @@ impl WhatsAppClient {
         let res = self
             .post_with_retry("send", to, did, |dup| {
                 let shown: String = if dup {
-                    format!("{DUP_MARK}\n{body_text}")
-                        .chars()
-                        .take(1024)
-                        .collect()
+                    format!("{DUP_MARK}\n{body_text}").chars().take(1024).collect()
                 } else {
                     body_text.clone()
                 };
@@ -1871,21 +1595,11 @@ impl WhatsAppClient {
                 }
                 deadmark::clear(self.store.as_ref(), DEAD_KEY, &digits(to));
                 let out_id = self.remember_out(text);
-                Ok(SendReceipt {
-                    message_id: Some(out_id),
-                    ambiguous: false,
-                    chunks_sent: 1,
-                    queued_tail: false,
-                })
+                Ok(SendReceipt { message_id: Some(out_id), ambiguous: false, chunks_sent: 1, queued_tail: false })
             }
             Err((err, true)) => {
                 self.note_unconfirmed(to, text, &err.to_string(), did);
-                Ok(SendReceipt {
-                    message_id: None,
-                    ambiguous: true,
-                    chunks_sent: 0,
-                    queued_tail: false,
-                })
+                Ok(SendReceipt { message_id: None, ambiguous: true, chunks_sent: 0, queued_tail: false })
             }
             Err((err, false)) => {
                 let (kind, _) = classify_send_error(&err.to_string());
@@ -1909,12 +1623,7 @@ impl WhatsAppClient {
         }
     }
 
-    async fn upload_media(
-        &self,
-        data: &[u8],
-        mime: &str,
-        name: &str,
-    ) -> Result<String, ChannelError> {
+    async fn upload_media(&self, data: &[u8], mime: &str, name: &str) -> Result<String, ChannelError> {
         let url = format!("{}/{}/media", self.base_url(), self.creds.phone_number_id);
         let mut delay = self.send_backoff_secs;
         let mut last_err = ChannelError::Other("upload failed".to_string());
@@ -1922,21 +1631,12 @@ impl WhatsAppClient {
             let part = reqwest::multipart::Part::bytes(data.to_vec())
                 .file_name(name.to_string())
                 .mime_str(mime)
-                .map_err(|e| ChannelError::Api {
-                    code: None,
-                    message: redact_literals(&e.to_string()),
-                })?;
+                .map_err(|e| ChannelError::Api { code: None, message: redact_literals(&e.to_string()) })?;
             let form = reqwest::multipart::Form::new()
                 .text("messaging_product", "whatsapp")
                 .text("type", mime.to_string())
                 .part("file", part);
-            let sent = self
-                .client
-                .post(&url)
-                .bearer_auth(&self.creds.access_token)
-                .multipart(form)
-                .send()
-                .await;
+            let sent = self.client.post(&url).bearer_auth(&self.creds.access_token).multipart(form).send().await;
             let err = match sent {
                 Ok(resp) => {
                     let status = resp.status().as_u16();
@@ -1952,10 +1652,7 @@ impl WhatsAppClient {
                                 return Ok(id.to_string());
                             }
                         }
-                        ChannelError::Api {
-                            code: Some(status),
-                            message: "graph returned no media id".to_string(),
-                        }
+                        ChannelError::Api { code: Some(status), message: "graph returned no media id".to_string() }
                     } else {
                         ChannelError::Api {
                             code: Some(status),
@@ -2012,26 +1709,11 @@ impl WhatsAppClient {
             Ok(_) => {
                 deadmark::clear(self.store.as_ref(), DEAD_KEY, &digits(to));
                 let out_id = self.remember_out(if caption.is_empty() { filename } else { caption });
-                Ok(SendReceipt {
-                    message_id: Some(out_id),
-                    ambiguous: false,
-                    chunks_sent: 1,
-                    queued_tail: false,
-                })
+                Ok(SendReceipt { message_id: Some(out_id), ambiguous: false, chunks_sent: 1, queued_tail: false })
             }
             Err((err, true)) => {
-                self.note_unconfirmed(
-                    to,
-                    if caption.is_empty() { filename } else { caption },
-                    &err.to_string(),
-                    None,
-                );
-                Ok(SendReceipt {
-                    message_id: None,
-                    ambiguous: true,
-                    chunks_sent: 0,
-                    queued_tail: false,
-                })
+                self.note_unconfirmed(to, if caption.is_empty() { filename } else { caption }, &err.to_string(), None);
+                Ok(SendReceipt { message_id: None, ambiguous: true, chunks_sent: 0, queued_tail: false })
             }
             Err((err, false)) => Err(err),
         }
@@ -2046,30 +1728,17 @@ impl WhatsAppClient {
             st.flushing = true;
         }
         let now = self.clock.now_unix();
-        let snapshot: Vec<OutboxItem> = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .outbox
-            .clone();
+        let snapshot: Vec<OutboxItem> = self.state.lock().unwrap_or_else(|e| e.into_inner()).outbox.clone();
         let mut keep = Vec::new();
         let mut stop_pass = false;
         let mut lead_used = false;
 
         for mut item in snapshot {
-            let to = if item.to.is_empty() {
-                self.resolve_recipient(0)
-            } else {
-                item.to.clone()
-            };
+            let to = if item.to.is_empty() { self.resolve_recipient(0) } else { item.to.clone() };
             if self.target_dead(&to) && !item.notice {
                 continue;
             }
-            let age = if item.queued_at > 0.0 {
-                Some(now - item.queued_at)
-            } else {
-                None
-            };
+            let age = if item.queued_at > 0.0 { Some(now - item.queued_at) } else { None };
             if !item.notice {
                 if let Some(a) = age {
                     if a >= OUTBOX_STALE_SECS {
@@ -2113,43 +1782,25 @@ impl WhatsAppClient {
                     match std::fs::read(path) {
                         Ok(bytes) => {
                             let name = if item.name.is_empty() {
-                                path.file_name()
-                                    .and_then(|s| s.to_str())
-                                    .unwrap_or("file")
-                                    .to_string()
+                                path.file_name().and_then(|s| s.to_str()).unwrap_or("file").to_string()
                             } else {
                                 item.name.clone()
                             };
-                            let mime = if item.kind == "voice" {
-                                "audio/ogg"
-                            } else {
-                                mime_for_name(&name)
-                            };
+                            let mime = if item.kind == "voice" { "audio/ogg" } else { mime_for_name(&name) };
                             let kind = match item.kind.as_str() {
                                 "voice" => "audio",
                                 "photo" => "image",
                                 _ => "document",
                             };
                             match self.upload_media(&bytes, mime, &name).await {
-                                Ok(mid) => {
-                                    self.send_media_inner(&to, kind, &mid, &item.caption, &name)
-                                        .await
-                                }
+                                Ok(mid) => self.send_media_inner(&to, kind, &mid, &item.caption, &name).await,
                                 Err(e) => Err(e),
                             }
                         }
-                        Err(e) => Err(ChannelError::Api {
-                            code: None,
-                            message: e.to_string(),
-                        }),
+                        Err(e) => Err(ChannelError::Api { code: None, message: e.to_string() }),
                     }
                 }
-                _ => Ok(SendReceipt {
-                    message_id: None,
-                    ambiguous: false,
-                    chunks_sent: 0,
-                    queued_tail: false,
-                }),
+                _ => Ok(SendReceipt { message_id: None, ambiguous: false, chunks_sent: 0, queued_tail: false }),
             };
             match ok {
                 Ok(_) => {
@@ -2178,17 +1829,13 @@ impl WhatsAppClient {
                             stop_pass = true;
                             continue;
                         }
-                        let base = if w > 0.0 {
-                            w
-                        } else {
-                            OUTBOX_BACKOFF_SECS * (2.0_f64.powi((item.attempts - 1) as i32))
-                        };
+                        let base =
+                            if w > 0.0 { w } else { OUTBOX_BACKOFF_SECS * (2.0_f64.powi((item.attempts - 1) as i32)) };
                         let delay = base.clamp(FLOOD_FLOOR_SECS, FLOOD_CAP_SECS) + FLOOD_SLACK_SECS;
                         item.next_at = now + delay;
                     } else {
-                        let delay = (OUTBOX_BACKOFF_SECS
-                            * (2.0_f64.powi((item.attempts - 1) as i32)))
-                        .min(OUTBOX_RETRY_MAX_SECS);
+                        let delay = (OUTBOX_BACKOFF_SECS * (2.0_f64.powi((item.attempts - 1) as i32)))
+                            .min(OUTBOX_RETRY_MAX_SECS);
                         item.next_at = now + delay;
                     }
                     if let Some(id) = item.id {
@@ -2207,7 +1854,6 @@ impl WhatsAppClient {
         }
         self.save_outbox();
     }
-
 }
 
 fn load_outbox(store: &dyn Store) -> Vec<OutboxItem> {
@@ -2301,13 +1947,7 @@ impl Channel for WhatsAppClient {
         if trimmed.is_empty() {
             return Ok(false);
         }
-        let old = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .out_texts
-            .get(&message_id)
-            .cloned();
+        let old = self.state.lock().unwrap_or_else(|e| e.into_inner()).out_texts.get(&message_id).cloned();
         if old.as_deref() == Some(trimmed) {
             return Ok(false);
         }
@@ -2318,9 +1958,8 @@ impl Channel for WhatsAppClient {
         }
         if let (Some(prev), Some((head, gained))) = (old.as_deref(), trimmed.split_once(" - ")) {
             if prev.starts_with(head) {
-                let tail = gained.trim_matches(|c: char| {
-                    c.is_whitespace() || matches!(c, '-' | '–' | '—' | ':' | '.' | ',')
-                });
+                let tail =
+                    gained.trim_matches(|c: char| c.is_whitespace() || matches!(c, '-' | '–' | '—' | ':' | '.' | ','));
                 if tail.is_empty() {
                     return Ok(false);
                 }
@@ -2332,11 +1971,7 @@ impl Channel for WhatsAppClient {
                 if !line.ends_with('.') {
                     line.push('.');
                 }
-                return Ok(self
-                    .send_text_inner(&to, &redact_literals(&line), None)
-                    .await?
-                    .message_id
-                    .is_some());
+                return Ok(self.send_text_inner(&to, &redact_literals(&line), None).await?.message_id.is_some());
             }
         }
         let msg = OutboundMessage::plain(chat_id, trimmed, None);
@@ -2346,23 +1981,14 @@ impl Channel for WhatsAppClient {
     async fn fetch_file(&self, file_id: &str, max_bytes: usize) -> Result<Vec<u8>, ChannelError> {
         let mid = file_id.strip_prefix("wa:").unwrap_or(file_id);
         if mid.is_empty() {
-            return Err(ChannelError::Api {
-                code: None,
-                message: "whatsapp gave no media id".to_string(),
-            });
+            return Err(ChannelError::Api { code: None, message: "whatsapp gave no media id".to_string() });
         }
         let failed = |e: reqwest::Error| ChannelError::Transport {
             never_left: e.is_connect(),
             message: redact_literals(&e.without_url().to_string()),
         };
         let meta_url = format!("{}/{mid}", self.base_url());
-        let resp = self
-            .client
-            .get(&meta_url)
-            .bearer_auth(&self.creds.access_token)
-            .send()
-            .await
-            .map_err(failed)?;
+        let resp = self.client.get(&meta_url).bearer_auth(&self.creds.access_token).send().await.map_err(failed)?;
         let status = resp.status().as_u16();
         let body = resp.text().await.map_err(failed)?;
         if status >= 400 {
@@ -2377,10 +2003,7 @@ impl Channel for WhatsAppClient {
         })?;
         let url = val.get("url").and_then(Value::as_str).unwrap_or("");
         if url.is_empty() {
-            return Err(ChannelError::Api {
-                code: None,
-                message: "graph returned no media url".to_string(),
-            });
+            return Err(ChannelError::Api { code: None, message: "graph returned no media url".to_string() });
         }
         let mut dl = self
             .client
@@ -2399,10 +2022,7 @@ impl Channel for WhatsAppClient {
         let mut out = Vec::new();
         while let Some(chunk) = dl.chunk().await.map_err(failed)? {
             if out.len() + chunk.len() > max_bytes {
-                return Err(ChannelError::Api {
-                    code: None,
-                    message: "the file is too large".to_string(),
-                });
+                return Err(ChannelError::Api { code: None, message: "the file is too large".to_string() });
             }
             out.extend_from_slice(&chunk);
         }
@@ -2424,10 +2044,8 @@ impl Channel for WhatsAppClient {
             .chars()
             .take(120)
             .collect();
-        let meta = std::fs::metadata(path).map_err(|e| ChannelError::Api {
-            code: None,
-            message: format!("cannot read {name}: {e}"),
-        })?;
+        let meta = std::fs::metadata(path)
+            .map_err(|e| ChannelError::Api { code: None, message: format!("cannot read {name}: {e}") })?;
         let kind = media_kind_for_name(&name);
         let limit = file_limit_for(kind);
         if meta.len() > limit {
@@ -2441,21 +2059,15 @@ impl Channel for WhatsAppClient {
             });
         }
         self.check_window_for(&to)?;
-        let bytes = std::fs::read(path).map_err(|e| ChannelError::Api {
-            code: None,
-            message: format!("cannot read {name}: {e}"),
-        })?;
+        let bytes = std::fs::read(path)
+            .map_err(|e| ChannelError::Api { code: None, message: format!("cannot read {name}: {e}") })?;
         let mime = mime_for_name(&name);
         let outbox_kind = match kind {
             "audio" => "voice",
             "image" => "photo",
             _ => "doc",
         };
-        let caption = if matches!(kind, "document" | "image") {
-            name.as_str()
-        } else {
-            ""
-        };
+        let caption = if matches!(kind, "document" | "image") { name.as_str() } else { "" };
         let media_id = match self.upload_media(&bytes, mime, &name).await {
             Ok(id) => id,
             Err(err) => {
@@ -2510,33 +2122,19 @@ impl Channel for WhatsAppClient {
         _thread_id: Option<i64>,
     ) -> Result<SendReceipt, ChannelError> {
         if paths.is_empty() {
-            return Err(ChannelError::Api {
-                code: None,
-                message: "there is nothing to send".to_string(),
-            });
+            return Err(ChannelError::Api { code: None, message: "there is nothing to send".to_string() });
         }
         let to = self.resolve_recipient(chat_id);
         self.check_window_for(&to)?;
-        let names: Vec<String> = paths
-            .iter()
-            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .collect();
+        let names: Vec<String> =
+            paths.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
         let first_caption = names.join(", ");
-        let mut last = SendReceipt {
-            message_id: None,
-            ambiguous: false,
-            chunks_sent: 0,
-            queued_tail: false,
-        };
+        let mut last = SendReceipt { message_id: None, ambiguous: false, chunks_sent: 0, queued_tail: false };
         for (idx, path) in paths.iter().enumerate() {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| format!("photo{idx}.jpg"));
-            let meta = std::fs::metadata(path).map_err(|e| ChannelError::Api {
-                code: None,
-                message: format!("cannot read {name}: {e}"),
-            })?;
+            let name =
+                path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| format!("photo{idx}.jpg"));
+            let meta = std::fs::metadata(path)
+                .map_err(|e| ChannelError::Api { code: None, message: format!("cannot read {name}: {e}") })?;
             if meta.len() > MEDIA_IMAGE_LIMIT {
                 return Err(ChannelError::Api {
                     code: None,
@@ -2547,15 +2145,11 @@ impl Channel for WhatsAppClient {
                     ),
                 });
             }
-            let bytes = std::fs::read(path).map_err(|e| ChannelError::Api {
-                code: None,
-                message: format!("cannot read {name}: {e}"),
-            })?;
+            let bytes = std::fs::read(path)
+                .map_err(|e| ChannelError::Api { code: None, message: format!("cannot read {name}: {e}") })?;
             let media_id = self.upload_media(&bytes, mime_for_name(&name), &name).await?;
             let caption = if idx == 0 { first_caption.as_str() } else { "" };
-            last = self
-                .send_media_inner(&to, "image", &media_id, caption, &name)
-                .await?;
+            last = self.send_media_inner(&to, "image", &media_id, caption, &name).await?;
         }
         Ok(last)
     }
@@ -2567,27 +2161,14 @@ impl Channel for WhatsAppClient {
     fn rollback_offset(&self) {}
 
     fn allowed_users(&self) -> Vec<i64> {
-        self.creds
-            .allowed
-            .iter()
-            .map(|n| phone_to_chat_id_raw(n))
-            .collect()
+        self.creds.allowed.iter().map(|n| phone_to_chat_id_raw(n)).collect()
     }
 
     fn owner_id(&self) -> Option<i64> {
-        self.creds
-            .allowed
-            .first()
-            .map(|n| phone_to_chat_id_raw(n))
-            .or_else(|| {
-                let last = self
-                    .state
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .last_to
-                    .clone();
-                (!last.is_empty()).then(|| phone_to_chat_id_raw(&last))
-            })
+        self.creds.allowed.first().map(|n| phone_to_chat_id_raw(n)).or_else(|| {
+            let last = self.state.lock().unwrap_or_else(|e| e.into_inner()).last_to.clone();
+            (!last.is_empty()).then(|| phone_to_chat_id_raw(&last))
+        })
     }
 }
 

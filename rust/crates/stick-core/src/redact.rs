@@ -45,11 +45,7 @@ pub fn redact_literals(text: &str) -> String {
 
 /// Scrub a specific key literal (when non-empty) plus all registered literals.
 pub fn redact_with_key(text: &str, key: &str) -> String {
-    let mut out = if !key.is_empty() && text.contains(key) {
-        text.replace(key, "[key]")
-    } else {
-        text.to_string()
-    };
+    let mut out = if !key.is_empty() && text.contains(key) { text.replace(key, "[key]") } else { text.to_string() };
     out = redact_literals(&out);
     out
 }
@@ -62,13 +58,7 @@ mod tests {
     fn scrubs_registered_and_explicit_keys() {
         let fake = "sk-test-secret-literal-987654";
         register_secret(fake);
-        assert_eq!(
-            redact_literals(&format!("leak: {fake}")),
-            "leak: [redacted]"
-        );
-        assert_eq!(
-            redact_with_key("bad key: abcdef123456", "abcdef123456"),
-            "bad key: [key]"
-        );
+        assert_eq!(redact_literals(&format!("leak: {fake}")), "leak: [redacted]");
+        assert_eq!(redact_with_key("bad key: abcdef123456", "abcdef123456"), "bad key: [key]");
     }
 }

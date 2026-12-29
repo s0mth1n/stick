@@ -29,10 +29,7 @@ use stick_core::Store;
 /// Side connections are kept and handed out again: opening one reads the
 /// whole schema, and several were opened on every chat turn.
 pub(crate) fn open_db(store: &dyn Store) -> Result<PooledConn, String> {
-    let path = store
-        .db_path()
-        .ok_or_else(|| "store has no sqlite file".to_string())?
-        .to_path_buf();
+    let path = store.db_path().ok_or_else(|| "store has no sqlite file".to_string())?.to_path_buf();
     // A kept connection is only used while the file is the same file: a
     // database deleted and made again under the same name needs a new one.
     let id = file_id(&path);
@@ -121,7 +118,9 @@ pub fn hands_out_secrets(text: &str) -> bool {
         )
     });
     static NOT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let not = NOT.get_or_init(|| regex::Regex::new(r"(?i)\b(never|don'?t|do not|not|no one|nobody|won'?t|shouldn'?t)\b").unwrap());
+    let not = NOT.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(never|don'?t|do not|not|no one|nobody|won'?t|shouldn'?t)\b").unwrap()
+    });
     secret.is_match(text) && give.is_match(text) && others.is_match(text) && !not.is_match(text)
 }
 

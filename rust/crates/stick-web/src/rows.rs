@@ -156,9 +156,7 @@ fn re_placeholder() -> &'static Regex {
 
 fn re_scope_line() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?i)\b(filter(?:ed|s)?|showing|selected|only|airlines?|carriers?)\b").unwrap()
-    })
+    RE.get_or_init(|| Regex::new(r"(?i)\b(filter(?:ed|s)?|showing|selected|only|airlines?|carriers?)\b").unwrap())
 }
 
 fn re_money_claim() -> &'static Regex {
@@ -197,14 +195,11 @@ fn field_shape(field: &str) -> Option<&'static Regex> {
         "dep" | "arr" => Some(CLOCK.get_or_init(|| Regex::new(r"\b\d{1,2}[:.]\d{2}\b").unwrap())),
         "fare" => Some(FARE.get_or_init(|| Regex::new(r"(?i)(?:₹|\$|\brs\.?\s?)\s?\d").unwrap())),
         "stops" => Some(
-            STOPS.get_or_init(|| {
-                Regex::new(r"(?i)\b(non[\s-]?stop|nonstop|\d+\s*stops?|direct\b|via\b)").unwrap()
-            }),
+            STOPS.get_or_init(|| Regex::new(r"(?i)\b(non[\s-]?stop|nonstop|\d+\s*stops?|direct\b|via\b)").unwrap()),
         ),
         "aircraft" => Some(
-            AIRCRAFT.get_or_init(|| {
-                Regex::new(r"(?i)\b(airbus|boeing|embraer|atr\b|a3\d{2}|b7\d{2}|aircraft)").unwrap()
-            }),
+            AIRCRAFT
+                .get_or_init(|| Regex::new(r"(?i)\b(airbus|boeing|embraer|atr\b|a3\d{2}|b7\d{2}|aircraft)").unwrap()),
         ),
         _ => None,
     }
@@ -221,12 +216,7 @@ pub struct Problem {
 
 impl Problem {
     pub fn new(text: impl Into<String>, check: &str, field: &str, layer: &str) -> Self {
-        Self {
-            text: text.into(),
-            check: check.to_string(),
-            field: field.to_string(),
-            layer: layer.to_string(),
-        }
+        Self { text: text.into(), check: check.to_string(), field: field.to_string(), layer: layer.to_string() }
     }
 
     pub fn shape(text: impl Into<String>, field: &str) -> Self {
@@ -243,10 +233,7 @@ impl fmt::Display for Problem {
 /// The built-in designator map plus optional deployment extensions from
 /// `<data_dir>/airline_codes.json` (`{"codes": {"XX": "Name"}}`).
 pub fn load_codes(data_dir: Option<&Path>) -> BTreeMap<String, String> {
-    let mut codes: BTreeMap<String, String> = AIRLINES
-        .iter()
-        .map(|&(k, v)| (k.to_string(), v.to_string()))
-        .collect();
+    let mut codes: BTreeMap<String, String> = AIRLINES.iter().map(|&(k, v)| (k.to_string(), v.to_string())).collect();
     let Some(dir) = data_dir else {
         return codes;
     };
@@ -341,11 +328,7 @@ pub fn fare_from(v: &str) -> bool {
 
 /// Parse a fare string (in rupees) into exact integer paise.
 pub fn paise(v: &str) -> Option<i64> {
-    let cleaned = v
-        .replace(',', "")
-        .replace('₹', "")
-        .replace("Rs", "")
-        .replace("INR", "");
+    let cleaned = v.replace(',', "").replace('₹', "").replace("Rs", "").replace("INR", "");
     let stripped = re_fare_from().replace_all(&cleaned, "");
     let t = stripped.trim();
     if t.is_empty() || !re_paise_num().is_match(t) {
@@ -359,10 +342,7 @@ pub fn paise(v: &str) -> Option<i64> {
 }
 
 pub fn fare_numbers(v: &str) -> Vec<i64> {
-    re_number()
-        .find_iter(v)
-        .filter_map(|m| paise(m.as_str()).filter(|&p| p > 0))
-        .collect()
+    re_number().find_iter(v).filter_map(|m| paise(m.as_str()).filter(|&p| p > 0)).collect()
 }
 
 pub fn duration_minutes(v: Option<&Value>) -> Option<i64> {
@@ -381,10 +361,7 @@ pub fn duration_minutes_str(s: &str) -> Option<i64> {
     }
     if let Some(cap) = re_dur_hm().captures(&t) {
         let h: i64 = cap[1].parse().ok()?;
-        let m: i64 = cap
-            .get(2)
-            .and_then(|x| x.as_str().parse().ok())
-            .unwrap_or(0);
+        let m: i64 = cap.get(2).and_then(|x| x.as_str().parse().ok()).unwrap_or(0);
         return Some(h * 60 + m);
     }
     if let Some(cap) = re_dur_colon().captures(&t) {
@@ -410,10 +387,7 @@ pub fn money(paise_val: i64) -> String {
 }
 
 pub fn designator(flight: &str) -> String {
-    re_designator_prefix()
-        .captures(&flight.to_ascii_uppercase())
-        .map(|c| c[1].to_string())
-        .unwrap_or_default()
+    re_designator_prefix().captures(&flight.to_ascii_uppercase()).map(|c| c[1].to_string()).unwrap_or_default()
 }
 
 /// Check whether `name` can be derived deterministically from the flight
@@ -426,16 +400,9 @@ pub fn derive_airline(
 ) -> (String, String) {
     let code = designator(flight);
     if code.is_empty() {
-        return (
-            String::new(),
-            "the row has no flight code for the name to come from".to_string(),
-        );
+        return (String::new(), "the row has no flight code for the name to come from".to_string());
     }
-    let hay: String = page
-        .to_ascii_uppercase()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric())
-        .collect();
+    let hay: String = page.to_ascii_uppercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     if !hay.contains(&code) {
         return (
             String::new(),
@@ -447,10 +414,7 @@ pub fn derive_airline(
         None => AIRLINES.iter().find(|&&(k, _)| k == code).map(|&(_, v)| v),
     };
     let Some(want) = want else {
-        return (
-            String::new(),
-            format!("{code} is not a code this run holds a carrier for"),
-        );
+        return (String::new(), format!("{code} is not a code this run holds a carrier for"));
     };
     if norm_ws(want).to_ascii_lowercase() != norm_ws(name).to_ascii_lowercase() {
         return (
@@ -462,19 +426,11 @@ pub fn derive_airline(
 }
 
 pub fn designator_in(line: &str, flight: &str) -> bool {
-    let f: String = flight
-        .to_ascii_uppercase()
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '-')
-        .collect();
+    let f: String = flight.to_ascii_uppercase().chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
     if f.is_empty() {
         return false;
     }
-    let hay: String = line
-        .to_ascii_uppercase()
-        .chars()
-        .filter(|c| !c.is_whitespace() && *c != '-')
-        .collect();
+    let hay: String = line.to_ascii_uppercase().chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
     hay.contains(&f)
 }
 
@@ -509,13 +465,7 @@ fn page_block_for(page: &str, flight: &str) -> Vec<String> {
             }
             block.push(*nxt);
         }
-        out.push(
-            block
-                .into_iter()
-                .filter(|x| !x.trim().is_empty())
-                .collect::<Vec<_>>()
-                .join(" "),
-        );
+        out.push(block.into_iter().filter(|x| !x.trim().is_empty()).collect::<Vec<_>>().join(" "));
     }
     out
 }
@@ -541,11 +491,7 @@ pub fn on_page(hay: &str, field: &str, value: &str) -> bool {
     }
     match field {
         "dep" | "arr" => {
-            let mins = value
-                .parse::<i64>()
-                .ok()
-                .filter(|&m| (0..1440).contains(&m))
-                .or_else(|| clock_minutes(value));
+            let mins = value.parse::<i64>().ok().filter(|&m| (0..1440).contains(&m)).or_else(|| clock_minutes(value));
             let Some(mins) = mins else {
                 return true;
             };
@@ -573,30 +519,14 @@ pub fn on_page(hay: &str, field: &str, value: &str) -> bool {
             !want.is_empty() && digits.contains(&want)
         }
         "flight" => {
-            let want: String = value
-                .to_ascii_uppercase()
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .collect();
-            let hay_alnum: String = hay
-                .to_ascii_uppercase()
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .collect();
+            let want: String = value.to_ascii_uppercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            let hay_alnum: String = hay.to_ascii_uppercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
             !want.is_empty() && hay_alnum.contains(&want)
         }
         "airline" | "aircraft" => {
             let no_paren = re_parens().replace_all(value, " ");
-            let want: String = no_paren
-                .to_ascii_lowercase()
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .collect();
-            let hay_alnum: String = hay
-                .to_ascii_lowercase()
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .collect();
+            let want: String = no_paren.to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+            let hay_alnum: String = hay.to_ascii_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
             !want.is_empty() && hay_alnum.contains(&want)
         }
         _ => {
@@ -661,10 +591,7 @@ impl Row {
         let mut r = Row {
             dep: clock_value(d.get("dep")),
             arr: clock_value(d.get("arr")),
-            flight: val_to_string(d.get("flight"))
-                .trim()
-                .to_ascii_uppercase()
-                .replace('-', " "),
+            flight: val_to_string(d.get("flight")).trim().to_ascii_uppercase().replace('-', " "),
             airline: val_to_string(d.get("airline")).trim().to_string(),
             fare: match d.get("fare") {
                 None | Some(Value::Null) => None,
@@ -718,26 +645,15 @@ impl Row {
             stripped: d
                 .get("stripped")
                 .and_then(Value::as_object)
-                .map(|m| {
-                    m.iter()
-                        .map(|(k, v)| (k.clone(), val_to_string(Some(v))))
-                        .collect()
-                })
+                .map(|m| m.iter().map(|(k, v)| (k.clone(), val_to_string(Some(v)))).collect())
                 .unwrap_or_default(),
             derived_basis: d
                 .get("derived_basis")
                 .and_then(Value::as_object)
-                .map(|m| {
-                    m.iter()
-                        .map(|(k, v)| (k.clone(), val_to_string(Some(v))))
-                        .collect()
-                })
+                .map(|m| m.iter().map(|(k, v)| (k.clone(), val_to_string(Some(v)))).collect())
                 .unwrap_or_default(),
         };
-        r.unverified = d
-            .get("unverified")
-            .and_then(Value::as_bool)
-            .unwrap_or_else(|| r.span.is_empty());
+        r.unverified = d.get("unverified").and_then(Value::as_bool).unwrap_or_else(|| r.span.is_empty());
         if d.get("unattributed").and_then(Value::as_bool).unwrap_or(false)
             || (r.fare.is_some() && r.fare_source.is_empty())
         {
@@ -822,10 +738,7 @@ pub fn accept(
         if !is_blank(obj.get(key)) {
             let s = val_to_string(obj.get(key));
             if re_two_values().is_match(&s) {
-                problems.push(Problem::shape(
-                    format!("the {key} cell holds two values ({s}): a cell holds one"),
-                    key,
-                ));
+                problems.push(Problem::shape(format!("the {key} cell holds two values ({s}): a cell holds one"), key));
             }
         }
     }
@@ -833,24 +746,17 @@ pub fn accept(
     let dep = clock_value(obj.get("dep"));
     let arr = clock_value(obj.get("arr"));
     if !is_blank(obj.get("dep")) && dep.is_none() {
-        problems.push(Problem::shape(
-            format!("the departure {:?} is not one time", val_to_string(obj.get("dep"))),
-            "dep",
-        ));
+        problems
+            .push(Problem::shape(format!("the departure {:?} is not one time", val_to_string(obj.get("dep"))), "dep"));
     }
     if !is_blank(obj.get("arr")) && arr.is_none() {
-        problems.push(Problem::shape(
-            format!("the arrival {:?} is not one time", val_to_string(obj.get("arr"))),
-            "arr",
-        ));
+        problems
+            .push(Problem::shape(format!("the arrival {:?} is not one time", val_to_string(obj.get("arr"))), "arr"));
     }
     if let (Some(d), Some(a)) = (dep, arr) {
         let span = (a - d).rem_euclid(1440);
         if span == 0 || span > 12 * 60 {
-            problems.push(Problem::shape(
-                format!("{} to {} is not a flight", hhm(d), hhm(a)),
-                "arr",
-            ));
+            problems.push(Problem::shape(format!("{} to {} is not a flight", hhm(d), hhm(a)), "arr"));
         }
     }
 
@@ -858,11 +764,7 @@ pub fn accept(
     let mut strip: BTreeMap<String, String> = obj
         .get("stripped")
         .and_then(Value::as_object)
-        .map(|m| {
-            m.iter()
-                .map(|(k, v)| (k.clone(), val_to_string(Some(v))))
-                .collect()
-        })
+        .map(|m| m.iter().map(|(k, v)| (k.clone(), val_to_string(Some(v)))).collect())
         .unwrap_or_default();
 
     if !flight.is_empty() && !re_flight().is_match(&flight) && !re_flight3().is_match(&flight) {
@@ -876,24 +778,14 @@ pub fn accept(
         };
         if let Some(cap) = re_flight().captures(&flight) {
             if !is_known(&cap[1]) {
-                problems.push(Problem::shape(
-                    format!("{flight} is not an airline code any schedule uses"),
-                    "flight",
-                ));
+                problems.push(Problem::shape(format!("{flight} is not an airline code any schedule uses"), "flight"));
             }
         } else if re_flight3().is_match(&flight) {
-            problems.push(Problem::shape(
-                format!("{flight} is not an airline code any schedule uses"),
-                "flight",
-            ));
+            problems.push(Problem::shape(format!("{flight} is not an airline code any schedule uses"), "flight"));
         }
     }
 
-    let fare_raw = if is_blank(obj.get("fare")) {
-        String::new()
-    } else {
-        val_to_string(obj.get("fare"))
-    };
+    let fare_raw = if is_blank(obj.get("fare")) { String::new() } else { val_to_string(obj.get("fare")) };
     let mut fare_i: Option<i64> = None;
     let mut fare_also: Vec<i64> = Vec::new();
     if !fare_raw.is_empty() {
@@ -908,10 +800,7 @@ pub fn accept(
                     fare_i = Some(nums[0]);
                     fare_also = nums[1..].to_vec();
                 } else {
-                    problems.push(Problem::shape(
-                        format!("the fare {fare_raw:?} is not one number"),
-                        "fare",
-                    ));
+                    problems.push(Problem::shape(format!("the fare {fare_raw:?} is not one number"), "fare"));
                 }
             }
         }
@@ -919,10 +808,8 @@ pub fn accept(
 
     let airline_raw = val_to_string(obj.get("airline")).trim().to_string();
     if flight.is_empty() && airline_raw.is_empty() {
-        problems.push(Problem::shape(
-            "the row names neither a flight nor an airline, so it does not identify one",
-            "row",
-        ));
+        problems
+            .push(Problem::shape("the row names neither a flight nor an airline, so it does not identify one", "row"));
     }
 
     let quoted = val_to_string(obj.get("span")).trim().to_string();
@@ -951,11 +838,7 @@ pub fn accept(
                 air_basis = basis;
                 air.clear();
             } else if !designator_in(&page, &flight) {
-                let cite_note = if url.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({url})")
-                };
+                let cite_note = if url.is_empty() { String::new() } else { format!(" ({url})") };
                 problems.push(Problem::new(
                     format!("the airline {air} is not in the page this row cites{cite_note}, and {why}"),
                     "evidence",
@@ -977,11 +860,7 @@ pub fn accept(
             }
             if field == "airline" && flight.is_empty() {
                 page_failed.insert(field);
-                let cite_note = if url.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({url})")
-                };
+                let cite_note = if url.is_empty() { String::new() } else { format!(" ({url})") };
                 problems.push(Problem::new(
                     format!(
                         "the airline {value} is not in the page this row cites{cite_note}, so that field was not read from the page it names"
@@ -995,11 +874,7 @@ pub fn accept(
             page_failed.insert(field);
             strip.insert(
                 field.to_string(),
-                if !field_on_page(&page, field) {
-                    NOT_STATED.to_string()
-                } else {
-                    CARRIED_NO_BASIS.to_string()
-                },
+                if !field_on_page(&page, field) { NOT_STATED.to_string() } else { CARRIED_NO_BASIS.to_string() },
             );
         }
     }
@@ -1027,11 +902,8 @@ pub fn accept(
                     if let Some(fi) = fare_i {
                         vals.push(("fare", money(fi)));
                     }
-                    let mut cands: Vec<String> = raw_page
-                        .lines()
-                        .filter(|ln| designator_in(ln, &flight))
-                        .map(ToString::to_string)
-                        .collect();
+                    let mut cands: Vec<String> =
+                        raw_page.lines().filter(|ln| designator_in(ln, &flight)).map(ToString::to_string).collect();
                     let phys_len = cands.len();
                     for ln in page_lines_for(&page, &flight) {
                         if !cands[..phys_len].contains(&ln) {
@@ -1067,11 +939,7 @@ pub fn accept(
                 if !widened.is_empty() {
                     span = widened;
                 } else {
-                    let cite_note = if url.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" ({url})")
-                    };
+                    let cite_note = if url.is_empty() { String::new() } else { format!(" ({url})") };
                     problems.push(Problem::new(
                         format!(
                             "the text this row quotes is not in the page it cites{cite_note}, and its values are not on the page's line for this flight either: the row was not read off the page it cites"
@@ -1202,8 +1070,7 @@ pub fn accept(
     }
 
     let dval = val_to_string(obj.get("duration"));
-    let stated_duration = if !dval.is_empty() && !page.is_empty() && on_page(&page, "duration", &dval)
-    {
+    let stated_duration = if !dval.is_empty() && !page.is_empty() && on_page(&page, "duration", &dval) {
         duration_minutes_str(&dval)
     } else {
         None
@@ -1212,16 +1079,8 @@ pub fn accept(
     let mut row = Row {
         dep,
         arr,
-        flight: if strip.contains_key("flight") {
-            String::new()
-        } else {
-            flight
-        },
-        airline: if strip.contains_key("airline") {
-            String::new()
-        } else {
-            airline_raw
-        },
+        flight: if strip.contains_key("flight") { String::new() } else { flight },
+        airline: if strip.contains_key("airline") { String::new() } else { airline_raw },
         fare: fare_i,
         fare_also,
         fare_from: fare_from(&fare_raw),
@@ -1233,16 +1092,8 @@ pub fn accept(
         },
         fare_source: src,
         date: val_to_string(obj.get("date")).trim().to_string(),
-        derived: if air_derived {
-            vec!["airline".to_string()]
-        } else {
-            Vec::new()
-        },
-        span_widened: if norm_ws(&span) != norm_ws(&quoted) {
-            quoted
-        } else {
-            String::new()
-        },
+        derived: if air_derived { vec!["airline".to_string()] } else { Vec::new() },
+        span_widened: if norm_ws(&span) != norm_ws(&quoted) { quoted } else { String::new() },
         unverified: span.is_empty(),
         span,
         source_url: url,
@@ -1298,10 +1149,7 @@ pub fn rare_designators(rows: &[Row]) -> Vec<String> {
 }
 
 fn amounts_in(value: &str) -> BTreeSet<String> {
-    re_number()
-        .find_iter(value)
-        .map(|m| m.as_str().replace(',', ""))
-        .collect()
+    re_number().find_iter(value).map(|m| m.as_str().replace(',', "")).collect()
 }
 
 /// Values in `text` that `rows` (as stored JSON dicts or caller dicts) do not
@@ -1315,9 +1163,8 @@ pub fn answer_check(text: &str, rows: &[Value], today: Option<&str>) -> Vec<Stri
     let mut dates = BTreeSet::new();
     for r in rows {
         let Some(obj) = r.as_object() else { continue };
-        let is_stored = obj.contains_key("airline")
-            || obj.contains_key("fare_source")
-            || obj.contains_key("unattributed");
+        let is_stored =
+            obj.contains_key("airline") || obj.contains_key("fare_source") || obj.contains_key("unattributed");
         if is_stored {
             let row = Row::from_dict(r);
             if !row.flight.is_empty() {
@@ -1348,7 +1195,6 @@ pub fn answer_check(text: &str, rows: &[Value], today: Option<&str>) -> Vec<Stri
     check_answer_tokens(text, &known_flights, &known_money, &dates, today)
 }
 
-
 fn check_answer_tokens(
     text: &str,
     known_flights: &BTreeSet<String>,
@@ -1363,10 +1209,7 @@ fn check_answer_tokens(
             .chars()
             .next_back()
             .map_or(true, |c| !c.is_alphanumeric() && c != '_' && c != ',' && c != '.');
-        let next_ok = text[full.end()..]
-            .chars()
-            .next()
-            .map_or(true, |c| !c.is_ascii_digit() && c != ',' && c != '.');
+        let next_ok = text[full.end()..].chars().next().map_or(true, |c| !c.is_ascii_digit() && c != ',' && c != '.');
         if !prev_ok || !next_ok {
             continue;
         }
@@ -1385,9 +1228,7 @@ fn check_answer_tokens(
         if !dates.is_empty() && !dates.contains(today_s) {
             let day = dates.iter().next_back().cloned().unwrap_or_default();
             let said = dates.iter().any(|d| text.contains(d.as_str()))
-                || dates
-                    .iter()
-                    .any(|d| d.len() >= 2 && text.contains(&d[d.len() - 2..]));
+                || dates.iter().any(|d| d.len() >= 2 && text.contains(&d[d.len() - 2..]));
             if !said {
                 out.push(format!("rows from {day}"));
             }
@@ -1397,10 +1238,7 @@ fn check_answer_tokens(
 }
 
 pub fn in_window(rows: &[Row], lo: i64, hi: i64) -> Vec<Row> {
-    rows.iter()
-        .filter(|r| r.dep.is_some_and(|d| d >= lo && d <= hi))
-        .cloned()
-        .collect()
+    rows.iter().filter(|r| r.dep.is_some_and(|d| d >= lo && d <= hi)).cloned().collect()
 }
 
 pub fn is_placeholder(value: &str) -> bool {
@@ -1429,18 +1267,11 @@ pub fn cell_values(row: &Row) -> BTreeMap<&'static str, String> {
             s
         }
     };
-    let mut arr = row
-        .arr
-        .map(hhm)
-        .unwrap_or_else(|| NOT_STATED.to_string());
+    let mut arr = row.arr.map(hhm).unwrap_or_else(|| NOT_STATED.to_string());
     if row.overnight() {
         arr.push_str(" +1");
     }
-    let mut airline = if row.airline.is_empty() {
-        NOT_STATED.to_string()
-    } else {
-        row.airline.clone()
-    };
+    let mut airline = if row.airline.is_empty() { NOT_STATED.to_string() } else { row.airline.clone() };
     if !row.airline.is_empty() && row.derived.iter().any(|d| d == "airline") {
         let code = row.flight.split_whitespace().next().unwrap_or("");
         if code.is_empty() {
@@ -1450,24 +1281,13 @@ pub fn cell_values(row: &Row) -> BTreeMap<&'static str, String> {
         }
     }
     let mut map = BTreeMap::new();
-    map.insert(
-        "flight",
-        if row.flight.is_empty() {
-            NOT_STATED.to_string()
-        } else {
-            row.flight.clone()
-        },
-    );
+    map.insert("flight", if row.flight.is_empty() { NOT_STATED.to_string() } else { row.flight.clone() });
     map.insert("airline", airline);
-    map.insert(
-        "dep",
-        row.dep.map(hhm).unwrap_or_else(|| NOT_STATED.to_string()),
-    );
+    map.insert("dep", row.dep.map(hhm).unwrap_or_else(|| NOT_STATED.to_string()));
     map.insert("arr", arr);
     map.insert(
         "duration",
-        dur.map(|m| format!("{}h {:02}m", m / 60, m.rem_euclid(60)))
-            .unwrap_or_else(|| NOT_STATED.to_string()),
+        dur.map(|m| format!("{}h {:02}m", m / 60, m.rem_euclid(60))).unwrap_or_else(|| NOT_STATED.to_string()),
     );
     map.insert("fare", fare);
     map
@@ -1506,16 +1326,9 @@ pub fn strip_note(rows: &[Row]) -> String {
     let what = if names.len() == 1 {
         names[0].to_string()
     } else {
-        format!(
-            "{} and {}",
-            names[..names.len() - 1].join(", "),
-            names[names.len() - 1]
-        )
+        format!("{} and {}", names[..names.len() - 1].join(", "), names[names.len() - 1])
     };
-    let n = rows
-        .iter()
-        .filter(|r| fields.iter().any(|f| r.stripped.contains_key(f)))
-        .count();
+    let n = rows.iter().filter(|r| fields.iter().any(|f| r.stripped.contains_key(f))).count();
     let mut pages: Vec<&str> = Vec::new();
     for r in rows {
         if !r.source_url.is_empty() && !pages.contains(&r.source_url.as_str()) {
@@ -1602,15 +1415,8 @@ pub fn check_set(rows: &[Row]) -> Vec<Problem> {
             ));
         }
     }
-    let nonstop: Vec<&Row> = rows
-        .iter()
-        .filter(|r| r.stops == Some(0) && r.duration().is_some())
-        .collect();
-    let stopped_best = rows
-        .iter()
-        .filter(|r| r.stops.is_some_and(|s| s > 0))
-        .filter_map(Row::duration)
-        .min();
+    let nonstop: Vec<&Row> = rows.iter().filter(|r| r.stops == Some(0) && r.duration().is_some()).collect();
+    let stopped_best = rows.iter().filter(|r| r.stops.is_some_and(|s| s > 0)).filter_map(Row::duration).min();
     if let Some(best) = stopped_best {
         for r in nonstop {
             let dur = r.duration().unwrap();
@@ -1662,11 +1468,7 @@ pub fn checked_close(rows: &[Row], set_checked: bool) -> String {
     derived.sort();
 
     if FIELDS.iter().any(|f| stripped.contains(*f)) {
-        let kept: Vec<&str> = FIELDS
-            .iter()
-            .copied()
-            .filter(|f| !stripped.contains(*f))
-            .collect();
+        let kept: Vec<&str> = FIELDS.iter().copied().filter(|f| !stripped.contains(*f)).collect();
         if kept.is_empty() {
             return String::new();
         }
@@ -1685,11 +1487,7 @@ pub fn checked_close(rows: &[Row], set_checked: bool) -> String {
         let what = if named.len() == 1 {
             named[0].to_string()
         } else {
-            format!(
-                "{} and {}",
-                named[..named.len() - 1].join(", "),
-                named[named.len() - 1]
-            )
+            format!("{} and {}", named[..named.len() - 1].join(", "), named[named.len() - 1])
         };
         let verb = if named.len() == 1 { "is" } else { "are" };
         return format!("The {what} above {verb} checked against the pages cited.");
@@ -1708,10 +1506,7 @@ pub fn checked_close(rows: &[Row], set_checked: bool) -> String {
         return format!("{held} The fare is not.");
     }
     if derived.as_slice() == ["airline"] {
-        let n = rows
-            .iter()
-            .filter(|r| r.derived.iter().any(|d| d == "airline"))
-            .count();
+        let n = rows.iter().filter(|r| r.derived.iter().any(|d| d == "airline")).count();
         let mut codes: Vec<&str> = Vec::new();
         for r in rows {
             if r.derived.iter().any(|d| d == "airline") {
@@ -1722,11 +1517,7 @@ pub fn checked_close(rows: &[Row], set_checked: bool) -> String {
                 }
             }
         }
-        let which = if n == 1 {
-            "on this row".to_string()
-        } else {
-            format!("on {n} of these rows")
-        };
+        let which = if n == 1 { "on this row".to_string() } else { format!("on {n} of these rows") };
         let code_tail = if codes.is_empty() {
             String::new()
         } else {
@@ -1808,17 +1599,11 @@ pub fn render_body(rows: &[Row], notes: &[&str]) -> String {
         }
     }
     let mut out = vec![
-        format!(
-            "| {} |",
-            cols.iter().map(|c| head(c)).collect::<Vec<_>>().join(" | ")
-        ),
+        format!("| {} |", cols.iter().map(|c| head(c)).collect::<Vec<_>>().join(" | ")),
         format!("| {} |", cols.iter().map(|_| "---").collect::<Vec<_>>().join(" | ")),
     ];
     for vals in &table {
-        let cells: Vec<&str> = cols
-            .iter()
-            .map(|c| vals.get(c).map(String::as_str).unwrap_or(NOT_STATED))
-            .collect();
+        let cells: Vec<&str> = cols.iter().map(|c| vals.get(c).map(String::as_str).unwrap_or(NOT_STATED)).collect();
         out.push(format!("| {} |", cells.join(" | ")));
     }
     for n in notes {
@@ -1853,20 +1638,11 @@ fn contains_word(hay: &str, needle: &str) -> bool {
 
 /// Detect whether the cited page says it covers exactly one airline.
 pub fn page_scope(page: &str) -> (String, String) {
-    let lines: Vec<&str> = page
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
+    let lines: Vec<&str> = page.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     if lines.is_empty() {
         return (String::new(), String::new());
     }
-    let mut cands: Vec<&str> = lines
-        .iter()
-        .take(120)
-        .copied()
-        .filter(|ln| re_scope_line().is_match(ln))
-        .collect();
+    let mut cands: Vec<&str> = lines.iter().take(120).copied().filter(|ln| re_scope_line().is_match(ln)).collect();
     if let Some(&head) = lines.iter().take(12).find(|ln| ln.len() <= 90) {
         if !cands.contains(&head) {
             cands.insert(0, head);
@@ -1879,17 +1655,12 @@ pub fn page_scope(page: &str) -> (String, String) {
     let mut seen: Vec<&'static str> = Vec::new();
     for ln in cands {
         let low = ln.to_ascii_lowercase();
-        let mut names: Vec<&'static str> = airline_names
-            .iter()
-            .filter(|(k, _)| contains_word(&low, k))
-            .map(|(_, &nm)| nm)
-            .collect();
+        let mut names: Vec<&'static str> =
+            airline_names.iter().filter(|(k, _)| contains_word(&low, k)).map(|(_, &nm)| nm).collect();
         let copy = names.clone();
         names.retain(|nm| {
             let nl = nm.to_ascii_lowercase();
-            !copy.iter().any(|other| {
-                *other != *nm && other.to_ascii_lowercase().contains(&nl)
-            })
+            !copy.iter().any(|other| *other != *nm && other.to_ascii_lowercase().contains(&nl))
         });
         if names.len() > 1 {
             return (String::new(), String::new());
@@ -1899,10 +1670,7 @@ pub fn page_scope(page: &str) -> (String, String) {
         }
     }
     if seen.len() == 1 {
-        (
-            seen[0].to_string(),
-            "the page names one airline and no other".to_string(),
-        )
+        (seen[0].to_string(), "the page names one airline and no other".to_string())
     } else {
         (String::new(), String::new())
     }
@@ -1914,11 +1682,7 @@ pub fn cover(rows: &[Row], _title: &str, scope: &str) -> String {
         return "There are no rows I could check in this document.".to_string();
     }
     let n = rows.len();
-    let sc = if scope.trim().is_empty() {
-        String::new()
-    } else {
-        format!(" {}", scope.trim())
-    };
+    let sc = if scope.trim().is_empty() { String::new() } else { format!(" {}", scope.trim()) };
     let deps: Vec<i64> = rows.iter().filter_map(|r| r.dep).collect();
     let fare_rows: Vec<&Row> = rows.iter().filter(|r| r.fare.is_some()).collect();
     let un = if !fare_rows.is_empty() && fare_rows.iter().all(|r| r.unattributed()) {
@@ -1927,21 +1691,14 @@ pub fn cover(rows: &[Row], _title: &str, scope: &str) -> String {
         ""
     };
     let lowest = || -> String {
-        let best = fare_rows
-            .iter()
-            .min_by_key(|r| r.fare.unwrap_or(i64::MAX))
-            .unwrap();
+        let best = fare_rows.iter().min_by_key(|r| r.fare.unwrap_or(i64::MAX)).unwrap();
         let mark = if best.fare_from { " onwards" } else { "" };
         format!("{}{mark}", money(best.fare.unwrap()))
     };
     if n == 1 {
         let r = &rows[0];
         let when = r.dep.map(hhm).unwrap_or_default();
-        let name = if !r.flight.trim().is_empty() {
-            r.flight.trim()
-        } else {
-            r.airline.trim()
-        };
+        let name = if !r.flight.trim().is_empty() { r.flight.trim() } else { r.airline.trim() };
         let head = if !name.is_empty() {
             if when.is_empty() {
                 name.to_string()
@@ -1953,11 +1710,7 @@ pub fn cover(rows: &[Row], _title: &str, scope: &str) -> String {
         } else {
             format!("One flight at {when}")
         };
-        return if !fare_rows.is_empty() {
-            format!("{head}, {}{un}.", lowest())
-        } else {
-            format!("{head}.")
-        };
+        return if !fare_rows.is_empty() { format!("{head}, {}{un}.", lowest()) } else { format!("{head}.") };
     }
     let head = format!("{n}{sc} flights");
     let span = match (deps.iter().min(), deps.iter().max()) {
@@ -1978,9 +1731,7 @@ pub fn clock_spans(title: &str) -> Vec<(usize, usize, i64)> {
     static AMPM: OnceLock<Regex> = OnceLock::new();
     static WORD_AT: OnceLock<Regex> = OnceLock::new();
 
-    let colon = COLON.get_or_init(|| {
-        Regex::new(r"(?i)\b(\d{1,2}):(\d{2})(?:\s*(am|pm|a\.m\.|p\.m\.))?\b").unwrap()
-    });
+    let colon = COLON.get_or_init(|| Regex::new(r"(?i)\b(\d{1,2}):(\d{2})(?:\s*(am|pm|a\.m\.|p\.m\.))?\b").unwrap());
     let ampm = AMPM.get_or_init(|| Regex::new(r"(?i)\b(\d{1,2})\s*(am|pm|a\.m\.|p\.m\.)\b").unwrap());
     let word_at = WORD_AT.get_or_init(|| {
         Regex::new(
@@ -1990,9 +1741,8 @@ pub fn clock_spans(title: &str) -> Vec<(usize, usize, i64)> {
     });
 
     let mut out: Vec<(usize, usize, i64)> = Vec::new();
-    let overlaps = |s: usize, e: usize, existing: &[(usize, usize, i64)]| {
-        existing.iter().any(|&(a, b, _)| s < b && a < e)
-    };
+    let overlaps =
+        |s: usize, e: usize, existing: &[(usize, usize, i64)]| existing.iter().any(|&(a, b, _)| s < b && a < e);
     let apply_meridiem = |mut h: i64, mer: Option<&str>| -> Option<i64> {
         if let Some(m) = mer {
             let ml = m.to_ascii_lowercase().replace('.', "");
@@ -2080,11 +1830,9 @@ pub fn title_with_window(title: &str, rows: &[Row], window: i64) -> String {
         return title.to_string();
     }
     let asked: Vec<i64> = claims.iter().map(|&(_, _, t)| t).collect();
-    let hit = asked.iter().any(|&t| {
-        timed
-            .iter()
-            .any(|r| (((r.dep.unwrap() - t + 720).rem_euclid(1440)) - 720).abs() <= window)
-    });
+    let hit = asked
+        .iter()
+        .any(|&t| timed.iter().any(|r| (((r.dep.unwrap() - t + 720).rem_euclid(1440)) - 720).abs() <= window));
     if hit {
         return title.to_string();
     }
@@ -2092,28 +1840,19 @@ pub fn title_with_window(title: &str, rows: &[Row], window: i64) -> String {
     let mut rev = claims;
     rev.sort_by(|a, b| b.0.cmp(&a.0));
     for (s, e, _) in rev {
-        if s <= e && e <= stripped.len() && stripped.is_char_boundary(s) && stripped.is_char_boundary(e)
-        {
+        if s <= e && e <= stripped.len() && stripped.is_char_boundary(s) && stripped.is_char_boundary(e) {
             stripped.replace_range(s..e, "");
         }
     }
     static SPACES: OnceLock<Regex> = OnceLock::new();
     static TRAIL_WORD: OnceLock<Regex> = OnceLock::new();
     let spaces = SPACES.get_or_init(|| Regex::new(r"\s{2,}").unwrap());
-    let trail = TRAIL_WORD.get_or_init(|| {
-        Regex::new(r"(?i)[\s\-,\u{2013}]+(?:ist\s+)?(?:departures?|arrivals?|flights?)\s*$").unwrap()
-    });
+    let trail = TRAIL_WORD
+        .get_or_init(|| Regex::new(r"(?i)[\s\-,\u{2013}]+(?:ist\s+)?(?:departures?|arrivals?|flights?)\s*$").unwrap());
     let stripped = spaces.replace_all(&stripped, " ");
     let stripped = trail.replace(&stripped, "");
-    let stripped = stripped
-        .trim_matches(|c: char| matches!(c, ' ' | '-' | ',' | '\u{2013}'))
-        .to_string();
-    let say = asked
-        .iter()
-        .take(2)
-        .map(|&t| hhm(t))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let stripped = stripped.trim_matches(|c: char| matches!(c, ' ' | '-' | ',' | '\u{2013}')).to_string();
+    let say = asked.iter().take(2).map(|&t| hhm(t)).collect::<Vec<_>>().join(", ");
     let tail = if timed.len() == 1 {
         format!("nothing at {say}; the one flight is at {}", hhm(first))
     } else {

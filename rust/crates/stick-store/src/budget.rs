@@ -75,10 +75,8 @@ fn record_rolled_counts(c: &Connection, name: &str, add: &Map<String, Value>) {
         }
     }
     if let Ok(ser) = serde_json::to_string(&Value::Object(cur)) {
-        let _ = c.execute(
-            "INSERT INTO kv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
-            params![key, ser],
-        );
+        let _ =
+            c.execute("INSERT INTO kv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", params![key, ser]);
     }
 }
 
@@ -129,12 +127,8 @@ fn maybe_vacuum(c: &Connection, deleted: i64) {
     if deleted < 500 {
         return;
     }
-    let free: i64 = c
-        .query_row("PRAGMA freelist_count", [], |r| r.get(0))
-        .unwrap_or(0);
-    let pages: i64 = c
-        .query_row("PRAGMA page_count", [], |r| r.get(0))
-        .unwrap_or(0);
+    let free: i64 = c.query_row("PRAGMA freelist_count", [], |r| r.get(0)).unwrap_or(0);
+    let pages: i64 = c.query_row("PRAGMA page_count", [], |r| r.get(0)).unwrap_or(0);
     if pages > 0 && (free as f64) / (pages as f64) >= 0.10 {
         let _ = c.execute_batch("VACUUM");
     }
@@ -216,9 +210,9 @@ fn enforce_messages(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction>
     let cutoff = now - (MAX_MESSAGE_DAYS - 1.0) * DAY;
     let mut rolled = Map::new();
     let mut old_count = 0i64;
-    if let Ok(mut stmt) = c.prepare_cached(
-        "SELECT strftime('%Y-%m-%d', ts, 'unixepoch'), count(*) FROM messages WHERE ts < ? GROUP BY 1",
-    ) {
+    if let Ok(mut stmt) =
+        c.prepare_cached("SELECT strftime('%Y-%m-%d', ts, 'unixepoch'), count(*) FROM messages WHERE ts < ? GROUP BY 1")
+    {
         if let Ok(rows) = stmt.query_map([cutoff], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
             for (d, n) in rows.flatten() {
                 old_count += n;
@@ -246,11 +240,7 @@ fn enforce_messages(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction>
         let _ = crate::passages::drop_orphans(c);
         maybe_vacuum(c, old_count + extra);
     }
-    let after = if dry {
-        before
-    } else {
-        count_query(c, "SELECT count(*) FROM messages", [])
-    };
+    let after = if dry { before } else { count_query(c, "SELECT count(*) FROM messages", []) };
     Some(BudgetAction {
         store: "messages",
         before: before.to_string(),
@@ -267,9 +257,9 @@ fn enforce_audit(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
     if let Ok(mut stmt) = c.prepare_cached(
         "SELECT strftime('%Y-%m-%d', ts, 'unixepoch'), action, count(*) FROM audit WHERE ts < ? GROUP BY 1, 2",
     ) {
-        if let Ok(rows) = stmt.query_map([cutoff], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
-        }) {
+        if let Ok(rows) =
+            stmt.query_map([cutoff], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+        {
             for (d, act, n) in rows.flatten() {
                 old_count += n;
                 rolled.insert(format!("audit:{d}:{act}"), json!(n));
@@ -295,11 +285,7 @@ fn enforce_audit(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
         }
         maybe_vacuum(c, old_count + extra);
     }
-    let after = if dry {
-        before
-    } else {
-        count_query(c, "SELECT count(*) FROM audit", [])
-    };
+    let after = if dry { before } else { count_query(c, "SELECT count(*) FROM audit", []) };
     Some(BudgetAction {
         store: "audit",
         before: before.to_string(),
@@ -348,11 +334,7 @@ fn enforce_usage(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
         let _ = c.execute("DELETE FROM usage WHERE day < ?", [&keep]);
         maybe_vacuum(c, row_count);
     }
-    let after = if dry {
-        before
-    } else {
-        count_query(c, "SELECT count(*) FROM usage", [])
-    };
+    let after = if dry { before } else { count_query(c, "SELECT count(*) FROM usage", []) };
     Some(BudgetAction {
         store: "usage",
         before: before.to_string(),
@@ -369,9 +351,9 @@ fn enforce_runs(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
     if let Ok(mut stmt) = c.prepare_cached(
         "SELECT strftime('%Y-%m-%d', ts, 'unixepoch'), status, count(*) FROM schedule_runs WHERE ts < ? GROUP BY 1, 2",
     ) {
-        if let Ok(rows) = stmt.query_map([cutoff], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
-        }) {
+        if let Ok(rows) =
+            stmt.query_map([cutoff], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
+        {
             for (d, st, n) in rows.flatten() {
                 old_count += n;
                 rolled.insert(format!("runs:{d}:{st}"), json!(n));
@@ -397,11 +379,7 @@ fn enforce_runs(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
         }
         maybe_vacuum(c, old_count + extra);
     }
-    let after = if dry {
-        before
-    } else {
-        count_query(c, "SELECT count(*) FROM schedule_runs", [])
-    };
+    let after = if dry { before } else { count_query(c, "SELECT count(*) FROM schedule_runs", []) };
     Some(BudgetAction {
         store: "schedule_runs",
         before: before.to_string(),
@@ -413,25 +391,17 @@ fn enforce_runs(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
 fn enforce_memory(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
     let before = count_query(c, "SELECT count(*) FROM memory", []);
     // Protect BOTH pinned AND standing rows (VISION V35).
-    let total = count_query(
-        c,
-        "SELECT count(*) FROM memory WHERE pinned=0 AND standing=0",
-        [],
-    );
-    let bytes = count_query(
-        c,
-        "SELECT COALESCE(SUM(length(text)), 0) FROM memory WHERE pinned=0 AND standing=0",
-        [],
-    );
+    let total = count_query(c, "SELECT count(*) FROM memory WHERE pinned=0 AND standing=0", []);
+    let bytes = count_query(c, "SELECT COALESCE(SUM(length(text)), 0) FROM memory WHERE pinned=0 AND standing=0", []);
     if total <= MAX_MEMORY_ROWS && bytes <= MAX_MEMORY_BYTES {
         return None;
     }
     let over = (total - MAX_MEMORY_ROWS).max(0);
     let take = over.max(total / 4);
     let mut rows = Vec::new();
-    if let Ok(mut stmt) = c.prepare_cached(
-        "SELECT id, text FROM memory WHERE pinned=0 AND standing=0 ORDER BY id ASC LIMIT ?",
-    ) {
+    if let Ok(mut stmt) =
+        c.prepare_cached("SELECT id, text FROM memory WHERE pinned=0 AND standing=0 ORDER BY id ASC LIMIT ?")
+    {
         if let Ok(iter) = stmt.query_map([take], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) {
             for item in iter.flatten() {
                 rows.push(item);
@@ -441,9 +411,7 @@ fn enforce_memory(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
     if rows.is_empty() {
         return None;
     }
-    let month = tz::day_in("UTC", now)
-        .map(|d| d[..7].to_string())
-        .unwrap_or_else(|_| "unknown".to_string());
+    let month = tz::day_in("UTC", now).map(|d| d[..7].to_string()).unwrap_or_else(|_| "unknown".to_string());
     let key_name = format!("memory:{month}");
     let mut rolled = Map::new();
     rolled.insert(key_name.clone(), json!(rows.len()));
@@ -455,11 +423,7 @@ fn enforce_memory(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
             .unwrap_or(None)
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        let mut items: Vec<Value> = cur
-            .get(&key_name)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        let mut items: Vec<Value> = cur.get(&key_name).and_then(Value::as_array).cloned().unwrap_or_default();
         for (rid, txt) in &rows {
             let short: String = txt.trim().chars().take(120).collect();
             items.push(json!({"id": rid, "text": short}));
@@ -472,18 +436,12 @@ fn enforce_memory(c: &Connection, now: f64, dry: bool) -> Option<BudgetAction> {
             );
         }
         for (rid, txt) in &rows {
-            let _ = c.execute(
-                "INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', ?, ?)",
-                params![rid, txt],
-            );
+            let _ =
+                c.execute("INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', ?, ?)", params![rid, txt]);
             let _ = c.execute("DELETE FROM memory WHERE id=?", [rid]);
         }
     }
-    let after = if dry {
-        before
-    } else {
-        count_query(c, "SELECT count(*) FROM memory", [])
-    };
+    let after = if dry { before } else { count_query(c, "SELECT count(*) FROM memory", []) };
     Some(BudgetAction {
         store: "memory",
         before: before.to_string(),
@@ -584,12 +542,7 @@ fn sweep_dir(
         record_rolled_counts(c, name, &rolled);
     }
     let after = format!("{} files", file_count(dir));
-    Some(BudgetAction {
-        store: name,
-        before,
-        after,
-        rolled: Value::Object(rolled),
-    })
+    Some(BudgetAction { store: name, before, after, rolled: Value::Object(rolled) })
 }
 
 fn rotate_one_log(data_dir: &Path, file_name: &str) -> u64 {
@@ -644,12 +597,7 @@ fn enforce_logs(c: &Connection, data_dir: &Path, dry: bool) -> Option<BudgetActi
     }
     rolled.insert("files".to_string(), Value::Object(files));
     let after = format!("{} KB", file_size_bytes(&data_dir.join("log.jsonl")) / 1024);
-    Some(BudgetAction {
-        store: "log",
-        before,
-        after,
-        rolled: Value::Object(rolled),
-    })
+    Some(BudgetAction { store: "log", before, after, rolled: Value::Object(rolled) })
 }
 
 pub fn report(store: &SqliteStore, _now: f64) -> Vec<String> {

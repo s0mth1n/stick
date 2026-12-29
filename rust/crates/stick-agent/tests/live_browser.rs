@@ -38,7 +38,12 @@ impl Channel for Chat {
     async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
         let mut sent = self.0.lock().unwrap();
         sent.push(msg.text.clone());
-        Ok(SendReceipt { message_id: Some(100 + sent.len() as i64), ambiguous: false, chunks_sent: 1, queued_tail: false })
+        Ok(SendReceipt {
+            message_id: Some(100 + sent.len() as i64),
+            ambiguous: false,
+            chunks_sent: 1,
+            queued_tail: false,
+        })
     }
     async fn react(&self, _: i64, _: i64, _: &str) -> Result<bool, ChannelError> {
         Ok(true)
@@ -139,7 +144,13 @@ impl Provider for Scripted {
         }
         let seen = last.content.clone();
         let heading = if seen.contains("Example Domain") { "Example Domain" } else { "a page I couldn't read" };
-        Ok(ChatResponse { content: format!("The page I opened is titled {heading}, and here is what it says: {}", &seen.chars().take(300).collect::<String>()), ..ChatResponse::default() })
+        Ok(ChatResponse {
+            content: format!(
+                "The page I opened is titled {heading}, and here is what it says: {}",
+                &seen.chars().take(300).collect::<String>()
+            ),
+            ..ChatResponse::default()
+        })
     }
 }
 
@@ -155,7 +166,12 @@ async fn a_live_chat_opens_and_reads_a_real_web_page() {
     let (agent, dir) = agent_with("scripted", yaml, Arc::clone(&model) as Arc<dyn Provider>, Arc::clone(&chat));
     agent.process_batch(vec![says(1, "what does example.com say?")]).await;
     let reqs = model.0.lock().unwrap().clone();
-    let tool_out: String = reqs.iter().flat_map(|r| r.messages.iter()).filter(|m| m.role == Role::Tool).map(|m| m.content.clone()).collect();
+    let tool_out: String = reqs
+        .iter()
+        .flat_map(|r| r.messages.iter())
+        .filter(|m| m.role == Role::Tool)
+        .map(|m| m.content.clone())
+        .collect();
     println!("browser said: {}", tool_out.chars().take(400).collect::<String>());
     assert!(tool_out.contains("Example Domain"), "the real page reached the model: {tool_out}");
     let said = chat.0.lock().unwrap().clone();
@@ -164,7 +180,13 @@ async fn a_live_chat_opens_and_reads_a_real_web_page() {
 
     agent.process_batch(vec![says(2, "follow the link on it")]).await;
     let reqs = model.0.lock().unwrap().clone();
-    let last_tool = reqs.iter().flat_map(|r| r.messages.iter()).filter(|m| m.role == Role::Tool).last().map(|m| m.content.clone()).unwrap_or_default();
+    let last_tool = reqs
+        .iter()
+        .flat_map(|r| r.messages.iter())
+        .filter(|m| m.role == Role::Tool)
+        .last()
+        .map(|m| m.content.clone())
+        .unwrap_or_default();
     println!("after the click: {}", last_tool.chars().take(300).collect::<String>());
     assert!(!last_tool.starts_with("error"), "the click went through: {last_tool}");
     let _ = fs::remove_dir_all(&dir);
@@ -182,7 +204,11 @@ async fn a_live_chat_with_a_real_model_browses_by_itself() {
     let cfg_dir = std::env::temp_dir().join(format!("stick-live-real-cfg-{}", std::process::id()));
     fs::create_dir_all(&cfg_dir).unwrap();
     let cfg_path = cfg_dir.join("c.yaml");
-    fs::write(&cfg_path, format!("paths:\n  data: {}\ntelegram:\n  allowed_users: [42]\nproviders:\n{yaml}", cfg_dir.display())).unwrap();
+    fs::write(
+        &cfg_path,
+        format!("paths:\n  data: {}\ntelegram:\n  allowed_users: [42]\nproviders:\n{yaml}", cfg_dir.display()),
+    )
+    .unwrap();
     let cfg = Config::load_with_env(&cfg_path, &MapEnv::default()).unwrap();
     let chain = stick_llm::ProviderChain::new(
         cfg.providers.clone(),

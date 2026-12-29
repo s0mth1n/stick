@@ -53,7 +53,9 @@ fn a_file_that_is_not_text_is_refused_not_passed_on_as_noise() {
 fn old_word_and_rtf_files_are_read_as_their_words() {
     for name in ["office-rent.doc", "office-rent.rtf"] {
         let text = read(name);
-        for want in ["Rent agreement", "18,500 rupees a month", "नमस्ते", "“quotes” — dash", "Deposit", "37,000", "2 months"] {
+        for want in
+            ["Rent agreement", "18,500 rupees a month", "नमस्ते", "“quotes” — dash", "Deposit", "37,000", "2 months"]
+        {
             assert!(text.contains(want), "{name} lacks {want:?}:\n{text}");
         }
         assert!(!text.contains("Times New Roman") && !text.contains("\\fonttbl"), "{name} leaks formatting:\n{text}");

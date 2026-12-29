@@ -7,16 +7,16 @@ pub mod appstore;
 pub mod backup;
 pub mod budget;
 pub mod decay;
-mod recall_people;
 pub mod embed;
-pub mod passages;
 pub mod ftsquery;
 pub mod memory;
 pub mod memory_rules;
 pub mod migrations;
 pub mod ops;
+pub mod passages;
 pub mod phase6;
 pub mod provenance;
+mod recall_people;
 pub mod retention;
 pub mod rollup;
 pub mod schema;
@@ -30,12 +30,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use stick_core::redact::redact_literals;
 use stick_core::{
-    AppEventRow, AppHistoryRow, AuditRow, BoardTaskRow, CommitmentRow, ConstraintRow, DecisionRow,
-    DeliveryRow, DocumentChunk, FactHistoryChain, GoalRow, HeldMessageRow, HistoryRow, MemoryRow,
-    MemoryWriteOutcome, MemoryWriteRequest, Passage, PhotoCacheRow, ProjectRow, RecallExplain,
-    RecallOptions, ReminderRow, ScheduleIncidentRow, ScheduleRow, ScheduleRunRow, SentFileRow,
-    Store, StoreError, SummaryVersionRow, TaskEvent, TaskNote, TaskRow, TodoRow, UsageDayRow,
-    UsageDayTotal, UsageProviderRow, WatchRow,
+    AppEventRow, AppHistoryRow, AuditRow, BoardTaskRow, CommitmentRow, ConstraintRow, DecisionRow, DeliveryRow,
+    DocumentChunk, FactHistoryChain, GoalRow, HeldMessageRow, HistoryRow, MemoryRow, MemoryWriteOutcome,
+    MemoryWriteRequest, Passage, PhotoCacheRow, ProjectRow, RecallExplain, RecallOptions, ReminderRow,
+    ScheduleIncidentRow, ScheduleRow, ScheduleRunRow, SentFileRow, Store, StoreError, SummaryVersionRow, TaskEvent,
+    TaskNote, TaskRow, TodoRow, UsageDayRow, UsageDayTotal, UsageProviderRow, WatchRow,
 };
 
 const WAL_AUTOCHECKPOINT_PAGES: i64 = 1000;
@@ -124,16 +123,8 @@ impl SqliteStore {
                 let mut fields = serde_json::Map::new();
                 fields.insert("aside".to_string(), serde_json::json!(aside));
                 fields.insert("why".to_string(), serde_json::json!(why));
-                fields.insert(
-                    "restored".to_string(),
-                    serde_json::json!(restored_backup.as_deref().unwrap_or("empty")),
-                );
-                stick_core::log::log_line(
-                    &data_dir,
-                    "store_corruption_set_aside",
-                    now_secs as f64,
-                    fields,
-                );
+                fields.insert("restored".to_string(), serde_json::json!(restored_backup.as_deref().unwrap_or("empty")));
+                stick_core::log::log_line(&data_dir, "store_corruption_set_aside", now_secs as f64, fields);
             }
         }
 
@@ -146,15 +137,11 @@ impl SqliteStore {
         // 1. Refuse newer schema BEFORE executing any DDL.
         let found = migrations::version(&conn)?;
         if found > migrations::CURRENT {
-            return Err(StoreError::TooNew {
-                found,
-                known: migrations::CURRENT,
-            });
+            return Err(StoreError::TooNew { found, known: migrations::CURRENT });
         }
 
         // 2. Ensure schema tables/indexes/FTS5 virtual tables exist.
-        conn.execute_batch(SCHEMA)
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        conn.execute_batch(SCHEMA).map_err(|e| StoreError::Sqlite(e.to_string()))?;
 
         // 3. Apply numbered migrations 1..=7.
         let mut report = migrations::apply(&conn, &db_path, &data_dir, SCHEMA)?;
@@ -172,9 +159,7 @@ impl SqliteStore {
         // 6. Fail fast if any declared column is still missing.
         let missing = migrations::missing_columns(&conn, SCHEMA)?;
         if !missing.is_empty() {
-            return Err(StoreError::SchemaIncomplete {
-                missing: missing.join(", "),
-            });
+            return Err(StoreError::SchemaIncomplete { missing: missing.join(", ") });
         }
 
         // 7. Keep vault_fts in sync on deletes.
@@ -215,10 +200,8 @@ impl SqliteStore {
     /// Writes the held list to kv in the shape the disk-full report reads.
     /// Best effort: when even this cannot be written, the list stays in memory.
     fn save_held(&self, held: &[HeldMessage], now: f64) {
-        let items: Vec<serde_json::Value> = held
-            .iter()
-            .map(|h| serde_json::json!({"kind": "message", "payload": h, "ts": h.ts}))
-            .collect();
+        let items: Vec<serde_json::Value> =
+            held.iter().map(|h| serde_json::json!({"kind": "message", "payload": h, "ts": h.ts})).collect();
         let _ = self.kv_set(KV_SPILL, &serde_json::Value::Array(items).to_string());
         if held.is_empty() {
             let _ = self.kv_set(KV_SINCE, "");
@@ -277,14 +260,10 @@ impl SqliteStore {
         backup::take_snapshot(&self.db_path, &self.data_dir, now)
     }
 
-    fn restore_from_point_inner(
-        &self,
-        name: &str,
-    ) -> Result<(String, String, MigrationReport), StoreError> {
+    fn restore_from_point_inner(&self, name: &str) -> Result<(String, String, MigrationReport), StoreError> {
         let mut g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         // Close the live WAL connection before replacing stick.db and deleting -wal/-shm.
-        let placeholder =
-            Connection::open_in_memory().map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        let placeholder = Connection::open_in_memory().map_err(|e| StoreError::Sqlite(e.to_string()))?;
         let old = std::mem::replace(&mut *g, placeholder);
         drop(old);
         let (from, safety) = match backup::restore_named_point(&self.data_dir, &self.db_path, name) {
@@ -299,14 +278,11 @@ impl SqliteStore {
                 return Err(e);
             }
         };
-        let fresh =
-            Connection::open(&self.db_path).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        let fresh = Connection::open(&self.db_path).map_err(|e| StoreError::Sqlite(e.to_string()))?;
         let _ = fresh.execute_batch(&format!(
             "PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000; PRAGMA wal_autocheckpoint={WAL_AUTOCHECKPOINT_PAGES};"
         ));
-        fresh
-            .execute_batch(SCHEMA)
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        fresh.execute_batch(SCHEMA).map_err(|e| StoreError::Sqlite(e.to_string()))?;
         let report = migrations::apply(&fresh, &self.db_path, &self.data_dir, SCHEMA)?;
         let _ = migrations::add_missing_columns(&fresh, SCHEMA)?;
         migrations::ensure_post_adoption_indexes(&fresh)?;
@@ -394,9 +370,7 @@ impl Store for SqliteStore {
 
     fn kv_del(&self, key: &str) -> Result<(), StoreError> {
         self.with_conn(|c| {
-            c.execute("DELETE FROM kv WHERE k=?", [key])
-                .map(|_| ())
-                .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.execute("DELETE FROM kv WHERE k=?", [key]).map(|_| ()).map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -641,12 +615,7 @@ impl Store for SqliteStore {
         })
     }
 
-    fn task_set_status(
-        &self,
-        task_id: i64,
-        status: &str,
-        result: Option<&str>,
-    ) -> Result<(), StoreError> {
+    fn task_set_status(&self, task_id: i64, status: &str, result: Option<&str>) -> Result<(), StoreError> {
         self.with_conn(|c| {
             if let Some(res) = result {
                 c.execute(
@@ -655,11 +624,8 @@ impl Store for SqliteStore {
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             } else {
-                c.execute(
-                    "UPDATE tasks SET status=? WHERE id=?",
-                    params![status, task_id],
-                )
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                c.execute("UPDATE tasks SET status=? WHERE id=?", params![status, task_id])
+                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             }
             Ok(())
         })
@@ -700,12 +666,7 @@ impl Store for SqliteStore {
         })
     }
 
-    fn cancel_task(
-        &self,
-        task_id: i64,
-        reason: &str,
-        now: f64,
-    ) -> Result<Option<TaskRow>, StoreError> {
+    fn cancel_task(&self, task_id: i64, reason: &str, now: f64) -> Result<Option<TaskRow>, StoreError> {
         let existing = self.task_get(task_id)?;
         let Some(row) = existing else {
             return Ok(None);
@@ -725,13 +686,7 @@ impl Store for SqliteStore {
         Ok(Some(row))
     }
 
-    fn task_note_add(
-        &self,
-        task_id: i64,
-        text: &str,
-        kind: &str,
-        now: f64,
-    ) -> Result<i64, StoreError> {
+    fn task_note_add(&self, task_id: i64, text: &str, kind: &str, now: f64) -> Result<i64, StoreError> {
         let safe = redact_literals(text);
         self.with_conn(|c| {
             c.execute(
@@ -751,9 +706,7 @@ impl Store for SqliteStore {
                      WHERE task_id=? AND consumed=0 AND kind IN ('owner', 'steer', 'child') ORDER BY id",
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([task_id], map_task_note)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([task_id], map_task_note).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -773,9 +726,8 @@ impl Store for SqliteStore {
                      WHERE task_id=? AND kind=? ORDER BY id",
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map(params![task_id, kind], map_task_note)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows =
+                stmt.query_map(params![task_id, kind], map_task_note).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -835,10 +787,7 @@ impl Store for SqliteStore {
     fn claim_message(&self, message_id: i64, now: f64) -> Result<bool, StoreError> {
         self.with_conn(|c| {
             let changed = c
-                .execute(
-                    "INSERT OR IGNORE INTO seen_messages(message_id, ts) VALUES (?, ?)",
-                    params![message_id, now],
-                )
+                .execute("INSERT OR IGNORE INTO seen_messages(message_id, ts) VALUES (?, ?)", params![message_id, now])
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(changed > 0)
         })
@@ -908,11 +857,8 @@ impl Store for SqliteStore {
             )
             .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let id = c.last_insert_rowid();
-            c.execute(
-                "INSERT INTO document_fts(rowid, text) VALUES (?, ?)",
-                params![id, safe],
-            )
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            c.execute("INSERT INTO document_fts(rowid, text) VALUES (?, ?)", params![id, safe])
+                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(id)
         })
     }
@@ -944,11 +890,7 @@ impl Store for SqliteStore {
         })
     }
 
-    fn recent_document_chunks(
-        &self,
-        document: &str,
-        limit: usize,
-    ) -> Result<Vec<DocumentChunk>, StoreError> {
+    fn recent_document_chunks(&self, document: &str, limit: usize) -> Result<Vec<DocumentChunk>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
                 .prepare_cached(
@@ -967,21 +909,9 @@ impl Store for SqliteStore {
         })
     }
 
-    fn turn_start(
-        &self,
-        msg_id: Option<i64>,
-        chat: &str,
-        text: &str,
-        now: f64,
-    ) -> Result<i64, StoreError> {
+    fn turn_start(&self, msg_id: Option<i64>, chat: &str, text: &str, now: f64) -> Result<i64, StoreError> {
         self.with_conn(|c| {
-            let since: i64 = c
-                .query_row(
-                    "SELECT COALESCE(MAX(id), 0) FROM messages",
-                    [],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
+            let since: i64 = c.query_row("SELECT COALESCE(MAX(id), 0) FROM messages", [], |r| r.get(0)).unwrap_or(0);
             c.execute(
                 "INSERT INTO turns(msg_id, chat, text, ts, stage, since_msg) VALUES (?,?,?,?, 'running', ?)",
                 params![msg_id, chat, redact_literals(text), now, since],
@@ -993,12 +923,9 @@ impl Store for SqliteStore {
 
     fn turn_finish(&self, turn_id: i64, stage: &str) -> Result<(), StoreError> {
         self.with_conn(|c| {
-            c.execute(
-                "UPDATE turns SET stage=? WHERE id=?",
-                params![stage, turn_id],
-            )
-            .map(|_| ())
-            .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.execute("UPDATE turns SET stage=? WHERE id=?", params![stage, turn_id])
+                .map(|_| ())
+                .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -1029,13 +956,7 @@ impl Store for SqliteStore {
         })
     }
 
-    fn delivery_add(
-        &self,
-        transport: &str,
-        kind: &str,
-        summary: &str,
-        now: f64,
-    ) -> Result<i64, StoreError> {
+    fn delivery_add(&self, transport: &str, kind: &str, summary: &str, now: f64) -> Result<i64, StoreError> {
         let short: String = summary.chars().take(120).collect();
         self.with_conn(|c| {
             c.execute(
@@ -1049,12 +970,9 @@ impl Store for SqliteStore {
 
     fn delivery_sent(&self, id: i64, now: f64) -> Result<(), StoreError> {
         self.with_conn(|c| {
-            c.execute(
-                "UPDATE delivery SET state='sent', done_ts=? WHERE id=?",
-                params![now, id],
-            )
-            .map(|_| ())
-            .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.execute("UPDATE delivery SET state='sent', done_ts=? WHERE id=?", params![now, id])
+                .map(|_| ())
+                .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -1128,12 +1046,7 @@ impl Store for SqliteStore {
         self.memory_pin_impl(id, pinned)
     }
 
-    fn memory_supersede(
-        &self,
-        old_id: i64,
-        new_id: i64,
-        valid_to: f64,
-    ) -> Result<bool, StoreError> {
+    fn memory_supersede(&self, old_id: i64, new_id: i64, valid_to: f64) -> Result<bool, StoreError> {
         self.memory_supersede_impl(old_id, new_id, valid_to)
     }
 
@@ -1141,11 +1054,7 @@ impl Store for SqliteStore {
         self.memory_forget_impl(query, now)
     }
 
-    fn memory_recall(
-        &self,
-        query: &str,
-        opts: &RecallOptions,
-    ) -> Result<(Vec<String>, RecallExplain), StoreError> {
+    fn memory_recall(&self, query: &str, opts: &RecallOptions) -> Result<(Vec<String>, RecallExplain), StoreError> {
         self.memory_recall_impl(query, opts)
     }
 
@@ -1233,13 +1142,7 @@ impl Store for SqliteStore {
         self.unsummarized_impl(session)
     }
 
-    fn summary_fold(
-        &self,
-        session: &str,
-        summary: &str,
-        upto: i64,
-        now: f64,
-    ) -> Result<(), StoreError> {
+    fn summary_fold(&self, session: &str, summary: &str, upto: i64, now: f64) -> Result<(), StoreError> {
         self.summary_fold_impl(session, summary, upto, now)
     }
 
@@ -1316,16 +1219,7 @@ impl Store for SqliteStore {
         time_from: &str,
         full_tools: bool,
     ) -> Result<i64, StoreError> {
-        self.schedule_add_impl(
-            every_seconds,
-            next_due,
-            text,
-            cron,
-            delete_after_run,
-            creator,
-            time_from,
-            full_tools,
-        )
+        self.schedule_add_impl(every_seconds, next_due, text, cron, delete_after_run, creator, time_from, full_tools)
     }
 
     fn schedule_get(&self, id: i64) -> Result<Option<ScheduleRow>, StoreError> {
@@ -1340,12 +1234,7 @@ impl Store for SqliteStore {
         self.schedules_due_impl(now)
     }
 
-    fn schedule_set_options(
-        &self,
-        id: i64,
-        precheck: &str,
-        deliver: &str,
-    ) -> Result<bool, StoreError> {
+    fn schedule_set_options(&self, id: i64, precheck: &str, deliver: &str) -> Result<bool, StoreError> {
         self.schedule_set_options_impl(id, precheck, deliver)
     }
 
@@ -1372,13 +1261,7 @@ impl Store for SqliteStore {
         self.schedule_run_start_impl(schedule_id, ts)
     }
 
-    fn schedule_run_finish(
-        &self,
-        run_id: i64,
-        status: &str,
-        note: &str,
-        ms: i64,
-    ) -> Result<(), StoreError> {
+    fn schedule_run_finish(&self, run_id: i64, status: &str, note: &str, ms: i64) -> Result<(), StoreError> {
         self.schedule_run_finish_impl(run_id, status, note, ms)
     }
 
@@ -1393,11 +1276,7 @@ impl Store for SqliteStore {
         self.schedule_run_add_impl(schedule_id, status, note, ms, ts)
     }
 
-    fn schedule_runs(
-        &self,
-        schedule_id: i64,
-        limit: usize,
-    ) -> Result<Vec<ScheduleRunRow>, StoreError> {
+    fn schedule_runs(&self, schedule_id: i64, limit: usize) -> Result<Vec<ScheduleRunRow>, StoreError> {
         self.schedule_runs_impl(schedule_id, limit)
     }
 
@@ -1428,13 +1307,7 @@ impl Store for SqliteStore {
         self.incident_close_impl(id, now)
     }
 
-    fn held_add(
-        &self,
-        text: &str,
-        reply_to: Option<i64>,
-        kind: &str,
-        now: f64,
-    ) -> Result<i64, StoreError> {
+    fn held_add(&self, text: &str, reply_to: Option<i64>, kind: &str, now: f64) -> Result<i64, StoreError> {
         self.held_add_impl(text, reply_to, kind, now)
     }
 
@@ -1501,10 +1374,7 @@ impl Store for SqliteStore {
         self.usage_prune_impl(before_day)
     }
 
-    fn agent_job_get(
-        &self,
-        name: &str,
-    ) -> Result<Option<(Option<f64>, Option<String>, f64, Option<f64>)>, StoreError> {
+    fn agent_job_get(&self, name: &str) -> Result<Option<(Option<f64>, Option<String>, f64, Option<f64>)>, StoreError> {
         self.agent_job_get_impl(name)
     }
 
@@ -1633,12 +1503,7 @@ impl Store for SqliteStore {
         self.search_cache_put_impl(qkey, body, now)
     }
 
-    fn search_cache_prune(
-        &self,
-        max_age_s: f64,
-        max_rows: usize,
-        now: f64,
-    ) -> Result<usize, StoreError> {
+    fn search_cache_prune(&self, max_age_s: f64, max_rows: usize, now: f64) -> Result<usize, StoreError> {
         self.search_cache_prune_impl(max_age_s, max_rows, now)
     }
 
@@ -1682,14 +1547,7 @@ impl Store for SqliteStore {
         history_text: Option<&str>,
         history_extra_json: Option<&str>,
     ) -> Result<i64, StoreError> {
-        self.app_outbox_append_impl(
-            event_type,
-            payload_json,
-            ts,
-            record_history,
-            history_text,
-            history_extra_json,
-        )
+        self.app_outbox_append_impl(event_type, payload_json, ts, record_history, history_text, history_extra_json)
     }
 
     fn app_events_since(&self, since: i64, limit: usize) -> Result<Vec<AppEventRow>, StoreError> {
@@ -1700,20 +1558,11 @@ impl Store for SqliteStore {
         self.app_last_seq_impl()
     }
 
-    fn app_history_add_user(
-        &self,
-        text: &str,
-        extra_json: Option<&str>,
-        ts: f64,
-    ) -> Result<i64, StoreError> {
+    fn app_history_add_user(&self, text: &str, extra_json: Option<&str>, ts: f64) -> Result<i64, StoreError> {
         self.app_history_add_user_impl(text, extra_json, ts)
     }
 
-    fn app_history_page(
-        &self,
-        before: Option<i64>,
-        limit: usize,
-    ) -> Result<(Vec<AppHistoryRow>, bool), StoreError> {
+    fn app_history_page(&self, before: Option<i64>, limit: usize) -> Result<(Vec<AppHistoryRow>, bool), StoreError> {
         self.app_history_page_impl(before, limit)
     }
 
@@ -1730,11 +1579,7 @@ impl Store for SqliteStore {
         self.app_history_delete_impl(id)
     }
 
-    fn app_history_delete_range(
-        &self,
-        lo_ts: f64,
-        hi_ts: f64,
-    ) -> Result<Vec<AppHistoryRow>, StoreError> {
+    fn app_history_delete_range(&self, lo_ts: f64, hi_ts: f64) -> Result<Vec<AppHistoryRow>, StoreError> {
         self.app_history_delete_range_impl(lo_ts, hi_ts)
     }
 
@@ -1798,11 +1643,7 @@ impl Store for SqliteStore {
         self.commitments_list_impl(status)
     }
 
-    fn commitment_set_status(
-        &self,
-        id: i64,
-        status: &str,
-    ) -> Result<Option<CommitmentRow>, StoreError> {
+    fn commitment_set_status(&self, id: i64, status: &str) -> Result<Option<CommitmentRow>, StoreError> {
         self.commitment_set_status_impl(id, status)
     }
 
@@ -1810,12 +1651,7 @@ impl Store for SqliteStore {
         self.constraints_list_impl()
     }
 
-    fn constraint_add(
-        &self,
-        text: &str,
-        origin: &str,
-        now: f64,
-    ) -> Result<ConstraintRow, StoreError> {
+    fn constraint_add(&self, text: &str, origin: &str, now: f64) -> Result<ConstraintRow, StoreError> {
         self.constraint_add_impl(text, origin, now)
     }
 
@@ -1855,11 +1691,7 @@ impl Store for SqliteStore {
         self.memory_import_markdown_impl(markdown, now)
     }
 
-    fn summary_versions_list(
-        &self,
-        session: &str,
-        limit: usize,
-    ) -> Result<Vec<SummaryVersionRow>, StoreError> {
+    fn summary_versions_list(&self, session: &str, limit: usize) -> Result<Vec<SummaryVersionRow>, StoreError> {
         self.summary_versions_list_impl(session, limit)
     }
 
@@ -1998,13 +1830,8 @@ impl SqliteStore {
             )
             .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let id = c.last_insert_rowid();
-            let idx_text: String = content
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(2000)
-                .collect();
+            let idx_text: String =
+                content.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(2000).collect();
             if !idx_text.is_empty() {
                 c.execute(
                     "INSERT INTO vault_fts(source, ref, text) VALUES ('message', ?, ?)",
@@ -2050,7 +1877,12 @@ mod tests {
         .unwrap();
         s.add_message("chat", "user", "after", None, 200.0).unwrap();
         let seen: Vec<String> = s.history("chat", 10).unwrap().into_iter().map(|h| h.content).collect();
-        assert_eq!(seen.len(), 4, "{:?}", seen.iter().map(|x| x.chars().take(20).collect::<String>()).collect::<Vec<_>>());
+        assert_eq!(
+            seen.len(),
+            4,
+            "{:?}",
+            seen.iter().map(|x| x.chars().take(20).collect::<String>()).collect::<Vec<_>>()
+        );
         assert_eq!(seen[0], "before it filled");
         assert!(seen[1].starts_with("a long message"));
         assert_eq!(seen[2], "and the reply");
@@ -2082,10 +1914,7 @@ mod tests {
     impl TempDir {
         fn new(label: &str) -> Self {
             let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let p = std::env::temp_dir().join(format!(
-                "stick-store-test-{label}-{}-{id}",
-                std::process::id()
-            ));
+            let p = std::env::temp_dir().join(format!("stick-store-test-{label}-{}-{id}", std::process::id()));
             let _ = fs::remove_dir_all(&p);
             fs::create_dir_all(&p).unwrap();
             Self(p)
@@ -2150,15 +1979,9 @@ mod tests {
         let (done_deliv, acked): (i64, i64) = st
             .with_conn(|c| {
                 let d = c
-                    .query_row(
-                        "SELECT count(*) FROM tasks WHERE status='done' AND delivered=1",
-                        [],
-                        |r| r.get(0),
-                    )
+                    .query_row("SELECT count(*) FROM tasks WHERE status='done' AND delivered=1", [], |r| r.get(0))
                     .unwrap();
-                let a = c
-                    .query_row("SELECT count(*) FROM tasks WHERE ack_sent=1", [], |r| r.get(0))
-                    .unwrap();
+                let a = c.query_row("SELECT count(*) FROM tasks WHERE ack_sent=1", [], |r| r.get(0)).unwrap();
                 Ok((d, a))
             })
             .unwrap();
@@ -2187,7 +2010,9 @@ mod tests {
             Ok(_) => panic!("expected TooNew error"),
             Err(e) => e,
         };
-        assert!(matches!(err, StoreError::TooNew { found, known } if found == migrations::CURRENT + 3 && known == migrations::CURRENT));
+        assert!(
+            matches!(err, StoreError::TooNew { found, known } if found == migrations::CURRENT + 3 && known == migrations::CURRENT)
+        );
     }
 
     #[test]
@@ -2233,10 +2058,8 @@ mod tests {
         let dir = TempDir::new("dedupe");
         let old = dir.path().join("stick.db");
         let con = Connection::open(&old).unwrap();
-        con.execute_batch(
-            "CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL); INSERT INTO kv VALUES ('k1','v1');",
-        )
-        .unwrap();
+        con.execute_batch("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL); INSERT INTO kv VALUES ('k1','v1');")
+            .unwrap();
         drop(con);
 
         let st = SqliteStore::open(dir.path()).unwrap();

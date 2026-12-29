@@ -1,8 +1,8 @@
 use chrono::NaiveDate;
 use serde_json::json;
 use stick_web::world::{
-    convert, convert_with_rate, date_math, distance_line, haversine_km, is_currency,
-    place_label, place_line, weather_line, weather_words,
+    convert, convert_with_rate, date_math, distance_line, haversine_km, is_currency, place_label, place_line,
+    weather_line, weather_words,
 };
 
 fn today() -> NaiveDate {
@@ -11,10 +11,7 @@ fn today() -> NaiveDate {
 
 #[test]
 fn the_weekday_of_a_date_and_how_far_off_it_is() {
-    assert_eq!(
-        date_math("weekday", "2027-02-03", "", 0, today()),
-        "2027-02-03 is a Wednesday (in 48 days)."
-    );
+    assert_eq!(date_math("weekday", "2027-02-03", "", 0, today()), "2027-02-03 is a Wednesday (in 48 days).");
     assert!(date_math("weekday", "2026-12-17", "", 0, today()).ends_with("(today)."));
     assert!(date_math("weekday", "2026-12-18", "", 0, today()).ends_with("(tomorrow)."));
     assert!(date_math("weekday", "2026-12-16", "", 0, today()).ends_with("(yesterday)."));
@@ -22,14 +19,8 @@ fn the_weekday_of_a_date_and_how_far_off_it_is() {
 
 #[test]
 fn days_between_two_dates() {
-    assert_eq!(
-        date_math("between", "2026-12-17", "2027-02-03", 0, today()),
-        "2026-12-17 to 2027-02-03 is 48 days."
-    );
-    assert_eq!(
-        date_math("between", "2027-01-01", "2027-01-02", 0, today()),
-        "2027-01-01 to 2027-01-02 is 1 day."
-    );
+    assert_eq!(date_math("between", "2026-12-17", "2027-02-03", 0, today()), "2026-12-17 to 2027-02-03 is 48 days.");
+    assert_eq!(date_math("between", "2027-01-01", "2027-01-02", 0, today()), "2027-01-01 to 2027-01-02 is 1 day.");
     assert_eq!(
         date_math("between", "2027-01-01", "2027-01-01", 0, today()),
         "2027-01-01 and 2027-01-01 are the same day."
@@ -38,18 +29,12 @@ fn days_between_two_dates() {
 
 #[test]
 fn add_days_crosses_a_month_end() {
-    assert_eq!(
-        date_math("add", "2026-12-31", "", 1, today()),
-        "2026-12-31 plus 1 days is 2027-01-01, a Friday."
-    );
+    assert_eq!(date_math("add", "2026-12-31", "", 1, today()), "2026-12-31 plus 1 days is 2027-01-01, a Friday.");
 }
 
 #[test]
 fn an_iso_date_without_a_leading_zero_is_read() {
-    assert_eq!(
-        date_math("weekday", "2027-2-3", "", 0, today()),
-        "2027-02-03 is a Wednesday (in 48 days)."
-    );
+    assert_eq!(date_math("weekday", "2027-2-3", "", 0, today()), "2027-02-03 is a Wednesday (in 48 days).");
 }
 
 #[test]
@@ -121,12 +106,7 @@ fn the_weather_line_reads_current_and_daily() {
                   "precipitation_probability_max": [10, 80]}
     });
     let out = weather_line("Pune (MH, IN)", &payload, 2);
-    assert!(
-        out.starts_with(
-            "now in Pune (MH, IN): 24.4C, feels 26.1C, overcast, wind 8.2 km/h"
-        ),
-        "{out}"
-    );
+    assert!(out.starts_with("now in Pune (MH, IN): 24.4C, feels 26.1C, overcast, wind 8.2 km/h"), "{out}");
     assert!(out.contains("today 18.1 to 29.2C, overcast, rain 10%"), "{out}");
     assert!(out.contains("Friday 17.4 to 27C, light rain, rain 80%"), "{out}");
     assert!(out.ends_with('.'), "{out}");

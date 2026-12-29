@@ -36,11 +36,7 @@ pub fn harden(data_dir: &Path, dry_run: bool) -> Vec<ModeChange> {
         if !dry_run && fs::set_permissions(path, fs::Permissions::from_mode(want)).is_err() {
             return;
         }
-        changed.push(ModeChange {
-            path: path.to_path_buf(),
-            was,
-            now: want,
-        });
+        changed.push(ModeChange { path: path.to_path_buf(), was, now: want });
     }
 
     fn walk(dir: &Path, base_gid: u32, dry_run: bool, changed: &mut Vec<ModeChange>) {
@@ -103,11 +99,7 @@ pub fn summary(changed: &[ModeChange]) -> String {
             format!("{name} {:03o}->{:03o}", c.was, c.now)
         })
         .collect();
-    let tail = if changed.len() > 6 {
-        format!(" and {} more", changed.len() - 6)
-    } else {
-        String::new()
-    };
+    let tail = if changed.len() > 6 { format!(" and {} more", changed.len() - 6) } else { String::new() };
     format!("made the data folder private: {}{tail}", head.join(", "))
 }
 
@@ -123,10 +115,7 @@ mod tests {
     #[test]
     fn hardens_dirs_and_files_respects_dry_run() {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "stick-modes-{}-{id}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("stick-modes-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("stick.db");

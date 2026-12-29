@@ -22,14 +22,7 @@ pub struct Finding {
 }
 
 fn finding(cls: &str, path: &str, line: usize, sev: &str, cost: String) -> Finding {
-    Finding {
-        class: cls.to_string(),
-        path: path.to_string(),
-        line,
-        severity: sev.to_string(),
-        cost,
-        name: None,
-    }
+    Finding { class: cls.to_string(), path: path.to_string(), line, severity: sev.to_string(), cost, name: None }
 }
 
 fn intended_re() -> &'static Regex {
@@ -54,10 +47,7 @@ fn except_header_re() -> &'static Regex {
 
 fn except_inline_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"^\s*except\b[^:]*:\s*(?:pass|continue|return None|return)\s*(?:#.*)?$")
-            .unwrap()
-    })
+    RE.get_or_init(|| Regex::new(r"^\s*except\b[^:]*:\s*(?:pass|continue|return None|return)\s*(?:#.*)?$").unwrap())
 }
 
 fn with_re() -> &'static Regex {
@@ -83,10 +73,8 @@ fn claim_re() -> &'static Regex {
 fn qualified_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(
-            r"(?i)\b(?:for|except|unless|when|if|only|apart from|other than|barring|as long as|provided)\b",
-        )
-        .unwrap()
+        Regex::new(r"(?i)\b(?:for|except|unless|when|if|only|apart from|other than|barring|as long as|provided)\b")
+            .unwrap()
     })
 }
 
@@ -114,11 +102,7 @@ fn has_standalone_open(line: &str) -> bool {
     let mut from = 0usize;
     while let Some(rel) = line[from..].find("open(") {
         let pos = from + rel;
-        let ok = line[..pos]
-            .chars()
-            .next_back()
-            .map(|c| !c.is_alphanumeric() && c != '_' && c != '.')
-            .unwrap_or(true);
+        let ok = line[..pos].chars().next_back().map(|c| !c.is_alphanumeric() && c != '_' && c != '.').unwrap_or(true);
         if ok {
             return true;
         }
@@ -215,7 +199,8 @@ fn check_swallowed(text: &str, path: &str) -> Vec<Finding> {
                     path,
                     i + 1,
                     HIGH,
-                    "an error disappears here, so a failure will look like a success and he will not know to look".to_string(),
+                    "an error disappears here, so a failure will look like a success and he will not know to look"
+                        .to_string(),
                 ));
             }
             continue;
@@ -234,8 +219,7 @@ fn check_swallowed(text: &str, path: &str) -> Vec<Finding> {
         }
         if !body.is_empty()
             && body.iter().all(|b| {
-                matches!(*b, "pass" | "continue" | "return" | "return None" | "..." | "raise")
-                    || b.starts_with('#')
+                matches!(*b, "pass" | "continue" | "return" | "return None" | "..." | "raise") || b.starts_with('#')
             })
         {
             if body[0] == "raise" {
@@ -249,8 +233,7 @@ fn check_swallowed(text: &str, path: &str) -> Vec<Finding> {
                 path,
                 i + 1,
                 HIGH,
-                "the handler does nothing, so this failure is invisible from the outside"
-                    .to_string(),
+                "the handler does nothing, so this failure is invisible from the outside".to_string(),
             ));
         }
     }
@@ -300,9 +283,7 @@ fn check_races(text: &str, path: &str) -> Vec<Finding> {
             if !in_string(line, p) {
                 let end = (i + 4).min(lines.len());
                 let window = lines[i..end].join("\n");
-                if (window.contains("os.makedirs(") || window.contains("open("))
-                    && !window.contains("exist_ok=True")
-                {
+                if (window.contains("os.makedirs(") || window.contains("open(")) && !window.contains("exist_ok=True") {
                     out.push(finding(
                         "race",
                         path,
@@ -329,13 +310,7 @@ fn check_races(text: &str, path: &str) -> Vec<Finding> {
 }
 
 fn is_qualified(line: &str, start: usize, end: usize) -> bool {
-    let tail = line[end..]
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .split('.')
-        .next()
-        .unwrap_or("");
+    let tail = line[end..].split(';').next().unwrap_or("").split('.').next().unwrap_or("");
     let head = line[..start].rsplit('.').next().unwrap_or("");
     qualified_re().is_match(tail) || qualified_re().is_match(head)
 }
@@ -351,10 +326,7 @@ fn check_claims(text: &str, path: &str) -> Vec<Finding> {
             continue;
         }
         let body = function_body(&lines, i);
-        let risky = body.contains("raise ")
-            || body.contains("open(")
-            || body.contains("[0]")
-            || body.contains("int(");
+        let risky = body.contains("raise ") || body.contains("open(") || body.contains("[0]") || body.contains("int(");
         if risky && !catches_all_re().is_match(&body) {
             out.push(finding(
                 "unsupported claim",
@@ -372,10 +344,7 @@ fn check_claims(text: &str, path: &str) -> Vec<Finding> {
 }
 
 fn check_tests_cannot_fail(text: &str, path: &str) -> Vec<Finding> {
-    let base = Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let base = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let norm_path = path.replace('\\', "/");
     if !base.starts_with("test_") && !base.contains("_test.") && !norm_path.contains("/tests/") {
         return Vec::new();
@@ -408,17 +377,13 @@ fn check_tests_cannot_fail(text: &str, path: &str) -> Vec<Finding> {
             ));
             continue;
         }
-        if !joined.contains("assert")
-            && !joined.contains("pytest.raises")
-            && !joined.contains("raises(")
-        {
+        if !joined.contains("assert") && !joined.contains("pytest.raises") && !joined.contains("raises(") {
             out.push(finding(
                 "test cannot fail",
                 path,
                 i + 1,
                 HIGH,
-                "nothing in this test can fail, so it reports success for code that does nothing"
-                    .to_string(),
+                "nothing in this test can fail, so it reports success for code that does nothing".to_string(),
             ));
             continue;
         }
@@ -437,8 +402,7 @@ fn check_tests_cannot_fail(text: &str, path: &str) -> Vec<Finding> {
                 path,
                 i + 1,
                 HIGH,
-                "this test is skipped unconditionally, so it is in the suite without ever running"
-                    .to_string(),
+                "this test is skipped unconditionally, so it is in the suite without ever running".to_string(),
             ));
         }
     }
@@ -468,13 +432,9 @@ mod tests {
         assert!(fs.iter().any(|f| f.class == "resource leak"));
 
         let quiet = "def f():\n    \"\"\"Best effort, never raises.\"\"\"\n    try:\n        x()\n    except Exception:\n        pass\n";
-        assert!(!review_text(quiet, "app.py")
-            .iter()
-            .any(|f| f.class == "swallowed exception"));
+        assert!(!review_text(quiet, "app.py").iter().any(|f| f.class == "swallowed exception"));
 
         let test = "def test_empty():\n    pass\n";
-        assert!(review_text(test, "test_x.py")
-            .iter()
-            .any(|f| f.class == "test cannot fail"));
+        assert!(review_text(test, "test_x.py").iter().any(|f| f.class == "test cannot fail"));
     }
 }

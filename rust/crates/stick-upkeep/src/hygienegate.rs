@@ -14,14 +14,8 @@ use std::process::Stdio;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const PER_FILE: &[&str] = &[
-    "swallowed exception",
-    "test cannot fail",
-    "resource leak",
-    "unrecorded decision",
-    "unhandled path",
-    "race",
-];
+pub const PER_FILE: &[&str] =
+    &["swallowed exception", "test cannot fail", "resource leak", "unrecorded decision", "unhandled path", "race"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GateError(pub String);
@@ -78,16 +72,12 @@ fn run_git(root: &Path, args: &[String]) -> Result<String, GateError> {
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(GateError(
-                        "I could not read the change with git: timed out".to_string(),
-                    ));
+                    return Err(GateError("I could not read the change with git: timed out".to_string()));
                 }
                 thread::sleep(Duration::from_millis(10));
             }
             Err(e) => {
-                return Err(GateError(format!(
-                    "I could not read the change with git: {e}"
-                )));
+                return Err(GateError(format!("I could not read the change with git: {e}")));
             }
         }
     };
@@ -100,11 +90,7 @@ fn run_git(root: &Path, args: &[String]) -> Result<String, GateError> {
         let _ = e.read_to_string(&mut stderr);
     }
     if !status.success() {
-        let msg = if stderr.trim().is_empty() {
-            stdout.trim()
-        } else {
-            stderr.trim()
-        };
+        let msg = if stderr.trim().is_empty() { stdout.trim() } else { stderr.trim() };
         let clipped: String = msg.chars().take(300).collect();
         return Err(GateError(format!("git could not show the change: {clipped}")));
     }
@@ -113,26 +99,14 @@ fn run_git(root: &Path, args: &[String]) -> Result<String, GateError> {
 
 fn touched(root: &Path, staged: bool, base: &str) -> Result<Vec<String>, GateError> {
     let args: Vec<String> = if !base.is_empty() {
-        vec![
-            "diff".to_string(),
-            "--name-only".to_string(),
-            format!("{base}...HEAD"),
-        ]
+        vec!["diff".to_string(), "--name-only".to_string(), format!("{base}...HEAD")]
     } else if staged {
-        vec![
-            "diff".to_string(),
-            "--name-only".to_string(),
-            "--cached".to_string(),
-        ]
+        vec!["diff".to_string(), "--name-only".to_string(), "--cached".to_string()]
     } else {
         vec!["diff".to_string(), "--name-only".to_string()]
     };
     let out = run_git(root, &args)?;
-    Ok(out
-        .lines()
-        .filter(|p| p.ends_with(".py"))
-        .map(ToString::to_string)
-        .collect())
+    Ok(out.lines().filter(|p| p.ends_with(".py")).map(ToString::to_string).collect())
 }
 
 fn base_text(root: &Path, path: &str, staged: bool, base: &str) -> Result<String, GateError> {
@@ -143,8 +117,7 @@ fn base_text(root: &Path, path: &str, staged: bool, base: &str) -> Result<String
     } else {
         format!(":{path}")
     };
-    run_git(root, &["show".to_string(), spec])
-        .map_err(|e| GateError(format!("no base version of {path} ({e})")))
+    run_git(root, &["show".to_string(), spec]).map_err(|e| GateError(format!("no base version of {path} ({e})")))
 }
 
 fn counts(texts: &HashMap<String, String>) -> BTreeMap<(String, String), usize> {
@@ -157,8 +130,7 @@ fn counts(texts: &HashMap<String, String>) -> BTreeMap<(String, String), usize> 
         }
         for line in text.lines() {
             if hygiene::todo_re().is_match(line) {
-                *out.entry(("unrecorded decision".to_string(), path.clone()))
-                    .or_insert(0) += 1;
+                *out.entry(("unrecorded decision".to_string(), path.clone())).or_insert(0) += 1;
             }
         }
     }
@@ -185,10 +157,7 @@ pub fn score(root: &Path, staged: bool, base: &str) -> Result<GateReport, GateEr
         text: String::new(),
     };
     if rep.files.is_empty() {
-        rep.text = format!(
-            "I read {} and it changes no python file, so there is nothing to score.",
-            rep.what
-        );
+        rep.text = format!("I read {} and it changes no python file, so there is nothing to score.", rep.what);
         return Ok(rep);
     }
 
@@ -197,8 +166,7 @@ pub fn score(root: &Path, staged: bool, base: &str) -> Result<GateReport, GateEr
     for path in &rep.files {
         let full = root.join(path);
         let Ok(bytes) = fs::read(&full) else {
-            rep.uncomparable
-                .push(format!("{path} (I could not read it now)"));
+            rep.uncomparable.push(format!("{path} (I could not read it now)"));
             continue;
         };
         let now_s = String::from_utf8_lossy(&bytes).into_owned();
@@ -219,28 +187,11 @@ pub fn score(root: &Path, staged: bool, base: &str) -> Result<GateReport, GateEr
         let b = was.get(&key).copied().unwrap_or(0);
         let (cls, path) = key;
         if n > b {
-            rep.added.push(DeltaItem {
-                class: cls,
-                path,
-                was: b,
-                now: n,
-                delta: n - b,
-            });
+            rep.added.push(DeltaItem { class: cls, path, was: b, now: n, delta: n - b });
         } else if n < b {
-            rep.removed.push(DeltaItem {
-                class: cls,
-                path,
-                was: b,
-                now: n,
-                delta: b - n,
-            });
+            rep.removed.push(DeltaItem { class: cls, path, was: b, now: n, delta: b - n });
         } else if n > 0 {
-            rep.existing.push(ExistingItem {
-                class: cls,
-                path,
-                was: b,
-                now: n,
-            });
+            rep.existing.push(ExistingItem { class: cls, path, was: b, now: n });
         }
     }
     rep.text = render(&rep);
@@ -264,14 +215,9 @@ pub fn render(res: &GateReport) -> String {
     }
     if res.added.is_empty() && res.removed.is_empty() && res.existing.is_empty() {
         lines.push(String::new());
-        lines.push(
-            "This change adds nothing that would cost him later, and removes nothing either."
-                .to_string(),
-        );
+        lines.push("This change adds nothing that would cost him later, and removes nothing either.".to_string());
         lines.push(String::new());
-        lines.push(
-            "I did not judge dead code: that needs a whole-repo sweep, not a change.".to_string(),
-        );
+        lines.push("I did not judge dead code: that needs a whole-repo sweep, not a change.".to_string());
         return lines.join("\n");
     }
     if !res.added.is_empty() {
@@ -308,9 +254,7 @@ pub fn render(res: &GateReport) -> String {
         }
     }
     lines.push(String::new());
-    lines.push(
-        "I did not judge dead code: that needs a whole-repo sweep, not a change.".to_string(),
-    );
+    lines.push("I did not judge dead code: that needs a whole-repo sweep, not a change.".to_string());
     lines.join("\n")
 }
 

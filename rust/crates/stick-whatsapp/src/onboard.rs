@@ -10,14 +10,8 @@ pub const FOLLOW_UP: &str = "Two things this cannot do from here, and Meta's das
 
 const FOREIGN: &[(&[&str], &str)] = &[
     (&["sk-"], "That is an OpenAI key, not a Meta WhatsApp access token."),
-    (
-        &["xoxb-", "xoxp-"],
-        "That is a Slack token, not a Meta WhatsApp access token.",
-    ),
-    (
-        &["ghp_", "gho_"],
-        "That is a GitHub token, not a Meta WhatsApp access token.",
-    ),
+    (&["xoxb-", "xoxp-"], "That is a Slack token, not a Meta WhatsApp access token."),
+    (&["ghp_", "gho_"], "That is a GitHub token, not a Meta WhatsApp access token."),
 ];
 
 pub fn validate_phone_number_id(value: &str) -> Result<(), &'static str> {
@@ -51,7 +45,10 @@ pub fn validate_access_token(value: &str) -> Result<(), String> {
         }
     }
     if !s.starts_with("EAA") {
-        return Err("Meta WhatsApp access tokens start with EAA. Check you copied the one from API Setup, not some other key.".to_string());
+        return Err(
+            "Meta WhatsApp access tokens start with EAA. Check you copied the one from API Setup, not some other key."
+                .to_string(),
+        );
     }
     let len = s.chars().count();
     if len < 100 {
@@ -69,10 +66,7 @@ pub fn validate_app_secret(value: &str) -> Result<(), String> {
         return Err("The app secret is hex: digits and the letters a to f only. It is the 'App secret' on Settings, Basic, not another token.".to_string());
     }
     if s.len() != 32 {
-        return Err(format!(
-            "The app secret is exactly 32 hex characters (that is {}).",
-            s.len()
-        ));
+        return Err(format!("The app secret is exactly 32 hex characters (that is {}).", s.len()));
     }
     Ok(())
 }
@@ -81,11 +75,7 @@ pub fn validate_app_secret(value: &str) -> Result<(), String> {
 pub fn normalise_numbers(value: &str) -> String {
     value
         .split(',')
-        .map(|part| {
-            part.chars()
-                .filter(|c| !c.is_whitespace() && *c != '-' && *c != '+')
-                .collect::<String>()
-        })
+        .map(|part| part.chars().filter(|c| !c.is_whitespace() && *c != '-' && *c != '+').collect::<String>())
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join(",")
@@ -96,10 +86,7 @@ pub fn new_verify_token() -> Result<String, std::io::Error> {
 }
 
 fn non_empty<'a>(st: &'a Map<String, Value>, key: &str) -> bool {
-    st.get(key)
-        .and_then(Value::as_str)
-        .map(|s| !s.is_empty())
-        .unwrap_or(false)
+    st.get(key).and_then(Value::as_str).map(|s| !s.is_empty()).unwrap_or(false)
 }
 
 /// Return the next onboarding question, or `""` once all fields are collected.
@@ -146,19 +133,12 @@ pub fn take(st: &mut Map<String, Value>, text: &str) -> (String, bool) {
     if !non_empty(st, "wa_numbers") {
         let nums = normalise_numbers(t);
         if nums.is_empty() {
-            return (
-                "I need at least one number with its country code, or the channel stays off."
-                    .to_string(),
-                false,
-            );
+            return ("I need at least one number with its country code, or the channel stays off.".to_string(), false);
         }
         let vt = match new_verify_token() {
             Ok(v) => v,
             Err(e) => {
-                return (
-                    format!("Could not generate a webhook verify token: {e}"),
-                    false,
-                );
+                return (format!("Could not generate a webhook verify token: {e}"), false);
             }
         };
         st.insert("wa_numbers".to_string(), Value::String(nums));
@@ -175,14 +155,7 @@ pub fn take(st: &mut Map<String, Value>, text: &str) -> (String, bool) {
 
 /// Extract the fields formatted for `data/messaging.json`.
 pub fn fields(st: &Map<String, Value>) -> Map<String, Value> {
-    let get = |k: &str| {
-        Value::String(
-            st.get(k)
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-        )
-    };
+    let get = |k: &str| Value::String(st.get(k).and_then(Value::as_str).unwrap_or("").to_string());
     let mut out = Map::new();
     out.insert("phone_number_id".to_string(), get("wa_phone_number_id"));
     out.insert("access_token".to_string(), get("wa_access_token"));

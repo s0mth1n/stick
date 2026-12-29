@@ -50,21 +50,19 @@ pub fn enrolled(data_dir: &Path) -> bool {
 }
 
 fn read_seed(data_dir: &Path) -> Result<Vec<u8>, FactorError> {
-    let raw = fs::read_to_string(seed_path(data_dir))
-        .map_err(|_| FactorError("no authenticator is enrolled".to_string()))?;
+    let raw =
+        fs::read_to_string(seed_path(data_dir)).map_err(|_| FactorError("no authenticator is enrolled".to_string()))?;
     let b32 = raw.trim();
     if b32.is_empty() {
         return Err(FactorError("no authenticator is enrolled".to_string()));
     }
-    base32_decode(b32)
-        .map_err(|_| FactorError("the enrolled authenticator seed cannot be read".to_string()))
+    base32_decode(b32).map_err(|_| FactorError("the enrolled authenticator seed cannot be read".to_string()))
 }
 
 fn write_seed(data_dir: &Path, b32: &str) -> Result<(), FactorError> {
     let path = seed_path(data_dir);
     let tmp = data_dir.join(format!("{SEED_FILE}.tmp"));
-    privatefs::private_write(&tmp, b32.as_bytes())
-        .map_err(|e| FactorError(format!("could not write seed: {e}")))?;
+    privatefs::private_write(&tmp, b32.as_bytes()).map_err(|e| FactorError(format!("could not write seed: {e}")))?;
     fs::rename(&tmp, &path).map_err(|e| FactorError(format!("could not save seed: {e}")))?;
     Ok(())
 }
@@ -72,8 +70,7 @@ fn write_seed(data_dir: &Path, b32: &str) -> Result<(), FactorError> {
 /// Idempotent enrolment: returns the `otpauth://` URI for the enrolment page only.
 pub fn enrol(data_dir: &Path) -> Result<String, FactorError> {
     if !enrolled(data_dir) {
-        let raw = random_bytes(20)
-            .map_err(|e| FactorError(format!("could not generate seed: {e}")))?;
+        let raw = random_bytes(20).map_err(|e| FactorError(format!("could not generate seed: {e}")))?;
         write_seed(data_dir, &base32_encode(&raw))?;
     }
     uri(data_dir)
@@ -99,10 +96,7 @@ pub fn code_at(seed: &[u8], counter: u64, digits: usize) -> String {
 }
 
 fn now_secs() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 pub fn locked_out(kv: &dyn FactorKv, now: Option<f64>) -> i64 {
@@ -117,32 +111,16 @@ pub fn locked_out(kv: &dyn FactorKv, now: Option<f64>) -> i64 {
 
 fn record_failure(kv: &dyn FactorKv, now: f64) {
     let raw = kv.get(KV_FAILS).unwrap_or_else(|| "0:0".to_string());
-    let fails = raw
-        .split_once(':')
-        .and_then(|(f, _)| f.parse::<u64>().ok())
-        .unwrap_or(0)
-        + 1;
-    let until = if fails >= ATTEMPTS {
-        now + LOCKOUT as f64
-    } else {
-        0.0
-    };
+    let fails = raw.split_once(':').and_then(|(f, _)| f.parse::<u64>().ok()).unwrap_or(0) + 1;
+    let until = if fails >= ATTEMPTS { now + LOCKOUT as f64 } else { 0.0 };
     kv.set(KV_FAILS, &format!("{fails}:{until}"));
 }
 
-pub fn verify(
-    data_dir: &Path,
-    kv: &dyn FactorKv,
-    code: &str,
-    now: Option<f64>,
-) -> (bool, String) {
+pub fn verify(data_dir: &Path, kv: &dyn FactorKv, code: &str, now: Option<f64>) -> (bool, String) {
     let now = now.unwrap_or_else(now_secs);
     let left = locked_out(kv, Some(now));
     if left > 0 {
-        return (
-            false,
-            format!("too many wrong codes. Try again in {} min.", left / 60 + 1),
-        );
+        return (false, format!("too many wrong codes. Try again in {} min.", left / 60 + 1));
     }
     let clean: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     if clean.len() != DIGITS || !clean.chars().all(|c| c.is_ascii_digit()) {
@@ -154,10 +132,7 @@ pub fn verify(
         Err(e) => return (false, e.0),
     };
     let counter = (now / STEP as f64).floor() as i64;
-    let last = kv
-        .get(KV_LAST_STEP)
-        .and_then(|s| s.parse::<f64>().ok())
-        .unwrap_or(0.0) as i64;
+    let last = kv.get(KV_LAST_STEP).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0) as i64;
     for delta in -SKEW..=SKEW {
         let c = counter + delta;
         if c < 0 || c <= last {

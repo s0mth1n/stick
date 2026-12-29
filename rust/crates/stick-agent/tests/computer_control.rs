@@ -152,7 +152,12 @@ impl Channel for Chat {
     async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
         let mut sent = self.sent.lock().unwrap();
         sent.push(msg.clone());
-        Ok(SendReceipt { message_id: Some(100 + sent.len() as i64), ambiguous: false, chunks_sent: 1, queued_tail: false })
+        Ok(SendReceipt {
+            message_id: Some(100 + sent.len() as i64),
+            ambiguous: false,
+            chunks_sent: 1,
+            queued_tail: false,
+        })
     }
     async fn react(&self, _: i64, _: i64, _: &str) -> Result<bool, ChannelError> {
         Ok(true)
@@ -255,7 +260,10 @@ async fn stick_works_its_own_screen_only_as_far_as_his_taps_allow() {
     agent.process_batch(vec![says(1, "what's open on my computer?")]).await;
     assert_eq!(chat.cards(), 0, "looking asks nothing");
     let after = model.seen.lock().unwrap().last().cloned().unwrap();
-    assert!(after.messages.iter().any(|m| m.images.iter().any(|i| i.starts_with("data:image/png;base64,"))), "the screen went to the model");
+    assert!(
+        after.messages.iter().any(|m| m.images.iter().any(|i| i.starts_with("data:image/png;base64,"))),
+        "the screen went to the model"
+    );
     let listed: String = after.messages.iter().map(|m| m.content.clone()).collect();
     assert!(listed.contains("(notes)") && listed.contains("(xterm)"), "{listed}");
 
@@ -346,7 +354,10 @@ async fn a_tap_on_an_answer_button_is_his_reply() {
                     ..ChatResponse::default()
                 });
             }
-            Ok(ChatResponse { content: "I'll remind you tomorrow at 9 to call the bank.".to_string(), ..ChatResponse::default() })
+            Ok(ChatResponse {
+                content: "I'll remind you tomorrow at 9 to call the bank.".to_string(),
+                ..ChatResponse::default()
+            })
         }
     }
     let dir = std::env::temp_dir().join(format!("stick-buttons-{}", std::process::id()));
@@ -384,7 +395,10 @@ async fn a_tap_on_an_answer_button_is_his_reply() {
     press.update_id = 2;
     agent.process_batch(vec![press.clone()]).await;
     let seen = model.0.lock().unwrap().clone();
-    let reached = seen.iter().skip(1).any(|r| r.messages.iter().any(|m| m.role == stick_core::Role::User && m.content.contains("Tomorrow morning")));
+    let reached = seen
+        .iter()
+        .skip(1)
+        .any(|r| r.messages.iter().any(|m| m.role == stick_core::Role::User && m.content.contains("Tomorrow morning")));
     assert!(reached, "his tap reached the model as his reply");
     let calls = seen.len();
     press.update_id = 3;

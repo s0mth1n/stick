@@ -15,26 +15,11 @@ use std::sync::OnceLock;
 pub const MAX_FILES: usize = 400;
 pub const MAX_BYTES: u64 = 400_000;
 pub const MAX_FINDINGS: usize = 60;
-const SKIP_DIRS: &[&str] = &[
-    ".git",
-    "__pycache__",
-    "node_modules",
-    "out",
-    ".venv",
-    "venv",
-    "build",
-    "dist",
-    ".mypy_cache",
-    ".pytest_cache",
-];
+const SKIP_DIRS: &[&str] =
+    &[".git", "__pycache__", "node_modules", "out", ".venv", "venv", "build", "dist", ".mypy_cache", ".pytest_cache"];
 
-const HYGIENE_REVIEW_CLASSES: &[&str] = &[
-    "swallowed exception",
-    "test cannot fail",
-    "resource leak",
-    "unhandled path",
-    "race",
-];
+const HYGIENE_REVIEW_CLASSES: &[&str] =
+    &["swallowed exception", "test cannot fail", "resource leak", "unhandled path", "race"];
 
 pub(crate) fn todo_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -114,10 +99,7 @@ fn walk_py(dir: &Path, out: &mut Vec<PathBuf>) {
     entries.sort();
     let mut subdirs = Vec::new();
     for p in entries {
-        let name = p
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let Ok(meta) = fs::symlink_metadata(&p) else {
             continue;
         };
@@ -204,17 +186,8 @@ fn top_defs(text: &str) -> Vec<TopDef> {
                 body.push(nxt);
                 j += 1;
             }
-            let body_norm = body
-                .join(" ")
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            defs.push(TopDef {
-                name,
-                line: i + 1,
-                decorated,
-                body_norm,
-            });
+            let body_norm = body.join(" ").split_whitespace().collect::<Vec<_>>().join(" ");
+            defs.push(TopDef { name, line: i + 1, decorated, body_norm });
             i = j;
             continue;
         }
@@ -247,10 +220,7 @@ fn used_names(text: &str) -> HashSet<String> {
 fn public_names(texts: &HashMap<PathBuf, String>) -> HashSet<String> {
     let mut out = HashSet::new();
     for (path, text) in texts {
-        let base = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let base = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if !base.starts_with("__init__") {
             continue;
         }
@@ -284,10 +254,7 @@ pub fn sweep(root: &Path) -> HygieneReport {
         }
         used.extend(used_names(text));
         for d in top_defs(text) {
-            defined
-                .entry(d.name.clone())
-                .or_default()
-                .push((p.clone(), d));
+            defined.entry(d.name.clone()).or_default().push((p.clone(), d));
         }
     }
     let public = public_names(&texts);
@@ -363,11 +330,8 @@ pub fn sweep(root: &Path) -> HygieneReport {
             continue;
         }
         files.sort();
-        let names: Vec<String> = files
-            .iter()
-            .take(4)
-            .filter_map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()))
-            .collect();
+        let names: Vec<String> =
+            files.iter().take(4).filter_map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
         let (first_p, first_d) = &where_list[0];
         raw.push(Finding {
             class: "defined twice".to_string(),
@@ -393,11 +357,8 @@ pub fn sweep(root: &Path) -> HygieneReport {
             if let Some(caps) = todo_re().captures(line) {
                 let tag = caps[1].to_ascii_uppercase();
                 let note_raw = caps.get(2).map(|m| m.as_str().trim()).unwrap_or("");
-                let note: String = if note_raw.is_empty() {
-                    "no note".to_string()
-                } else {
-                    note_raw.chars().take(80).collect()
-                };
+                let note: String =
+                    if note_raw.is_empty() { "no note".to_string() } else { note_raw.chars().take(80).collect() };
                 raw.push(Finding {
                     class: "unrecorded decision".to_string(),
                     path: ps.clone(),
@@ -415,10 +376,7 @@ pub fn sweep(root: &Path) -> HygieneReport {
     let mut seen = HashSet::new();
     let mut uniq = Vec::new();
     for f in raw {
-        let abs = fs::canonicalize(&f.path)
-            .unwrap_or_else(|_| PathBuf::from(&f.path))
-            .to_string_lossy()
-            .into_owned();
+        let abs = fs::canonicalize(&f.path).unwrap_or_else(|_| PathBuf::from(&f.path)).to_string_lossy().into_owned();
         let key = (f.class.clone(), abs, f.line);
         if seen.insert(key) {
             uniq.push(f);
@@ -502,10 +460,8 @@ pub fn render(res: &HygieneReport) -> String {
     let mut shown = HashSet::new();
     for f in res.all_findings.iter().take(5) {
         shown.insert(f.class.clone());
-        let name = Path::new(&f.path)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| f.path.clone());
+        let name =
+            Path::new(&f.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| f.path.clone());
         lines.push(String::new());
         lines.push(format!("{} - {name}:{} - {}", f.severity.to_uppercase(), f.line, f.class));
         lines.push(format!("  {}", f.cost));
@@ -515,10 +471,8 @@ pub fn render(res: &HygieneReport) -> String {
             continue;
         }
         shown.insert(f.class.clone());
-        let name = Path::new(&f.path)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| f.path.clone());
+        let name =
+            Path::new(&f.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| f.path.clone());
         lines.push(String::new());
         lines.push(format!("{} - {name}:{} - {}", f.severity.to_uppercase(), f.line, f.class));
         lines.push(format!("  {}", f.cost));
@@ -540,10 +494,7 @@ mod tests {
     #[test]
     fn finds_dead_duplicate_and_todo_while_skipping_decorated_and_string() {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "stick-hygiene-{}-{id}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("stick-hygiene-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::write(

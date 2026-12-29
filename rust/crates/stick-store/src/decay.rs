@@ -17,8 +17,23 @@ pub const CLASSES: &[DecayClass] = &[
         code: "price",
         covers: "prices, costs, fares, rent, fees, rates",
         words: &[
-            "price", "prices", "cost", "costs", "rate", "rates", "fare", "fares", "rent", "fee",
-            "fees", "salary", "charge", "charges", "worth", "expensive", "cheap",
+            "price",
+            "prices",
+            "cost",
+            "costs",
+            "rate",
+            "rates",
+            "fare",
+            "fares",
+            "rent",
+            "fee",
+            "fees",
+            "salary",
+            "charge",
+            "charges",
+            "worth",
+            "expensive",
+            "cheap",
         ],
         days: 30.0,
         refresh: "check the current price",
@@ -27,8 +42,21 @@ pub const CLASSES: &[DecayClass] = &[
         code: "schedule",
         covers: "flight times, appointments, meetings, class times, slots",
         words: &[
-            "flight", "flights", "train", "bus", "appointment", "appointments", "meeting",
-            "meetings", "schedule", "class", "classes", "slot", "slots", "lands", "departs",
+            "flight",
+            "flights",
+            "train",
+            "bus",
+            "appointment",
+            "appointments",
+            "meeting",
+            "meetings",
+            "schedule",
+            "class",
+            "classes",
+            "slot",
+            "slots",
+            "lands",
+            "departs",
             "leaves",
         ],
         days: 14.0,
@@ -37,10 +65,7 @@ pub const CLASSES: &[DecayClass] = &[
     DecayClass {
         code: "version",
         covers: "versions, builds, releases, model ids",
-        words: &[
-            "version", "versions", "build", "builds", "release", "releases", "upgrade", "updated",
-            "model",
-        ],
+        words: &["version", "versions", "build", "builds", "release", "releases", "upgrade", "updated", "model"],
         days: 90.0,
         refresh: "check what the current version is",
     },
@@ -48,8 +73,16 @@ pub const CLASSES: &[DecayClass] = &[
         code: "availability",
         covers: "opening hours, stock, seats, whether a place is open",
         words: &[
-            "opens", "closes", "hours", "open", "closed", "stock", "available", "availability",
-            "seats", "vacancy",
+            "opens",
+            "closes",
+            "hours",
+            "open",
+            "closed",
+            "stock",
+            "available",
+            "availability",
+            "seats",
+            "vacancy",
         ],
         days: 60.0,
         refresh: "check whether it is still open",
@@ -64,14 +97,23 @@ pub const CLASSES: &[DecayClass] = &[
 ];
 
 pub const NEVER_AGED_WORDS: &[&str] = &[
-    "my name", "name is", "born", "birthday", "birth", "sister", "brother", "mother", "mom",
-    "father", "dad", "wife", "husband", "son", "daughter", "allergic", "allergy", "hometown",
-    "grew up", "native", "nickname", "called",
+    "my name", "name is", "born", "birthday", "birth", "sister", "brother", "mother", "mom", "father", "dad", "wife",
+    "husband", "son", "daughter", "allergic", "allergy", "hometown", "grew up", "native", "nickname", "called",
 ];
 
 const MONTHS: &[&str] = &[
-    "January", "February", "March", "April", "May", "June", "July", "August", "September",
-    "October", "November", "December",
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
 ];
 
 fn hay(text: &str) -> String {
@@ -165,25 +207,17 @@ pub fn note(text: &str, ts: f64, now: f64, who: &str) -> String {
     if days <= c.days {
         said
     } else {
-        format!(
-            "{said}, and a {} like this goes stale after {} days, so {}",
-            c.code, c.days as i64, c.refresh
-        )
+        format!("{said}, and a {} like this goes stale after {} days, so {}", c.code, c.days as i64, c.refresh)
     }
 }
 
 /// The classification, as he reads it: one table, not a guess per answer.
 pub fn table_text() -> String {
-    let mut out = String::from(
-        "What I age, and how long it holds (stated here, not guessed per answer):",
-    );
+    let mut out = String::from("What I age, and how long it holds (stated here, not guessed per answer):");
     for c in CLASSES {
         out.push_str(&format!(
             "\n- {}: {} - holds {} days, then I say so and suggest: {}",
-            c.code,
-            c.covers,
-            c.days as i64,
-            c.refresh
+            c.code, c.covers, c.days as i64, c.refresh
         ));
     }
     out.push_str(

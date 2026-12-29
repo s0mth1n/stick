@@ -29,12 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Where the cloud metadata service lives: never reachable, declared or not.
-pub const METADATA_HOSTS: &[&str] = &[
-    "metadata.google.internal",
-    "metadata.goog",
-    "instance-data",
-    "metadata",
-];
+pub const METADATA_HOSTS: &[&str] = &["metadata.google.internal", "metadata.goog", "instance-data", "metadata"];
 pub const METADATA_ADDRS: &[&str] = &["169.254.169.254", "fd00:ec2::254"];
 
 const MAX_RECORDS: usize = 200;
@@ -101,8 +96,7 @@ impl StaticResolver {
     }
 
     pub fn set(&mut self, host: &str, addrs: Vec<IpAddr>) {
-        self.map
-            .insert(host.to_lowercase().trim_end_matches('.').to_string(), addrs);
+        self.map.insert(host.to_lowercase().trim_end_matches('.').to_string(), addrs);
     }
 }
 
@@ -150,11 +144,7 @@ impl GuardedResponse {
     }
 
     pub fn content_type(&self) -> String {
-        self.headers
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_string()
+        self.headers.get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string()
     }
 }
 
@@ -207,9 +197,7 @@ pub struct Egress {
 
 impl std::fmt::Debug for Egress {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Egress")
-            .field("policy", &self.inner.policy)
-            .finish_non_exhaustive()
+        f.debug_struct("Egress").field("policy", &self.inner.policy).finish_non_exhaustive()
     }
 }
 
@@ -239,11 +227,7 @@ impl Egress {
     /// Append each record to a JSONL file under `data_dir`, 0600.
     pub fn with_log(self, data_dir: impl AsRef<Path>) -> Self {
         let d = data_dir.as_ref();
-        let path = if d.as_os_str().is_empty() {
-            None
-        } else {
-            Some(d.join("egress.jsonl"))
-        };
+        let path = if d.as_os_str().is_empty() { None } else { Some(d.join("egress.jsonl")) };
         *self.inner.log_path.lock().unwrap() = path;
         self
     }
@@ -289,18 +273,12 @@ impl Egress {
         let u = url.trim();
         let lower = u.to_ascii_lowercase();
         if !lower.starts_with("http://") && !lower.starts_with("https://") {
-            return AddressCheck {
-                why: "that is not an http(s) address".into(),
-                ..Default::default()
-            };
+            return AddressCheck { why: "that is not an http(s) address".into(), ..Default::default() };
         }
         self.bump_checks();
         let blocked = self.inner.policy.blocked(u);
         if !blocked.is_empty() {
-            return AddressCheck {
-                why: blocked,
-                ..Default::default()
-            };
+            return AddressCheck { why: blocked, ..Default::default() };
         }
         let host = host_of(u);
         let declared = is_declared(&host, allowed);
@@ -308,34 +286,21 @@ impl Egress {
         // the answers the socket is pinned to.
         let (answers, why) = self.resolve_addresses(&host, declared).await;
         if !why.is_empty() {
-            return AddressCheck {
-                why,
-                host,
-                declared,
-                answers,
-            };
+            return AddressCheck { why, host, declared, answers };
         }
         if !allowed.is_empty() && !declared {
             return AddressCheck {
-                why: format!(
-                    "{host} is not one of the hosts this tool declared ({})",
-                    {
-                        let mut a: Vec<&str> = allowed.iter().map(|s| s.as_str()).collect();
-                        a.sort_unstable();
-                        a.join(", ")
-                    }
-                ),
+                why: format!("{host} is not one of the hosts this tool declared ({})", {
+                    let mut a: Vec<&str> = allowed.iter().map(|s| s.as_str()).collect();
+                    a.sort_unstable();
+                    a.join(", ")
+                }),
                 host,
                 declared,
                 answers,
             };
         }
-        AddressCheck {
-            why: String::new(),
-            host,
-            declared,
-            answers,
-        }
+        AddressCheck { why: String::new(), host, declared, answers }
     }
 
     /// Every answer for `host` and why they may not be used.
@@ -351,9 +316,7 @@ impl Egress {
         }
         let resolver = self.inner.resolver.clone();
         let h = host.to_string();
-        let answers = tokio::task::spawn_blocking(move || resolver.resolve(&h))
-            .await
-            .unwrap_or_default();
+        let answers = tokio::task::spawn_blocking(move || resolver.resolve(&h)).await.unwrap_or_default();
         self.bump_resolved(answers.len());
         let why = address_list_verdict(host, &answers, declared);
         (answers, why)
@@ -361,11 +324,7 @@ impl Egress {
 
     /// GET one URL, checking the URL and every redirect hop before it is
     /// fetched.
-    pub async fn guarded_get(
-        &self,
-        url: &str,
-        opts: &GetOptions,
-    ) -> Result<GuardedResponse, EgressRefused> {
+    pub async fn guarded_get(&self, url: &str, opts: &GetOptions) -> Result<GuardedResponse, EgressRefused> {
         self.guarded("GET", url, None, opts).await
     }
 
@@ -406,16 +365,9 @@ impl Egress {
             }
             let pin = pin_list(&check.answers);
             if pin.is_empty() {
-                return Err(self.refuse(
-                    method,
-                    &target,
-                    "could not pin the address it resolved to",
-                    hop,
-                ));
+                return Err(self.refuse(method, &target, "could not pin the address it resolved to", hop));
             }
-            let resp = self
-                .fetch_once(method, &target, &check.host, &pin, body.as_deref(), hop, opts)
-                .await?;
+            let resp = self.fetch_once(method, &target, &check.host, &pin, body.as_deref(), hop, opts).await?;
             let (again, _why) = self.resolve_addresses(&check.host, check.declared).await;
             if set_of(&again) != set_of(&check.answers) {
                 return Err(self.refuse(
@@ -472,10 +424,7 @@ impl Egress {
     ) -> Result<GuardedResponse, EgressRefused> {
         let mut headers = HeaderMap::new();
         for (k, v) in &opts.headers {
-            if let (Ok(name), Ok(value)) = (
-                HeaderName::from_bytes(k.as_bytes()),
-                HeaderValue::from_str(v),
-            ) {
+            if let (Ok(name), Ok(value)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(v)) {
                 headers.insert(name, value);
             }
         }
@@ -487,10 +436,7 @@ impl Egress {
         if !host.is_empty() {
             // THE PIN: the judged addresses replace the resolver's answer for
             // this name; the Host header and TLS name stay the hostname.
-            let addrs: Vec<SocketAddr> = pin
-                .iter()
-                .map(|ip| SocketAddr::new(*ip, 0))
-                .collect();
+            let addrs: Vec<SocketAddr> = pin.iter().map(|ip| SocketAddr::new(*ip, 0)).collect();
             builder = builder.resolve_to_addrs(host, &addrs);
         }
         let client = builder.build().map_err(|e| EgressRefused {
@@ -500,9 +446,7 @@ impl Egress {
         let request = if method.eq_ignore_ascii_case("POST") {
             let mut r = client.post(target);
             if let Some(b) = body {
-                r = r
-                    .header(reqwest::header::CONTENT_TYPE, "application/json")
-                    .body(b.to_vec());
+                r = r.header(reqwest::header::CONTENT_TYPE, "application/json").body(b.to_vec());
             }
             r
         } else {
@@ -522,13 +466,7 @@ impl Egress {
                     Ok(Some(chunk)) => {
                         body.extend_from_slice(&chunk);
                         if body.len() > cap {
-                            self.record(
-                                method,
-                                target,
-                                "refused",
-                                "body over the size cap",
-                                hop,
-                            );
+                            self.record(method, target, "refused", "body over the size cap", hop);
                             return Err(self.refuse(
                                 method,
                                 target,
@@ -552,12 +490,7 @@ impl Egress {
                 why: "network".into(),
             })?;
         }
-        Ok(GuardedResponse {
-            status,
-            final_url,
-            headers: resp_headers,
-            body,
-        })
+        Ok(GuardedResponse { status, final_url, headers: resp_headers, body })
     }
 
     fn refuse(&self, method: &str, url: &str, why: &str, hop: usize) -> EgressRefused {
@@ -577,24 +510,13 @@ impl Egress {
         } else {
             format!("I did not connect: {host} {why}.")
         };
-        EgressRefused {
-            text,
-            why: if why.contains("resolve") {
-                "address".into()
-            } else {
-                "host".into()
-            },
-        }
+        EgressRefused { text, why: if why.contains("resolve") { "address".into() } else { "host".into() } }
     }
 
     /// One line: what was asked for and what happened. Never the contents.
     pub fn record(&self, method: &str, url: &str, verdict: &str, why: &str, hop: usize) {
         let entry = EgressRecord {
-            method: if method.is_empty() {
-                "GET".into()
-            } else {
-                method.to_uppercase()
-            },
+            method: if method.is_empty() { "GET".into() } else { method.to_uppercase() },
             url: plain_url(url),
             host: host_of(url),
             verdict: verdict.into(),
@@ -639,16 +561,11 @@ impl Egress {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            if path.exists()
-                && std::fs::metadata(&path)?.len() + data.len() as u64 > LOG_MAX_BYTES
-            {
+            if path.exists() && std::fs::metadata(&path)?.len() + data.len() as u64 > LOG_MAX_BYTES {
                 rotate(&path);
             }
             use std::io::Write;
-            let mut f = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)?;
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
             f.write_all(data)?;
             #[cfg(unix)]
             {
@@ -665,10 +582,7 @@ impl Egress {
 }
 
 fn now_unix() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 fn rotate(path: &Path) {
@@ -704,11 +618,7 @@ fn is_declared(host: &str, allowed: &[String]) -> bool {
     let h = host.to_lowercase();
     let h = h.trim_end_matches('.');
     allowed.iter().any(|rule| {
-        let r = rule
-            .trim()
-            .trim_start_matches(|c| c == '*' || c == '.')
-            .trim_end_matches('.')
-            .to_lowercase();
+        let r = rule.trim().trim_start_matches(|c| c == '*' || c == '.').trim_end_matches('.').to_lowercase();
         !r.is_empty() && (h == r || h.ends_with(&format!(".{r}")))
     })
 }
@@ -731,9 +641,7 @@ pub fn addr_verdict(ip: IpAddr, declared: bool) -> String {
                 if declared {
                     return String::new();
                 }
-                return format!(
-                    "resolves to {text}, a private address, and this call did not declare it"
-                );
+                return format!("resolves to {text}, a private address, and this call did not declare it");
             }
             if v4.octets()[0] >= 224 {
                 return format!("resolves to {text}, an address I never connect to");
@@ -752,9 +660,7 @@ pub fn addr_verdict(ip: IpAddr, declared: bool) -> String {
                 if declared {
                     return String::new();
                 }
-                return format!(
-                    "resolves to {text}, a private address, and this call did not declare it"
-                );
+                return format!("resolves to {text}, a private address, and this call did not declare it");
             }
         }
     }
@@ -813,10 +719,7 @@ fn join_ips(ips: &[IpAddr]) -> String {
     if ips.is_empty() {
         "nothing".into()
     } else {
-        ips.iter()
-            .map(|ip| ip.to_string())
-            .collect::<Vec<_>>()
-            .join(", ")
+        ips.iter().map(|ip| ip.to_string()).collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -850,10 +753,7 @@ pub struct CountingResolver {
 
 impl CountingResolver {
     pub fn new(inner: StaticResolver) -> Self {
-        Self {
-            inner,
-            calls: AtomicUsize::new(0),
-        }
+        Self { inner, calls: AtomicUsize::new(0) }
     }
 
     pub fn calls(&self) -> usize {
@@ -879,12 +779,7 @@ pub struct FlipResolver {
 
 impl FlipResolver {
     pub fn new(host: &str, first: Vec<IpAddr>, later: Vec<IpAddr>) -> Self {
-        Self {
-            host: host.to_lowercase(),
-            first,
-            later,
-            calls: AtomicUsize::new(0),
-        }
+        Self { host: host.to_lowercase(), first, later, calls: AtomicUsize::new(0) }
     }
 
     pub fn calls(&self) -> usize {
@@ -905,4 +800,3 @@ impl Resolver for FlipResolver {
         }
     }
 }
-
