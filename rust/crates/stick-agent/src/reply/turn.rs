@@ -851,6 +851,19 @@ pub(crate) async fn run_front_loop(
         }
     }
 
+    // "My rent is due on the 5th" with nothing set: offer a reminder, as
+    // Hermes 1.1 and Nod do, and set nothing until he says yes.
+    if turn_ev.schedules_recorded == 0
+        && turn_ev.reminders_changed == 0
+        && delegated.is_empty()
+        && !ev.is_forwarded()
+        && guard::names_a_deadline(plain_text)
+        && !reply.to_lowercase().contains("remind")
+        && !reply.trim_end().ends_with('?')
+    {
+        reply = format!("{}\n\n{REMINDER_OFFER}", reply.trim_end());
+    }
+
     // VISION V20: always acknowledge a handoff in words immediately, naming what
     // it is taking on (even if the model returned empty or a generic "on it").
     if !delegated.is_empty() {
@@ -1050,6 +1063,7 @@ pub(crate) fn move_the_reminder_he_just_set(shared: &AgentShared, ev: &InboundEv
     Some(format!("Moved your reminder to {at}: {}.", r.text))
 }
 
+pub(crate) const REMINDER_OFFER: &str = "Should I remind you before then?";
 const EMPTY_NOTE: &str = "[system note: your last answer was empty. Answer his message above now: call the tool it needs, or reply in words.]";
 pub(crate) const EMPTY_TWICE: &str =
     "The model gave me an empty answer to that twice, so I have nothing to tell you yet. Ask me again, maybe in other words.";

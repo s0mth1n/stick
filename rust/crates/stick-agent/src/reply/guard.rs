@@ -894,6 +894,33 @@ pub fn strip_tool_echo(text: &str, tools: &[String]) -> String {
     kept.join("\n")
 }
 
+/// His words name something he has to do or attend by a day or time: "my
+/// rent is due on the 5th", "the passport appointment is Friday at 10",
+/// "I need to submit the form by Monday". Hermes 1.1 and Nod offer a reminder
+/// for such a thing without being asked, and set nothing until he agrees. A
+/// question, an ask about reminders and a forward are not this.
+pub fn names_a_deadline(text: &str) -> bool {
+    static DUTY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static WHEN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let duty = DUTY.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(due|deadline|expires?|expiring|appointment|interview|exam|renew(?:al)?|(?:have|need|got) to \w+|must \w+|submit|pay (?:the|my)|flight|check-?in)\b",
+        )
+        .unwrap()
+    });
+    let when = WHEN.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(today|tonight|tomorrow|(?:on |by |this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:on |by )?the \d{1,2}(?:st|nd|rd|th)|\d{1,2}(?:st|nd|rd|th)? (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d{1,2}|at \d{1,2}(?::\d{2})? ?(?:am|pm)?|end of (?:the )?(?:month|week))\b",
+        )
+        .unwrap()
+    });
+    let low = text.trim().to_lowercase();
+    if low.is_empty() || low.ends_with('?') || low.contains("remind") || low.len() > 300 {
+        return false;
+    }
+    duty.is_match(&low) && when.is_match(&low)
+}
+
 /// "I'll book a table for two tonight": a promise of an act in the world,
 /// booking, ordering, buying, calling or paying. Offers and questions are
 /// not promises.
@@ -2387,5 +2414,32 @@ mod tool_echo_tests {
         assert_eq!(strip_tool_echo(said, &tools), "I've made a Word document with three tips.\nIt has a total row.");
         let plain = "The file_done step finished, and write_file wrote two pages.\nNote: the total is in row 5.";
         assert_eq!(strip_tool_echo(plain, &tools), plain);
+    }
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use super::names_a_deadline as deadline;
+
+    #[test]
+    fn a_thing_he_has_to_do_by_a_day_is_seen_and_chat_is_not() {
+        for text in [
+            "My rent is due on the 5th.",
+            "The passport appointment is on Friday at 10 am",
+            "I need to submit the form by Monday",
+            "Car insurance expires 12 January",
+            "got an interview tomorrow at 3 pm",
+        ] {
+            assert!(deadline(text), "{text}");
+        }
+        for text in [
+            "When is my rent due?",
+            "Remind me tomorrow at 9 to pay rent",
+            "I had a great day today",
+            "The weather was nice on Sunday",
+            "I need to relax",
+        ] {
+            assert!(!deadline(text), "{text}");
+        }
     }
 }

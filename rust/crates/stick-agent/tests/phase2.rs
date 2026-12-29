@@ -2651,6 +2651,26 @@ async fn a_tool_call_written_as_bare_json_is_made_or_kept_from_him() {
     assert!(!texts.contains("\"name\""), "{texts}");
 }
 
+/// Hermes 1.1 and Nod offer a reminder for a deadline he mentions, and save
+/// nothing until he agrees. "My rent is due on the 5th" gets that offer, with
+/// nothing set; a reply that already asks him something is left alone.
+#[tokio::test]
+async fn a_deadline_he_mentions_gets_an_offer_of_a_reminder_and_nothing_set() {
+    for (said, offered) in [("Noted: rent on the 5th.", true), ("Is it the usual amount this month?", false)] {
+        let provider = Arc::new(FakeProvider::with_handler(move |req| {
+            if req.tools.is_empty() || req.background {
+                return ScriptAction::Reply(text_resp("NOTHING"));
+            }
+            ScriptAction::Reply(text_resp(said))
+        }));
+        let (_dir, store, tg, agent) = make_harness("deadline", Arc::clone(&provider)).await;
+        agent.process_batch(vec![msg(1, "My rent is due on the 5th.")]).await;
+        let texts = tg.lock().unwrap().texts().join("\n");
+        assert_eq!(texts.contains("Should I remind you before then?"), offered, "{texts}");
+        assert!(store.reminders_upcoming(5).unwrap().is_empty(), "nothing is set until he says yes");
+    }
+}
+
 /// Seen on a free model on GitHub, twice: after "Actually make it 8 pm" the
 /// model only listed the reminders and said it had moved it to 8; it stayed
 /// at 7. With nothing moved in the turn, Stick moves it itself.
