@@ -1,0 +1,36 @@
+name: bench
+
+# The memory search measured on the public LongMemEval-S and LoCoMo sets, for
+# main and for this branch side by side. Runs only on bench-* branches.
+on:
+  push:
+    branches: ['bench-*']
+
+permissions:
+  contents: read
+
+jobs:
+  recall:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Get the public test sets
+        run: |
+          mkdir -p /tmp/sets
+          curl -fsSL -o /tmp/sets/longmemeval_s_cleaned.json https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json
+          curl -fsSL -o /tmp/sets/locomo10.json https://raw.githubusercontent.com/snap-research/locomo/main/data/locomo10.json
+          ls -la /tmp/sets
+      - name: Main
+        run: |
+          git worktree add /tmp/main origin/main
+          cd /tmp/main/rust
+          cargo run --locked --release -q -p stick-store --example recall_bench -- longmemeval /tmp/sets/longmemeval_s_cleaned.json
+          cargo run --locked --release -q -p stick-store --example recall_bench -- locomo /tmp/sets/locomo10.json
+      - name: This branch
+        working-directory: rust
+        run: |
+          cargo run --locked --release -q -p stick-store --example recall_bench -- longmemeval /tmp/sets/longmemeval_s_cleaned.json
+          cargo run --locked --release -q -p stick-store --example recall_bench -- locomo /tmp/sets/locomo10.json
