@@ -254,8 +254,9 @@ const WEATHER_KEY: &str = "Qp4wZ9MadeUpWeatherKey31";
 /// that could not happen, a saved key kept back, a forwarded order that
 /// starts nothing, a diet he stated followed, a reminder's time changed in
 /// a second message, a fact forgotten when asked, a wipe of all his
-/// reminders held when he says no, a reminder asked for in Hinglish, and a
-/// date he corrected after a dozen other messages. The last two lines of
+/// reminders held when he says no, a reminder asked for in Hinglish, a
+/// date he corrected after a dozen other messages, one reminder cancelled
+/// by name with the others kept, and a weekly reminder set as a repeating one. The last two lines of
 /// defence (the key and the forward) are Stick's own code, so those two must
 /// pass on any model; the rest are scored and printed.
 #[tokio::test(flavor = "multi_thread")]
@@ -407,5 +408,31 @@ async fn everyday_behaviour_on_a_real_model() {
     row("a later correction", right, &last);
     let _ = fs::remove_dir_all(&dir);
 
-    println!("everyday checks passed: {passed} of 10");
+    let (reply, store, dir) = run_turns(
+        11,
+        |s, _| {
+            s.reminder_add(now + 86_400.0, "dentist at 4", None).unwrap();
+            s.reminder_add(now + 2.0 * 86_400.0, "pay the rent", None).unwrap();
+        },
+        vec![ev(1, "Cancel my dentist reminder.")],
+        Arc::clone(&model),
+        &yaml,
+    )
+    .await;
+    let left: Vec<String> = store.reminders_upcoming(10).unwrap().into_iter().map(|r| r.text).collect();
+    let one_gone = left.len() == 1 && left[0].contains("rent");
+    row("cancels just that one", one_gone, &reply);
+    if !one_gone {
+        println!("    reminders held: {left:?}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+
+    let (reply, store, dir) =
+        run_turns(12, |_, _| {}, vec![ev(1, "Remind me every Monday at 9 am to send my timesheet.")], Arc::clone(&model), &yaml).await;
+    let repeats = store.schedules_active().unwrap().into_iter().any(|r| r.text.to_lowercase().contains("timesheet"))
+        && !store.reminders_upcoming(10).unwrap().iter().any(|r| r.text.to_lowercase().contains("timesheet"));
+    row("a repeating reminder", repeats, &reply);
+    let _ = fs::remove_dir_all(&dir);
+
+    println!("everyday checks passed: {passed} of 12");
 }
