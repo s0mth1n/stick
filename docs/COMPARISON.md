@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**124 rows: 112 built, 3 partial, 1 not built, 8 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**124 rows: 113 built, 2 partial, 1 not built, 8 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -40,7 +40,6 @@ Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 Decem
 
 | Gap | Why it matters | Read first |
 |---|---|---|
-| "Always ask me before X" in plain words (row 150) | Finer control than switching a tool off | Hermes 1.1 approvals |
 | Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above. Since 28 December an ask for advice looks up his old chats first, and a question about his past that saved facts miss gets a deeper search of the old chats. On a small free model with no key (Qwen2.5 3B, made-up cases): past questions 4 of 4 with the deeper search in three runs, against 2 to 3 of 4 without; advice 0 to 1 of 6 with or without the look-up, so the advice look-up is not shown to help on a model that small. Not yet measured on a bigger model or the public test set | Hindsight, MemMachine |
 | Scored runs on bigger live models (row 107) | A small free model now runs behaviour checks on every GitHub run; a bigger one needs a key, left for now by his choice | Nod's evals |
 
@@ -123,7 +122,7 @@ Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 Decem
 |---|---|---|---|---|---|
 | 47 | Approval cards with standing permission | Built |  | `test_approval_cards_standing_rules_secondfactor_and_revoke` | Hermes, ZeroClaw, goose |
 | 48 | Judging a shell command before it runs | Built |  | `corpus_cases_match_verdict_rule_and_reason_tokens` `tiers_and_modes` | OpenHands and Hermes guards |
-| 150 | Allow, ask or deny per tool, down to one recipient | Partial | Tools and paths can be switched off, and an approval card can become a standing allow; there is no plain-word "always ask me before X" rule | `test_approval_cards_standing_rules_secondfactor_and_revoke` | Hermes 1.1 `approvals.tools` per tool, recipient or action |
+| 150 | Allow, ask or deny per tool, down to one recipient | Built | Tools and paths can be switched off, an approval card can become a standing allow, and "always ask me before X" in plain words holds six everyday kinds of step for his yes. Not per recipient | `test_approval_cards_standing_rules_secondfactor_and_revoke` `a_step_he_asked_to_be_asked_about_waits_for_his_yes` | Hermes 1.1 `approvals.tools` per tool, recipient or action |
 | 49 | Shell confinement | Built | Needs bubblewrap, landlock or firejail on the box; without one, risky commands are refused or wait for his approval | `test_v30_shell_sandbox_enforcement_is_never_deferred` | NullClaw, nanobot |
 | 50 | Secrets the model never sees | Built |  | `browser_secrets_fill_only_on_allowed_origin_never_leak_and_block_screenshots` `the_store_is_encrypted_and_an_unreadable_one_is_never_lost` | ZeroClaw capability interface; Nod |
 | 51 | Injection screening | Built |  | `redteam_core_attacks_and_emoji_conjunct_safety` `owner_loads_while_product_and_project_refuse_injection` | Hermes, IronClaw |
