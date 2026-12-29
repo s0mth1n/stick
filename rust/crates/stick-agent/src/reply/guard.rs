@@ -878,6 +878,11 @@ pub fn strip_tool_echo(text: &str, tools: &[String]) -> String {
         .lines()
         .filter(|line| {
             let t = line.trim_start().trim_start_matches('`');
+            // A note a tool added for the model ("note: This task changed 1
+            // file; task_changes with action undo puts it back"), copied out.
+            if t.to_ascii_lowercase().starts_with("note:") && tools.iter().any(|name| t.contains(name.as_str())) {
+                return false;
+            }
             !tools.iter().any(|name| {
                 t.strip_prefix(name.as_str()).is_some_and(|rest| {
                     let rest = rest.trim_start();
@@ -2377,10 +2382,10 @@ mod tool_echo_tests {
 
     #[test]
     fn a_tool_call_written_as_text_is_taken_out_of_the_reply() {
-        let tools = vec!["file_done".to_string(), "write_file".to_string()];
-        let said = "I've made a Word document with three tips.\nfile_done {\"path\": \"three-tips.docx\", \"kind\": \"prose\"}\nfile_done:monthly-costs.xlsx\nIt has a total row.";
+        let tools = vec!["file_done".to_string(), "write_file".to_string(), "task_changes".to_string()];
+        let said = "I've made a Word document with three tips.\nfile_done {\"path\": \"three-tips.docx\", \"kind\": \"prose\"}\nfile_done: monthly-costs.xlsx\nnote: This task changed 1 file; task_changes with action undo puts it back as it was before the task.\nIt has a total row.";
         assert_eq!(strip_tool_echo(said, &tools), "I've made a Word document with three tips.\nIt has a total row.");
-        let plain = "The file_done step finished, and write_file wrote two pages.";
+        let plain = "The file_done step finished, and write_file wrote two pages.\nNote: the total is in row 5.";
         assert_eq!(strip_tool_echo(plain, &tools), plain);
     }
 }

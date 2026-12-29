@@ -1816,6 +1816,31 @@ async fn a_tool_call_written_out_in_a_jobs_result_does_not_reach_him() {
     assert!(!texts.contains("file_done"), "{texts}");
 }
 
+/// Seen on a free model on GitHub: the spreadsheet job's whole last message
+/// was `file_done: monthly-costs.xlsx`; once that line was taken out the job
+/// was asked again and wrote the same line, which reached him. The second
+/// answer is cleaned too, and a tool's note to the model stays out.
+#[tokio::test]
+async fn a_job_whose_only_words_are_a_tool_call_is_cleaned_after_a_second_try() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![(
+            "w1",
+            "write_file",
+            json!({"path": "monthly-costs.csv", "content": "rent,15000\nfood,6000\ntravel,2000\ntotal,23000\n"}),
+        )])),
+        ScriptAction::Reply(text_resp(
+            "file_done: monthly-costs.csv\nnote: This task changed 1 file; task_changes with action undo puts it back.",
+        )),
+        ScriptAction::Reply(text_resp("Your monthly costs sheet is ready.\nfile_done: monthly-costs.csv")),
+    ]));
+    let (_dir, _store, tg, agent) = make_harness("toolecho2", provider).await;
+    agent.delegate_task_direct("Monthly costs", "a sheet of my monthly costs", Some(1), OWNER, None, false).unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.contains("file_done") && !texts.contains("task_changes"), "{texts}");
+    assert!(texts.contains("Your monthly costs sheet is ready"), "{texts}");
+}
+
 /// Seen in a sandbox run: "Anytime, I'll be here." to his "thanks, that's
 /// all for now" was bounced as a bare promise and rewritten.
 #[tokio::test]
