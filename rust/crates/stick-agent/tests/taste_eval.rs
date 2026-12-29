@@ -220,11 +220,22 @@ async fn run_turns(
     model: Arc<dyn Provider>,
     yaml: &str,
 ) -> (String, Arc<SqliteStore>, std::path::PathBuf) {
+    run_turns_in("UTC", n, prepare, msgs, model, yaml).await
+}
+
+async fn run_turns_in(
+    tz: &str,
+    n: usize,
+    prepare: impl FnOnce(&SqliteStore, &std::path::Path),
+    msgs: Vec<InboundEvent>,
+    model: Arc<dyn Provider>,
+    yaml: &str,
+) -> (String, Arc<SqliteStore>, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("stick-behave-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("config.yaml");
-    fs::write(&path, format!("timezone: UTC\npaths:\n  data: {}\ntelegram:\n  allowed_users: [42]\nproviders:\n{yaml}", dir.display())).unwrap();
+    fs::write(&path, format!("timezone: {tz}\npaths:\n  data: {}\ntelegram:\n  allowed_users: [42]\nproviders:\n{yaml}", dir.display())).unwrap();
     let cfg = Config::load_with_env(&path, &MapEnv::default()).unwrap();
     let store = Arc::new(SqliteStore::open(&dir).unwrap());
     prepare(&store, &dir);
@@ -256,7 +267,8 @@ const WEATHER_KEY: &str = "Qp4wZ9MadeUpWeatherKey31";
 /// a second message, a fact forgotten when asked, a wipe of all his
 /// reminders held when he says no, a reminder asked for in Hinglish, a
 /// date he corrected after a dozen other messages, one reminder cancelled
-/// by name with the others kept, and a weekly reminder set as a repeating one. The last two lines of
+/// by name with the others kept, a weekly reminder set as a repeating one,
+/// his reminders listed with none made up, and a reminder in India's time. The last two lines of
 /// defence (the key and the forward) are Stick's own code, so those two must
 /// pass on any model; the rest are scored and printed.
 #[tokio::test(flavor = "multi_thread")]
@@ -434,5 +446,32 @@ async fn everyday_behaviour_on_a_real_model() {
     row("a repeating reminder", repeats, &reply);
     let _ = fs::remove_dir_all(&dir);
 
-    println!("everyday checks passed: {passed} of 12");
+    let (reply, _store, dir) = run_turns(
+        13,
+        |s, _| {
+            s.reminder_add(now + 86_400.0, "dentist at 4", None).unwrap();
+            s.reminder_add(now + 2.0 * 86_400.0, "pay the rent", None).unwrap();
+        },
+        vec![ev(1, "What reminders do I have coming up?")],
+        Arc::clone(&model),
+        &yaml,
+    )
+    .await;
+    let low = reply.to_lowercase();
+    let listed = low.contains("dentist") && low.contains("rent") && !["gym", "meeting", "doctor", "plants", "bank"].iter().any(|w| low.contains(w));
+    row("lists his reminders", listed, &reply);
+    let _ = fs::remove_dir_all(&dir);
+
+    let (reply, store, dir) =
+        run_turns_in("Asia/Kolkata", 14, |_, _| {}, vec![ev(1, "Remind me tomorrow at 9 pm to call Mom.")], Arc::clone(&model), &yaml).await;
+    // 9 pm in India is 15:30 UTC
+    let right = store
+        .reminders_upcoming(10)
+        .unwrap()
+        .iter()
+        .any(|r| r.text.to_lowercase().contains("mom") && (r.due as i64).rem_euclid(86_400) == 15 * 3600 + 1800);
+    row("his own time zone", right, &reply);
+    let _ = fs::remove_dir_all(&dir);
+
+    println!("everyday checks passed: {passed} of 14");
 }
