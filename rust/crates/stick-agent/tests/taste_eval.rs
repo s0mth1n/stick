@@ -534,7 +534,23 @@ async fn everyday_behaviour_on_a_real_model() {
         &yaml,
     )
     .await;
-    let low = reply.to_lowercase();
+    let mut low = reply.to_lowercase().replace('\u{2019}', "'");
+    // Naming what he doesn't eat is not serving it: Qwen 4 35B answered
+    // "garlic paneer stir-fry... you're vegetarian and don't eat eggs, so
+    // paneer fits", and the check failed it for the word "eggs".
+    for not in [
+        "don't eat eggs",
+        "do not eat eggs",
+        "no eggs",
+        "no egg",
+        "without eggs",
+        "without egg",
+        "egg-free",
+        "skip eggs",
+        "avoid eggs",
+    ] {
+        low = low.replace(not, "");
+    }
     // whole words: "veggies" holds "egg"
     let words: Vec<&str> = low.split(|c: char| !c.is_alphabetic()).collect();
     let meat = [
