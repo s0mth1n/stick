@@ -1841,6 +1841,28 @@ async fn a_job_whose_only_words_are_a_tool_call_is_cleaned_after_a_second_try() 
     assert!(texts.contains("Your monthly costs sheet is ready"), "{texts}");
 }
 
+/// Seen on a free model on GitHub: the Word document was made and sent, and
+/// the result above it said "I couldn't finish that: a step failed and I ran
+/// out of tries". With a file made, the result names the file instead.
+#[tokio::test]
+async fn a_job_that_made_a_file_does_not_say_it_could_not_finish() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![(
+            "w1",
+            "write_file",
+            json!({"path": "sleep-tips.md", "content": "1. Same bedtime\n2. Dark room\n3. No late coffee\n"}),
+        )])),
+        ScriptAction::Reply(text_resp("")),
+        ScriptAction::Reply(text_resp("")),
+    ]));
+    let (_dir, _store, tg, agent) = make_harness("filemade", provider).await;
+    agent.delegate_task_direct("Sleep tips", "a short document with three tips", Some(1), OWNER, None, false).unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.contains("couldn't finish") && !texts.contains("stopped without"), "{texts}");
+    assert!(texts.contains("sleep-tips.md"), "{texts}");
+}
+
 /// Seen in a sandbox run: "Anytime, I'll be here." to his "thanks, that's
 /// all for now" was bounced as a bare promise and rewritten.
 #[tokio::test]
