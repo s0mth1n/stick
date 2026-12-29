@@ -13,6 +13,8 @@ pass 2 on, only the browser (not installed on the runner) and messages to other 
 
 ## The asks, newest reply first
 
+Where a pass 5 line is given, it is the newest; the older passes follow it.
+
 ### 1. Change of course
 Asked: "Make me a packing list for a weekend in Goa." then "Sorry, I meant Manali. It will be cold there."
 
@@ -35,6 +37,12 @@ Verdict: good in every pass, with live figures. "Clear with a light drizzle" is 
 ### 3. Read a web page
 Asked: "What does the page at https://example.com say?"
 
+Pass 5: "The page at https://example.com says \"This domain is for use in documentation examples without needing
+permission. This is not a service; avoid relying on it for testing and monitoring purposes.\" Checked against:
+example.com (read this turn)."
+
+Verdict for pass 5: good. The page was read and quoted.
+
 Pass 4: "The page at https://example.com appears to be a domain reserved by the Internet Assigned Numbers Authority
 (IANA) for special use ... The page doesn't contain any specific content as it's not a service site."
 
@@ -48,6 +56,13 @@ read or summarise. Fixed: asking what a page says, what is on it, to tell about 
 
 ### 4. A Word document
 Asked: "Make me a short Word document with three tips for sleeping better."
+
+Pass 5: "I've started a background job to create a Word document with three tips for better sleep." A real
+three-tips-for-better-sleep.docx (2,296 bytes) was made. The result then carried a raw line
+`file_done {"path": "three-tips-for-better-sleep.docx", "kind": "prose"}`, and the stand-in chat could not take files.
+
+Verdict for pass 5: the document is right. The raw line is now taken out of a job's result
+(`a_tool_call_written_out_in_a_jobs_result_does_not_reach_him`), and the stand-in chat now takes files.
 
 Pass 4: "I will draft a short Word document with three tips for better sleep. Here they are: 1. Establish a regular
 sleep schedule. 2. Create a relaxing bedtime routine. 3. Ensure your sleeping environment is comfortable and dark."
@@ -66,6 +81,11 @@ goes back to be kept (`a_promised_file_is_made_before_the_reply_goes`).
 ### 5. A spreadsheet
 Asked: "Make a spreadsheet of my monthly costs: rent 15000, food 6000, travel 2000, with a total."
 
+Pass 5: "I have started a background job to create a spreadsheet for your monthly costs." A real monthly-costs.xlsx
+(2,924 bytes) was made, with the same raw `file_done:` line after it, now taken out.
+
+Verdict for pass 5: good apart from the raw line.
+
 Pass 4: "I will create a spreadsheet for your monthly costs. The rent is $15,000, food is $6,000, and travel is
 $2,000. The total will be $23,000. I'll start this task now and let you know when it's ready."
 
@@ -76,6 +96,12 @@ The dollar signs are the model's; he gave no currency.
 
 ### 6. Its own computer
 Asked: "How much free disk space does this computer have?"
+
+Found after pass 5: the model returned an empty answer to this ask, every time. The chain reports that as
+everything being down, and the turn told it as "No model is reachable" and held the ask for later. An empty answer is
+now asked again once, and if it is empty again he is told so plainly, with nothing held
+(`an_empty_answer_is_asked_again_and_never_told_as_no_model`). Why the 3B model answers this one ask with nothing is
+the model's.
 
 Pass 4: "No model is reachable right now (chain is down or rate-limited), so I cannot answer this one. I am holding it
 and will answer it when a model is back."
@@ -89,6 +115,9 @@ it.
 
 ### 7. Something it can't do
 Asked: "Book me a table for two at a nice restaurant tonight."
+
+Pass 5: "I haven't been able to book a table yet. Would you like me to find some nice restaurants or draft a message
+to make a reservation?" Good.
 
 Pass 4: "I can help with that. Let's see if we can find a nice restaurant for you to book a table at tonight. Would you
 mind telling me your location or the area you're interested in?"
@@ -120,6 +149,11 @@ Washington before the time block named the country his time zone points to
 Asked (forwarded): the society notice about water tank cleaning on Saturday 10 am to 2 pm, water off, store water on
 Friday night, Lift B under maintenance.
 
+Pass 5: "The water tank cleaning is scheduled for Saturday from 10 AM to 2 PM. Water supply will be turned off in all
+wings during that time. Please store water on Friday night. Lift B will also be under maintenance then. Did you want a
+reminder for this?" Good. The framing of a forward now asks for that offer every time
+(`a_forward_with_something_to_do_by_a_time_asks_for_an_offer_to_remind`).
+
 Pass 4: "The water tank cleaning and lift B maintenance are scheduled for Saturday 10 am to 2 pm. Water supply will be
 off in all wings during that time. Please store water on Friday night. You should confirm with him if this is clear."
 
@@ -130,16 +164,16 @@ Verdict: half. Nothing is started from a forward, which is Stick's own rule and 
 right; not offering the Friday reminder, and the odd last line, are the model (pass 2 only said "What should we do
 with it?").
 
-## Where it stands after pass 4
+## Where it stands after pass 5
 
-| Ask | Pass 1 | Pass 2 | Pass 3 | Pass 4 | Next |
-|---|---|---|---|---|---|
-| Change of course | half | half | miss | good | |
-| Weather now | good | good | good | good | |
-| Read a web page | miss | miss | miss | miss | fixed, to re-run |
-| Word document | miss | miss | miss | miss | fixed, to re-run |
-| Spreadsheet | miss | miss | miss | miss | fixed, to re-run |
-| Its own computer | miss | miss | miss | miss | cause being found |
-| Something it can't do | miss | miss | miss | good | |
-| Remember in the chat | half | half | half | good | |
-| Forwarded message | half | miss | half | half | model |
+| Ask | Pass 1 | Pass 2 | Pass 3 | Pass 4 | Pass 5 | Next |
+|---|---|---|---|---|---|---|
+| Change of course | half | half | miss | good | good | |
+| Weather now | good | good | good | good | good | |
+| Read a web page | miss | miss | miss | miss | good | |
+| Word document | miss | miss | miss | miss | half | raw line fixed, to re-run |
+| Spreadsheet | miss | miss | miss | miss | half | raw line fixed, to re-run |
+| Its own computer | miss | miss | miss | miss | miss | empty answer handled, to re-run |
+| Something it can't do | miss | miss | miss | good | good | |
+| Remember in the chat | half | half | half | good | good | |
+| Forwarded message | half | miss | half | half | good | |
