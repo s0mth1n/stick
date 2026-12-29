@@ -128,6 +128,14 @@ fn plain_rows(v: &Value) -> Vec<Vec<String>> {
             }
             rows
         }
+        // {"rows": [...]} or {"data": [...]} wrapped once more, or a plain
+        // map of names to amounts: {"Rent": 15000, "Food": 6000}.
+        Value::Object(o) => {
+            if let Some(inner) = ["rows", "data", "values", "table"].iter().find_map(|k| o.get(*k)) {
+                return plain_rows(inner);
+            }
+            o.iter().map(|(k, v)| vec![k.clone(), cell(v)]).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -467,7 +475,12 @@ impl Tool for DocTool {
                     args.get("rows").map(plain_rows).unwrap_or_default()
                 };
                 if rows.is_empty() {
-                    return Err(invalid("rows must be a list of lists or verified row objects"));
+                    // Say what came, so the next try can be put right.
+                    let got: String = args.get("rows").map(|v| v.to_string()).unwrap_or_else(|| "nothing".to_string());
+                    let got: String = got.chars().take(80).collect();
+                    return Err(invalid(&format!(
+                        "rows must be a list of lists, e.g. [[\"Item\", \"Amount\"], [\"Rent\", 15000]]; got {got}"
+                    )));
                 }
                 let path = target(ctx, &args, "xlsx")?;
                 let title = str_arg(&args, "title");
@@ -565,6 +578,8 @@ mod word_tests {
             json!(["Item, Amount", "Rent, 15000", "Food, 6000"]),
             json!("Item, Amount\nRent, 15000\nFood, 6000"),
             json!([{"Item": "Rent", "Amount": 15000}, {"Item": "Food", "Amount": 6000}]),
+            json!({"Rent": 15000, "Food": 6000}),
+            json!({"rows": [["Rent", 15000], ["Food", 6000]]}),
         ];
         for (n, rows) in shapes.into_iter().enumerate() {
             let ctx = ToolContext::front(dir.join(format!("job{n}")), 1, None, None);
