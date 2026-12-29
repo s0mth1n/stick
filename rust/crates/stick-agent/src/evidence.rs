@@ -50,6 +50,8 @@ pub struct TurnEvidence {
     /// What he said before this message, as far as this turn was shown it.
     pub his_earlier: String,
     pub reminders_recorded: usize,
+    /// Reminders set, moved or cancelled this turn (a listing changes none).
+    pub reminders_changed: usize,
     pub schedules_recorded: usize,
     pub counts_available: usize,
     pub running_titles: Vec<String>,
@@ -175,7 +177,13 @@ impl TurnEvidence {
             }
             "web_search" => self.searched = true,
             "set_reminder" | "schedule_task" | "schedule_job" | "manage_schedule"
-            | "watch_add" => self.scheduled(),
+            | "watch_add" => {
+                self.scheduled();
+                // "That one is already set" and "No reminder matched" change nothing
+                if !out.starts_with("That one is already set") && !out.starts_with("No ") {
+                    self.reminders_changed += 1;
+                }
+            }
             "list_reminders" | "list_schedules" | "watch_list" if !out.starts_with("No ") => {
                 self.scheduled()
             }
@@ -308,13 +316,38 @@ fn guard_check_back_promise(text: &str, ev: &TurnEvidence) -> String {
     text.to_string()
 }
 
+/// "I've updated the reminder to 8 PM" with nothing moved: seen on a free
+/// model, where the reminder stayed at 7 while the reply said 8.
+fn claims_a_reminder_change(low: &str) -> bool {
+    let low = low.replace('\u{2019}', "'");
+    ["updated", "changed", "moved", "rescheduled", "shifted", "pushed", "cancelled", "canceled", "deleted", "removed"]
+        .iter()
+        .any(|v| {
+            ["i've ", "i have ", "i ", "it's been ", "it has been ", "has been ", "have been "]
+                .iter()
+                .any(|who| low.contains(&format!("{who}{v}")))
+        })
+        && (low.contains("reminder") || low.contains(" it to ") || low.contains(" it for "))
+        && !low.contains("not ")
+        && !low.contains("n't")
+}
+
 fn guard_reminder_claim(text: &str, ev: &TurnEvidence) -> String {
-    if ev.reminders_recorded > 0 {
+    if ev.reminders_changed > 0 {
         return text.to_string();
     }
     let mut out = Vec::new();
     for (s, sep) in lookup::split_sentences_with_seps(text) {
         let low = s.to_ascii_lowercase();
+        let changed = claims_a_reminder_change(&low);
+        if changed {
+            out.push(("I haven't changed that reminder yet: nothing moved it in this turn.".to_string(), sep));
+            continue;
+        }
+        if ev.reminders_recorded > 0 {
+            out.push((s, sep));
+            continue;
+        }
         let falsely_claims = [
             "i've set a reminder",
             "i have set a reminder",
@@ -1285,6 +1318,24 @@ mod honesty_tests {
 
     /// Seen with a small free model on GitHub: a reply claimed a reminder
     /// that nothing set, and the line put in its place spoke of "the store".
+    /// Seen on a free model: "I've updated the reminder to 8 PM tomorrow"
+    /// after only looking at the reminders; it stayed at 7.
+    #[test]
+    fn a_claimed_reminder_change_with_nothing_moved_is_withdrawn() {
+        let mut looked = TurnEvidence::default();
+        looked.observe("list_reminders", &serde_json::json!({}), true, "Upcoming: Thu 19:00 water the plants");
+        let out = guard_reminder_claim("I've updated the reminder to 8 PM tomorrow. Anything else?", &looked);
+        assert_eq!(out, "I haven't changed that reminder yet: nothing moved it in this turn. Anything else?");
+        let mut moved = TurnEvidence::default();
+        moved.observe("manage_schedule", &serde_json::json!({"action": "move"}), true, "Moved: water the plants to Thu 20:00");
+        let kept = "I've updated the reminder to 8 PM tomorrow.";
+        assert_eq!(guard_reminder_claim(kept, &moved), kept);
+        let mut same = TurnEvidence::default();
+        same.observe("set_reminder", &serde_json::json!({}), true, "That one is already set, for Thu 19:00: water the plants. Nothing new was added.");
+        assert!(guard_reminder_claim(kept, &same).starts_with("I haven't changed"));
+        assert_eq!(guard_reminder_claim("Your reminder is set for 7 PM.", &looked), "Your reminder is set for 7 PM.");
+    }
+
     #[test]
     fn a_claimed_reminder_with_none_set_is_withdrawn_in_plain_words() {
         let ev = TurnEvidence::default();
