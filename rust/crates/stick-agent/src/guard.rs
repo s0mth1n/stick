@@ -829,6 +829,25 @@ pub fn claims_a_change(text: &str) -> bool {
     .any(|opening| low.starts_with(opening))
 }
 
+/// "I will schedule a reminder for you every Monday at 9 AM" as the whole
+/// answer, with nothing scheduled: a promise of a step it could take now.
+/// Questions and offers ("Should I...", "Want me to...", "if you like") are
+/// not promises.
+pub fn promises_a_reminder_now(text: &str) -> bool {
+    text.replace('\u{2019}', "'")
+        .split(['.', '!', '\n', ';'])
+        .any(|sentence| {
+            let low = sentence.to_lowercase();
+            let low = low.trim();
+            let offer = low.contains('?') || ["should i", "shall i", "want me to", "would you like", "if you", "once you", "let me know"].iter().any(|p| low.contains(p));
+            let promise = ["i will ", "i'll ", "let me ", "i am going to ", "i'm going to "].iter().any(|who| {
+                ["schedule", "set ", "set up", "add ", "create", "remind you"].iter().any(|v| low.contains(&format!("{who}{v}")))
+            });
+            let about = ["remind", "schedule", "every ", "alarm"].iter().any(|w| low.contains(w));
+            promise && about && !offer
+        })
+}
+
 /// Any sentence that says something was done: "Done.", "Deleted them",
 /// "Confirming the deletion of all reminders". A sentence with a "not" or a
 /// "haven't" is not a claim.
@@ -1853,6 +1872,15 @@ pub fn derive_title(brief: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_promised_reminder_is_told_from_an_offer() {
+        assert!(promises_a_reminder_now("I will schedule a reminder for you to send your timesheet every Monday at 9 AM."));
+        assert!(promises_a_reminder_now("Sure! I'll set a reminder for 9 pm tomorrow."));
+        assert!(!promises_a_reminder_now("Should I set a reminder for every Monday at 9?"));
+        assert!(!promises_a_reminder_now("I'll remind you if you tell me the time"));
+        assert!(!promises_a_reminder_now("I'll add it to the shopping list."));
+    }
 
     #[test]
     fn a_done_claim_is_found_in_any_sentence_but_a_denial_is_not_one() {
