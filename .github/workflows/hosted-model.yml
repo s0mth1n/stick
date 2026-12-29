@@ -51,6 +51,8 @@ jobs:
             code=$(curl -sS -o "$RUNNER_TEMP/out" -w '%{http_code}' --max-time 120 -H @"$RUNNER_TEMP/h" -H 'Content-Type: application/json' -d "$body" "$url" || echo "curl failed")
             echo "status: $code"; head -c 400 "$RUNNER_TEMP/out"; echo
           done
+          echo "Models served (chat models from the larger makers):"
+          curl -sS --max-time 60 -H @"$RUNNER_TEMP/h" https://integrate.api.nvidia.com/v1/models | jq -r '.data[].id' | grep -Ei 'qwen|llama|deepseek|kimi|gpt-oss|mistral|nemotron|glm|minimax' | sort | head -80 || true
           rm -f "$RUNNER_TEMP/h" "$RUNNER_TEMP/out"
       - name: Run
         working-directory: rust
