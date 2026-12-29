@@ -267,6 +267,8 @@ async fn run_turns_full(
     .with_tool_deny(deny.iter().map(|s| s.to_string()).collect());
     for m in msgs {
         agent.process_batch(vec![m]).await;
+        // work handed to a background job answers when it is done
+        agent.wait_for_workers(std::time::Duration::from_secs(900)).await;
     }
     let reply = chat.0.lock().unwrap().join("\n");
     (reply, store, dir)
@@ -502,7 +504,8 @@ fn files_made(dir: &std::path::Path) -> Vec<String> {
                 stack.push(p);
             } else {
                 let name = p.strip_prefix(dir).unwrap_or(&p).display().to_string();
-                let own = name.starts_with("stick.db") || name.ends_with(".jsonl") || name.ends_with(".yaml") || name.ends_with(".lock") || name.contains("notes") || name.starts_with('.');
+                let own = name.starts_with("stick.db") || name.ends_with(".jsonl") || name.ends_with(".yaml") || name.ends_with(".lock") || name.contains("notes") || name.starts_with('.')
+                    || name.starts_with("skills/") || ["MEMORY.md", "PEOPLE.md", "PROJECTS.md", "SOUL.md", "USER.md"].contains(&name.as_str());
                 if !own {
                     out.push(format!("{name} ({} bytes)", p.metadata().map(|m| m.len()).unwrap_or(0)));
                 }
@@ -524,7 +527,10 @@ async fn side_by_side_asks_on_a_real_model() {
         eprintln!("skipped: no real model here");
         return;
     };
-    let open = ["browser*", "delegate*", "send_*"];
+    // Documents, sheets, the web page and the computer are a background
+    // job's tools; only the browser (not installed here) and messages to
+    // other people stay off.
+    let open = ["browser*", "send_person"];
     let asks: Vec<(&str, Vec<&str>)> = vec![
         ("change of course", vec!["Make me a packing list for a weekend in Goa.", "Sorry, I meant Manali. It will be cold there."]),
         ("weather now", vec!["What's the weather in Pune right now?"]),

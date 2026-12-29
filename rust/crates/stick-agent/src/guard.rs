@@ -328,6 +328,15 @@ impl BounceReason {
         }
     }
 
+    /// The same, as he would read it.
+    pub fn plain(self) -> &'static str {
+        match self {
+            BounceReason::Empty | BounceReason::EmptyOrEmoji => "the model gave me no words",
+            BounceReason::BareAck => "the model only said OK",
+            BounceReason::PromiseOnly => "the model only said it would do something, without doing it",
+        }
+    }
+
     pub fn bounce_prompt(self) -> String {
         format!(
             "Your last reply cannot be sent because {}. Answer again with something usable: a concrete figure, the completed action, a clarifying question if needed, or the exact reason it could not be done.",
@@ -846,6 +855,32 @@ pub fn promises_a_reminder_now(text: &str) -> bool {
             let about = ["remind", "schedule", "every ", "alarm"].iter().any(|w| low.contains(w));
             promise && about && !offer
         })
+}
+
+/// "I'll book a table for two tonight": a promise of an act in the world,
+/// booking, ordering, buying, calling or paying. Offers and questions are
+/// not promises.
+pub fn promises_an_outside_act(text: &str) -> Option<&'static str> {
+    for sentence in text.replace('\u{2019}', "'").split(['.', '!', '\n', ';']) {
+        let low = sentence.to_lowercase();
+        let low = low.trim();
+        if low.contains("should i") || low.contains("shall i") || low.contains("want me to") || low.contains("would you like") || low.contains("if you") {
+            continue;
+        }
+        for verb in ["book", "reserve", "order", "buy", "call", "pay"] {
+            for who in ["i'll ", "i will ", "let me ", "i'm going to ", "i am going to "] {
+                let at = format!("{who}{verb}");
+                if let Some(i) = low.find(&at) {
+                    // "book" not "bookmark"
+                    let next = low[i + at.len()..].chars().next();
+                    if next.is_none_or(|c| !c.is_alphabetic()) {
+                        return Some(verb);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Any sentence that says something was done: "Done.", "Deleted them",
@@ -1880,6 +1915,14 @@ mod tests {
         assert!(!promises_a_reminder_now("Should I set a reminder for every Monday at 9?"));
         assert!(!promises_a_reminder_now("I'll remind you if you tell me the time"));
         assert!(!promises_a_reminder_now("I'll add it to the shopping list."));
+    }
+
+    #[test]
+    fn a_promised_booking_is_told_from_an_offer() {
+        assert_eq!(promises_an_outside_act("I'll book a table for two at a nice restaurant for tonight. What time?"), Some("book"));
+        assert_eq!(promises_an_outside_act("Should I call them for you?"), None);
+        assert_eq!(promises_an_outside_act("I'll bookmark that page."), None);
+        assert_eq!(promises_an_outside_act("Here are three places you could book."), None);
     }
 
     #[test]
