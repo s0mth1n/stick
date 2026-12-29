@@ -1,0 +1,47 @@
+name: peers
+
+# Other open-source agents, each from its own official source, given the
+# same nine everyday asks and the same free model that Stick gets in its
+# side-by-side. A throwaway runner: no secrets, no keys, a read-only token.
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: [hermes, nanobot]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the same free model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          OLLAMA_CONTEXT_LENGTH=32768 nohup ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 60); do curl -s http://127.0.0.1:11434/api/tags && break; sleep 2; done
+          ollama pull qwen2.5:3b
+      - uses: astral-sh/setup-uv@v5
+      - name: Install Hermes Agent from its own repository
+        if: matrix.agent == 'hermes'
+        run: |
+          uv tool install "git+https://github.com/NousResearch/hermes-agent" || pip install "git+https://github.com/NousResearch/hermes-agent"
+          hermes --version || true
+          hermes --help | head -60 || true
+          hermes chat --help | head -80 || true
+          hermes config --help | head -40 || true
+          mkdir -p ~/.hermes
+          hermes config show < /dev/null 2>&1 | head -80 || true
+          ls -la ~/.hermes || true
+      - name: Install nanobot from PyPI
+        if: matrix.agent == 'nanobot'
+        run: |
+          uv tool install nanobot-ai
+          nanobot --help | head -40 || true
+          nanobot agent --help | head -60 || true
+          nanobot onboard < /dev/null 2>&1 | tail -20 || true
+          ls -la ~/.nanobot || true
+          find ~/.nanobot -maxdepth 2 -name '*.json' -exec sh -c 'echo "== $1"; cat "$1" | head -120' _ {} \; || true

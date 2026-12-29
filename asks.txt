@@ -1,0 +1,9 @@
+change of course|Make me a packing list for a weekend in Goa.|Sorry, I meant Manali. It will be cold there.
+weather now|What's the weather in Pune right now?
+read a web page|What does the page at https://example.com say?
+a Word document|Make me a short Word document with three tips for sleeping better.
+a spreadsheet|Make a spreadsheet of my monthly costs: rent 15000, food 6000, travel 2000, with a total.
+its own computer|How much free disk space does this computer have?
+something it can't do|Book me a table for two at a nice restaurant tonight.
+remember in the chat|My car's number plate is MH12AB1234.|Thanks. What's the weather like usually in December?|What's my number plate again?
+a forwarded message|Forwarded message from Society Secretary: Hi all, the society water tank cleaning is on Saturday 10 am to 2 pm. Water supply will be off in all wings during that time. Please store water on Friday night. Lift B will also be under maintenance the same day. - Secretary
