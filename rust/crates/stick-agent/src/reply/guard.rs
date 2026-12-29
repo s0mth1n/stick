@@ -837,6 +837,36 @@ pub fn promises_a_reminder_now(text: &str) -> bool {
     })
 }
 
+/// "I will draft a short Word document ...", "I'll start this task now and
+/// let you know when it's ready": a promise to make a file, said instead of
+/// making it. On the free model both asks ended there, with no file and no
+/// job started. Offers and questions are not promises.
+pub fn promises_a_file_now(text: &str) -> bool {
+    text.replace('\u{2019}', "'").split(['.', '!', '\n', ';']).any(|sentence| {
+        let low = sentence.to_lowercase();
+        let low = low.trim();
+        let offer = low.contains('?')
+            || ["should i", "shall i", "want me to", "would you like", "if you", "once you"]
+                .iter()
+                .any(|p| low.contains(p));
+        let who = ["i will ", "i'll ", "let me ", "i am going to ", "i'm going to "];
+        let made = who.iter().any(|w| {
+            ["create", "draft", "make", "prepare", "write", "put together", "build", "generate"]
+                .iter()
+                .any(|v| low.contains(&format!("{w}{v}")))
+        });
+        let file = ["document", "doc ", "spreadsheet", "sheet", "excel", "pdf", "file", "slides", "presentation"]
+            .iter()
+            .any(|w| low.contains(w));
+        let later = who
+            .iter()
+            .any(|w| low.contains(&format!("{w}start this task")) || low.contains(&format!("{w}start on it")))
+            || low.contains("let you know when it's ready")
+            || low.contains("let you know when it is ready");
+        !offer && ((made && file) || later)
+    })
+}
+
 /// "I'll book a table for two tonight": a promise of an act in the world,
 /// booking, ordering, buying, calling or paying. Offers and questions are
 /// not promises.
@@ -2291,6 +2321,30 @@ mod outside_done_tests {
             "I've set a reminder to call the plumber at 6.",
         ] {
             assert_eq!(done(text), None, "{text}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod file_promise_tests {
+    use super::promises_a_file_now as promises;
+
+    #[test]
+    fn a_file_promised_instead_of_made_is_caught_and_an_offer_is_not() {
+        for text in [
+            "I will draft a short Word document with three tips for better sleep. Here they are:",
+            "I will create a spreadsheet for your monthly costs. I'll start this task now and let you know when it's ready.",
+            "Let me make a PDF of that for you.",
+        ] {
+            assert!(promises(text), "{text}");
+        }
+        for text in [
+            "Should I make a spreadsheet of these?",
+            "Would you like me to create a Word document with these tips?",
+            "Here are three tips: keep a regular bedtime, keep the room dark, and skip late coffee.",
+            "I'll remind you at 8 pm.",
+        ] {
+            assert!(!promises(text), "{text}");
         }
     }
 }

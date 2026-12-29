@@ -2503,6 +2503,37 @@ async fn a_promised_reminder_is_set_before_the_reply_goes() {
     assert!(!texts.contains("I will schedule"), "{texts}");
 }
 
+/// Seen on a free model on GitHub: "Make me a short Word document with three
+/// tips" got "I will draft a short Word document ..." and nothing was made
+/// (the same with a spreadsheet of his monthly costs).
+/// The promise goes back once, and the model then makes the file.
+#[tokio::test]
+async fn a_promised_file_is_made_before_the_reply_goes() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let told = req.messages.iter().any(|m| m.content.contains("you said you will make it, but nothing was made"));
+        let answered = req.messages.iter().any(|m| m.tool_calls.iter().any(|c| c.function.name == "write_file"));
+        if answered {
+            return ScriptAction::Reply(text_resp("Made shopping.md with the three items."));
+        }
+        if told {
+            return ScriptAction::Reply(call_resp(vec![(
+                "w",
+                "write_file",
+                json!({"path": "sleep-tips.md", "content": "1. Same bedtime\n2. Dark room\n3. No late coffee\n"}),
+            )]));
+        }
+        ScriptAction::Reply(text_resp("I will draft a short document with your shopping list."))
+    }));
+    let (_dir, _store, tg, agent) = make_harness("filepromise", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "Put my shopping list in a document: milk, eggs, bread.")]).await;
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.contains("I will draft"), "{texts}");
+    assert!(texts.contains("Made shopping.md"), "{texts}");
+}
+
 /// Seen on a free model on GitHub, twice: after "Actually make it 8 pm" the
 /// model only listed the reminders and said it had moved it to 8; it stayed
 /// at 7. With nothing moved in the turn, Stick moves it itself.

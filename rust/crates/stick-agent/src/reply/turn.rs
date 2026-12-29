@@ -372,6 +372,7 @@ pub(crate) async fn run_front_loop(
     let mut retried_promise = false;
     let mut retried_outside = false;
     let mut retried_done_outside = false;
+    let mut retried_file = false;
     // a tool that changes something ran in this turn
     let mut wrote_any = false;
     let mut salvaged = 0;
@@ -557,6 +558,20 @@ pub(crate) async fn run_front_loop(
                     continue;
                 }
                 final_reply = Some(format!("{}\n\n(Nothing is set yet.)", resp.content.trim_end()));
+                break;
+            }
+            // "I will draft a short Word document ..." and nothing made or
+            // started: on the free model the doc and sheet asks ended there.
+            if !wrote_any && guard::promises_a_file_now(&resp.content) {
+                if !retried_file && step + 1 < shared.front_max_steps {
+                    retried_file = true;
+                    messages.push(Message::assistant(resp.content));
+                    messages.push(Message::user(
+                        "[system note: you said you will make it, but nothing was made or started in this turn. Make it now with your tools, or hand it to a background job, then tell him what you did.]".to_string(),
+                    ));
+                    continue;
+                }
+                final_reply = Some(format!("{}\n\n(Nothing has been made yet.)", resp.content.trim_end()));
                 break;
             }
             // "I'll book a table for two tonight" with no tool that books: on
