@@ -350,7 +350,7 @@ fn rollup_counts_without_double_counting_usage_tokens() {
 #[test]
 fn backups_classify_verdicts_rotate_restore_and_boot_line() {
     let dir = TempDir::new("backup");
-    let mut st = SqliteStore::open(dir.path()).unwrap();
+    let st = SqliteStore::open(dir.path()).unwrap();
     st.add_message("chat", "user", "keep this fact", Some(1), NOW).unwrap();
 
     // Missing backup emits boot_line once per day.
@@ -400,7 +400,7 @@ fn backups_classify_verdicts_rotate_restore_and_boot_line() {
     // Put a second corrupt file ahead of good ones (total 2 corrupt -> still within max 4).
     let corrupt_file2 = bdir.join("stick-20251229-000000.db");
     fs::write(&corrupt_file2, b"also corrupt").unwrap();
-    let mut reopened = SqliteStore::open(dir.path()).unwrap();
+    let reopened = SqliteStore::open(dir.path()).unwrap();
     assert!(reopened.recovered_from.is_some());
     assert_eq!(reopened.restored_backup.as_deref(), Some(last_name.as_str()));
     assert_eq!(reopened.history("chat", 10).unwrap().len(), 1);

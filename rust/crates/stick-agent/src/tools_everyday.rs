@@ -16,7 +16,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use stick_core::clock::Clock;
 use stick_core::dates::{civil_from_days, days_from_civil, days_in_month, parse_when_simple, weekday_sun0, ParsedWhen};
@@ -36,9 +36,11 @@ pub(crate) trait ConfigAccess: Send + Sync {
     fn set_config(&self, cfg: Config);
 }
 
+#[cfg(test)]
 #[derive(Default)]
-pub(crate) struct MutexConfigAccess(pub(crate) Mutex<Option<Config>>);
+pub(crate) struct MutexConfigAccess(pub(crate) std::sync::Mutex<Option<Config>>);
 
+#[cfg(test)]
 impl ConfigAccess for MutexConfigAccess {
     fn get_config(&self) -> Option<Config> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()

@@ -62,6 +62,7 @@ pub struct Command {
 pub(crate) struct SimpleData {
     pub name: Option<Word>,
     pub args: Vec<Word>,
+    #[allow(dead_code)] // parsed and kept, though no rule reads it yet
     pub assignments: Vec<Word>,
     pub redirects: Vec<RedirectEntry>,
     pub text: String,

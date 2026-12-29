@@ -4128,7 +4128,7 @@ async fn run_front_loop(
             .filter(|s| s.name != "group_chats" || groupchat::wanted(shared, plain_text))
             .collect()
     };
-    let mut front_specs: Vec<ToolSpec> = offer_now();
+    let mut front_specs: Vec<ToolSpec>;
     let mut ctx = ToolContext::front(shared.store.data_dir().to_path_buf(), ev.chat_id, ev.message_id, ev.thread_id);
     ctx.produced_files = Arc::clone(files);
 

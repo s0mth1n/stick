@@ -1664,7 +1664,7 @@ mod tests {
     use super::*;
     use crate::tools::ApprovalRequest;
     use std::net::IpAddr;
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::Mutex;
     use stick_core::env::MapEnv;
     use stick_integrations::base64;
     use stick_integrations::browser::{encode_frame, read_frame, WsFrame};
