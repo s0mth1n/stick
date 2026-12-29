@@ -2756,6 +2756,59 @@ async fn the_same_ask_on_three_days_gets_one_offer_to_send_it_daily() {
     assert!(store.schedules_active().unwrap().is_empty(), "nothing is set until he says yes");
 }
 
+/// Hermes Agent 1.1 sets allow, ask or deny per tool. Here he says it: after
+/// "always ask me before you set a reminder", a reminder waits for his yes to
+/// the question, and his yes lets it through.
+#[tokio::test]
+async fn a_step_he_asked_to_be_asked_about_waits_for_his_yes() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let last_user = req
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.role == stick_core::Role::User)
+            .map(|m| m.content.clone())
+            .unwrap_or_default();
+        let told = req
+            .messages
+            .iter()
+            .rev()
+            .take_while(|m| m.role != stick_core::Role::User)
+            .any(|m| m.content.contains("he asked to be asked before you set a reminder"));
+        let done = req
+            .messages
+            .iter()
+            .rev()
+            .take_while(|m| m.role != stick_core::Role::User)
+            .any(|m| m.role == stick_core::Role::Tool && !m.content.starts_with("error"));
+        if done {
+            return ScriptAction::Reply(text_resp("Set for tomorrow at 9 AM."));
+        }
+        if told {
+            return ScriptAction::Reply(text_resp("Should I set a reminder for tomorrow at 9 AM to call Mom?"));
+        }
+        if last_user.contains("Remind me") || last_user.contains("yes") {
+            return ScriptAction::Reply(call_resp(vec![(
+                "r",
+                "set_reminder",
+                json!({"text": "call Mom", "when": "tomorrow at 9am"}),
+            )]));
+        }
+        ScriptAction::Reply(text_resp("Okay."))
+    }));
+    let (_dir, store, tg, agent) = make_harness("askfirst", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "Always ask me before you set a reminder")]).await;
+    assert!(tg.lock().unwrap().texts()[0].contains("I'll ask you before I set a reminder"));
+    agent.process_batch(vec![msg(2, "Remind me tomorrow at 9 am to call Mom")]).await;
+    assert!(store.reminders_upcoming(5).unwrap().is_empty(), "waits for his yes");
+    assert!(tg.lock().unwrap().texts()[1].contains("Should I set a reminder"));
+    agent.process_batch(vec![msg(3, "yes")]).await;
+    assert_eq!(store.reminders_upcoming(5).unwrap().len(), 1, "his yes lets it through");
+}
+
 /// Seen on a free model on GitHub, twice: after "Actually make it 8 pm" the
 /// model only listed the reminders and said it had moved it to 8; it stayed
 /// at 7. With nothing moved in the turn, Stick moves it itself.

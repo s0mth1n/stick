@@ -921,6 +921,85 @@ pub fn names_a_deadline(text: &str) -> bool {
     duty.is_match(&low) && when.is_match(&low)
 }
 
+/// One kind of step he can ask to be asked about first: the tools it covers,
+/// and how it reads in a sentence.
+pub struct AskFirst {
+    pub tools: &'static [&'static str],
+    pub words: &'static str,
+}
+
+const ASK_FIRST_KINDS: &[(&[&str], AskFirst)] = &[
+    (&["remind"], AskFirst { tools: &["set_reminder"], words: "set a reminder" }),
+    (
+        &["schedul", "every day", "daily", "recurring"],
+        AskFirst { tools: &["schedule_task"], words: "set up something that repeats" },
+    ),
+    (
+        &["remember", "memory", "save what", "note down"],
+        AskFirst { tools: &["remember", "memory_update"], words: "save something about you" },
+    ),
+    (
+        &["job", "background", "start work", "start a task"],
+        AskFirst { tools: &["delegate_task"], words: "start a background job" },
+    ),
+    (&["watch", "monitor", "keep an eye"], AskFirst { tools: &["watch"], words: "start watching something" }),
+    (&["to-do", "todo", "to do list"], AskFirst { tools: &["todo"], words: "change your to-do list" }),
+];
+
+/// His words ask to be asked before a kind of step, or to stop being asked:
+/// "always ask me before you set a reminder", "don't start background jobs
+/// without asking", "stop asking before reminders". Hermes Agent 1.1 lets
+/// allow, ask or deny be set per tool; here it is said in plain words.
+/// Returns whether to add the rule, and the kind.
+pub fn ask_first_change(text: &str) -> Option<(bool, &'static AskFirst)> {
+    static ADD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static ADD2: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static DROP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let add = ADD.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:always |please )?(?:ask|check with) me(?: first)? before (?:you |i )?(.+)")
+            .unwrap()
+    });
+    let add2 = ADD2.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:don'?t|do not|never) (.+?) without (?:asking|checking with) me").unwrap()
+    });
+    let drop = DROP.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:stop asking(?: me)?(?: first)? before|no need to ask(?: me)?(?: first)? before|(?:you )?don'?t (?:need|have) to ask(?: me)?(?: first)? before) (?:you )?(.+)",
+        )
+        .unwrap()
+    });
+    let low = text.trim().to_lowercase().replace('\u{2019}', "'");
+    if low.len() > 200 {
+        return None;
+    }
+    let (adding, thing) = if let Some(c) = drop.captures(&low) {
+        (false, c.get(1)?.as_str().to_string())
+    } else if let Some(c) = add.captures(&low).or_else(|| add2.captures(&low)) {
+        (true, c.get(1)?.as_str().to_string())
+    } else {
+        return None;
+    };
+    ASK_FIRST_KINDS.iter().find(|(keys, _)| keys.iter().any(|k| thing.contains(k))).map(|(_, kind)| (adding, kind))
+}
+
+/// How a step he asked to be asked about reads, if it is one.
+pub fn ask_first_words(tool: &str) -> Option<&'static str> {
+    ASK_FIRST_KINDS.iter().find(|(_, k)| k.tools.contains(&tool)).map(|(_, k)| k.words)
+}
+
+/// A short go-ahead: "yes", "ok go ahead", "sure, do it". Anything that
+/// hesitates or adds a change is not one.
+pub fn is_go_ahead(text: &str) -> bool {
+    let low = text.trim().to_lowercase().replace('\u{2019}', "'");
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
+    if words.is_empty() || words.len() > 6 {
+        return false;
+    }
+    let first = ["yes", "yeah", "yep", "yup", "ok", "okay", "sure", "go", "do", "please", "fine", "haan", "ha"];
+    let against = ["no", "not", "don't", "wait", "stop", "but", "change", "instead", "later"];
+    first.contains(&words[0]) && !words.iter().any(|w| against.contains(w))
+}
+
 /// The words of a short everyday ask, for spotting the same ask on other
 /// days: "What's the weather in Pune?" and "whats the weather in pune" are one.
 /// Anything long, or not an ask, gives None.
@@ -2511,5 +2590,30 @@ mod repeat_tests {
         ];
         assert_eq!(repeated_ask_days(&log, &key, now, "Asia/Kolkata"), 2);
         assert_eq!(repeated_ask_days(&log[..1], &key, now, "Asia/Kolkata"), 1);
+    }
+}
+
+#[cfg(test)]
+mod ask_first_tests {
+    use super::ask_first_change as change;
+
+    #[test]
+    fn asking_to_be_asked_first_is_understood_and_ordinary_talk_is_not() {
+        for (text, adding, tool) in [
+            ("Always ask me before you set a reminder", true, "set_reminder"),
+            ("please ask me first before starting background jobs", true, "delegate_task"),
+            ("don't save things to memory without asking me", true, "remember"),
+            ("stop asking me before reminders", false, "set_reminder"),
+            ("you don't need to ask before you start watching pages", false, "watch"),
+        ] {
+            let (add, kind) = change(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(add, adding, "{text}");
+            assert!(kind.tools.contains(&tool), "{text}");
+        }
+        for text in
+            ["Ask me before Friday about the trip", "remind me tomorrow at 9", "can you ask Ravi before you book"]
+        {
+            assert!(change(text).is_none(), "{text}");
+        }
     }
 }

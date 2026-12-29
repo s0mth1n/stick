@@ -50,6 +50,29 @@ pub(crate) async fn run_front_loop(
     // When he sent it, for a question held while no model was reachable.
     held_since: Option<f64>,
 ) -> (String, &'static str) {
+    // "Always ask me before you set a reminder": kept as his rule, from his
+    // own words only.
+    if !ev.is_forwarded() {
+        if let Some((adding, kind)) = guard::ask_first_change(plain_text) {
+            let store = shared.store.as_ref();
+            let mut rules = ask_first_rules(store);
+            for t in kind.tools {
+                rules.retain(|r| r != t);
+                if adding {
+                    rules.push((*t).to_string());
+                }
+            }
+            if let Ok(raw) = serde_json::to_string(&rules) {
+                let _ = store.kv_set(ASK_FIRST_KEY, &raw);
+            }
+            let line = if adding {
+                format!("Okay: from now on I'll ask you before I {}.", kind.words)
+            } else {
+                format!("Okay: I won't ask first before I {} any more.", kind.words)
+            };
+            return (line, "answered");
+        }
+    }
     let status_block = format_jobs_status(shared.store.as_ref());
     let mut sys = match shared.cfg_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         Some(cfg) => {
@@ -729,6 +752,33 @@ pub(crate) async fn run_front_loop(
                 }
                 tools::his_words_change_a_reminder(&mut parsed_args, plain_text);
             }
+            // A step he asked to be asked about waits for his go-ahead: the
+            // call goes back with a note, and his short yes to that question
+            // in the next message lets the same kind of call through once.
+            if let Some(words) = guard::ask_first_words(name) {
+                let store = shared.store.as_ref();
+                if ask_first_rules(store).iter().any(|r| r == name) {
+                    let key = format!("ask_first_waiting:{name}");
+                    let now = shared.clock.now_unix();
+                    let asked = store.kv_get(&key).ok().flatten().and_then(|v| v.parse::<f64>().ok());
+                    let go = !ev.is_forwarded()
+                        && guard::is_go_ahead(plain_text)
+                        && asked.is_some_and(|t| now - t < 900.0 && now >= t);
+                    if go {
+                        let _ = store.kv_del(&key);
+                    } else {
+                        let _ = store.kv_set(&key, &now.to_string());
+                        let out_text = format!(
+                            "error: he asked to be asked before you {words}, so nothing was done. Ask him in one line, saying exactly what you would do, and do it only after he says yes."
+                        );
+                        audit_call(&shared, "front", name, raw_args, false);
+                        turn_ev.observe(name, &parsed_args, false, &out_text);
+                        last_tool_outcome = Some((name.to_string(), first_clause(&out_text)));
+                        messages.push(Message::tool(call.id.clone(), out_text));
+                        continue;
+                    }
+                }
+            }
             // Only his own words in this message can keep or drop a fact.
             if name == "memory_review" {
                 if let Some(map) = parsed_args.as_object_mut() {
@@ -842,7 +892,11 @@ pub(crate) async fn run_front_loop(
 
     // He asked to be reminded and the turn wrote nothing: it is written from
     // his own words, so that it does not hang on the model choosing the tool.
-    if turn_ev.schedules_recorded == 0 && delegated.is_empty() && !ev.is_forwarded() && !reply.trim_end().ends_with('?')
+    if turn_ev.schedules_recorded == 0
+        && delegated.is_empty()
+        && !ev.is_forwarded()
+        && !reply.trim_end().ends_with('?')
+        && !ask_first_rules(shared.store.as_ref()).iter().any(|r| r == "set_reminder")
     {
         let plain = guard::plain_reminder(plain_text, shared.clock.now_unix(), &shared.timezone);
         let tool = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).get("set_reminder");
@@ -1120,6 +1174,12 @@ pub(crate) fn move_the_reminder_he_just_set(shared: &AgentShared, ev: &InboundEv
 }
 
 const ASK_LOG_KEY: &str = "ask_log";
+const ASK_FIRST_KEY: &str = "ask_first";
+
+/// The tools he asked to be asked about before they run.
+fn ask_first_rules(store: &dyn Store) -> Vec<String> {
+    store.kv_get(ASK_FIRST_KEY).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
 pub(crate) const REMINDER_OFFER: &str = "Should I remind you before then?";
 const EMPTY_NOTE: &str = "[system note: your last answer was empty. Answer his message above now: call the tool it needs, or reply in words.]";
 pub(crate) const EMPTY_TWICE: &str =
