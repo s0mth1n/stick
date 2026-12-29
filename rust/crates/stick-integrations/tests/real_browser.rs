@@ -19,7 +19,9 @@ async fn a_real_browser_opens_a_page_takes_typing_and_reads_it_back() {
     let mut chrome = launch_chromium_proc(&exe, port, Some(&profile)).expect("launch");
     let endpoint = format!("http://127.0.0.1:{port}");
     let mut up = false;
-    for _ in 0..100 {
+    // A busy CI runner has taken over 20 seconds to bring Chromium up while
+    // the other browser test starts beside it; a minute is the limit.
+    for _ in 0..300 {
         if cdp_version(&endpoint).await.is_ok() {
             up = true;
             break;
@@ -69,7 +71,7 @@ async fn a_hand_over_tap_and_typing_reach_a_real_page() {
     let profile = std::env::temp_dir().join(format!("stick-handover-browser-{}", std::process::id()));
     let mut chrome = launch_chromium_proc(&exe, port, Some(&profile)).expect("launch");
     let endpoint = format!("http://127.0.0.1:{port}");
-    for _ in 0..100 {
+    for _ in 0..300 {
         if cdp_version(&endpoint).await.is_ok() {
             break;
         }
