@@ -1,0 +1,57 @@
+name: hosted-model
+
+# Stick's scored tests and the side-by-side asks on a bigger hosted model
+# (NVIDIA's free API), started by hand. The key is the repository secret
+# NVIDIA_API_KEY. It is written to a file that only the test's model client
+# reads, once, and removes; it is never in the environment of the tests or of
+# any command Stick runs, and it is never printed.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model name on NVIDIA's API
+        default: meta/llama-3.3-70b-instruct
+      which:
+        description: scored, side-by-side or both
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        working-directory: rust
+        run: cargo test --locked --release -p stick-agent --test taste_eval --no-run
+      - name: Put the key in a file only the model client reads
+        env:
+          K: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          if [ -z "$K" ]; then echo "The NVIDIA_API_KEY secret is not set on this repository."; exit 1; fi
+          umask 077
+          printf '%s' "$K" > "$RUNNER_TEMP/model.key"
+      - name: Run
+        working-directory: rust
+        env:
+          STICK_LIVE_MODEL_URL: https://integrate.api.nvidia.com/v1
+          STICK_LIVE_MODEL: ${{ inputs.model }}
+          STICK_LIVE_MODEL_KEY_FILE: ${{ runner.temp }}/model.key
+          WHICH: ${{ inputs.which }}
+        # One test process: the first test reads the key file and removes it,
+        # before any ask is run, and the rest use what it read.
+        run: |
+          case "$WHICH" in
+            scored) pick="-- --skip side_by_side" ;;
+            side-by-side) pick="side_by_side --" ;;
+            *) pick="--" ;;
+          esac
+          cargo test --locked --release -p stick-agent --test taste_eval $pick --nocapture --test-threads 1
+      - name: Remove the key file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/model.key"

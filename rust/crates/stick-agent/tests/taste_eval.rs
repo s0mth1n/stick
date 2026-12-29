@@ -215,11 +215,31 @@ async fn model_chain_from_env() -> Option<(Arc<stick_llm::ProviderChain>, String
     )
     .unwrap();
     let cfg = Config::load_with_env(&cfg_dir.join("c.yaml"), &MapEnv::default()).unwrap();
+    // A hosted model's key comes in a file that the first test reads and removes, so
+    // it is never in the environment that Stick's own commands inherit and
+    // nothing Stick runs later can read it. Only the model client holds it.
+    let mut providers = cfg.providers.clone();
+    let mut keys = MapEnv::default();
+    static KEY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let key = KEY.get_or_init(|| {
+        let file = std::env::var("STICK_LIVE_MODEL_KEY_FILE").ok()?;
+        let key = fs::read_to_string(&file).expect("key file").trim().to_string();
+        let _ = fs::remove_file(&file);
+        assert!(!key.is_empty(), "the key file is empty");
+        Some(key)
+    });
+    if let Some(key) = key {
+        keys = MapEnv::from_pairs([("STICK_LIVE_MODEL_KEY", key.clone())]);
+        for p in &mut providers {
+            p.api_key_env = "STICK_LIVE_MODEL_KEY".to_string();
+            p.keyless = false;
+        }
+    }
     let model = Arc::new(
         stick_llm::ProviderChain::new(
-            cfg.providers.clone(),
+            providers,
             cfg.env_overrides.clone(),
-            Arc::new(MapEnv::default()),
+            Arc::new(keys),
             Arc::new(stick_core::clock::SystemClock),
             None,
         )
