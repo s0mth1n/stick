@@ -485,7 +485,7 @@ pub(crate) async fn run_front_loop(
                 }
                 if step == 0 {
                     if let ProviderError::AllDown { ref kind, .. } = err {
-                        if matches!(kind.as_str(), "key" | "credit") {
+                        if matches!(kind.as_str(), "key" | "credit" | "retired") {
                             return (user_facing_error(&err), "interrupted");
                         }
                         let pending = shared.pending_approvals.lock().unwrap_or_else(|e| e.into_inner()).len();

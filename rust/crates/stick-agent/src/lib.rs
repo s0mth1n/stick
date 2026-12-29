@@ -4214,7 +4214,9 @@ fn auto_remember_apply_inner(
 
 fn user_facing_error(err: &ProviderError) -> String {
     match err {
-        ProviderError::AllDown { kind, reason, .. } if matches!(kind.as_str(), "key" | "credit") => reason.clone(),
+        ProviderError::AllDown { kind, reason, .. } if matches!(kind.as_str(), "key" | "credit" | "retired") => {
+            reason.clone()
+        }
         ProviderError::AllDown { permanent: true, reason, .. } => {
             if reason.is_empty() {
                 "The model rejected that request.".to_string()
