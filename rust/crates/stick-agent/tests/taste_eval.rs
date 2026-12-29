@@ -43,6 +43,25 @@ impl Channel for Chat {
     async fn react(&self, _: i64, _: i64, _: &str) -> Result<bool, ChannelError> {
         Ok(true)
     }
+    // He gets files on his real chat, so a made file is shown as sent here
+    // and not as a failed delivery.
+    async fn send_file(
+        &self,
+        _: i64,
+        path: &std::path::Path,
+        _: Option<i64>,
+        _: Option<i64>,
+    ) -> Result<SendReceipt, ChannelError> {
+        let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        let mut sent = self.0.lock().unwrap();
+        sent.push(format!("[file sent: {} ({size} bytes)]", path.file_name().unwrap_or_default().to_string_lossy()));
+        Ok(SendReceipt {
+            message_id: Some(100 + sent.len() as i64),
+            ambiguous: false,
+            chunks_sent: 1,
+            queued_tail: false,
+        })
+    }
     async fn answer_callback(&self, _: &str, _: &str) -> Result<(), ChannelError> {
         Ok(())
     }

@@ -517,6 +517,11 @@ pub(crate) async fn run_worker(
     // Parse optional STATUS line before running handbacks and bounce checks.
     let (tag, stripped_body) = strip_status_line(&raw_body);
     raw_body = stripped_body;
+    let tool_names: Vec<String> = {
+        let reg = shared.worker_tools.lock().unwrap_or_else(|e| e.into_inner());
+        reg.specs(false).into_iter().map(|s| s.name).collect()
+    };
+    raw_body = guard::strip_tool_echo(&raw_body, &tool_names);
 
     // Run queued role handbacks (VISION V28).
     let (handback_notes, waiting_on_owner) = run_handbacks(&shared, task_id, &title, chat_id, thread_id).await;
