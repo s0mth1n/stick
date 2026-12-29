@@ -112,13 +112,19 @@ pub fn link_to_read(text: &str) -> Option<String> {
     static ASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static URL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let ask = ASK.get_or_init(|| {
-        regex::Regex::new(r"(?i)\b(open|read|visit|title|check|look at|go to|summari[sz]e|fetch)\b").unwrap()
+        regex::Regex::new(
+            r"(?i)\b(open|read|visit|title|check|look at|go to|summari[sz]e|fetch|explain|gist|tl;?dr)\b|\bwhat does\b.*\bsay\b|\bwhat(?:'s| is)\s+(?:on|at|in|this|that)\b|\btell me (?:about|what)\b",
+        )
+        .unwrap()
     });
+    static KEEP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // Passing a link on or keeping it for later is not a request to read it.
+    let keep = KEEP.get_or_init(|| regex::Regex::new(r"(?i)\b(remind|save|bookmark|send|share|forward)\b").unwrap());
     let url = URL.get_or_init(|| regex::Regex::new(r#"https?://[^\s<>"')]+"#).unwrap());
     let found = url.find(text)?.as_str();
     // The verb has to be in his words, not inside the address.
     let words = url.replace_all(text, " ");
-    (ask.is_match(&words) && !words.to_ascii_lowercase().contains("remind"))
+    (ask.is_match(&words) && !keep.is_match(&words))
         .then(|| found.trim_end_matches(['.', ',', ';', ':', '!', '?']).to_string())
 }
 
