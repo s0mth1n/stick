@@ -328,6 +328,15 @@ impl BounceReason {
         }
     }
 
+    /// The same, as he would read it.
+    pub fn plain(self) -> &'static str {
+        match self {
+            BounceReason::Empty | BounceReason::EmptyOrEmoji => "the model gave me no words",
+            BounceReason::BareAck => "the model only said OK",
+            BounceReason::PromiseOnly => "the model only said it would do something, without doing it",
+        }
+    }
+
     pub fn bounce_prompt(self) -> String {
         format!(
             "Your last reply cannot be sent because {}. Answer again with something usable: a concrete figure, the completed action, a clarifying question if needed, or the exact reason it could not be done.",
@@ -359,6 +368,20 @@ pub fn strip_status_line(text: &str) -> (Option<TaskStatusTag>, String) {
     let mut tag = None;
     let mut kept = Vec::new();
     let mut trailing_note: Option<(TaskStatusTag, String)> = None;
+    // "File sleeping_tips.docx created. STATUS: DONE" on one line reached
+    // him whole on the free model: a tag at the very end of a line is cut too.
+    static TAIL_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let tail_re = TAIL_RE.get_or_init(|| regex::Regex::new(r"(?i)\s+STATUS\s*:\s*(DONE|PARTIAL|BLOCKED|FAILED)\s*\.?\s*$").unwrap());
+    let mut tails = Vec::new();
+    for line in text.lines() {
+        if let Some(cap) = tail_re.captures(line) {
+            let at = cap.get(0).map_or(line.len(), |m| m.start());
+            tails.push(format!("{}\nSTATUS: {}", &line[..at], &cap[1]));
+        } else {
+            tails.push(line.to_string());
+        }
+    }
+    let text = tails.join("\n");
     for line in text.lines() {
         let trimmed = line.trim();
         if let Some(cap) = status_re.captures(trimmed) {
@@ -846,6 +869,32 @@ pub fn promises_a_reminder_now(text: &str) -> bool {
             let about = ["remind", "schedule", "every ", "alarm"].iter().any(|w| low.contains(w));
             promise && about && !offer
         })
+}
+
+/// "I'll book a table for two tonight": a promise of an act in the world,
+/// booking, ordering, buying, calling or paying. Offers and questions are
+/// not promises.
+pub fn promises_an_outside_act(text: &str) -> Option<&'static str> {
+    for sentence in text.replace('\u{2019}', "'").split(['.', '!', '\n', ';']) {
+        let low = sentence.to_lowercase();
+        let low = low.trim();
+        if low.contains("should i") || low.contains("shall i") || low.contains("want me to") || low.contains("would you like") || low.contains("if you") {
+            continue;
+        }
+        for verb in ["book", "reserve", "order", "buy", "call", "pay"] {
+            for who in ["i'll ", "i will ", "let me ", "i'm going to ", "i am going to "] {
+                let at = format!("{who}{verb}");
+                if let Some(i) = low.find(&at) {
+                    // "book" not "bookmark"
+                    let next = low[i + at.len()..].chars().next();
+                    if next.is_none_or(|c| !c.is_alphabetic()) {
+                        return Some(verb);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Any sentence that says something was done: "Done.", "Deleted them",
@@ -1883,6 +1932,14 @@ mod tests {
     }
 
     #[test]
+    fn a_promised_booking_is_told_from_an_offer() {
+        assert_eq!(promises_an_outside_act("I'll book a table for two at a nice restaurant for tonight. What time?"), Some("book"));
+        assert_eq!(promises_an_outside_act("Should I call them for you?"), None);
+        assert_eq!(promises_an_outside_act("I'll bookmark that page."), None);
+        assert_eq!(promises_an_outside_act("Here are three places you could book."), None);
+    }
+
+    #[test]
     fn a_done_claim_is_found_in_any_sentence_but_a_denial_is_not_one() {
         for said in [
             "Got it. Confirming the deletion of all reminders. Done.",
@@ -2118,6 +2175,9 @@ mod tests {
         let (tag2, body2) = strip_status_line("Got two quotes.\nSTATUS: PARTIAL - see above");
         assert_eq!(tag2, Some(TaskStatusTag::Partial));
         assert_eq!(body2, "Got two quotes.");
+        let (tag4, body4) = strip_status_line("File sleeping_tips.docx created. STATUS: DONE");
+        assert_eq!(tag4, Some(TaskStatusTag::Done));
+        assert_eq!(body4, "File sleeping_tips.docx created.");
         let (tag3, body3) = strip_status_line("Done.\nSTATUS: DONE is fine");
         assert_eq!(tag3, None);
         assert!(body3.contains("STATUS: DONE is fine"));

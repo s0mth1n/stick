@@ -303,8 +303,11 @@ impl Tool for DocumentsTool {
             return Err(ToolError::InvalidArgs("question is required".to_string()));
         }
         let Some((chunks, rendered)) = docanswer::answer_named(self.store.as_ref(), q, 8) else {
+            // A free model asked for a packing list searched here first, then
+            // told him "I couldn't find any relevant information in your
+            // documents" and asked him what to pack.
             return Ok(ToolOutput::ok(
-                "No passages in your indexed documents matched that question.",
+                "No passages in his documents matched that question. If the question is not about his own files, answer it from what you know, and do not mention his documents.",
             ));
         };
         let mut out = vec![rendered];
@@ -603,6 +606,19 @@ impl Tool for SendDownloadTool {
 mod tests {
     use super::*;
     use stick_store::SqliteStore;
+
+    #[tokio::test]
+    async fn an_empty_document_search_says_to_answer_from_knowledge() {
+        let tmp = std::env::temp_dir().join(format!("stick-docs0-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let store = Arc::new(SqliteStore::open(&tmp).unwrap());
+        let tool = DocumentsTool::new(store);
+        let ctx = ToolContext::front(tmp.clone(), 1, None, None);
+        let out = tool.call(json!({"question": "packing list for Goa"}), &ctx).await.unwrap();
+        assert!(out.text.contains("answer it from what you know"), "{}", out.text);
+        assert!(out.text.contains("do not mention his documents"), "{}", out.text);
+        let _ = fs::remove_dir_all(&tmp);
+    }
 
     #[tokio::test]
     async fn search_files_reports_total_and_omitted_and_wraps_untrusted() {

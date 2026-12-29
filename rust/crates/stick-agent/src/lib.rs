@@ -4864,6 +4864,9 @@ async fn run_front_loop(
     let mut refused_forward = false;
     let mut retried_food = false;
     let mut retried_promise = false;
+    let mut retried_outside = false;
+    // a tool that changes something ran in this turn
+    let mut wrote_any = false;
     let mut salvaged = 0;
     let mut cut_once = false;
     for step in 0..shared.front_max_steps {
@@ -5054,6 +5057,18 @@ async fn run_front_loop(
                 final_reply = Some(format!("{}\n\n(Nothing is set yet.)", resp.content.trim_end()));
                 break;
             }
+            // "I'll book a table for two tonight" with no tool that books: on
+            // the free model he was asked for a time as if it would.
+            if !wrote_any && !retried_outside && step + 1 < shared.front_max_steps {
+                if let Some(verb) = guard::promises_an_outside_act(&resp.content) {
+                    retried_outside = true;
+                    messages.push(Message::assistant(resp.content));
+                    messages.push(Message::user(format!(
+                        "[system note: you said you will {verb} it, but you have no tool that can {verb} it in this turn. Say plainly that you can't {verb} it, then offer what you can do instead, such as finding options or drafting a message for him.]"
+                    )));
+                    continue;
+                }
+            }
             // "Added" with nothing run is not added: he would rely on it.
             if tools_called.is_empty() && unbacked_claim(&resp.content, plain_text, ev) {
                 if retried_claim {
@@ -5182,6 +5197,7 @@ async fn run_front_loop(
             } else if let Some(t) = tool {
                 if t.access_mode() == stick_core::AccessMode::Write {
                     wrote = true;
+                    wrote_any = true;
                     if let Some(mid) = ctx.origin_msg {
                         turnlog::acting(shared.store.as_ref(), ctx.chat_id, mid);
                     }
@@ -7637,20 +7653,40 @@ fn synthesize_worker_report(
     parts.join(" ")
 }
 
+/// The first clause of a reason, only when it reads as plain words: nothing
+/// with an underscore, a brace or an "error:" prefix gets through.
+fn plain_reason(out: &str) -> String {
+    let first = out.trim().trim_start_matches("error:").trim();
+    let first = first.split(['\n', ';']).next().unwrap_or("").trim();
+    let looks_internal = first.contains('_') || first.contains('{') || first.contains('(') || first.contains("://") || first.starts_with('-');
+    if first.is_empty() || looks_internal || first.chars().count() > 140 {
+        return String::new();
+    }
+    format!("{}.", first.trim_end_matches('.'))
+}
+
 fn compose_stopped_line(
     reason: Option<guard::BounceReason>,
     last_outcome: Option<&(String, String)>,
     provider_err: Option<&str>,
 ) -> String {
+    // He reads this line: no tool names, no raw tool output (a free model run
+    // showed him "last step (tool_search): - expense_total (a background job
+    // has it: delegate_task) ...").
     if let Some(err) = provider_err {
-        return format!("Could not finish: {err}");
+        return format!("I couldn't finish that: {}", plain_reason(err));
     }
-    if let Some((name, out)) = last_outcome {
-        return format!("Could not finish — last step ({name}): {out}");
+    if let Some((_name, out)) = last_outcome {
+        let why = plain_reason(out);
+        return if why.is_empty() {
+            "I couldn't finish that: a step failed and I ran out of tries. Ask me again, maybe in other words.".to_string()
+        } else {
+            format!("I couldn't finish that. The last step said: {why} Ask me again, maybe in other words.")
+        };
     }
     match reason {
-        Some(r) => format!("Could not produce a usable answer: {}.", r.description()),
-        None => "Stopped without a result.".to_string(),
+        Some(r) => format!("I couldn't give you a proper answer that time ({}). Ask me again.", r.plain()),
+        None => "I stopped without an answer. Ask me again.".to_string(),
     }
 }
 
@@ -9600,5 +9636,28 @@ mod jobs_memory_tests {
         assert!(saw_neg_refusal);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod stopped_line_tests {
+    use super::*;
+
+    /// A free model run showed him "Could not finish — last step
+    /// (tool_search): - expense_total (a background job has it:
+    /// delegate_task) ...". He gets plain words instead.
+    #[test]
+    fn a_stopped_turn_is_told_in_plain_words() {
+        let raw = ("tool_search".to_string(), "- expense_total (a background job has it: delegate_task): What he spent".to_string());
+        let line = compose_stopped_line(None, Some(&raw), None);
+        assert!(!line.contains('_') && !line.contains("tool"), "{line}");
+        assert!(line.starts_with("I couldn't finish that"), "{line}");
+        let plain = ("calendar_list".to_string(), "Google is not connected. Connect first.".to_string());
+        assert_eq!(
+            compose_stopped_line(None, Some(&plain), None),
+            "I couldn't finish that. The last step said: Google is not connected. Connect first. Ask me again, maybe in other words."
+        );
+        let promise = compose_stopped_line(Some(guard::BounceReason::PromiseOnly), None, None);
+        assert!(!promise.contains("figure") && promise.contains("only said it would"), "{promise}");
     }
 }

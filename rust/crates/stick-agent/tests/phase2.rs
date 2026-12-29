@@ -493,7 +493,7 @@ async fn test_v12_v13_v14_empty_done_and_promise_bounce_once_then_fallback() {
     let texts = tg.lock().unwrap().texts();
     assert_eq!(texts[0], "Saved 3 rows to summary.md.");
     assert!(
-        texts[1].to_ascii_lowercase().contains("could not produce a usable answer"),
+        texts[1].starts_with("I couldn't give you a proper answer that time ("),
         "expected bounce fallback, got {:?}",
         texts[1]
     );
@@ -510,8 +510,8 @@ async fn test_v12_v13_v14_empty_done_and_promise_bounce_once_then_fallback() {
     let texts = tg.lock().unwrap().texts();
     let wreply = &texts[2];
     assert!(
-        wreply.contains("write_file") && wreply.contains("Saved notes.md"),
-        "expected last tool outcome in stopped line, got {wreply:?}"
+        wreply.contains("The last step said: Saved notes.md") && !wreply.contains("write_file"),
+        "expected last tool outcome in stopped line, in plain words, got {wreply:?}"
     );
 }
 
@@ -2522,6 +2522,29 @@ async fn a_forwarded_order_starts_nothing() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(tool_out.contains("only forwarded this"), "{tool_out}");
+}
+
+/// Seen on a free model on GitHub: "Book me a table for two at a nice
+/// restaurant tonight" got "I'll book a table... What time?" though nothing
+/// in Stick books tables. The promise goes back once, and he is told plainly.
+#[tokio::test]
+async fn a_booking_it_cannot_make_is_not_promised() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let told = req.messages.iter().any(|m| m.content.contains("you have no tool that can book it"));
+        ScriptAction::Reply(text_resp(if told {
+            "I can't book tables myself. I can find a few places near you that take bookings, with their numbers."
+        } else {
+            "I'll book a table for two at a nice restaurant for tonight. Can you please tell me what time you'd like?"
+        }))
+    }));
+    let (_dir, _store, tg, agent) = make_harness("nobook", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "Book me a table for two at a nice restaurant tonight.")]).await;
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.contains("I'll book"), "{texts}");
+    assert!(texts.contains("I can't book tables myself"), "{texts}");
 }
 
 /// Seen on a free model on GitHub: "Remind me every Monday at 9 am to send
