@@ -352,7 +352,8 @@ pub(crate) async fn run_front_loop(
         && recollect::asks_for_advice(plain_text)
         && std::env::var_os("STICK_ADVICE_LOOKUP_OFF").is_none()
     {
-        let args = json!({ "query": plain_text, "limit": 6 });
+        let query = format!("{plain_text} {}", recollect::advice_words(plain_text));
+        let args = json!({ "query": query, "limit": 6 });
         let tool = {
             let reg = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
             reg.get("history_search").filter(|_| reg.deny_match("history_search").is_none())

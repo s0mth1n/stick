@@ -162,6 +162,67 @@ pub(crate) fn recollect(store: &dyn Store, message: &str, now: f64) -> Recollect
     out
 }
 
+/// Words people use when they talk about the thing an ask for advice is
+/// about, and about what they like, own, do or can't have. What he said a
+/// month ago rarely shares a word with the ask: "I got a Sony A7 III and
+/// shoot landscapes" for "accessories for my camera setup", "I'm vegetarian
+/// and can't handle spicy food" for "what should I cook tonight". Without a
+/// meaning model the search finds only shared words, so these go with it.
+/// The same idea as asking a search several ways at once (LangChain's
+/// MultiQueryRetriever, HyDE), done with fixed word lists and no model call.
+pub(crate) fn advice_words(message: &str) -> String {
+    const TOPICS: &[(&[&str], &str)] = &[
+        (
+            &["camera", "cameras", "photo", "photos", "photography", "lens", "lenses", "shoot", "shooting"],
+            "camera lens photo photos photography shoot shooting sony canon nikon fujifilm landscapes portraits",
+        ),
+        (
+            &["cook", "cooking", "dinner", "lunch", "breakfast", "recipe", "recipes", "meal", "meals", "eat", "food", "restaurant", "snack"],
+            "vegetarian vegan eggetarian jain spicy allergic allergy diet eat meat gluten lactose dairy food",
+        ),
+        (
+            &["song", "songs", "music", "instrument", "chords", "practice", "practise"],
+            "guitar piano keyboard violin drums ukulele flute sing singing play fingerstyle acoustic band music",
+        ),
+        (
+            &["workout", "workouts", "exercise", "exercises", "gym", "fitness", "training", "run", "running", "stretch", "stretches"],
+            "run running marathon gym knee knees back shoulder injury sore train training lift lifting yoga swim cycling",
+        ),
+        (
+            &["trip", "trips", "travel", "holiday", "vacation", "getaway", "visit", "outing", "weekend"],
+            "travel trip daughter son kids kid child baby toddler dog pet family wife husband partner parents trek hike beach mountains drive crowds",
+        ),
+        (
+            &["book", "books", "read", "reading", "novel", "novels", "author", "authors"],
+            "read reading books novels author fiction nonfiction genre fantasy thriller mystery science",
+        ),
+        (
+            &["gift", "gifts", "present", "presents", "birthday", "anniversary"],
+            "likes loves hobby favourite favorite wife husband daughter son mother father sister brother friend",
+        ),
+        (
+            &["movie", "movies", "film", "films", "show", "shows", "series", "watch"],
+            "watch movies films series genre favourite favorite thriller comedy horror anime",
+        ),
+        (
+            &["laptop", "phone", "headphones", "setup", "gear", "buy", "upgrade"],
+            "laptop phone headphones bought got own budget use",
+        ),
+    ];
+    // What people say about their own tastes and limits, whatever the topic.
+    const CUES: &str = "love prefer favourite favorite mostly usually only hate allergic can't cannot avoid finally got bought play training";
+    let low = message.to_lowercase();
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let mut out: Vec<&str> = Vec::new();
+    for (keys, related) in TOPICS {
+        if words.iter().any(|w| keys.contains(w)) {
+            out.push(related);
+        }
+    }
+    out.push(CUES);
+    out.join(" ")
+}
+
 /// An ask for advice, a suggestion or a pick, where what he said in past chats
 /// about his tastes, gear and plans should shape the answer: "suggest some
 /// accessories for my camera", "any tips for my trip?", "what should I cook".
@@ -188,6 +249,14 @@ pub(crate) fn asks_for_advice(message: &str) -> bool {
         "which should i",
         "what would you recommend",
         "what do you recommend",
+        // "What books would you recommend for my flight?" put the verb fifth,
+        // past the opening words, and got no look-up at all.
+        "would you recommend",
+        "would you suggest",
+        "do you recommend",
+        "do you suggest",
+        "recommend me",
+        "suggest me",
         "ideas for",
         "tips for",
         "advice on",

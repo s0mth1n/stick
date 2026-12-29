@@ -4856,3 +4856,80 @@ async fn a_model_that_reads_only_part_of_the_prompt_is_named_once() {
     assert_eq!(told.len(), 1, "{:?}", channel.sent_texts());
     assert!(told[0].contains("qwen-small seems to read only about 4096"), "{}", told[0]);
 }
+
+/// On Qwen 4 35B through NVIDIA's API, five of six asks for advice were
+/// answered "I don't have any details about your camera setup yet": the
+/// look-up searched the words of the ask, and what he had said a month before
+/// shared none of them ("Sony A7 III, landscapes at sunrise" for "accessories
+/// for my camera setup"). The look-up now also searches the words people use
+/// about that kind of thing and about what they like, own or can't have.
+#[tokio::test]
+async fn advice_finds_what_he_said_even_with_no_word_in_common() {
+    let cases = [
+        (
+            "I finally got a Sony A7 III and I mostly shoot landscapes at sunrise.",
+            "Can you suggest some accessories for my camera setup?",
+            "Sony A7 III",
+        ),
+        (
+            "I'm vegetarian and I really can't handle spicy food.",
+            "Any ideas for what I should cook for dinner tonight?",
+            "vegetarian",
+        ),
+        (
+            "I play acoustic guitar, mostly fingerstyle folk.",
+            "Can you recommend some songs I could learn this weekend?",
+            "fingerstyle",
+        ),
+        (
+            "I'm training for my first half marathon in March, and my knees get sore after long runs.",
+            "Any tips for my workouts this week?",
+            "half marathon",
+        ),
+        (
+            "We have a three-year-old daughter and a golden retriever who comes everywhere with us.",
+            "Can you suggest a weekend trip near Pune?",
+            "golden retriever",
+        ),
+        (
+            "I only read science fiction, especially Ursula Le Guin and Ted Chiang.",
+            "What books would you recommend for my flight next week?",
+            "Le Guin",
+        ),
+    ];
+    let mut missed = Vec::new();
+    for (n, (said, asks, fact)) in cases.iter().enumerate() {
+        let dir = TempDir::new(&format!("advice-words-{n}"));
+        let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+        let day = 1_766_000_000.0;
+        store.add_message("chat", "user", said, None, day).unwrap();
+        store.add_message("chat", "assistant", "Good to know, thanks for telling me.", None, day + 5.0).unwrap();
+        let filler = [
+            "the plumber comes on Tuesday",
+            "remind me to pay the electricity bill",
+            "what's the weather like",
+            "ok thanks",
+            "move the dentist to Friday",
+        ];
+        for i in 0..40 {
+            store.add_message("chat", "user", filler[i % 5], None, day + 100.0 + i as f64 * 60.0).unwrap();
+        }
+        let model = Arc::new(Seeing(std::sync::Mutex::new(Vec::new())));
+        let channel = Arc::new(FakeChannel::new(42));
+        let agent = Agent::new(
+            10,
+            Arc::clone(&store) as Arc<dyn Store>,
+            Arc::clone(&model) as Arc<dyn Provider>,
+            Arc::clone(&channel) as Arc<dyn Channel>,
+            Arc::new(FakeClock::new(day + 86_400.0 * 30.0)) as Arc<dyn Clock>,
+            InterruptSignal::new(),
+            new_soft_interrupt_queue(),
+        );
+        agent.process_batch(vec![owner_says(1, asks)]).await;
+        let seen = model.0.lock().unwrap().clone();
+        if !seen.iter().any(|r| r.contains(fact) && r.contains("He asked for advice")) {
+            missed.push(*asks);
+        }
+    }
+    assert!(missed.is_empty(), "the old line did not reach the model for: {missed:?}");
+}
