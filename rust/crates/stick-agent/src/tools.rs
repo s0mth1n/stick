@@ -405,6 +405,27 @@ impl Tool for ListFilesTool {
     }
 }
 
+/// The one file in the job folder that is the named one apart from case,
+/// spaces and punctuation. The document tools save "Sleep Tips.docx" as
+/// sleep-tips.docx; on the free model the job then asked for the name it gave
+/// and reported the finished document as not found.
+fn same_name_in_folder(work_dir: &Path, raw: &str) -> Option<PathBuf> {
+    let want = Path::new(raw.trim());
+    let ext = want.extension()?.to_string_lossy().to_ascii_lowercase();
+    let stem = stick_media::photo_pdf::slug(&want.file_stem()?.to_string_lossy());
+    if stem.is_empty() {
+        return None;
+    }
+    let mut names = Vec::new();
+    collect_rel_files(work_dir, work_dir, &mut names);
+    let mut hits = names.into_iter().map(|n| work_dir.join(n)).filter(|p| {
+        p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase() == ext).unwrap_or(false)
+            && p.file_stem().map(|s| stick_media::photo_pdf::slug(&s.to_string_lossy()) == stem).unwrap_or(false)
+    });
+    let first = hits.next()?;
+    hits.next().is_none().then_some(first)
+}
+
 fn collect_rel_files(base: &Path, dir: &Path, out: &mut Vec<String>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -453,9 +474,20 @@ impl Tool for FileDoneTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let raw_path = args.get("path").and_then(Value::as_str).unwrap_or("");
-        let target = confine_to_work_dir(&ctx.work_dir, raw_path)?;
+        let mut target = confine_to_work_dir(&ctx.work_dir, raw_path)?;
         if !target.exists() {
-            return Err(ToolError::Failed(format!("file not found: {raw_path}")));
+            match same_name_in_folder(&ctx.work_dir, raw_path) {
+                Some(found) => target = found,
+                None => {
+                    let mut names = Vec::new();
+                    collect_rel_files(&ctx.work_dir, &ctx.work_dir, &mut names);
+                    names.sort();
+                    let listed = if names.is_empty() { "nothing yet".to_string() } else { names.join(", ") };
+                    return Err(ToolError::Failed(format!(
+                        "file not found: {raw_path}. This job's folder holds: {listed}"
+                    )));
+                }
+            }
         }
         record_produced_file(ctx, &target);
         let name = target.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| raw_path.to_string());
@@ -3255,5 +3287,29 @@ mod own_check_tests {
         ] {
             assert!(!own(no), "{no}");
         }
+    }
+}
+
+#[cfg(test)]
+mod file_done_tests {
+    use super::*;
+    use stick_store::SqliteStore;
+
+    #[tokio::test]
+    async fn a_finished_file_asked_for_by_the_name_he_gave_is_found() {
+        let dir = std::env::temp_dir().join(format!("stick-file-done-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let work = dir.join("job/out");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("sleep-tips.docx"), b"PK").unwrap();
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
+        let clock: Arc<dyn Clock> = Arc::new(stick_core::clock::FakeClock::new(10.0));
+        let tool = FileDoneTool::new(store, clock);
+        let ctx = ToolContext::worker(dir.clone(), work.clone(), 1, None, 7, None, false);
+        let out = tool.call(json!({"path": "Sleep Tips.docx"}), &ctx).await.unwrap();
+        assert!(out.text.contains("sleep-tips.docx"), "{}", out.text);
+        let err = tool.call(json!({"path": "budget.xlsx"}), &ctx).await.unwrap_err().to_string();
+        assert!(err.contains("not found") && err.contains("sleep-tips.docx"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

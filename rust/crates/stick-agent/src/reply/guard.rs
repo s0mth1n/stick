@@ -868,6 +868,62 @@ pub fn promises_an_outside_act(text: &str) -> Option<&'static str> {
     None
 }
 
+/// A sentence that says a booking, order, call or payment was made: "I've
+/// scheduled a table for you at a nice restaurant tonight", "Your table is
+/// booked". Asked to book a table, the free model said exactly that with no
+/// tool that books anything.
+pub fn claims_an_outside_act_done(text: &str) -> Option<&'static str> {
+    const DONE: &[(&str, &str)] = &[
+        ("booked", "book"),
+        ("reserved", "book"),
+        ("made a reservation", "book"),
+        ("made the reservation", "book"),
+        ("scheduled a table", "book"),
+        ("scheduled the table", "book"),
+        ("ordered", "order"),
+        ("placed an order", "order"),
+        ("placed the order", "order"),
+        ("paid", "pay"),
+        ("called", "call"),
+    ];
+    // Who did it has to be me, or the booking itself: "I've noted that you
+    // paid the rent" is not a claim.
+    const BY: &[&str] = &[
+        "i've ",
+        "i have ",
+        "i ",
+        "i've just ",
+        "i have just ",
+        "i've also ",
+        "i just ",
+        "table is ",
+        "table has been ",
+        "order is ",
+        "order has been ",
+        "reservation is ",
+        "it's ",
+        "it is ",
+        "it has been ",
+    ];
+    for sentence in text.replace('\u{2019}', "'").split(['.', '!', '\n', ';', '?']) {
+        let low = format!(" {}", sentence.to_lowercase().trim());
+        if ["should i", "want me", " if "].iter().any(|w| low.contains(w)) {
+            continue;
+        }
+        for (phrase, verb) in DONE {
+            for by in BY {
+                let at = format!(" {by}{phrase}");
+                if let Some(i) = low.find(&at) {
+                    if low[i + at.len()..].chars().next().is_none_or(|c| !c.is_alphabetic()) {
+                        return Some(verb);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Any sentence that says something was done: "Done.", "Deleted them",
 /// "Confirming the deletion of all reminders". A sentence with a "not" or a
 /// "haven't" is not a claim.
@@ -2208,5 +2264,33 @@ mod names_task_tests {
         ));
         assert!(names_task("on it: rust interview prep, back soon", "Rust startup interview prep"));
         assert!(!names_task("on it, back soon", "Rust startup interview prep"));
+    }
+}
+
+#[cfg(test)]
+mod outside_done_tests {
+    use super::claims_an_outside_act_done as done;
+
+    #[test]
+    fn a_booking_said_to_be_made_is_caught_and_a_question_is_not() {
+        for (text, verb) in [
+            ("I've scheduled a table for you at a nice restaurant for tonight. Enjoy your meal!", "book"),
+            ("Your table is booked for 8 pm.", "book"),
+            ("I have placed the order for the groceries.", "order"),
+            ("I called the plumber and he is coming.", "call"),
+        ] {
+            assert_eq!(done(text), Some(verb), "{text}");
+        }
+        for text in [
+            "I can't book a table, but here are three places with tables tonight.",
+            "Should I look for places that take bookings?",
+            "The restaurant is usually booked out on Fridays, so call early.",
+            "If you want, I can draft a message asking for a table.",
+            "Here's what I found.",
+            "Got it, I've noted that you paid 5000 for rent.",
+            "I've set a reminder to call the plumber at 6.",
+        ] {
+            assert_eq!(done(text), None, "{text}");
+        }
     }
 }
