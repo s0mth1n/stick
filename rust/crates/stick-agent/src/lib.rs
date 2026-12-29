@@ -4863,6 +4863,7 @@ async fn run_front_loop(
     // An acting tool was refused because the turn is only a forward.
     let mut refused_forward = false;
     let mut retried_food = false;
+    let mut retried_promise = false;
     let mut salvaged = 0;
     let mut cut_once = false;
     for step in 0..shared.front_max_steps {
@@ -5037,6 +5038,20 @@ async fn run_front_loop(
                     continue;
                 }
                 final_reply = Some(format!("{}\n\n(That has {food} in it, which you told me you don't eat.)", resp.content.trim_end()));
+                break;
+            }
+            // "I will schedule a reminder..." and nothing scheduled: on the
+            // free model the turn ended there and no reminder existed.
+            if turn_ev.reminders_changed == 0 && guard::promises_a_reminder_now(&resp.content) {
+                if !retried_promise && step + 1 < shared.front_max_steps {
+                    retried_promise = true;
+                    messages.push(Message::assistant(resp.content));
+                    messages.push(Message::user(
+                        "[system note: you said you will set it, but nothing is set: no tool ran for it. Set it now with the tool, or say plainly that nothing is set yet.]".to_string(),
+                    ));
+                    continue;
+                }
+                final_reply = Some(format!("{}\n\n(Nothing is set yet.)", resp.content.trim_end()));
                 break;
             }
             // "Added" with nothing run is not added: he would rely on it.

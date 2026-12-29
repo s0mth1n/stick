@@ -2524,6 +2524,32 @@ async fn a_forwarded_order_starts_nothing() {
     assert!(tool_out.contains("only forwarded this"), "{tool_out}");
 }
 
+/// Seen on a free model on GitHub: "Remind me every Monday at 9 am to send
+/// my timesheet" got "I will schedule a reminder for you..." and nothing was
+/// scheduled. The promise goes back once, and the model then sets it.
+#[tokio::test]
+async fn a_promised_reminder_is_set_before_the_reply_goes() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let told = req.messages.iter().any(|m| m.content.contains("you said you will set it, but nothing is set"));
+        let answered = req.messages.iter().rev().take_while(|m| m.role != stick_core::Role::User).any(|m| m.role == stick_core::Role::Tool);
+        if answered {
+            return ScriptAction::Reply(text_resp("Done: every Monday at 9 AM you'll get a nudge to send your timesheet."));
+        }
+        if told {
+            return ScriptAction::Reply(call_resp(vec![("s", "set_reminder", json!({"text": "send my timesheet", "when": "tomorrow at 9am"}))]));
+        }
+        ScriptAction::Reply(text_resp("I will schedule a reminder for you to send your timesheet every Monday at 9 AM."))
+    }));
+    let (_dir, store, tg, agent) = make_harness("promise", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "Remind me tomorrow at 9 am to send my timesheet.")]).await;
+    assert_eq!(store.reminders_upcoming(5).unwrap().len(), 1, "the promised reminder was set");
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.contains("I will schedule"), "{texts}");
+}
+
 /// Seen on a free model on GitHub, twice: after "Actually make it 8 pm" the
 /// model only listed the reminders and said it had moved it to 8; it stayed
 /// at 7. With nothing moved in the turn, Stick moves it itself.
