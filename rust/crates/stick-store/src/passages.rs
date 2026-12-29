@@ -466,11 +466,59 @@ fn partner(c: &Connection, hit: &Passage) -> Option<Passage> {
 
 /// The past that bears on `query`, written out for the prompt: oldest first,
 /// each line dated and marked with who said it. Empty when nothing bears.
-fn block(c: &Connection, hits: Vec<Passage>, timezone: &str, room: usize) -> String {
+/// A question whose answer gathers things said on several days: "how many
+/// times did I go hiking", "how much have I spent on gifts in total". On
+/// LongMemEval these were the weakest answers (15 of 30): each needs a line
+/// from every session that holds a piece of it.
+pub(crate) fn needs_many(query: &str) -> bool {
+    let low = format!(" {} ", query.to_lowercase());
+    let low: String = low.chars().map(|c| if c.is_alphanumeric() || c == ' ' { c } else { ' ' }).collect();
+    [
+        " how many ",
+        " how much ",
+        " in total ",
+        " total ",
+        " altogether ",
+        " in all ",
+        " all the ",
+        " every ",
+        " how often ",
+        " times ",
+        " average ",
+        " combined ",
+        " so far ",
+        " each of ",
+    ]
+    .iter()
+    .any(|p| low.contains(p))
+}
+
+/// The best of his own lines from each day first, in rank order, then his
+/// other lines, then the replies: an answer spread over several days is not
+/// crowded out by one day, or by long replies, that match the words well.
+fn spread_by_day(hits: Vec<Passage>, timezone: &str) -> Vec<Passage> {
+    let day = |p: &Passage| stick_core::tz::day_in(timezone, p.ts).unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    let (mut first, mut rest, mut replies) = (Vec::new(), Vec::new(), Vec::new());
+    for hit in hits {
+        if hit.role == "assistant" {
+            replies.push(hit);
+        } else if seen.insert(day(&hit)) {
+            first.push(hit);
+        } else {
+            rest.push(hit);
+        }
+    }
+    first.extend(rest);
+    first.extend(replies);
+    first
+}
+
+fn block(c: &Connection, hits: Vec<Passage>, timezone: &str, room: usize, partners: bool) -> String {
     let mut chosen: Vec<Passage> = Vec::new();
     let mut used = 0;
     for hit in hits {
-        let other = partner(c, &hit);
+        let other = if partners { partner(c, &hit) } else { None };
         for passage in [Some(hit), other].into_iter().flatten() {
             let size = passage.text.chars().count() + 24;
             if used + size <= room && !chosen.iter().any(|p| p.message_id == passage.message_id) {
@@ -533,9 +581,14 @@ impl SqliteStore {
     pub(crate) fn past_impl(&self, query: &str, recent: usize, room: usize) -> Result<String, StoreError> {
         let timezone = self.timezone.read().unwrap_or_else(|e| e.into_inner()).clone();
         self.with_conn(|c| {
-            let hits = (room / CHARS_A_HIT).clamp(8, DEPTH);
-            let hits = search(c, self.recall_model.get(), query, hits, recent)?;
-            Ok(block(c, hits, &timezone, room))
+            let many = needs_many(query);
+            let want = (room / CHARS_A_HIT).clamp(8, DEPTH);
+            // For a gathering question: three times the hits (30 at least), one from each day
+            // first, and no replies beside them, so more of what he said fits.
+            let want = if many { (want * 3).clamp(30, DEPTH) } else { want };
+            let hits = search(c, self.recall_model.get(), query, want, recent)?;
+            let hits = if many { spread_by_day(hits, &timezone) } else { hits };
+            Ok(block(c, hits, &timezone, room, !many))
         })
     }
 
@@ -565,6 +618,46 @@ impl SqliteStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gathering_question_is_told_what_was_said_on_each_day() {
+        use stick_core::Store;
+        assert!(needs_many("How many times did I go hiking this year?"));
+        assert!(needs_many("how much have I spent on gifts in total"));
+        assert!(!needs_many("What is my sister's name?"));
+        let dir = std::env::temp_dir().join(format!("stick-many-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = crate::SqliteStore::open(&dir).unwrap();
+        let day = 86_400.0;
+        let base = 1_700_000_000.0;
+        // One day that matches well again and again, with long replies...
+        for i in 0..12 {
+            store
+                .add_message(
+                    "chat",
+                    "user",
+                    &format!("I went hiking on the ridge trail, hike number {i} with the hiking club"),
+                    None,
+                    base + i as f64 * 60.0,
+                )
+                .unwrap();
+            store
+                .add_message(
+                    "chat",
+                    "assistant",
+                    &"That sounds like a great hike. ".repeat(10),
+                    None,
+                    base + i as f64 * 60.0 + 1.0,
+                )
+                .unwrap();
+        }
+        // ...and the other days that also hold a hike.
+        store.add_message("chat", "user", "Did a hiking trip to Sinhagad fort", None, base + 5.0 * day).unwrap();
+        store.add_message("chat", "user", "Another hiking day, Rajmachi this time", None, base + 9.0 * day).unwrap();
+        let block = store.past("How many times did I go hiking?", 0, 1_600).unwrap();
+        assert!(block.contains("Sinhagad") && block.contains("Rajmachi"), "{block}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn long_messages_are_cut_at_sentence_ends() {
