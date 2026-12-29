@@ -701,9 +701,24 @@ fn only_a_request_to_read_a_link_reads_it() {
         link_to_read("summarise this for me: https://example.com/read/me.").as_deref(),
         Some("https://example.com/read/me")
     );
-    for text in
-        ["save https://example.com/read for later", "remind me to read https://example.com tonight", "open the window"]
-    {
+    // A question about what a page says is a request to read it too: asked
+    // "What does the page at https://example.com say?", the free model
+    // answered from what it knew and called the page unreachable.
+    for text in [
+        "What does the page at https://example.com say?",
+        "what's on https://example.com",
+        "tell me about https://example.com",
+        "explain this https://example.com",
+    ] {
+        assert_eq!(link_to_read(text).as_deref(), Some("https://example.com"), "{text}");
+    }
+    for text in [
+        "save https://example.com/read for later",
+        "remind me to read https://example.com tonight",
+        "open the window",
+        "send https://example.com to Ravi and tell me what he says",
+        "share this with the group, tell me about lunch https://example.com",
+    ] {
         assert_eq!(link_to_read(text), None, "{text}");
     }
 }

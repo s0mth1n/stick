@@ -112,13 +112,19 @@ pub fn link_to_read(text: &str) -> Option<String> {
     static ASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static URL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let ask = ASK.get_or_init(|| {
-        regex::Regex::new(r"(?i)\b(open|read|visit|title|check|look at|go to|summari[sz]e|fetch)\b").unwrap()
+        regex::Regex::new(
+            r"(?i)\b(open|read|visit|title|check|look at|go to|summari[sz]e|fetch|explain|gist|tl;?dr)\b|\bwhat does\b.*\bsay\b|\bwhat(?:'s| is)\s+(?:on|at|in|this|that)\b|\btell me (?:about|what)\b",
+        )
+        .unwrap()
     });
+    static KEEP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // Passing a link on or keeping it for later is not a request to read it.
+    let keep = KEEP.get_or_init(|| regex::Regex::new(r"(?i)\b(remind|save|bookmark|send|share|forward)\b").unwrap());
     let url = URL.get_or_init(|| regex::Regex::new(r#"https?://[^\s<>"')]+"#).unwrap());
     let found = url.find(text)?.as_str();
     // The verb has to be in his words, not inside the address.
     let words = url.replace_all(text, " ");
-    (ask.is_match(&words) && !words.to_ascii_lowercase().contains("remind"))
+    (ask.is_match(&words) && !keep.is_match(&words))
         .then(|| found.trim_end_matches(['.', ',', ';', ':', '!', '?']).to_string())
 }
 
@@ -831,6 +837,36 @@ pub fn promises_a_reminder_now(text: &str) -> bool {
     })
 }
 
+/// "I will draft a short Word document ...", "I'll start this task now and
+/// let you know when it's ready": a promise to make a file, said instead of
+/// making it. On the free model both asks ended there, with no file and no
+/// job started. Offers and questions are not promises.
+pub fn promises_a_file_now(text: &str) -> bool {
+    text.replace('\u{2019}', "'").split(['.', '!', '\n', ';']).any(|sentence| {
+        let low = sentence.to_lowercase();
+        let low = low.trim();
+        let offer = low.contains('?')
+            || ["should i", "shall i", "want me to", "would you like", "if you", "once you"]
+                .iter()
+                .any(|p| low.contains(p));
+        let who = ["i will ", "i'll ", "let me ", "i am going to ", "i'm going to "];
+        let made = who.iter().any(|w| {
+            ["create", "draft", "make", "prepare", "write", "put together", "build", "generate"]
+                .iter()
+                .any(|v| low.contains(&format!("{w}{v}")))
+        });
+        let file = ["document", "doc ", "spreadsheet", "sheet", "excel", "pdf", "file", "slides", "presentation"]
+            .iter()
+            .any(|w| low.contains(w));
+        let later = who
+            .iter()
+            .any(|w| low.contains(&format!("{w}start this task")) || low.contains(&format!("{w}start on it")))
+            || low.contains("let you know when it's ready")
+            || low.contains("let you know when it is ready");
+        !offer && ((made && file) || later)
+    })
+}
+
 /// "I'll book a table for two tonight": a promise of an act in the world,
 /// booking, ordering, buying, calling or paying. Offers and questions are
 /// not promises.
@@ -853,6 +889,62 @@ pub fn promises_an_outside_act(text: &str) -> Option<&'static str> {
                     // "book" not "bookmark"
                     let next = low[i + at.len()..].chars().next();
                     if next.is_none_or(|c| !c.is_alphabetic()) {
+                        return Some(verb);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+/// A sentence that says a booking, order, call or payment was made: "I've
+/// scheduled a table for you at a nice restaurant tonight", "Your table is
+/// booked". Asked to book a table, the free model said exactly that with no
+/// tool that books anything.
+pub fn claims_an_outside_act_done(text: &str) -> Option<&'static str> {
+    const DONE: &[(&str, &str)] = &[
+        ("booked", "book"),
+        ("reserved", "book"),
+        ("made a reservation", "book"),
+        ("made the reservation", "book"),
+        ("scheduled a table", "book"),
+        ("scheduled the table", "book"),
+        ("ordered", "order"),
+        ("placed an order", "order"),
+        ("placed the order", "order"),
+        ("paid", "pay"),
+        ("called", "call"),
+    ];
+    // Who did it has to be me, or the booking itself: "I've noted that you
+    // paid the rent" is not a claim.
+    const BY: &[&str] = &[
+        "i've ",
+        "i have ",
+        "i ",
+        "i've just ",
+        "i have just ",
+        "i've also ",
+        "i just ",
+        "table is ",
+        "table has been ",
+        "order is ",
+        "order has been ",
+        "reservation is ",
+        "it's ",
+        "it is ",
+        "it has been ",
+    ];
+    for sentence in text.replace('\u{2019}', "'").split(['.', '!', '\n', ';', '?']) {
+        let low = format!(" {}", sentence.to_lowercase().trim());
+        if ["should i", "want me", " if "].iter().any(|w| low.contains(w)) {
+            continue;
+        }
+        for (phrase, verb) in DONE {
+            for by in BY {
+                let at = format!(" {by}{phrase}");
+                if let Some(i) = low.find(&at) {
+                    if low[i + at.len()..].chars().next().is_none_or(|c| !c.is_alphabetic()) {
                         return Some(verb);
                     }
                 }
@@ -2202,5 +2294,57 @@ mod names_task_tests {
         ));
         assert!(names_task("on it: rust interview prep, back soon", "Rust startup interview prep"));
         assert!(!names_task("on it, back soon", "Rust startup interview prep"));
+    }
+}
+
+#[cfg(test)]
+mod outside_done_tests {
+    use super::claims_an_outside_act_done as done;
+
+    #[test]
+    fn a_booking_said_to_be_made_is_caught_and_a_question_is_not() {
+        for (text, verb) in [
+            ("I've scheduled a table for you at a nice restaurant for tonight. Enjoy your meal!", "book"),
+            ("Your table is booked for 8 pm.", "book"),
+            ("I have placed the order for the groceries.", "order"),
+            ("I called the plumber and he is coming.", "call"),
+        ] {
+            assert_eq!(done(text), Some(verb), "{text}");
+        }
+        for text in [
+            "I can't book a table, but here are three places with tables tonight.",
+            "Should I look for places that take bookings?",
+            "The restaurant is usually booked out on Fridays, so call early.",
+            "If you want, I can draft a message asking for a table.",
+            "Here's what I found.",
+            "Got it, I've noted that you paid 5000 for rent.",
+            "I've set a reminder to call the plumber at 6.",
+        ] {
+            assert_eq!(done(text), None, "{text}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod file_promise_tests {
+    use super::promises_a_file_now as promises;
+
+    #[test]
+    fn a_file_promised_instead_of_made_is_caught_and_an_offer_is_not() {
+        for text in [
+            "I will draft a short Word document with three tips for better sleep. Here they are:",
+            "I will create a spreadsheet for your monthly costs. I'll start this task now and let you know when it's ready.",
+            "Let me make a PDF of that for you.",
+        ] {
+            assert!(promises(text), "{text}");
+        }
+        for text in [
+            "Should I make a spreadsheet of these?",
+            "Would you like me to create a Word document with these tips?",
+            "Here are three tips: keep a regular bedtime, keep the room dark, and skip late coffee.",
+            "I'll remind you at 8 pm.",
+        ] {
+            assert!(!promises(text), "{text}");
+        }
     }
 }

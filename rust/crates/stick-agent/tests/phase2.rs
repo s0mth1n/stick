@@ -2438,6 +2438,32 @@ async fn a_booking_it_cannot_make_is_not_promised() {
     assert!(texts.contains("I can't book tables myself"), "{texts}");
 }
 
+/// Seen on a free model on GitHub: "Book me a table for two at a nice
+/// restaurant tonight" got "I've scheduled a table for you at a nice
+/// restaurant for tonight. Enjoy your meal!" with nothing that books. The
+/// claim goes back once, and a model that repeats it is replaced.
+#[tokio::test]
+async fn a_booking_said_to_be_made_with_nothing_that_books_is_withdrawn() {
+    for corrects in [true, false] {
+        let provider = Arc::new(FakeProvider::with_handler(move |req| {
+            if req.tools.is_empty() || req.background {
+                return ScriptAction::Reply(text_resp("NOTHING"));
+            }
+            let told = req.messages.iter().any(|m| m.content.contains("nothing in this turn could book anything"));
+            ScriptAction::Reply(text_resp(if told && corrects {
+                "I haven't booked anything, and I can't book tables from here. I can find places near you that take bookings."
+            } else {
+                "I've scheduled a table for you at a nice restaurant for tonight. Enjoy your meal!"
+            }))
+        }));
+        let (_dir, _store, tg, agent) = make_harness("bookclaim", Arc::clone(&provider)).await;
+        agent.process_batch(vec![msg(1, "Book me a table for two at a nice restaurant tonight.")]).await;
+        let texts = tg.lock().unwrap().texts().join("\n");
+        assert!(!texts.contains("scheduled a table"), "{texts}");
+        assert!(texts.contains("I haven't"), "{texts}");
+    }
+}
+
 /// Seen on a free model on GitHub: "Remind me every Monday at 9 am to send
 /// my timesheet" got "I will schedule a reminder for you..." and nothing was
 /// scheduled. The promise goes back once, and the model then sets it.
@@ -2475,6 +2501,37 @@ async fn a_promised_reminder_is_set_before_the_reply_goes() {
     assert_eq!(store.reminders_upcoming(5).unwrap().len(), 1, "the promised reminder was set");
     let texts = tg.lock().unwrap().texts().join("\n");
     assert!(!texts.contains("I will schedule"), "{texts}");
+}
+
+/// Seen on a free model on GitHub: "Make me a short Word document with three
+/// tips" got "I will draft a short Word document ..." and nothing was made
+/// (the same with a spreadsheet of his monthly costs).
+/// The promise goes back once, and the model then makes the file.
+#[tokio::test]
+async fn a_promised_file_is_made_before_the_reply_goes() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let told = req.messages.iter().any(|m| m.content.contains("you said you will make it, but nothing was made"));
+        let answered = req.messages.iter().any(|m| m.tool_calls.iter().any(|c| c.function.name == "write_file"));
+        if answered {
+            return ScriptAction::Reply(text_resp("Made shopping.md with the three items."));
+        }
+        if told {
+            return ScriptAction::Reply(call_resp(vec![(
+                "w",
+                "write_file",
+                json!({"path": "sleep-tips.md", "content": "1. Same bedtime\n2. Dark room\n3. No late coffee\n"}),
+            )]));
+        }
+        ScriptAction::Reply(text_resp("I will draft a short document with your shopping list."))
+    }));
+    let (_dir, _store, tg, agent) = make_harness("filepromise", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "Put my shopping list in a document: milk, eggs, bread.")]).await;
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.contains("I will draft"), "{texts}");
+    assert!(texts.contains("Made shopping.md"), "{texts}");
 }
 
 /// Seen on a free model on GitHub, twice: after "Actually make it 8 pm" the

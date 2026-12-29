@@ -181,6 +181,10 @@ const PAST: &[(&str, &str, &[&str])] = &[
 ];
 
 async fn model_from_env() -> Option<(Arc<dyn Provider>, String)> {
+    model_chain_from_env().await.map(|(chain, yaml)| (chain as Arc<dyn Provider>, yaml))
+}
+
+async fn model_chain_from_env() -> Option<(Arc<stick_llm::ProviderChain>, String)> {
     let url = std::env::var("STICK_LIVE_MODEL_URL").ok()?;
     let name = std::env::var("STICK_LIVE_MODEL").unwrap_or_else(|_| "qwen2.5:3b".to_string());
     let yaml = format!("  - name: local\n    base_url: {url}\n    api_key_env: \"\"\n    model: {name}\n    keyless: true\n    timeout: 900\n    first_byte_timeout: 900\n");
@@ -192,7 +196,7 @@ async fn model_from_env() -> Option<(Arc<dyn Provider>, String)> {
     )
     .unwrap();
     let cfg = Config::load_with_env(&cfg_dir.join("c.yaml"), &MapEnv::default()).unwrap();
-    let model: Arc<dyn Provider> = Arc::new(
+    let model = Arc::new(
         stick_llm::ProviderChain::new(
             cfg.providers.clone(),
             cfg.env_overrides.clone(),
@@ -702,7 +706,7 @@ fn files_made(dir: &std::path::Path) -> Vec<String> {
 /// up by hand in docs/SIDE-BY-SIDE.md.
 #[tokio::test(flavor = "multi_thread")]
 async fn side_by_side_asks_on_a_real_model() {
-    let Some((model, yaml)) = model_from_env().await else {
+    let Some((chain, yaml)) = model_chain_from_env().await else {
         eprintln!("skipped: no real model here");
         return;
     };
@@ -734,13 +738,25 @@ async fn side_by_side_asks_on_a_real_model() {
                 e
             })
             .collect();
-        let (reply, store, dir) =
-            run_turns_full("Asia/Kolkata", 200 + n, |_, _| {}, events, Arc::clone(&model), &yaml, &open).await;
+        let (reply, store, dir) = run_turns_full(
+            "Asia/Kolkata",
+            200 + n,
+            |_, _| {},
+            events,
+            Arc::clone(&chain) as Arc<dyn Provider>,
+            &yaml,
+            &open,
+        )
+        .await;
         println!("=== SIDE {}: {name}", n + 1);
         for t in &said {
             println!("ASKED: {t}");
         }
         println!("STICK: {}", reply.replace('\n', " / "));
+        // When the model failed, say how, so the miss is not taken for Stick's.
+        for st in chain.provider_states().into_iter().filter(|s| !s.reason.is_empty()) {
+            println!("MODEL: {} {} ({})", st.name, st.state, st.reason.chars().take(300).collect::<String>());
+        }
         let reminders: Vec<String> = store.reminders_upcoming(10).unwrap().into_iter().map(|r| r.text).collect();
         let kept: Vec<String> = store.memory_all_live(20).unwrap().into_iter().map(|m| m.text).collect();
         println!("LEFT: files {:?}; reminders {:?}; memory {:?}", files_made(&dir), reminders, kept);

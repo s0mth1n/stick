@@ -371,6 +371,8 @@ pub(crate) async fn run_front_loop(
     let mut retried_food = false;
     let mut retried_promise = false;
     let mut retried_outside = false;
+    let mut retried_done_outside = false;
+    let mut retried_file = false;
     // a tool that changes something ran in this turn
     let mut wrote_any = false;
     let mut salvaged = 0;
@@ -558,6 +560,20 @@ pub(crate) async fn run_front_loop(
                 final_reply = Some(format!("{}\n\n(Nothing is set yet.)", resp.content.trim_end()));
                 break;
             }
+            // "I will draft a short Word document ..." and nothing made or
+            // started: on the free model the doc and sheet asks ended there.
+            if !wrote_any && guard::promises_a_file_now(&resp.content) {
+                if !retried_file && step + 1 < shared.front_max_steps {
+                    retried_file = true;
+                    messages.push(Message::assistant(resp.content));
+                    messages.push(Message::user(
+                        "[system note: you said you will make it, but nothing was made or started in this turn. Make it now with your tools, or hand it to a background job, then tell him what you did.]".to_string(),
+                    ));
+                    continue;
+                }
+                final_reply = Some(format!("{}\n\n(Nothing has been made yet.)", resp.content.trim_end()));
+                break;
+            }
             // "I'll book a table for two tonight" with no tool that books: on
             // the free model he was asked for a time as if it would.
             if !wrote_any && !retried_outside && step + 1 < shared.front_max_steps {
@@ -568,6 +584,27 @@ pub(crate) async fn run_front_loop(
                         "[system note: you said you will {verb} it, but you have no tool that can {verb} it in this turn. Say plainly that you can't {verb} it, then offer what you can do instead, such as finding options or drafting a message for him.]"
                     )));
                     continue;
+                }
+            }
+            // "I've scheduled a table for you tonight" with nothing that books:
+            // he would turn up at a restaurant expecting a table.
+            let could_act = tools_called
+                .iter()
+                .any(|t| ["browser", "book", "reserv", "order", "pay", "call", "send"].iter().any(|k| t.contains(k)));
+            if !could_act {
+                if let Some(verb) = guard::claims_an_outside_act_done(&resp.content) {
+                    if !retried_done_outside && step + 1 < shared.front_max_steps {
+                        retried_done_outside = true;
+                        messages.push(Message::assistant(resp.content));
+                        messages.push(Message::user(format!(
+                            "[system note: your reply says it was done, but nothing in this turn could {verb} anything. Write it again: say plainly that you haven't done it and can't from here, then offer what you can do, such as finding options or drafting a message for him.]"
+                        )));
+                        continue;
+                    }
+                    final_reply = Some(format!(
+                        "I haven't done that: I have no way to {verb} it from here. I can find options or draft a message for you instead."
+                    ));
+                    break;
                 }
             }
             // "Added" with nothing run is not added: he would rely on it.
