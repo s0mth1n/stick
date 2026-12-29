@@ -601,6 +601,18 @@ pub(crate) async fn run_worker(
     if final_body.trim().is_empty() {
         final_body = compose_stopped_line(None, last_tool_outcome.as_ref(), None);
     }
+    // A file it made goes out with the result, so a result that says it
+    // could not finish is wrong: on the free model the Word document was sent
+    // under "I couldn't finish that: a step failed and I ran out of tries".
+    let stopped = ["I couldn't finish that", "I couldn't give you a proper answer", "I stopped without an answer"];
+    if !produced.is_empty() && stopped.iter().any(|s| final_body.starts_with(s)) {
+        let names: Vec<String> = produced
+            .iter()
+            .filter_map(|p| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        final_body =
+            format!("Here it is: {}. I stopped there, so check that it covers everything you asked.", names.join(", "));
+    }
 
     // Kept and sent as it will be read: no secret in either (VISION V71, V80).
     let final_body = safe_redact::redact(&final_body).to_string();
