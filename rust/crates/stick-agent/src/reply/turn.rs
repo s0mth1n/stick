@@ -729,6 +729,13 @@ pub(crate) async fn run_front_loop(
                 }
                 tools::his_words_change_a_reminder(&mut parsed_args, plain_text);
             }
+            // Only his own words in this message can keep or drop a fact.
+            if name == "memory_review" {
+                if let Some(map) = parsed_args.as_object_mut() {
+                    let said = if ev.is_forwarded() { String::new() } else { plain_text.to_string() };
+                    map.insert("his_words".to_string(), Value::String(said));
+                }
+            }
             let (tool, deny_pat, deny_cfg) = {
                 let reg = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
                 (reg.get(name), reg.deny_match(name).map(ToString::to_string), reg.deny_config().cloned())

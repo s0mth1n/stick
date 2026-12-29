@@ -2687,6 +2687,51 @@ async fn a_deadline_he_mentions_gets_an_offer_of_a_reminder_and_nothing_set() {
     }
 }
 
+/// Hermes Agent 1.1.2 and Nod let him look over what was learned about him.
+/// A fact picked up from chat is kept when his own words in this message say
+/// it is right; the same call from a forwarded message changes nothing.
+#[tokio::test]
+async fn a_fact_he_says_is_right_is_kept_and_a_forward_keeps_nothing() {
+    for (said, forwarded, kept) in [("yes, the chai one is right", false, true), ("yes, keep it", true, false)] {
+        let id = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let id_in = Arc::clone(&id);
+        let provider = Arc::new(FakeProvider::with_handler(move |req| {
+            if req.tools.is_empty() || req.background {
+                return ScriptAction::Reply(text_resp("NOTHING"));
+            }
+            if req.messages.iter().any(|m| m.role == stick_core::Role::Tool) {
+                return ScriptAction::Reply(text_resp("Okay."));
+            }
+            let fact = id_in.load(Ordering::SeqCst);
+            ScriptAction::Reply(call_resp(vec![("k", "memory_review", json!({"action": "keep", "ids": [fact]}))]))
+        }));
+        let (_dir, store, _tg, agent) = make_harness("review", Arc::clone(&provider)).await;
+        store
+            .remember(&stick_core::MemoryWriteRequest {
+                kind: "fact".to_string(),
+                text: "likes masala chai".to_string(),
+                status: "tentative".to_string(),
+                source: Some("chat".to_string()),
+                trust: Some("agent".to_string()),
+                source_message_id: None,
+                ts: Some(1_699_999_000.0),
+                chat_id: None,
+                words: None,
+                now: 1_699_999_000.0,
+            })
+            .unwrap();
+        let row = store.memory_all_live(10).unwrap().into_iter().find(|m| m.text == "likes masala chai").unwrap();
+        id.store(row.id, Ordering::SeqCst);
+        let mut m = msg(1, said);
+        if forwarded {
+            m.forwarded_from = Some("Someone".to_string());
+        }
+        agent.process_batch(vec![m]).await;
+        let row = store.memory_all_live(10).unwrap().into_iter().find(|m| m.text == "likes masala chai").unwrap();
+        assert_eq!(row.status == "confirmed", kept, "{said} forwarded={forwarded}");
+    }
+}
+
 /// Seen on a free model on GitHub, twice: after "Actually make it 8 pm" the
 /// model only listed the reminders and said it had moved it to 8; it stayed
 /// at 7. With nothing moved in the turn, Stick moves it itself.

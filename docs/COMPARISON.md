@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**124 rows: 110 built, 4 partial, 2 not built, 8 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**124 rows: 111 built, 3 partial, 2 not built, 8 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -41,7 +41,6 @@ Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 Decem
 | Gap | Why it matters | Read first |
 |---|---|---|
 | A schedule offered for a task he keeps asking for (row 149) | Saves him asking the same thing every morning | Hermes 1.1.2 |
-| One place to look over what it learned (row 151) | He can see and correct memory before it shapes answers | Hermes 1.1.2, Nod |
 | "Always ask me before X" in plain words (row 150) | Finer control than switching a tool off | Hermes 1.1 approvals |
 | Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above. Since 28 December an ask for advice looks up his old chats first, and a question about his past that saved facts miss gets a deeper search of the old chats. On a small free model with no key (Qwen2.5 3B, made-up cases): past questions 4 of 4 with the deeper search in three runs, against 2 to 3 of 4 without; advice 0 to 1 of 6 with or without the look-up, so the advice look-up is not shown to help on a model that small. Not yet measured on a bigger model or the public test set | Hindsight, MemMachine |
 | Scored runs on bigger live models (row 107) | A small free model now runs behaviour checks on every GitHub run; a bigger one needs a key, left for now by his choice | Nod's evals |
@@ -87,7 +86,7 @@ Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 Decem
 | 27 | Search of old chat | Built | Each hit is dated | `something_said_long_ago_is_found_with_its_date_and_the_reply` `an_older_database_is_indexed_when_opened` | Hermes session search |
 | 28 | Memory checks its own recall | Built | Each night 20 kept facts, a different 20 each time, are asked for by their own words; one missing from the search index is put back, and the result is kept | `recall_checks_itself_and_puts_back_a_fact_the_index_lost` | IronClaw and Agent Zero have probes |
 | 30 | Importing a WhatsApp chat export | Built | Kept unconfirmed until he agrees | `both_export_styles_parse_and_odd_lines_do_not_fail` `a_chat_export_is_read_after_his_tap_and_kept_unconfirmed` | Others import from rival agents |
-| 151 | Looking over what it learned before it is kept | Partial | Facts from his own words are kept at once and others stay unconfirmed until he agrees, but there is no one place to look over and accept what is pending | `only_his_own_words_ground_a_proposal` | Hermes 1.1.2 review dialog; Nod lets him inspect and edit in Settings |
+| 151 | Looking over what it learned before it is kept | Built | Facts from his own words are kept at once; the rest wait unconfirmed, and asked what it picked up about him it lists them, newest first, for him to keep or drop. Only his own words in that message keep or drop one | `what_it_picked_up_is_listed_and_kept_or_dropped_only_on_his_words` `a_fact_he_says_is_right_is_kept_and_a_forward_keeps_nothing` | Hermes 1.1.2 review dialog; Nod lets him inspect and edit in Settings |
 
 ### Jobs and reports
 
