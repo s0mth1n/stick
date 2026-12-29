@@ -174,7 +174,17 @@ impl Tool for DocTool {
                  e.g. from parse_page_rows) validated against stored page text.",
                 json!({"type": "object", "properties": {
                     "title": {"type": "string"},
-                    "rows": {"type": "array"},
+                    // Each row spelled out: with a bare "array" and no items,
+                    // Qwen 4 35B on NVIDIA's API sent "rows": [] every time,
+                    // and no spreadsheet was ever made.
+                    "rows": {
+                        "type": "array",
+                        "description": "One entry per row, header first: [[\"Item\", \"Amount\"], [\"Rent\", 15000]]. Verified row objects from parse_page_rows are taken too.",
+                        "items": {"anyOf": [
+                            {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "number"}]}},
+                            {"type": "object"}
+                        ]}
+                    },
                     "sources": {"type": "array", "items": {"type": "string"}},
                     "date": {"type": "string"},
                     "filename": {"type": "string"}}, "required": ["rows"]}),
@@ -590,6 +600,9 @@ mod word_tests {
             assert!(bytes.starts_with(b"PK"), "shape {n} not an xlsx");
         }
         assert_eq!(plain_rows(&json!(["Rent | 15000"])), vec![vec!["Rent".to_string(), "15000".to_string()]]);
+        // The model is told what a row is, not just "an array".
+        let rows = &sheet.spec().parameters["properties"]["rows"];
+        assert_eq!(rows["items"]["anyOf"][0]["type"], json!("array"), "{rows}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

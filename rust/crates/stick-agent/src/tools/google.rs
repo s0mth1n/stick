@@ -2459,7 +2459,7 @@ impl Tool for SheetCreateTool {
                 "type": "object",
                 "properties": {
                     "title": {"type": "string"},
-                    "rows": {"type": "array"}
+                    "rows": {"type": "array", "items": {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "number"}]}}}
                 },
                 "required": []
             }),
@@ -2528,7 +2528,7 @@ impl Tool for SheetUpdateTool {
                 "properties": {
                     "sheet_id": {"type": "string"},
                     "range": {"type": "string"},
-                    "rows": {"type": "array"}
+                    "rows": {"type": "array", "items": {"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "number"}]}}}
                 },
                 "required": ["sheet_id", "rows"]
             }),

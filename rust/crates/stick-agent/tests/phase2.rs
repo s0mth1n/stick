@@ -3130,3 +3130,62 @@ async fn a_slow_turn_that_changed_nothing_goes_on_in_the_background() {
         gate.fire();
     }
 }
+
+/// Every list a tool takes says what it holds. With a bare "array", Qwen 4
+/// 35B on NVIDIA's API filled the spreadsheet's rows with nothing on every
+/// try: a model that is held to the schema has nothing to put in it.
+#[tokio::test]
+async fn every_list_a_tool_takes_says_what_it_holds() {
+    let provider = Arc::new(FakeProvider::with_handler(|_| ScriptAction::Reply(text_resp("Hi."))));
+    let (_dir, _store, _tg, agent) = make_harness("arrayitems", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "hello")]).await;
+    fn bare(v: &Value, at: &str, out: &mut Vec<String>) {
+        match v {
+            Value::Object(o) => {
+                if o.get("type") == Some(&json!("array")) && !o.contains_key("items") {
+                    out.push(at.to_string());
+                }
+                for (k, inner) in o {
+                    bare(inner, &format!("{at}.{k}"), out);
+                }
+            }
+            Value::Array(a) => a.iter().enumerate().for_each(|(i, inner)| bare(inner, &format!("{at}[{i}]"), out)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    let mut seen = 0;
+    for req in provider.requests() {
+        for t in &req.tools {
+            seen += 1;
+            bare(&t.parameters, &t.name, &mut found);
+        }
+    }
+    assert!(seen > 20, "the tools were offered");
+    found.sort();
+    found.dedup();
+    assert!(found.is_empty(), "lists with no items: {found:?}");
+    // Tools offered only with a setting on (Google, wasm, job tools) are not
+    // in that list, so the source is read too, the way the specs are written.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut stack = vec![root];
+    let mut hits = Vec::new();
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                if !p.ends_with("target") && !p.ends_with("tests") {
+                    stack.push(p);
+                }
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let text = std::fs::read_to_string(&p).unwrap_or_default();
+                for (n, line) in text.lines().enumerate() {
+                    if line.contains("{\"type\": \"array\"}") && !line.trim_start().starts_with("//") {
+                        hits.push(format!("{}:{}", p.display(), n + 1));
+                    }
+                }
+            }
+        }
+    }
+    assert!(hits.is_empty(), "lists with no items in tool specs: {hits:?}");
+}
