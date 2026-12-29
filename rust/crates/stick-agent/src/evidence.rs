@@ -129,6 +129,7 @@ impl TurnEvidence {
                 | "pdf"
                 | "spreadsheet"
                 | "slides"
+                | "word_document"
                 | "edit_document"
                 | "shell"
                 | "execute_code"
@@ -351,8 +352,13 @@ fn guard_reminder_claim(text: &str, ev: &TurnEvidence) -> String {
         let falsely_claims = [
             "i've set a reminder",
             "i have set a reminder",
+            "i've scheduled a reminder",
+            "i have scheduled a reminder",
+            "i scheduled a reminder",
+            "i've set up a reminder",
             "reminder is set",
             "reminder has been set",
+            "reminder has been scheduled",
         ]
         .iter()
         .any(|p| low.contains(p));
@@ -1334,6 +1340,14 @@ mod honesty_tests {
         same.observe("set_reminder", &serde_json::json!({}), true, "That one is already set, for Thu 19:00: water the plants. Nothing new was added.");
         assert!(guard_reminder_claim(kept, &same).starts_with("I haven't changed"));
         assert_eq!(guard_reminder_claim("Your reminder is set for 7 PM.", &looked), "Your reminder is set for 7 PM.");
+    }
+
+    /// Seen on the free model: "I've scheduled a reminder to book a table
+    /// for two ... It's set for 30 minutes from now", and none existed.
+    #[test]
+    fn a_claimed_scheduled_reminder_with_none_set_is_withdrawn() {
+        let out = guard_reminder_claim("I've scheduled a reminder to book a table for two at a nice restaurant tonight.", &TurnEvidence::default());
+        assert!(out.starts_with("No reminder was set"), "{out}");
     }
 
     #[test]

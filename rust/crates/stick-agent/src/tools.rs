@@ -342,6 +342,22 @@ impl Tool for WriteFileTool {
             .get("content")
             .and_then(Value::as_str)
             .ok_or_else(|| ToolError::InvalidArgs("content is required".to_string()))?;
+        // A Word file, sheet, deck or PDF written as text is not one: on the
+        // free model a "sleeping_tips.docx" of 42 bytes went to him that Word
+        // could not open. Those have their own writers.
+        let ext = raw_path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+        let writer = match ext.as_str() {
+            "docx" | "doc" => Some("word_document"),
+            "xlsx" | "xls" => Some("spreadsheet"),
+            "pptx" | "ppt" => Some("slides"),
+            "pdf" => Some("pdf"),
+            _ => None,
+        };
+        if let Some(tool) = writer {
+            return Ok(ToolOutput::err(format!(
+                "error: a .{ext} written as text is not a real .{ext} and will not open. Use the {tool} tool to make it."
+            )));
+        }
         let target = confine_to_work_dir(&ctx.work_dir, raw_path)?;
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).map_err(|e| ToolError::Failed(e.to_string()))?;

@@ -18,6 +18,7 @@ enum Kind {
     Pdf,
     Sheet,
     Slides,
+    Word,
     Speak,
 }
 
@@ -38,7 +39,7 @@ impl DocTool {
         timezone: String,
     ) -> Vec<Arc<dyn Tool>> {
         let voiced = !speech.base_url.trim().is_empty() && !speech.api_key.trim().is_empty();
-        [Kind::Pdf, Kind::Sheet, Kind::Slides, Kind::Speak]
+        [Kind::Pdf, Kind::Sheet, Kind::Slides, Kind::Word, Kind::Speak]
             .into_iter()
             .filter(|k| *k != Kind::Speak || voiced)
             .map(|kind| {
@@ -128,6 +129,15 @@ impl Tool for DocTool {
                 json!({"type": "object", "properties": {
                     "title": {"type": "string"}, "content": {"type": "string"},
                     "filename": {"type": "string"}}, "required": ["title", "content"]}),
+            ),
+            Kind::Word => (
+                "word_document",
+                "Write a Word document (.docx) and hand it over: a title and the body as plain \
+                 text, one paragraph per line. Use this when he asks for a Word file or a .docx; \
+                 a .docx made with write_file is only text and Word cannot open it.",
+                json!({"type": "object", "properties": {
+                    "title": {"type": "string"}, "body": {"type": "string"},
+                    "filename": {"type": "string"}}, "required": ["title", "body"]}),
             ),
             Kind::Speak => (
                 "speak",
@@ -459,6 +469,16 @@ impl Tool for DocTool {
                 slidewrite::write_pptx(&path, &slides).map_err(ToolError::Failed)?;
                 path
             }
+            Kind::Word => {
+                let body = str_arg(&args, "body");
+                if body.is_empty() {
+                    return Err(invalid("body is required"));
+                }
+                let title = str_arg(&args, "title");
+                let path = target(ctx, &args, "docx")?;
+                stick_media::photo_doc::build_docx(title, body, &path).map_err(ToolError::Failed)?;
+                path
+            }
             Kind::Speak => {
                 let audio = tts::synthesize(
                     &self.speech,
@@ -481,5 +501,38 @@ impl Tool for DocTool {
         Ok(ToolOutput::ok(format!(
             "Wrote {name} ({size} bytes). It is sent to the owner with your reply.{extra_note}"
         )))
+    }
+}
+
+#[cfg(test)]
+mod word_tests {
+    use super::*;
+
+    /// He asks for a Word file: what comes back opens in Word (a zip with
+    /// the document part), not a text file named .docx.
+    #[tokio::test]
+    async fn a_word_document_is_a_real_docx() {
+        let dir = std::env::temp_dir().join(format!("stick-word-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let tools = DocTool::all(tts::TtsConfig::default(), store, Arc::new(stick_core::clock::SystemClock), "UTC".to_string());
+        let word = tools.iter().find(|t| t.spec().name == "word_document").expect("a Word writer");
+        let ctx = ToolContext::front(dir.join("job"), 1, None, None);
+        let out = word
+            .call(json!({"title": "Sleeping better", "body": "Keep the same bedtime.\nNo screens after ten.\nKeep the room cool."}), &ctx)
+            .await
+            .unwrap();
+        assert!(out.ok, "{}", out.text);
+        let made = std::fs::read_dir(&ctx.work_dir).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "docx")).unwrap_or_else(|| panic!("no .docx: {} / {:?}", out.text, ctx.work_dir));
+        let bytes = std::fs::read(made).unwrap();
+        assert!(bytes.starts_with(b"PK"), "not a zip");
+        assert!(bytes.windows(17).any(|w| w == b"word/document.xml"));
+        // the same ask through write_file is refused, with the writer named
+        let store2: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(dir.join("db2")).unwrap());
+        let plain = crate::tools::WriteFileTool::new(store2, Arc::new(stick_core::clock::SystemClock));
+        let refused = plain.call(json!({"path": "tips.docx", "content": "Keep the same bedtime."}), &ctx).await.unwrap();
+        assert!(!refused.ok && refused.text.contains("word_document"), "{}", refused.text);
+        assert!(!ctx.work_dir.join("tips.docx").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

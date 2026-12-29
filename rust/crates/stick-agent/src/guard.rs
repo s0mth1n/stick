@@ -368,6 +368,20 @@ pub fn strip_status_line(text: &str) -> (Option<TaskStatusTag>, String) {
     let mut tag = None;
     let mut kept = Vec::new();
     let mut trailing_note: Option<(TaskStatusTag, String)> = None;
+    // "File sleeping_tips.docx created. STATUS: DONE" on one line reached
+    // him whole on the free model: a tag at the very end of a line is cut too.
+    static TAIL_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let tail_re = TAIL_RE.get_or_init(|| regex::Regex::new(r"(?i)\s+STATUS\s*:\s*(DONE|PARTIAL|BLOCKED|FAILED)\s*\.?\s*$").unwrap());
+    let mut tails = Vec::new();
+    for line in text.lines() {
+        if let Some(cap) = tail_re.captures(line) {
+            let at = cap.get(0).map_or(line.len(), |m| m.start());
+            tails.push(format!("{}\nSTATUS: {}", &line[..at], &cap[1]));
+        } else {
+            tails.push(line.to_string());
+        }
+    }
+    let text = tails.join("\n");
     for line in text.lines() {
         let trimmed = line.trim();
         if let Some(cap) = status_re.captures(trimmed) {
@@ -2161,6 +2175,9 @@ mod tests {
         let (tag2, body2) = strip_status_line("Got two quotes.\nSTATUS: PARTIAL - see above");
         assert_eq!(tag2, Some(TaskStatusTag::Partial));
         assert_eq!(body2, "Got two quotes.");
+        let (tag4, body4) = strip_status_line("File sleeping_tips.docx created. STATUS: DONE");
+        assert_eq!(tag4, Some(TaskStatusTag::Done));
+        assert_eq!(body4, "File sleeping_tips.docx created.");
         let (tag3, body3) = strip_status_line("Done.\nSTATUS: DONE is fine");
         assert_eq!(tag3, None);
         assert!(body3.contains("STATUS: DONE is fine"));
