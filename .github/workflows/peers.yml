@@ -38,7 +38,8 @@ jobs:
           mkdir -p ~/.hermes
           # The same local model; "custom" is Hermes's setting for any
           # OpenAI-compatible server such as Ollama.
-          printf 'model:\n  default: "qwen2.5:3b"\n  provider: "custom"\n  base_url: "http://127.0.0.1:11434/v1"\n' > ~/.hermes/config.yaml
+          # The same 32,768-token window Stick's side-by-side gives the model.
+          printf 'model:\n  default: "qwen2.5:3b"\n  provider: "custom"\n  base_url: "http://127.0.0.1:11434/v1"\n  context_length: 32768\n  ollama_num_ctx: 32768\n' > ~/.hermes/config.yaml
       - name: Install nanobot from PyPI
         if: matrix.agent == 'nanobot'
         run: |
