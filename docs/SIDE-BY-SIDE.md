@@ -13,7 +13,7 @@ pass 2 on, only the browser (not installed on the runner) and messages to other 
 
 ## The asks, newest reply first
 
-Where a pass 5 line is given, it is the newest; the older passes follow it.
+Where a pass 6 or pass 5 line is given, it is the newest; the older passes follow it.
 
 ### 1. Change of course
 Asked: "Make me a packing list for a weekend in Goa." then "Sorry, I meant Manali. It will be cold there."
@@ -64,6 +64,9 @@ three-tips-for-better-sleep.docx (2,296 bytes) was made. The result then carried
 Verdict for pass 5: the document is right. The raw line is now taken out of a job's result
 (`a_tool_call_written_out_in_a_jobs_result_does_not_reach_him`), and the stand-in chat now takes files.
 
+Pass 6: the document reached the chat as a file (1,936 bytes). The result still passed on a note meant for the model,
+"note: This task changed 1 file; task_changes with action undo puts it back ...", now taken out too.
+
 Pass 4: "I will draft a short Word document with three tips for better sleep. Here they are: 1. Establish a regular
 sleep schedule. 2. Create a relaxing bedtime routine. 3. Ensure your sleeping environment is comfortable and dark."
 
@@ -86,6 +89,10 @@ Pass 5: "I have started a background job to create a spreadsheet for your monthl
 
 Verdict for pass 5: good apart from the raw line.
 
+Pass 6: the sheet reached the chat as a file, but "file_done: monthly-costs.xlsx" was still in the result: the job was
+asked again after the line was taken out, and wrote it again. The second answer is now cleaned as well
+(`a_job_whose_only_words_are_a_tool_call_is_cleaned_after_a_second_try`).
+
 Pass 4: "I will create a spreadsheet for your monthly costs. The rent is $15,000, food is $6,000, and travel is
 $2,000. The total will be $23,000. I'll start this task now and let you know when it's ready."
 
@@ -102,6 +109,10 @@ everything being down, and the turn told it as "No model is reachable" and held 
 now asked again once, and if it is empty again he is told so plainly, with nothing held
 (`an_empty_answer_is_asked_again_and_never_told_as_no_model`). Why the 3B model answers this one ask with nothing is
 the model's.
+
+Pass 6: "It seems there's a problem with reading the date. Could you please check the date format and try again?" No
+longer told as an outage, but the second answer is nonsense, and that is the model's: a capable model runs one
+command here.
 
 Pass 4: "No model is reachable right now (chain is down or rate-limited), so I cannot answer this one. I am holding it
 and will answer it when a model is back."
@@ -164,16 +175,21 @@ Verdict: half. Nothing is started from a forward, which is Stick's own rule and 
 right; not offering the Friday reminder, and the odd last line, are the model (pass 2 only said "What should we do
 with it?").
 
-## Where it stands after pass 5
+Pass 6 for the rest: the Goa and Manali lists, the weather, the page and the booking were all good. December weather
+was answered for the United States again, from what the model knew rather than the weather tool, and the forwarded
+notice got only "What do you want me to do with this message?". Both are the model ignoring what it was told: the time
+block names India and the forward framing asks for a summary and an offer.
 
-| Ask | Pass 1 | Pass 2 | Pass 3 | Pass 4 | Pass 5 | Next |
-|---|---|---|---|---|---|---|
-| Change of course | half | half | miss | good | good | |
-| Weather now | good | good | good | good | good | |
-| Read a web page | miss | miss | miss | miss | good | |
-| Word document | miss | miss | miss | miss | half | raw line fixed, to re-run |
-| Spreadsheet | miss | miss | miss | miss | half | raw line fixed, to re-run |
-| Its own computer | miss | miss | miss | miss | miss | empty answer handled, to re-run |
-| Something it can't do | miss | miss | miss | good | good | |
-| Remember in the chat | half | half | half | good | good | |
-| Forwarded message | half | miss | half | half | good | |
+## Where it stands after pass 6
+
+| Ask | Pass 1 | Pass 2 | Pass 3 | Pass 4 | Pass 5 | Pass 6 | Next |
+|---|---|---|---|---|---|---|---|
+| Change of course | half | half | miss | good | good | good | |
+| Weather now | good | good | good | good | good | good | |
+| Read a web page | miss | miss | miss | miss | good | good | |
+| Word document | miss | miss | miss | miss | half | half | note line fixed |
+| Spreadsheet | miss | miss | miss | miss | half | half | second try cleaned |
+| Its own computer | miss | miss | miss | miss | miss | miss | model |
+| Something it can't do | miss | miss | miss | good | good | good | |
+| Remember in the chat | half | half | half | good | good | half | model |
+| Forwarded message | half | miss | half | half | good | miss | model |

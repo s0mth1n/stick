@@ -1816,6 +1816,31 @@ async fn a_tool_call_written_out_in_a_jobs_result_does_not_reach_him() {
     assert!(!texts.contains("file_done"), "{texts}");
 }
 
+/// Seen on a free model on GitHub: the spreadsheet job's whole last message
+/// was `file_done: monthly-costs.xlsx`; once that line was taken out the job
+/// was asked again and wrote the same line, which reached him. The second
+/// answer is cleaned too, and a tool's note to the model stays out.
+#[tokio::test]
+async fn a_job_whose_only_words_are_a_tool_call_is_cleaned_after_a_second_try() {
+    let provider = Arc::new(FakeProvider::scripted(vec![
+        ScriptAction::Reply(call_resp(vec![(
+            "w1",
+            "write_file",
+            json!({"path": "monthly-costs.csv", "content": "rent,15000\nfood,6000\ntravel,2000\ntotal,23000\n"}),
+        )])),
+        ScriptAction::Reply(text_resp(
+            "file_done: monthly-costs.csv\nnote: This task changed 1 file; task_changes with action undo puts it back.",
+        )),
+        ScriptAction::Reply(text_resp("Your monthly costs sheet is ready.\nfile_done: monthly-costs.csv")),
+    ]));
+    let (_dir, _store, tg, agent) = make_harness("toolecho2", provider).await;
+    agent.delegate_task_direct("Monthly costs", "a sheet of my monthly costs", Some(1), OWNER, None, false).unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.contains("file_done") && !texts.contains("task_changes"), "{texts}");
+    assert!(texts.contains("Your monthly costs sheet is ready"), "{texts}");
+}
+
 /// Seen in a sandbox run: "Anytime, I'll be here." to his "thanks, that's
 /// all for now" was bounced as a bare promise and rewritten.
 #[tokio::test]
@@ -2589,6 +2614,51 @@ async fn an_empty_answer_is_asked_again_and_never_told_as_no_model() {
             assert!(texts.contains("empty answer"), "{texts}");
         }
         assert!(stick_agent::offline::held(store.as_ref()).is_empty(), "nothing is held for later");
+    }
+}
+
+/// Seen on a free model on GitHub: a whole reply written as a bare JSON call,
+/// `{"name": "tool_search", "arguments": {...}}`, went to him as it was. Such
+/// a reply is sent back once and never shown. It is not run as a call: when
+/// it was, the free model's stray calls sent most everyday asks into loops.
+#[tokio::test]
+async fn a_tool_call_written_as_bare_json_is_kept_from_him() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() && req.messages.iter().any(|m| m.content.contains("tool call written as text")) {
+            return ScriptAction::Reply(text_resp("The heading is Example Domain."));
+        }
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        ScriptAction::Reply(text_resp(
+            "{\"name\": \"set_reminder\", \"arguments\": {\"text\": \"tea\", \"when\": \"tomorrow at 5pm\"}}",
+        ))
+    }));
+    let (_dir, store, tg, agent) = make_harness("barejson", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "What is the heading of that page?")]).await;
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(!texts.contains("\"name\""), "{texts}");
+    assert!(texts.contains("Example Domain"), "{texts}");
+    assert!(store.reminders_upcoming(5).unwrap().is_empty(), "the text was not run as a call");
+}
+
+/// Hermes 1.1 and Nod offer a reminder for a deadline he mentions, and save
+/// nothing until he agrees. "My rent is due on the 5th" gets that offer, with
+/// nothing set; a reply that already asks him something is left alone.
+#[tokio::test]
+async fn a_deadline_he_mentions_gets_an_offer_of_a_reminder_and_nothing_set() {
+    for (said, offered) in [("Noted: rent on the 5th.", true), ("Is it the usual amount this month?", false)] {
+        let provider = Arc::new(FakeProvider::with_handler(move |req| {
+            if req.tools.is_empty() || req.background {
+                return ScriptAction::Reply(text_resp("NOTHING"));
+            }
+            ScriptAction::Reply(text_resp(said))
+        }));
+        let (_dir, store, tg, agent) = make_harness("deadline", Arc::clone(&provider)).await;
+        agent.process_batch(vec![msg(1, "My rent is due on the 5th.")]).await;
+        let texts = tg.lock().unwrap().texts().join("\n");
+        assert_eq!(texts.contains("Should I remind you before then?"), offered, "{texts}");
+        assert!(store.reminders_upcoming(5).unwrap().is_empty(), "nothing is set until he says yes");
     }
 }
 

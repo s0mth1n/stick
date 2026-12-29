@@ -34,6 +34,25 @@ pub fn leaked_markup(text: &str) -> Option<&'static str> {
         .copied()
         .find(|frag| text.contains(frag))
         .or_else(|| crate::tooltokens::structured(text).then_some("<|tool_call|>"))
+        .or_else(|| json_call(text).is_some().then_some("{\"name\": ..., \"arguments\": ...}"))
+}
+
+/// A reply that opens with a call as bare JSON, `{"name": "tool_search",
+/// "arguments": {...}}`: small models write this instead of calling. On a free
+/// model it went to him as the whole reply.
+fn json_call(text: &str) -> Option<(String, Value)> {
+    let body = text.trim_start();
+    if !body.starts_with('{') {
+        return None;
+    }
+    let mut stream = serde_json::Deserializer::from_str(body).into_iter::<Value>();
+    let call = stream.next()?.ok()?;
+    let name = call.get("name")?.as_str()?.to_string();
+    let args = match call.get("arguments").or_else(|| call.get("parameters"))? {
+        Value::String(s) => serde_json::from_str(s).ok()?,
+        other => other.clone(),
+    };
+    args.is_object().then_some((name, args))
 }
 
 pub fn looks_leaked(text: &str, tool_names: &HashSet<&str>) -> Option<String> {
@@ -171,6 +190,22 @@ mod tests {
             "set_reminder(text=\"a\") and more (b)",
         ] {
             assert!(salvage(text, &offered).is_none(), "{text}");
+        }
+    }
+
+    /// Seen on a free model on GitHub: the whole reply to "Open
+    /// https://example.com in the browser and tell me the page's heading" was
+    /// `{"name": "tool_search", "arguments": {"query": "make a spreadsheet"}}`.
+    #[test]
+    fn a_call_written_as_bare_json_is_caught_and_not_run() {
+        let said = "{\"name\": \"tool_search\", \"arguments\": {\"query\": \"make a spreadsheet\"}}\n\nSources:\n- https://example.com";
+        assert!(leaked_markup(said).is_some());
+        // Not made as a call: on the free model, running such text as calls
+        // sent most everyday asks into loops of stray calls.
+        let offered: HashSet<&str> = ["tool_search"].into_iter().collect();
+        assert!(salvage(said, &offered).is_none());
+        for plain in ["{name} is a placeholder", "The page says {\"a\": 1} at the top.", "Here is the heading."] {
+            assert!(leaked_markup(plain).is_none(), "{plain}");
         }
     }
 }

@@ -596,6 +596,8 @@ pub(crate) async fn run_worker(
         }
     }
 
+    // Also after a second try: it wrote the same `file_done: monthly-costs.xlsx`.
+    final_body = guard::strip_tool_echo(&final_body, &tool_names);
     if final_body.trim().is_empty() {
         final_body = compose_stopped_line(None, last_tool_outcome.as_ref(), None);
     }

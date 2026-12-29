@@ -12,7 +12,7 @@ Written 2026-12-26 for the Rust version, memory rows measured again on 27 Decemb
 
 ## Where it stands
 
-**119 rows: 109 built, 2 partial, 1 not built, 7 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
+**124 rows: 110 built, 4 partial, 2 not built, 8 left out on purpose.** The Python program had 140 tools; Rust has all but three, which nothing needed (`messaging_admin`, `project_score`, `use_toolsets`).
 
 Where Stick is strong for its job: free model tiers (pacing, racing, failover), honest reports, approvals that are real controls, secrets kept from the model, and one small process.
 
@@ -36,8 +36,13 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 
 ## Next gaps, most useful first
 
+Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 December), Nod and OpenMausBot, from their release notes and pages; none of them was installed or run here. Rows 148 to 152 come from that.
+
 | Gap | Why it matters | Read first |
 |---|---|---|
+| A schedule offered for a task he keeps asking for (row 149) | Saves him asking the same thing every morning | Hermes 1.1.2 |
+| One place to look over what it learned (row 151) | He can see and correct memory before it shapes answers | Hermes 1.1.2, Nod |
+| "Always ask me before X" in plain words (row 150) | Finer control than switching a tool off | Hermes 1.1 approvals |
 | Questions needing several old conversations, and advice from his tastes (row 18) | The weakest results in the measurement above. Since 28 December an ask for advice looks up his old chats first, and a question about his past that saved facts miss gets a deeper search of the old chats. On a small free model with no key (Qwen2.5 3B, made-up cases): past questions 4 of 4 with the deeper search in three runs, against 2 to 3 of 4 without; advice 0 to 1 of 6 with or without the look-up, so the advice look-up is not shown to help on a model that small. Not yet measured on a bigger model or the public test set | Hindsight, MemMachine |
 | Scored runs on bigger live models (row 107) | A small free model now runs behaviour checks on every GitHub run; a bigger one needs a key, left for now by his choice | Nod's evals |
 
@@ -60,6 +65,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 11 | Explicit prompt-cache markers | Built | On Claude: tools, instructions and the conversation. Others cache by prefix on their own | `a_tool_step_goes_back_to_claude_with_its_thinking` | Hermes, OpenClaw |
 | 12 | Streaming replies into the chat | Left out | One whole answer in chat; the app gets the text as it lands | `appapi_message_probe_dedupe_sse_deltas_and_whole_telegram` | Hermes, OpenClaw edit a live message |
 | 13 | Sessions, side chats, rename, resume | Left out | One conversation | `test_v03_one_conversation_no_sessions_profiles_or_modes` | Hermes, Agent Zero |
+| 152 | Several bots as chat contacts, each with its own model and role | Left out | One assistant in one conversation; background jobs do the splitting | `test_v03_one_conversation_no_sessions_profiles_or_modes` | OpenMausBot runs a team of bots in channels, through installed coding CLIs |
 
 ### Memory
 
@@ -81,6 +87,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 27 | Search of old chat | Built | Each hit is dated | `something_said_long_ago_is_found_with_its_date_and_the_reply` `an_older_database_is_indexed_when_opened` | Hermes session search |
 | 28 | Memory checks its own recall | Built | Each night 20 kept facts, a different 20 each time, are asked for by their own words; one missing from the search index is put back, and the result is kept | `recall_checks_itself_and_puts_back_a_fact_the_index_lost` | IronClaw and Agent Zero have probes |
 | 30 | Importing a WhatsApp chat export | Built | Kept unconfirmed until he agrees | `both_export_styles_parse_and_odd_lines_do_not_fail` `a_chat_export_is_read_after_his_tap_and_kept_unconfirmed` | Others import from rival agents |
+| 151 | Looking over what it learned before it is kept | Partial | Facts from his own words are kept at once and others stay unconfirmed until he agrees, but there is no one place to look over and accept what is pending | `only_his_own_words_ground_a_proposal` | Hermes 1.1.2 review dialog; Nod lets him inspect and edit in Settings |
 
 ### Jobs and reports
 
@@ -109,6 +116,8 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 | 44 | Long goals worked over days | Built |  | `goals_and_checkpoint_v63` `keep_at_it_is_started_and_stopped_in_chat_v63` | Hermes, nanobot |
 | 45 | Open promises and follow-ups | Built |  | `person_due_and_done` | Hermes todo and kanban |
 | 46 | Signed inbound webhooks | Built | Off until a secret is set | `only_a_signed_fresh_new_delivery_starts_a_job` | Hermes |
+| 148 | Offering a reminder for a deadline he mentions | Built | "My rent is due on the 5th" gets "Should I remind you before then?" when the turn set nothing; nothing is set until he says yes. English word patterns | `a_deadline_he_mentions_gets_an_offer_of_a_reminder_and_nothing_set` | Hermes 1.1 suggests scheduled jobs from what he mentions, saved only on approval; Nod prepares work on its own |
+| 149 | Offering a schedule for a task he keeps asking for | Not built | He would have to ask for the schedule himself | | Hermes 1.1.2 offers to schedule a task worth repeating |
 
 ### Approvals and security
 
@@ -116,6 +125,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 |---|---|---|---|---|---|
 | 47 | Approval cards with standing permission | Built |  | `test_approval_cards_standing_rules_secondfactor_and_revoke` | Hermes, ZeroClaw, goose |
 | 48 | Judging a shell command before it runs | Built |  | `corpus_cases_match_verdict_rule_and_reason_tokens` `tiers_and_modes` | OpenHands and Hermes guards |
+| 150 | Allow, ask or deny per tool, down to one recipient | Partial | Tools and paths can be switched off, and an approval card can become a standing allow; there is no plain-word "always ask me before X" rule | `test_approval_cards_standing_rules_secondfactor_and_revoke` | Hermes 1.1 `approvals.tools` per tool, recipient or action |
 | 49 | Shell confinement | Built | Needs bubblewrap, landlock or firejail on the box; without one, risky commands are refused or wait for his approval | `test_v30_shell_sandbox_enforcement_is_never_deferred` | NullClaw, nanobot |
 | 50 | Secrets the model never sees | Built |  | `browser_secrets_fill_only_on_allowed_origin_never_leak_and_block_screenshots` `the_store_is_encrypted_and_an_unreadable_one_is_never_lost` | ZeroClaw capability interface; Nod |
 | 51 | Injection screening | Built |  | `redteam_core_attacks_and_emoji_conjunct_safety` `owner_loads_while_product_and_project_refuse_injection` | Hermes, IronClaw |
@@ -214,7 +224,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 
 ## Projects read
 
-Hermes Agent, OpenClaw, nanobot, ZeroClaw, PicoClaw, NullClaw, NanoClaw, IronClaw, Moltis, Mika, Agent Zero, AstrBot, goose, Nod, OpenHands SDK, Iva, Bryti, humux and a long tail of smaller ones. How deeply each was read is recorded in the old page.
+Hermes Agent, OpenClaw, nanobot, ZeroClaw, PicoClaw, NullClaw, NanoClaw, IronClaw, Moltis, Mika, Agent Zero, AstrBot, goose, Nod, OpenHands SDK, Iva, Bryti, humux, OpenMausBot and a long tail of smaller ones. How deeply each was read is recorded in the old page.
 
 ## Borrowing
 
