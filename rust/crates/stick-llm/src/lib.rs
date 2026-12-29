@@ -460,8 +460,14 @@ impl ProviderChain {
             let rung = COOLDOWN_LADDER[(n.saturating_sub(1) as usize).min(3)];
             base.max(rung)
         };
+        // A model on his own machine that times out or drops a connection is
+        // busy, not gone: on the free model it was benched mid-run and every
+        // later message got "No model is reachable". It waits a little and is
+        // never parked for faults.
+        let own_machine = runs_on_his_machine(p) && kind == "5xx";
+        let wait = if own_machine { wait.min(LOCAL_FAULT_WAIT_SECS) } else { wait };
 
-        if kind == "billing" || kind == "auth" || (n >= 4 && !daily) {
+        if kind == "billing" || kind == "auth" || (n >= 4 && !daily && !own_machine) {
             let why = if kind == "auth" {
                 "bad API key".to_string()
             } else if kind == "billing" {
@@ -1534,6 +1540,23 @@ fn apply_reasoning(p: &ProviderConfig, req: &ChatRequest, front: &str, body: &mu
     }
 }
 
+/// The longest a model on his own machine sits out after a fault.
+pub const LOCAL_FAULT_WAIT_SECS: f64 = 20.0;
+
+/// A model served on this computer or his own network, with no key.
+pub fn runs_on_his_machine(p: &ProviderConfig) -> bool {
+    let url = p.base_url.to_ascii_lowercase();
+    let host = url.split("://").nth(1).unwrap_or(&url).split(['/', ':']).next().unwrap_or("");
+    let private = host == "localhost"
+        || host.starts_with("127.")
+        || host.starts_with("10.")
+        || host.starts_with("192.168.")
+        || host.ends_with(".local")
+        || (host.starts_with("172.")
+            && host.split('.').nth(1).and_then(|o| o.parse::<u8>().ok()).is_some_and(|o| (16..=31).contains(&o)));
+    p.keyless && private
+}
+
 /// Where a model's reply showed it read far less than it was sent.
 pub const WINDOW_CUT_KEY: &str = "model_window_cut";
 
@@ -1836,6 +1859,30 @@ mod tests {
 
     const SLOW_BODY: &str = r#"{"choices":[{"message":{"content":"from the slow one"},"finish_reason":"stop"}]}"#;
     const STREAM_BODY: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"from the \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"second\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+
+    /// On GitHub the free model on the runner timed out a few times in a
+    /// row, was parked, and every later message got "No model is reachable".
+    /// A keyless model on his own machine sits out briefly and is never parked
+    /// for faults; a hosted one still is.
+    #[test]
+    fn a_model_on_his_own_machine_is_not_parked_for_faults() {
+        let mut local = mk_provider("local", "http://127.0.0.1:11434/v1", "", "qwen");
+        local.keyless = true;
+        let hosted = mk_provider("hosted", "https://api.example.com/v1", "K1", "big");
+        let chain = chain_of(vec![local.clone(), hosted.clone()]);
+        for _ in 0..6 {
+            let wait = chain.record_failure(&local, "5xx", 0.0, false);
+            assert!(wait <= LOCAL_FAULT_WAIT_SECS, "{wait}");
+            chain.record_failure(&hosted, "5xx", 0.0, false);
+        }
+        let st = chain.state.lock().unwrap();
+        assert!(!st.parked.contains_key("local"));
+        assert!(st.parked.contains_key("hosted"));
+        assert!(runs_on_his_machine(&local) && !runs_on_his_machine(&hosted));
+        let mut lan = local.clone();
+        lan.base_url = "http://192.168.1.20:8080/v1".into();
+        assert!(runs_on_his_machine(&lan));
+    }
 
     fn chain_of(providers: Vec<ProviderConfig>) -> ProviderChain {
         ProviderChain::new(
