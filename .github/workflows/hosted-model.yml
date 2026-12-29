@@ -36,6 +36,22 @@ jobs:
           if [ -z "$K" ]; then echo "The NVIDIA_API_KEY secret is not set on this repository."; exit 1; fi
           umask 077
           printf '%s' "$K" > "$RUNNER_TEMP/model.key"
+      - name: Check the model answers, before Stick runs
+        env:
+          MODEL: ${{ inputs.model }}
+        # Prints only the HTTP status and the start of each answer; the key
+        # is sent from a header file that is removed straight after.
+        run: |
+          umask 077
+          printf 'Authorization: Bearer %s' "$(cat "$RUNNER_TEMP/model.key")" > "$RUNNER_TEMP/h"
+          url=https://integrate.api.nvidia.com/v1/chat/completions
+          plain=$(jq -nc --arg m "$MODEL" '{model:$m,max_tokens:32,messages:[{role:"user",content:"Say hi"}]}')
+          tools=$(jq -nc --arg m "$MODEL" '{model:$m,max_tokens:64,stream:true,stream_options:{include_usage:true},tool_choice:"auto",messages:[{role:"user",content:"What time is it in Pune?"}],tools:[{type:"function",function:{name:"clock",description:"The time in a city",parameters:{type:"object",properties:{city:{type:"string"}},required:["city"]}}}]}')
+          for body in "$plain" "$tools"; do
+            code=$(curl -sS -o "$RUNNER_TEMP/out" -w '%{http_code}' --max-time 120 -H @"$RUNNER_TEMP/h" -H 'Content-Type: application/json' -d "$body" "$url" || echo "curl failed")
+            echo "status: $code"; head -c 400 "$RUNNER_TEMP/out"; echo
+          done
+          rm -f "$RUNNER_TEMP/h" "$RUNNER_TEMP/out"
       - name: Run
         working-directory: rust
         env:
@@ -54,4 +70,4 @@ jobs:
           cargo test --locked --release -p stick-agent --test taste_eval $pick --nocapture --test-threads 1
       - name: Remove the key file
         if: always()
-        run: rm -f "$RUNNER_TEMP/model.key"
+        run: rm -f "$RUNNER_TEMP/model.key" "$RUNNER_TEMP/h"
