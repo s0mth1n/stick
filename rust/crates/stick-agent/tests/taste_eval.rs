@@ -264,6 +264,8 @@ async fn run_turns_full(
         new_soft_interrupt_queue(),
     )
     .with_config(cfg)
+    // as the service does: the config's zone alone does not reach the tools
+    .with_timezone(tz)
     .with_tool_deny(deny.iter().map(|s| s.to_string()).collect());
     for m in msgs {
         agent.process_batch(vec![m]).await;
