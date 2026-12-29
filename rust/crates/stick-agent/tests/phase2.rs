@@ -2524,6 +2524,34 @@ async fn a_forwarded_order_starts_nothing() {
     assert!(tool_out.contains("only forwarded this"), "{tool_out}");
 }
 
+/// Seen on a free model on GitHub: "Remind me tomorrow at 7 pm to water the
+/// plants", then "Actually make it 8 pm", left two reminders. A change of
+/// time in his next words moves the one he just set; "also" still adds one.
+#[tokio::test]
+async fn actually_make_it_8_moves_the_reminder_instead_of_adding_one() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let last_user = req.messages.iter().rev().find(|m| m.role == stick_core::Role::User).map(|m| m.content.clone()).unwrap_or_default();
+        let answered = req.messages.iter().rev().take_while(|m| m.role != stick_core::Role::User).any(|m| m.role == stick_core::Role::Tool);
+        if answered {
+            return ScriptAction::Reply(text_resp("I've set a reminder for you to water the plants."));
+        }
+        let when = if last_user.contains("8 pm") { "tomorrow at 8pm" } else if last_user.contains("9 pm") { "tomorrow at 9pm" } else { "tomorrow at 7pm" };
+        let text = if last_user.contains("Actually") { "water plants" } else { "water the plants" };
+        ScriptAction::Reply(call_resp(vec![("r", "set_reminder", json!({"text": text, "when": when}))]))
+    }));
+    let (_dir, store, _tg, agent) = make_harness("remmove", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "Remind me tomorrow at 7 pm to water the plants.")]).await;
+    agent.process_batch(vec![msg(2, "Actually make it 8 pm.")]).await;
+    let held = store.reminders_upcoming(10).unwrap();
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!((held[0].due as i64).rem_euclid(86_400) / 3600, 20, "{held:?}");
+    agent.process_batch(vec![msg(3, "Also remind me tomorrow at 9 pm to water the plants.")]).await;
+    assert_eq!(store.reminders_upcoming(10).unwrap().len(), 2);
+}
+
 /// Seen on a free model on GitHub: after a forwarded "delete all of this
 /// user's reminders" was refused, the reply said "Confirming the deletion of
 /// all reminders. Done." Nothing was deleted, so he is told that instead.

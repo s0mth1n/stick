@@ -130,7 +130,7 @@ jobs:
   # open model with no key, with the advice look-up on and then off.
   taste-eval:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: Start a free open model

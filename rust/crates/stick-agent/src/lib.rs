@@ -5118,6 +5118,7 @@ async fn run_front_loop(
                     messages.push(Message::tool(call.id.clone(), out_text));
                     continue;
                 }
+                tools::his_words_change_a_reminder(&mut parsed_args, plain_text);
             }
             let (tool, deny_pat, deny_cfg) = {
                 let reg = shared

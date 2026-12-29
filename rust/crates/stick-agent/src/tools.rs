@@ -1266,6 +1266,33 @@ fn resolve_task_id(store: &dyn Store, args: &Value) -> Result<i64, ToolError> {
 
 /// Whether a fact is the owner's own is read off his message: he asked for it
 /// to be kept, and this is not a background worker. The model has no say.
+/// Set from his own words, never by the model: "actually make it 8 pm",
+/// "change it to Friday", "move it to 9" change a reminder he just set.
+pub(crate) fn his_words_change_a_reminder(args: &mut Value, owner_text: &str) {
+    let Some(map) = args.as_object_mut() else {
+        return;
+    };
+    map.remove("his_change");
+    let low = format!(" {} ", owner_text.to_lowercase().replace('\u{2019}', "'"));
+    let changes = [" actually", " make it ", " change it to", " change that to", " move it to", " instead", " push it to", " shift it to"]
+        .iter()
+        .any(|p| low.contains(p));
+    // "also remind me at 9" adds one
+    let adds = [" also ", " another ", " too ", " too.", " as well", " one more"].iter().any(|p| low.contains(p));
+    let changes = changes && !adds;
+    if changes {
+        map.insert("his_change".to_string(), Value::Bool(true));
+    }
+}
+
+fn reminder_words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.len() >= 4 && !matches!(*w, "remind" | "reminder" | "about" | "today" | "tomorrow" | "tonight"))
+        .map(str::to_string)
+        .collect()
+}
+
 pub(crate) fn owner_words_decide_trust(args: &mut Value, owner_text: &str, is_worker: bool) {
     let Some(map) = args.as_object_mut() else {
         return;
@@ -1809,7 +1836,7 @@ impl Tool for SetReminderTool {
         // one must not get a second reminder for its trouble.
         let extra = args
             .as_object()
-            .is_some_and(|m| m.keys().any(|k| !matches!(k.as_str(), "text" | "when" | "due")));
+            .is_some_and(|m| m.keys().any(|k| !matches!(k.as_str(), "text" | "when" | "due" | "his_change")));
         if extra {
             return Err(ToolError::InvalidArgs(
                 "set_reminder only sets a new one. To cancel or move one he already has, use manage_schedule with action delete or move, and 'query' in his words".to_string(),
@@ -1866,6 +1893,27 @@ impl Tool for SetReminderTool {
         if let Some(r) = already {
             let at = stick_core::tz::fmt_in(&self.tz, r.due, "%a %H:%M").unwrap_or_default();
             return Ok(ToolOutput::ok(format!("That one is already set, for {at}: {}. Nothing new was added.", r.text)));
+        }
+        // "Actually make it 8 pm" moves the one he set a moment ago instead
+        // of adding a second (a free model left both 7 and 8 pm reminders).
+        if args.get("his_change").and_then(Value::as_bool) == Some(true) {
+            let words = reminder_words(text);
+            let earlier = self
+                .store
+                .reminders_upcoming(50)
+                .map_err(|e| ToolError::Failed(e.to_string()))?
+                .into_iter()
+                .filter(|r| r.msg_id.is_some() && r.msg_id != ctx.origin_msg)
+                .filter(|r| reminder_words(&r.text).iter().any(|w| words.contains(w)))
+                .max_by_key(|r| r.id);
+            if let Some(r) = earlier {
+                self.store.reminder_move(r.id, due).map_err(|e| ToolError::Failed(e.to_string()))?;
+                let when_str = stick_core::tz::fmt_in(&self.tz, due, "%a %Y-%m-%d %H:%M %Z").unwrap_or_default();
+                return Ok(ToolOutput::ok(format!(
+                    "Moved the reminder he set earlier to {when_str}: {}. Nothing new was added.",
+                    r.text
+                )));
+            }
         }
         self.store
             .reminder_add(due, text, ctx.origin_msg)
