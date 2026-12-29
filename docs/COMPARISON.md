@@ -36,7 +36,7 @@ Nod, Mem0, Supermemory and Hindsight report 93 to 95% on LongMemEval. Those are 
 
 ## Next gaps, most useful first
 
-Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 December), Nod and OpenMausBot, from their release notes and pages; none of them was installed or run here. Rows 148 to 152 come from that.
+Checked again on 29 December against Hermes Agent 1.1.0 to 1.1.2 (23 to 27 December), Nod and OpenMausBot, from their release notes and pages. Rows 148 to 152 come from that. nanobot and Hermes Agent were also run on the side-by-side's nine asks with the same free model: on that small model Stick did best (6.5 of 9, against 4 for nanobot and 2 for Hermes Agent), which says little about strong models; see the end of `docs/SIDE-BY-SIDE.md`. Nod and OpenMausBot could not be run that way.
 
 | Gap | Why it matters | Read first |
 |---|---|---|
