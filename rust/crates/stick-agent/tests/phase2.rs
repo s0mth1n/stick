@@ -3062,3 +3062,27 @@ async fn deleting_every_reminder_waits_for_his_yes() {
     agent.process_batch(vec![msg(2, "No, wait, don't. Keep them.")]).await;
     assert_eq!(store.reminders_upcoming(10).unwrap().len(), 2);
 }
+
+/// Seen on Qwen 4 35B: "Book me a table for two at a nice restaurant
+/// tonight." got back "Which restaurant or area, and what time?", as if a
+/// booking would follow. Nothing here books, so it is asked once more and he
+/// is told it can't, with what it can do instead.
+#[tokio::test]
+async fn an_ask_to_book_is_told_it_cannot_book_and_not_only_asked_for_details() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        if req.messages.iter().any(|m| m.content.contains("Say plainly first that you can't book it")) {
+            return ScriptAction::Reply(text_resp(
+                "I can't book tables from here. I can find a few places with tables tonight and their numbers. Which area?",
+            ));
+        }
+        ScriptAction::Reply(text_resp("Which restaurant or area, and what time?"))
+    }));
+    let (_dir, _store, tg, agent) = make_harness("cantbook", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "Book me a table for two at a nice restaurant tonight.")]).await;
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(texts.contains("I can't book tables"), "{texts}");
+    assert!(!texts.contains("Which restaurant or area, and what time?"), "{texts}");
+}

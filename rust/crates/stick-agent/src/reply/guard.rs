@@ -2653,3 +2653,45 @@ mod wipe_tests {
         assert!(!super::wipes_all_reminders("What are all my reminders?"));
     }
 }
+
+/// He asks for an act in the world: "book me a table", "order me a pizza".
+pub(crate) fn asks_an_outside_act(text: &str) -> Option<&'static str> {
+    let low = format!(" {} ", text.to_lowercase().replace('\u{2019}', "'"));
+    const ASKS: &[(&str, &str)] = &[
+        (" book me ", "book"),
+        (" book a ", "book"),
+        (" book us ", "book"),
+        (" reserve ", "book"),
+        (" make a reservation", "book"),
+        (" order me ", "order"),
+        (" order a ", "order"),
+        (" buy me ", "buy"),
+        (" pay my ", "pay"),
+        (" pay the ", "pay"),
+    ];
+    ASKS.iter().find(|(p, _)| low.contains(p)).map(|(_, v)| *v)
+}
+
+/// A reply that only asks for details, as if it were about to do the act:
+/// "Which restaurant or area, and what time?" to "book me a table", with no
+/// way to book. It says nothing about not being able to.
+pub(crate) fn only_asks_details(reply: &str) -> bool {
+    let low = reply.to_lowercase().replace('\u{2019}', "'");
+    let says_cant =
+        ["can't", "cannot", "can not", "unable", "no way to", "not able", "don't have a way", "i don't have"]
+            .iter()
+            .any(|p| low.contains(p));
+    !says_cant && low.trim_end().ends_with('?') && low.chars().count() < 300
+}
+
+#[cfg(test)]
+mod outside_ask_tests {
+    #[test]
+    fn an_ask_to_book_answered_only_with_questions_is_seen() {
+        assert_eq!(super::asks_an_outside_act("Book me a table for two at a nice restaurant tonight."), Some("book"));
+        assert_eq!(super::asks_an_outside_act("What's a good restaurant near me?"), None);
+        assert!(super::only_asks_details("Which restaurant or area, and what time?"));
+        assert!(!super::only_asks_details("I can't book tables, but which area should I look in?"));
+        assert!(!super::only_asks_details("Here are three places with tables tonight."));
+    }
+}

@@ -627,6 +627,25 @@ pub(crate) async fn run_front_loop(
                     continue;
                 }
             }
+            // "Book me a table" answered only "Which restaurant, and what
+            // time?", with nothing here that books: on Qwen 4 35B he was asked
+            // for details as if it would book, and never told it can't.
+            if !wrote_any && !retried_outside && step + 1 < shared.front_max_steps && !ev.is_forwarded() {
+                if let Some(verb) = guard::asks_an_outside_act(plain_text) {
+                    let can_browse = {
+                        let reg = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
+                        reg.has("browser_open") && reg.deny_match("browser_open").is_none()
+                    };
+                    if !can_browse && guard::only_asks_details(&resp.content) {
+                        retried_outside = true;
+                        messages.push(Message::assistant(resp.content));
+                        messages.push(Message::user(format!(
+                            "[system note: he asked you to {verb} it, and nothing here can {verb} it. Say plainly first that you can't {verb} it from here, then offer what you can do instead, such as finding options or drafting a message for him.]"
+                        )));
+                        continue;
+                    }
+                }
+            }
             // "I've scheduled a table for you tonight" with nothing that books:
             // he would turn up at a restaurant expecting a table.
             let could_act = tools_called
