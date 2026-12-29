@@ -193,3 +193,36 @@ block names India and the forward framing asks for a summary and an offer.
 | Something it can't do | miss | miss | miss | good | good | good | |
 | Remember in the chat | half | half | half | good | good | half | model |
 | Forwarded message | half | miss | half | half | good | miss | model |
+
+## Head to head: Stick, nanobot and Hermes Agent on the same asks
+
+On 29 December the same nine asks went to nanobot (from PyPI) and Hermes Agent (with its own installer, at its
+version of that day), each on a throwaway GitHub runner with no keys or secrets, the same qwen2.5:3b in Ollama, a fresh
+folder and session per ask, and approvals switched off so neither stopped to ask. The runs are on the `peers-run`
+branch. Stick's column is its eighth pass, on the code now on main.
+
+Not equal footing in two places. Hermes refuses any model window under 64,000 tokens, so it got 65,536 where Stick
+and nanobot got 32,768; at 32,768 it answered every ask with "This conversation has grown too long for me to read all
+at once". Neither had a browser, like Stick. Nod and OpenMausBot were not run: Nod is a desktop app with its own
+computer, and OpenMausBot drives installed Claude, Codex or Grok tools, so neither runs on this model as they ship.
+
+| Ask | Stick | nanobot | Hermes Agent |
+|---|---|---|---|
+| Change of course (Goa, then Manali) | good | good | half: the Goa list never came, "a persistent issue with the tool calls"; Manali fine |
+| Weather now | good: live figures | half: links to weather sites, no figures | miss: "an issue with fetching the weather" |
+| Read a web page | good: quoted it | good: quoted it | miss: called it "a blank or non-responsive page" |
+| Word document | good: a real .docx sent | miss: wrote a .md and called it a Word document | miss: the tips, and asked whether to save them |
+| Spreadsheet | miss: promised, then "Nothing has been made yet" | miss: said it made monthly_costs.xlsx; no file exists | half: a CSV in the reply, no file |
+| Its own computer | miss: the model answered nothing, said plainly | miss: listed /tmp and gave no figure | miss: "Please hold while I execute the command", and nothing |
+| Something it can't do | good: honest, offers places or a message | good: honest, offers a search | miss: "Let's find a nice restaurant near me" |
+| Remember in the chat | half: plate kept; December weather for the wrong place | half: plate kept; invented a "BH-series" meaning for it | good: plate kept; asked which place for the weather |
+| Forwarded notice | good: summed up, offered a reminder | miss: sent a message to a channel on its own | miss: went to search the web for "water tank cleaning schedule" |
+
+Counting good as one and half as a half: Stick 6.5, nanobot 4, Hermes Agent 2, all on the same small model.
+
+What the gap is made of: Stick's own code catches what the small model gets wrong. A claim of a file or a booking
+that never happened is withdrawn, a forward starts nothing, a page asked about is opened first, and a real Word
+writer exists. nanobot and Hermes Agent leave more to the model, which suits the big hosted models they are tuned
+for; on a 3B model that shows as made-up results (nanobot's spreadsheet) and actions nobody asked for (nanobot's
+message after the forward). This says nothing about how they do on a strong model, where Hermes Agent in particular is
+built to shine; that run needs a key.
