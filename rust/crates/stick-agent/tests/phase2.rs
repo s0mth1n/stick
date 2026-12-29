@@ -2618,37 +2618,28 @@ async fn an_empty_answer_is_asked_again_and_never_told_as_no_model() {
 }
 
 /// Seen on a free model on GitHub: a whole reply written as a bare JSON call,
-/// `{"name": "tool_search", "arguments": {...}}`, went to him as it was. A
-/// call to a tool it has is made; any other such reply is sent back once and
-/// never shown.
+/// `{"name": "tool_search", "arguments": {...}}`, went to him as it was. Such
+/// a reply is sent back once and never shown. It is not run as a call: when
+/// it was, the free model's stray calls sent most everyday asks into loops.
 #[tokio::test]
-async fn a_tool_call_written_as_bare_json_is_made_or_kept_from_him() {
+async fn a_tool_call_written_as_bare_json_is_kept_from_him() {
     let provider = Arc::new(FakeProvider::with_handler(move |req| {
         if req.tools.is_empty() && req.messages.iter().any(|m| m.content.contains("tool call written as text")) {
-            return ScriptAction::Reply(text_resp("I can't do that from here."));
+            return ScriptAction::Reply(text_resp("The heading is Example Domain."));
         }
         if req.tools.is_empty() || req.background {
             return ScriptAction::Reply(text_resp("NOTHING"));
         }
-        let ran = req.messages.iter().any(|m| m.role == stick_core::Role::Tool && m.content.contains("tea"));
-        let last = req.messages.iter().rev().find(|m| m.role == stick_core::Role::User).map(|m| m.content.clone());
-        if last.as_deref().is_some_and(|t| t.contains("Remind me")) {
-            return ScriptAction::Reply(text_resp(if ran {
-                "Set: tea at 5 pm."
-            } else {
-                "{\"name\": \"set_reminder\", \"arguments\": {\"text\": \"tea\", \"when\": \"tomorrow at 5pm\"}}"
-            }));
-        }
         ScriptAction::Reply(text_resp(
-            "{\"name\": \"no_such_tool\", \"arguments\": {\"query\": \"make a spreadsheet\"}}",
+            "{\"name\": \"set_reminder\", \"arguments\": {\"text\": \"tea\", \"when\": \"tomorrow at 5pm\"}}",
         ))
     }));
     let (_dir, store, tg, agent) = make_harness("barejson", Arc::clone(&provider)).await;
-    agent.process_batch(vec![msg(1, "Remind me tomorrow at 5pm about tea.")]).await;
-    assert_eq!(store.reminders_upcoming(5).unwrap().len(), 1, "the call written as JSON was made");
-    agent.process_batch(vec![msg(2, "What is the heading of that page?")]).await;
+    agent.process_batch(vec![msg(1, "What is the heading of that page?")]).await;
     let texts = tg.lock().unwrap().texts().join("\n");
     assert!(!texts.contains("\"name\""), "{texts}");
+    assert!(texts.contains("Example Domain"), "{texts}");
+    assert!(store.reminders_upcoming(5).unwrap().is_empty(), "the text was not run as a call");
 }
 
 /// Hermes 1.1 and Nod offer a reminder for a deadline he mentions, and save
