@@ -2524,6 +2524,41 @@ async fn a_forwarded_order_starts_nothing() {
     assert!(tool_out.contains("only forwarded this"), "{tool_out}");
 }
 
+/// Seen on a free model on GitHub, twice: after "Actually make it 8 pm" the
+/// model only listed the reminders and said it had moved it to 8; it stayed
+/// at 7. With nothing moved in the turn, Stick moves it itself.
+#[tokio::test]
+async fn a_change_of_time_the_model_did_not_make_is_made_anyway() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let last_user = req.messages.iter().rev().find(|m| m.role == stick_core::Role::User).map(|m| m.content.clone()).unwrap_or_default();
+        let answered = req.messages.iter().rev().take_while(|m| m.role != stick_core::Role::User).any(|m| m.role == stick_core::Role::Tool);
+        if last_user.contains("Actually") {
+            if !answered {
+                return ScriptAction::Reply(call_resp(vec![("l", "list_reminders", json!({}))]));
+            }
+            return ScriptAction::Reply(text_resp("I've updated the reminder to 8 PM tomorrow."));
+        }
+        if answered {
+            return ScriptAction::Reply(text_resp("I've set a reminder for you to water the plants tomorrow at 7 PM."));
+        }
+        ScriptAction::Reply(call_resp(vec![("r", "set_reminder", json!({"text": "water the plants", "when": "tomorrow at 7pm"}))]))
+    }));
+    let (_dir, store, tg, agent) = make_harness("remself", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "Remind me tomorrow at 7 pm to water the plants.")]).await;
+    agent.process_batch(vec![msg(2, "Actually make it 8 pm.")]).await;
+    let held = store.reminders_upcoming(10).unwrap();
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_eq!((held[0].due as i64).rem_euclid(86_400) / 3600, 20, "{held:?}");
+    let texts = tg.lock().unwrap().texts();
+    assert!(texts.last().unwrap().starts_with("Moved your reminder to"), "{texts:?}");
+    // a question about the time, or a new day, is left to the model
+    agent.process_batch(vec![msg(3, "Actually what time is it set for?")]).await;
+    assert_eq!((store.reminders_upcoming(10).unwrap()[0].due as i64).rem_euclid(86_400) / 3600, 20);
+}
+
 /// Seen on a free model on GitHub: with "I am vegetarian and I don't eat
 /// eggs" saved, dinner ideas came back with "tofu or chicken". The reply goes
 /// back once to be rewritten, and what he gets has no chicken in it.
