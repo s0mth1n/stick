@@ -174,12 +174,21 @@ pub(crate) async fn run_worker(
                 background: true,
                 ..Default::default()
             };
+            // A call that never comes back must not outlast the job's own cap:
+            // the job then ends and says so, rather than leaving him waiting on
+            // "you'll get it when it's done".
+            let left = (shared.worker_timeout_s as f64 - (shared.clock.now_unix() - job_started)).max(1.0);
             let resp_res = tokio::select! {
                 _ = worker_interrupt.notified() => {
                     remove_worker_handle(&shared, task_id);
                     return;
                 }
-                res = shared.provider.chat(&req) => res,
+                res = shared.provider.chat(&req) => Some(res),
+                _ = tokio::time::sleep(std::time::Duration::from_secs_f64(left)) => None,
+            };
+            let Some(resp_res) = resp_res else {
+                ran_out_of_time = true;
+                break;
             };
             match resp_res {
                 Ok(r) if r.tool_calls.is_empty() && stick_safety::tooltokens::structured(&r.content) => {
@@ -491,6 +500,9 @@ pub(crate) async fn run_worker(
                 return;
             }
             res = shared.provider.chat(&close_req) => res.ok().map(|r| r.content).unwrap_or_default(),
+            // The closing word gets a short time of its own; past that the
+            // report is written from what is known.
+            _ = tokio::time::sleep(std::time::Duration::from_secs(shared.worker_timeout_s.min(120))) => String::new(),
         };
         if !closed.trim().is_empty() && needs_bounce(&closed).is_none() {
             closed
@@ -562,13 +574,15 @@ pub(crate) async fn run_worker(
                 messages.push(Message::assistant(raw_body));
                 messages.push(Message::user(reason.bounce_prompt()));
                 let bounce_req = ChatRequest { messages, tools: Vec::new(), background: true, ..Default::default() };
-                let second = shared
-                    .provider
-                    .chat(&bounce_req)
-                    .await
-                    .ok()
-                    .map(|r| strip_status_line(&r.content).1)
-                    .unwrap_or_default();
+                let second = tokio::time::timeout(
+                    std::time::Duration::from_secs(shared.worker_timeout_s.min(120)),
+                    shared.provider.chat(&bounce_req),
+                )
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .map(|r| strip_status_line(&r.content).1)
+                .unwrap_or_default();
                 if needs_bounce(&second).is_none() {
                     second
                 } else {

@@ -3086,3 +3086,47 @@ async fn an_ask_to_book_is_told_it_cannot_book_and_not_only_asked_for_details() 
     assert!(texts.contains("I can't book tables"), "{texts}");
     assert!(!texts.contains("Which restaurant or area, and what time?"), "{texts}");
 }
+
+/// Seen on Qwen 4 35B through NVIDIA's free tier: three steps at 85 to 105
+/// seconds a call ran out the four-minute clock, and he was told to ask
+/// again. When nothing in the turn changed anything, the ask goes on as a
+/// background job and its answer comes when it is done. Once something was
+/// changed (a reminder set), it stops as before, so nothing is done twice.
+#[tokio::test]
+async fn a_slow_turn_that_changed_nothing_goes_on_in_the_background() {
+    for acted_first in [false, true] {
+        let gate = InterruptSignal::new();
+        let gate_c = gate.clone();
+        let provider = Arc::new(FakeProvider::with_handler(move |req| {
+            if req.background {
+                return ScriptAction::Reply(text_resp("Your answer: the 16th.\nSTATUS: DONE"));
+            }
+            if req.tools.is_empty() {
+                return ScriptAction::Reply(text_resp("NOTHING"));
+            }
+            let tool_done = req.messages.iter().any(|m| m.role == stick_core::Role::Tool);
+            if acted_first && !tool_done {
+                return ScriptAction::Reply(call_resp(vec![(
+                    "r",
+                    "set_reminder",
+                    json!({"text": "call Mom", "when": "tomorrow at 9am"}),
+                )]));
+            }
+            ScriptAction::Hold { gate: gate_c.clone(), started: InterruptSignal::new(), then: text_resp("late") }
+        }));
+        let (_dir, store, tg, agent) = make_harness(&format!("slowturn{acted_first}"), Arc::clone(&provider)).await;
+        let agent = agent.with_turn_limits(1, 60);
+        agent.process_batch(vec![msg(1, "Remind me to call Mom tomorrow at 9 and tell me when my flight is")]).await;
+        agent.wait_for_workers(std::time::Duration::from_secs(30)).await;
+        let texts = tg.lock().unwrap().texts().join("\n");
+        if acted_first {
+            assert!(texts.contains("I stopped that after"), "{texts}");
+            assert!(!texts.contains("in the background. You'll get it"), "{texts}");
+            assert_eq!(store.reminders_upcoming(5).unwrap().len(), 1, "set once, not again in a job");
+        } else {
+            assert!(texts.contains("finishing it in the background"), "{texts}");
+            assert!(texts.contains("the 16th"), "the job's answer reached him: {texts}");
+        }
+        gate.fire();
+    }
+}

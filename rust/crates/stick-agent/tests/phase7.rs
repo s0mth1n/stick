@@ -1337,8 +1337,14 @@ async fn a_hung_model_call_does_not_hold_the_chat_for_ever() {
         attachment: None,
     }]);
     tokio::time::timeout(Duration::from_secs(20), turn).await.expect("the turn must end by itself");
+    // A turn that changed nothing now goes on as a background job, which
+    // has its own cap: it too must end by itself, and say so.
+    tokio::time::timeout(Duration::from_secs(20), agent.wait_for_workers(Duration::from_secs(15)))
+        .await
+        .expect("the job must end by itself");
     let said = channel.sent_texts();
-    assert!(said.iter().any(|t| t.contains("without finishing")), "{said:?}");
+    assert!(said.iter().any(|t| t.contains("finishing it in the background")), "{said:?}");
+    assert!(said.len() >= 2, "the job's end was told too: {said:?}");
 }
 
 /// Records files; refuses any whose name starts with "locked".

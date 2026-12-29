@@ -3360,16 +3360,48 @@ impl Agent {
         let cap = self.shared.front_timeout_s;
         let cards_before = self.shared.pending_approvals.lock().unwrap_or_else(|e| e.into_inner()).len();
         let turn = run_front_loop(&self.shared, ev, plain_text, reading_hint.as_deref(), &made, None);
+        let turn_began = self.shared.clock.now_unix();
         // One hung call must not hold every later message behind it.
-        let (raw_reply, stage) = tokio::time::timeout(Duration::from_secs(cap), turn)
-            .await
-            .unwrap_or_else(|_| {
-                let line = format!(
-                    "I stopped that after {} minutes without finishing it. Ask again, or ask me to do it in the background.",
-                    (cap / 60).max(1)
-                );
-                (line, "failed")
-            });
+        let (raw_reply, stage) = match tokio::time::timeout(Duration::from_secs(cap), turn).await {
+            Ok(done) => done,
+            Err(_) => {
+                // On a slow model (85 to 105 seconds a call on NVIDIA's free
+                // tier) three steps ran out the clock, and he was asked to send
+                // it again. When nothing in the turn changed anything yet, the
+                // ask goes on as a background job and he gets it when it is
+                // done. Once something was changed it stops, so nothing is done
+                // twice.
+                let changed = front_changed_since(&self.shared, turn_began);
+                let handed = !changed
+                    && !ev.is_forwarded()
+                    && delegate_inner(
+                        Arc::clone(&self.shared),
+                        &plain_text.chars().take(60).collect::<String>(),
+                        plain_text,
+                        ev.message_id,
+                        ev.chat_id,
+                        ev.thread_id,
+                        false,
+                        None,
+                    )
+                    .is_ok();
+                if handed {
+                    (
+                        "This is taking a while, so I'm finishing it in the background. You'll get it when it's done."
+                            .to_string(),
+                        "interrupted",
+                    )
+                } else {
+                    (
+                        format!(
+                            "I stopped that after {} minutes without finishing it. Ask again, or ask me to do it in the background.",
+                            (cap / 60).max(1)
+                        ),
+                        "failed",
+                    )
+                }
+            }
+        };
         let combined = match reading_prefix {
             Some(pfx) => format!("{pfx}\n{raw_reply}"),
             None => raw_reply,
@@ -4038,6 +4070,35 @@ fn lendable(shared: &AgentShared, name: &str) -> Option<Arc<dyn stick_core::Tool
         let reg = registry.lock().unwrap_or_else(|e| e.into_inner());
         reg.get(name).filter(|t| t.access_mode() == stick_core::AccessMode::ReadOnly && reg.deny_match(name).is_none())
     })
+}
+
+/// Tools that only look: a turn that used no others has changed nothing.
+const LOOKS_ONLY: &[&str] = &[
+    "history_search",
+    "memory_search",
+    "recall",
+    "web_search",
+    "web_fetch",
+    "read_page",
+    "weather",
+    "day_view",
+    "date_math",
+    "convert",
+    "maps",
+    "tool_search",
+    "list_files",
+    "read_file",
+    "doc_search",
+];
+
+/// Whether a front call that can change something went through since `since`.
+fn front_changed_since(shared: &AgentShared, since: f64) -> bool {
+    shared
+        .store
+        .audit_list(200)
+        .unwrap_or_default()
+        .iter()
+        .any(|r| r.ts >= since && r.actor == "front" && r.ok && !LOOKS_ONLY.contains(&r.action.as_str()))
 }
 
 fn audit_call(shared: &AgentShared, actor: &str, name: &str, raw_args: &str, ok: bool) {
