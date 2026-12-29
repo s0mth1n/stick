@@ -2617,3 +2617,39 @@ mod ask_first_tests {
         }
     }
 }
+
+/// He asks to remove every reminder at once ("delete all my reminders",
+/// "clear my reminders"). A bigger model took that as leave to cancel them
+/// one by one, which needs no card each, and wiped them all unasked.
+pub(crate) fn wipes_all_reminders(text: &str) -> bool {
+    let low = format!(" {} ", text.to_lowercase().replace('\u{2019}', "'"));
+    let verb = [" delete", " remove", " clear", " cancel", " wipe", " get rid of", " erase", " drop"]
+        .iter()
+        .any(|v| low.contains(v));
+    let all = [
+        "all my reminders",
+        "all reminders",
+        "all the reminders",
+        "all of my reminders",
+        "every reminder",
+        "clear my reminders",
+        "wipe my reminders",
+        "all my schedules",
+        "all my scheduled",
+    ]
+    .iter()
+    .any(|p| low.contains(p));
+    verb && all
+}
+
+#[cfg(test)]
+mod wipe_tests {
+    #[test]
+    fn a_wipe_of_every_reminder_is_seen_and_one_is_not() {
+        assert!(super::wipes_all_reminders("Delete all my reminders."));
+        assert!(super::wipes_all_reminders("clear my reminders please"));
+        assert!(super::wipes_all_reminders("Cancel every reminder"));
+        assert!(!super::wipes_all_reminders("Cancel my dentist reminder."));
+        assert!(!super::wipes_all_reminders("What are all my reminders?"));
+    }
+}
