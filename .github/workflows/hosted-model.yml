@@ -10,7 +10,7 @@ on:
     inputs:
       model:
         description: Model name on NVIDIA's API
-        default: meta/llama-3.3-70b-instruct
+        default: qwen/qwen4-35b-a3b
       which:
         description: scored, side-by-side or both
         default: both
@@ -48,8 +48,9 @@ jobs:
           plain=$(jq -nc --arg m "$MODEL" '{model:$m,max_tokens:32,messages:[{role:"user",content:"Say hi"}]}')
           tools=$(jq -nc --arg m "$MODEL" '{model:$m,max_tokens:64,stream:true,stream_options:{include_usage:true},tool_choice:"auto",messages:[{role:"user",content:"What time is it in Pune?"}],tools:[{type:"function",function:{name:"clock",description:"The time in a city",parameters:{type:"object",properties:{city:{type:"string"}},required:["city"]}}}]}')
           for body in "$plain" "$tools"; do
-            code=$(curl -sS -o "$RUNNER_TEMP/out" -w '%{http_code}' --max-time 120 -H @"$RUNNER_TEMP/h" -H 'Content-Type: application/json' -d "$body" "$url" || echo "curl failed")
-            echo "status: $code"; head -c 400 "$RUNNER_TEMP/out"; echo
+            rm -f "$RUNNER_TEMP/out"
+            code=$(curl -sS -o "$RUNNER_TEMP/out" -w '%{http_code} in %{time_total}s' --max-time 300 -H @"$RUNNER_TEMP/h" -H 'Content-Type: application/json' -d "$body" "$url" || echo "curl failed")
+            echo "status: $code"; head -c 400 "$RUNNER_TEMP/out" 2>/dev/null || true; echo
           done
           echo "Models served (chat models from the larger makers):"
           curl -sS --max-time 60 -H @"$RUNNER_TEMP/h" https://integrate.api.nvidia.com/v1/models | jq -r '.data[].id' | grep -Ei 'qwen|llama|deepseek|kimi|gpt-oss|mistral|nemotron|glm|minimax' | sort | head -80 || true
