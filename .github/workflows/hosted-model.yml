@@ -20,6 +20,12 @@ permissions:
 
 jobs:
   run:
+    # One job per test, so each part's log can be read as soon as it ends
+    # (GitHub shows a job's log only once the job is over).
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [advice_follows, everyday_behaviour, questions_about_his_past, side_by_side]
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -56,21 +62,14 @@ jobs:
           curl -sS --max-time 60 -H @"$RUNNER_TEMP/h" https://integrate.api.nvidia.com/v1/models | jq -r '.data[].id' | grep -Ei 'qwen|llama|deepseek|kimi|gpt-oss|mistral|nemotron|glm|minimax' | sort | head -80 || true
           rm -f "$RUNNER_TEMP/h" "$RUNNER_TEMP/out"
       - name: Run
+        if: inputs.which == 'both' || (inputs.which == 'side-by-side') == (matrix.test == 'side_by_side')
         working-directory: rust
         env:
           STICK_LIVE_MODEL_URL: https://integrate.api.nvidia.com/v1
           STICK_LIVE_MODEL: ${{ inputs.model }}
           STICK_LIVE_MODEL_KEY_FILE: ${{ runner.temp }}/model.key
-          WHICH: ${{ inputs.which }}
-        # One test process: the first test reads the key file and removes it,
-        # before any ask is run, and the rest use what it read.
-        run: |
-          case "$WHICH" in
-            scored) pick="-- --skip side_by_side" ;;
-            side-by-side) pick="side_by_side --" ;;
-            *) pick="--" ;;
-          esac
-          cargo test --locked --release -p stick-agent --test taste_eval $pick --nocapture --test-threads 1
+        # The test reads the key file and removes it before any ask is run.
+        run: cargo test --locked --release -p stick-agent --test taste_eval ${{ matrix.test }} -- --nocapture --test-threads 1
       - name: Remove the key file
         if: always()
         run: rm -f "$RUNNER_TEMP/model.key" "$RUNNER_TEMP/h"
