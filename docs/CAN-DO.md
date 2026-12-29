@@ -49,6 +49,7 @@ comes up.
 | Remembers what you tell it, for months | Built | Tested over a month of chats |
 | Looks deeper through old chats when you ask about your own past and saved facts miss it | Built | A small free model answered 4 of 4 made-up questions with it, 2 of 4 without |
 | Tells you once when your model's server reads only part of what it is sent | Built | Seen with Ollama's default window; tested with a stand-in server |
+| Keeps foods you said you don't eat, or are allergic to, out of its suggestions | Built | Word lists from your saved facts; a dish named without its ingredients can slip through |
 | Keeps your preferences in mind every time | Built | |
 | Knows the people in your life | Built | |
 | Forgets what you ask it to forget | Built | |
