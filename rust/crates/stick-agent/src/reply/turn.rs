@@ -858,6 +858,55 @@ pub(crate) async fn run_front_loop(
         }
     }
 
+    // The same short ask at about this hour on two earlier days: offer to
+    // send it every day, as Hermes Agent 1.1.2 offers to schedule a task worth
+    // repeating. Offered once per ask, and nothing is set until he says yes.
+    if !ev.is_forwarded() {
+        if let Some(key) = guard::ask_key(plain_text) {
+            let store = shared.store.as_ref();
+            let now = shared.clock.now_unix();
+            let mut log: Vec<(String, f64)> = store
+                .kv_get(ASK_LOG_KEY)
+                .ok()
+                .flatten()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+            let days = guard::repeated_ask_days(&log, &key, now, &shared.timezone);
+            log.push((key.clone(), now));
+            let cut = log.len().saturating_sub(300);
+            if let Ok(raw) = serde_json::to_string(&log[cut..]) {
+                let _ = store.kv_set(ASK_LOG_KEY, &raw);
+            }
+            let offered = format!("ask_offered:{key}");
+            let scheduled = store.schedules_active().unwrap_or_default().iter().any(|row| {
+                let text = row.text.to_lowercase();
+                let words: Vec<&str> = key.split(' ').filter(|w| w.len() > 3).collect();
+                !words.is_empty() && words.iter().filter(|w| text.contains(**w)).count() * 5 >= words.len() * 3
+            });
+            if days >= 2
+                && turn_ev.schedules_recorded == 0
+                && delegated.is_empty()
+                && !scheduled
+                && store.kv_get(&offered).ok().flatten().is_none()
+                && !reply.trim_end().ends_with('?')
+            {
+                let at = stick_core::tz::fmt_in(&shared.timezone, now, "%H:%M").unwrap_or_default();
+                let (h, m) = at.split_once(':').unwrap_or(("8", "0"));
+                let mins = h.parse::<u32>().unwrap_or(8) * 60 + m.parse::<u32>().unwrap_or(0);
+                let mins = ((mins + 15) / 30 * 30) % (24 * 60);
+                let (h, m) = (mins / 60, mins % 60);
+                let half = if h < 12 { "AM" } else { "PM" };
+                let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+                reply = format!(
+                    "{}\n\nYou've asked this on {} days now at about this time. Should I send it to you every day at {h12}:{m:02} {half}?",
+                    reply.trim_end(),
+                    days + 1
+                );
+                let _ = store.kv_set(&offered, "1");
+            }
+        }
+    }
+
     // "My rent is due on the 5th" with nothing set: offer a reminder, as
     // Hermes 1.1 and Nod do, and set nothing until he says yes.
     if turn_ev.schedules_recorded == 0
@@ -1070,6 +1119,7 @@ pub(crate) fn move_the_reminder_he_just_set(shared: &AgentShared, ev: &InboundEv
     Some(format!("Moved your reminder to {at}: {}.", r.text))
 }
 
+const ASK_LOG_KEY: &str = "ask_log";
 pub(crate) const REMINDER_OFFER: &str = "Should I remind you before then?";
 const EMPTY_NOTE: &str = "[system note: your last answer was empty. Answer his message above now: call the tool it needs, or reply in words.]";
 pub(crate) const EMPTY_TWICE: &str =
