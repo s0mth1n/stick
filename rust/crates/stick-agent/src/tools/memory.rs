@@ -690,6 +690,189 @@ impl Tool for MarkNewTopicTool {
     }
 }
 
+// ---------------- memory_review ----------------
+
+/// What it took from his chats without his say-so, in one place to look over:
+/// Hermes Agent 1.1.2 shows pending memory changes for review before they are
+/// kept, and Nod lists what it learned for him to edit. Keeping or dropping
+/// needs his own words in this turn, put in `his_words` by the reply loop, so
+/// a job or a scheduled run can never confirm a fact.
+pub struct MemoryReviewTool {
+    store: Arc<dyn Store>,
+}
+
+impl MemoryReviewTool {
+    pub fn new(store: Arc<dyn Store>) -> Self {
+        Self { store }
+    }
+
+    fn pending(&self) -> Result<Vec<stick_core::MemoryRow>, ToolError> {
+        let mut rows: Vec<_> = self
+            .store
+            .memory_all_live(500)
+            .map_err(|e| ToolError::Failed(e.to_string()))?
+            .into_iter()
+            .filter(|m| m.status == "tentative")
+            .collect();
+        rows.sort_by(|a, b| b.ts.total_cmp(&a.ts));
+        rows.truncate(10);
+        Ok(rows)
+    }
+}
+
+fn words_say(text: &str, words: &[&str]) -> bool {
+    let low = text.to_lowercase();
+    low.split(|c: char| !c.is_alphanumeric() && c != '\'').any(|w| words.contains(&w))
+}
+
+#[async_trait]
+impl Tool for MemoryReviewTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "memory_review".to_string(),
+            description: concat!(
+                "Look over what I picked up about him that he has not confirmed: list shows those facts with ids, ",
+                "newest first; keep confirms the ids he says are right; drop removes the ids he says are wrong. ",
+                "Keep and drop only on his own words in this message."
+            )
+            .to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list", "keep", "drop"]},
+                    "ids": {"type": "array", "items": {"type": "integer"}}
+                },
+                "required": ["action"]
+            }),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::Write
+    }
+
+    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let action = crate::tools_approval::str_arg(&args, "action").to_ascii_lowercase();
+        let pending = self.pending()?;
+        if action == "list" || action.is_empty() {
+            if pending.is_empty() {
+                return Ok(ToolOutput::ok("Nothing is waiting for him to confirm: every saved fact came from his own words or he has confirmed it."));
+            }
+            let lines: Vec<String> = pending.iter().map(|m| format!("[id {}] {}", m.id, m.text)).collect();
+            return Ok(ToolOutput::ok(format!(
+                "Picked up but not confirmed by him, newest first:\n{}\nShow him these in plain words and ask which are right.",
+                lines.join("\n")
+            )));
+        }
+        let said = args.get("his_words").and_then(Value::as_str).unwrap_or("");
+        let (allowed, verb) = match action.as_str() {
+            "keep" => (
+                words_say(said, &["yes", "keep", "right", "correct", "true", "confirm", "confirmed", "all", "good"]),
+                "kept",
+            ),
+            "drop" => (
+                words_say(said, &["drop", "remove", "delete", "forget", "wrong", "no", "not", "don't", "incorrect"]),
+                "dropped",
+            ),
+            _ => return Ok(ToolOutput::ok("error: action is list, keep or drop".to_string())),
+        };
+        if !allowed {
+            return Ok(ToolOutput::ok(format!(
+                "error: his message does not say to {action} anything, so nothing changed; ask him which ones are right."
+            )));
+        }
+        let ids: Vec<i64> = args
+            .get("ids")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_i64).collect())
+            .unwrap_or_default();
+        let mut done = Vec::new();
+        for id in ids {
+            // Only a fact that is still waiting can be kept or dropped here.
+            let Some(row) = pending.iter().find(|m| m.id == id) else { continue };
+            let ok = if action == "keep" {
+                self.store
+                    .memory_edit_row(id, None, None, Some("confirmed"))
+                    .map_err(|e| ToolError::Failed(e.to_string()))?
+                    .is_some()
+            } else {
+                self.store.memory_delete_row(id).map_err(|e| ToolError::Failed(e.to_string()))?
+            };
+            if ok {
+                done.push(row.text.clone());
+            }
+        }
+        if done.is_empty() {
+            return Ok(ToolOutput::ok("error: none of those ids is waiting for review; list them again.".to_string()));
+        }
+        Ok(ToolOutput::ok(format!("{} {}: {}", done.len(), verb, done.join("; "))))
+    }
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use stick_core::MemoryWriteRequest;
+    use stick_store::SqliteStore;
+
+    fn guess(store: &dyn Store, text: &str, ts: f64) -> i64 {
+        store
+            .remember(&MemoryWriteRequest {
+                kind: "fact".to_string(),
+                text: text.to_string(),
+                status: "tentative".to_string(),
+                source: Some("chat".to_string()),
+                trust: Some("agent".to_string()),
+                source_message_id: None,
+                ts: Some(ts),
+                chat_id: None,
+                words: None,
+                now: ts,
+            })
+            .unwrap();
+        store.memory_all_live(50).unwrap().into_iter().find(|m| m.text == text).unwrap().id
+    }
+
+    #[tokio::test]
+    async fn what_it_picked_up_is_listed_and_kept_or_dropped_only_on_his_words() {
+        let dir = std::env::temp_dir().join(format!("stick-review-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
+        store.remember(&MemoryWriteRequest::owner_fact("lives in Pune", 1.0)).unwrap();
+        let tea = guess(store.as_ref(), "likes masala chai", 2.0);
+        let gym = guess(store.as_ref(), "goes to the gym on Mondays", 3.0);
+        let tool = MemoryReviewTool::new(Arc::clone(&store));
+        let ctx = ToolContext::front(dir.clone(), 7, None, None);
+
+        let listed = tool.call(json!({"action": "list"}), &ctx).await.unwrap().text;
+        assert!(listed.contains("masala chai") && listed.contains("gym") && !listed.contains("Pune"), "{listed}");
+        assert!(listed.find("gym").unwrap() < listed.find("masala").unwrap(), "newest first");
+
+        // No words of his: nothing changes, even when asked by a job.
+        let refused = tool.call(json!({"action": "keep", "ids": [tea]}), &ctx).await.unwrap().text;
+        assert!(refused.starts_with("error:"), "{refused}");
+
+        let kept = tool
+            .call(json!({"action": "keep", "ids": [tea], "his_words": "yes the chai one is right"}), &ctx)
+            .await
+            .unwrap()
+            .text;
+        assert!(kept.contains("1 kept"), "{kept}");
+        let dropped = tool
+            .call(json!({"action": "drop", "ids": [gym], "his_words": "the gym one is wrong"}), &ctx)
+            .await
+            .unwrap()
+            .text;
+        assert!(dropped.contains("1 dropped"), "{dropped}");
+
+        let live = store.memory_all_live(50).unwrap();
+        assert!(live.iter().any(|m| m.text == "likes masala chai" && m.status == "confirmed"));
+        assert!(!live.iter().any(|m| m.text.contains("gym")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 // ---------------- registration ----------------
 
 /// Register all memory tools on `front_tools`, and the read-only ones on
@@ -709,6 +892,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let memory_age: Arc<dyn Tool> = Arc::new(MemoryAgeTool);
     let recall_why: Arc<dyn Tool> = Arc::new(RecallWhyTool::new(Arc::clone(&store), Arc::clone(&clock)));
     let mark_new_topic: Arc<dyn Tool> = Arc::new(MarkNewTopicTool::new(Arc::clone(&store), Arc::clone(&clock)));
+    let memory_review: Arc<dyn Tool> = Arc::new(MemoryReviewTool::new(Arc::clone(&store)));
 
     {
         let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
@@ -720,6 +904,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         front.register(Arc::clone(&memory_age));
         front.register(Arc::clone(&recall_why));
         front.register(Arc::clone(&mark_new_topic));
+        front.register(Arc::clone(&memory_review));
     }
     {
         let mut worker = shared.worker_tools.lock().unwrap_or_else(|e| e.into_inner());

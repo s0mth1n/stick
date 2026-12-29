@@ -81,6 +81,7 @@ const LATER: &[&str] = &[
     "memory_file",
     "memory_pin",
     "memory_refresh",
+    "memory_review",
     "memory_timeline",
     "people_audit",
     "recall_why",
@@ -138,6 +139,8 @@ mod tests {
         // his mail, calendar and sign-ins were registered on the front but never offered
         // "what am I watching?" had no tool to answer it (sandbox run)
         assert!(super::core("watch_list"));
+        // "what have you picked up about me?" can be found and answered
+        assert!(super::later("memory_review"));
         for name in
             ["google_connect", "connect_tool_server", "mail_search", "calendar_list", "mailbox_search", "home_turn_on"]
         {
