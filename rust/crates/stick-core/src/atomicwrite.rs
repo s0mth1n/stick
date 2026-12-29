@@ -13,16 +13,10 @@ static SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn temp_sibling(path: &Path) -> PathBuf {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    let base = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".to_string());
+    let base = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".to_string());
     let pid = std::process::id();
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos())
-        .unwrap_or(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
     parent.join(format!("{base}.{pid}.{nanos:08x}{seq:x}.tmp"))
 }
 
@@ -30,11 +24,7 @@ pub fn atomic_write_bytes(path: &Path, body: &[u8]) -> std::io::Result<()> {
     atomic_write_bytes_mode(path, body, None)
 }
 
-pub fn atomic_write_bytes_mode(
-    path: &Path,
-    body: &[u8],
-    mode: Option<u32>,
-) -> std::io::Result<()> {
+pub fn atomic_write_bytes_mode(path: &Path, body: &[u8], mode: Option<u32>) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)?;
@@ -81,11 +71,8 @@ mod tests {
         assert_eq!(fs::read_to_string(&target).unwrap(), "first");
         atomic_write_bytes_mode(&target, b"second", Some(0o600)).unwrap();
         assert_eq!(fs::read_to_string(&target).unwrap(), "second");
-        let entries: Vec<String> = fs::read_dir(&dir)
-            .unwrap()
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
+        let entries: Vec<String> =
+            fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(entries, vec!["note.txt".to_string()]);
         let _ = fs::remove_dir_all(&dir);
     }

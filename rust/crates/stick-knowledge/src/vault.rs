@@ -25,10 +25,7 @@ pub fn render(kind: &str, slug: &str, title: &str, tags: &[String], body: &str) 
     let tag_s = if tags.is_empty() {
         "[]".to_string()
     } else {
-        format!(
-            "[{}]",
-            tags.iter().map(|t| yaml_quote(t)).collect::<Vec<_>>().join(", ")
-        )
+        format!("[{}]", tags.iter().map(|t| yaml_quote(t)).collect::<Vec<_>>().join(", "))
     };
     format!(
         "---\nkind: {kind}\nslug: {}\ntitle: {}\ntags: {tag_s}\n---\n{}\n",
@@ -71,13 +68,7 @@ pub fn parse(text: &str) -> Option<Page> {
                 .collect()
         })
         .unwrap_or_default();
-    Some(Page {
-        kind,
-        slug,
-        title,
-        tags,
-        body: body.trim_matches('\n').to_string(),
-    })
+    Some(Page { kind, slug, title, tags, body: body.trim_matches('\n').to_string() })
 }
 
 pub fn page_path(data_dir: &Path, kind: &str, slug: &str) -> PathBuf {
@@ -97,10 +88,7 @@ fn upsert_index(store: &dyn Store, kind: &str, slug: &str, title: &str, text: &s
         rusqlite::params![kind, slug, title, 1i64, now],
     );
     let refid = format!("{kind}/{slug}");
-    let _ = conn.execute(
-        "DELETE FROM vault_fts WHERE source='vault' AND ref=?",
-        rusqlite::params![refid],
-    );
+    let _ = conn.execute("DELETE FROM vault_fts WHERE source='vault' AND ref=?", rusqlite::params![refid]);
     let body_for_fts = format!("{title}\n{text}");
     let _ = conn.execute(
         "INSERT INTO vault_fts(source, ref, text) VALUES ('vault', ?, ?)",
@@ -219,28 +207,10 @@ pub fn append_fact(store: &dyn Store, text: &str, now: f64, tz: &str) -> Result<
     let line = format!("- {fact} [{}]", day);
     let mut body = existing.body.clone();
     if !body.lines().any(|l| l.trim() == format!("- {fact}").trim()) {
-        body = if body.trim().is_empty() {
-            line
-        } else {
-            format!("{}\n{}", body.trim_end(), line)
-        };
+        body = if body.trim().is_empty() { line } else { format!("{}\n{}", body.trim_end(), line) };
     }
-    write(
-        store,
-        "fact",
-        "owner",
-        &existing.title,
-        &existing.tags,
-        &body,
-        now,
-    )?;
-    Ok(store
-        .data_dir()
-        .join("vault")
-        .join("fact")
-        .join("owner.md")
-        .display()
-        .to_string())
+    write(store, "fact", "owner", &existing.title, &existing.tags, &body, now)?;
+    Ok(store.data_dir().join("vault").join("fact").join("owner.md").display().to_string())
 }
 
 /// Whether a page line is the bullet for this fact: "- fact" or "- fact [day]".
@@ -267,23 +237,11 @@ pub fn archive_fact(store: &dyn Store, fact: &str, now: f64) -> usize {
         return 0;
     }
     let before: Vec<&str> = page.body.split('\n').collect();
-    let kept: Vec<&str> = before
-        .iter()
-        .copied()
-        .filter(|l| !is_fact_line(l, &needle))
-        .collect();
+    let kept: Vec<&str> = before.iter().copied().filter(|l| !is_fact_line(l, &needle)).collect();
     let n = before.len() - kept.len();
     if n > 0 {
         page.body = kept.join("\n");
-        let _ = write(
-            store,
-            "fact",
-            &page.slug,
-            &page.title,
-            &page.tags,
-            &page.body,
-            now,
-        );
+        let _ = write(store, "fact", &page.slug, &page.title, &page.tags, &page.body, now);
     }
     n
 }
@@ -386,9 +344,7 @@ pub fn list_pages(store: &dyn Store, kind: Option<&str>) -> Vec<serde_json::Valu
             .unwrap_or_default()
     } else {
         let Ok(mut stmt) = conn.prepare(sql) else { return Vec::new() };
-        stmt.query_map([], map_row)
-            .map(|rows| rows.filter_map(Result::ok).collect())
-            .unwrap_or_default()
+        stmt.query_map([], map_row).map(|rows| rows.filter_map(Result::ok).collect()).unwrap_or_default()
     }
 }
 
@@ -482,10 +438,7 @@ mod tests {
         let p = std::env::temp_dir().join(format!(
             "stick-knowledge-vault-{label}-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         let _ = fs::remove_dir_all(&p);
         let s = stick_store::SqliteStore::open(&p).unwrap();

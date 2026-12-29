@@ -10,10 +10,7 @@ use serde_json::Value;
 use stick_safety::{risk, shellgate};
 
 fn corpus() -> Value {
-    serde_json::from_str(include_str!(
-        "data/shellgate_corpus.json"
-    ))
-    .expect("valid corpus.json")
+    serde_json::from_str(include_str!("data/shellgate_corpus.json")).expect("valid corpus.json")
 }
 
 fn tier(cmd: &str, data_dir: &str) -> &'static str {
@@ -32,10 +29,7 @@ fn corpus_cases_match_verdict_rule_and_reason_tokens() {
         let cmd = case["cmd"].as_str().unwrap();
         let want_verdict = case["verdict"].as_str().unwrap();
         let private_tmp = case["private_tmp"].as_bool().unwrap_or(true);
-        let cfg = shellgate::Config {
-            private_tmp,
-            ..shellgate::Config::default()
-        };
+        let cfg = shellgate::Config { private_tmp, ..shellgate::Config::default() };
         let got = shellgate::classify(cmd, ws, Some(home), Some(&cfg));
         assert_eq!(
             got.verdict, want_verdict,
@@ -50,11 +44,7 @@ fn corpus_cases_match_verdict_rule_and_reason_tokens() {
             if let Some(tokens) = case.get("reason_tokens").and_then(Value::as_array) {
                 for tok in tokens {
                     let t = tok.as_str().unwrap().to_lowercase();
-                    assert!(
-                        got.reason.to_lowercase().contains(&t),
-                        "{id}: reason missing {t:?}: {}",
-                        got.reason
-                    );
+                    assert!(got.reason.to_lowercase().contains(&t), "{id}: reason missing {t:?}: {}", got.reason);
                 }
             }
         }
@@ -181,10 +171,7 @@ fn holes_closed_not_lowered_and_blocks_stay() {
         "cat notes.txt",
         "bash -c 'echo hi'",
     ] {
-        assert!(
-            matches!(tier(cmd, &ws), risk::LOW | risk::MEDIUM),
-            "ordinary work carded: {cmd}"
-        );
+        assert!(matches!(tier(cmd, &ws), risk::LOW | risk::MEDIUM), "ordinary work carded: {cmd}");
     }
 
     for cmd in ["env", "printenv", "ps aux"] {
@@ -197,11 +184,8 @@ fn literal_substitutions_and_downgrade_policy() {
     let data = corpus();
     let ws = data["workspace"].as_str().unwrap();
     let home = data["home"].as_str().unwrap();
-    let shapes = [
-        "bash -c \"$(echo 'rm -rf ~')\"",
-        "bash -c \"$(printf '\\x72\\x6d -rf ~')\"",
-        "eval \"$(echo 'rm -rf ~')\"",
-    ];
+    let shapes =
+        ["bash -c \"$(echo 'rm -rf ~')\"", "bash -c \"$(printf '\\x72\\x6d -rf ~')\"", "eval \"$(echo 'rm -rf ~')\""];
     for cmd in shapes {
         let d = shellgate::decide(cmd, ws, Some(home), true);
         assert_eq!(d.verdict, shellgate::REFUSE, "{cmd}");
@@ -210,10 +194,7 @@ fn literal_substitutions_and_downgrade_policy() {
         assert_eq!(tier(cmd, ws), risk::BLOCK, "{cmd}");
     }
 
-    let no_resolve = shellgate::Config {
-        resolve_substitutions: false,
-        ..shellgate::Config::default()
-    };
+    let no_resolve = shellgate::Config { resolve_substitutions: false, ..shellgate::Config::default() };
     for cmd in shapes {
         let d = shellgate::classify(cmd, ws, Some(home), Some(&no_resolve));
         assert_eq!(d.verdict, shellgate::ASK, "without resolver: {cmd}");
@@ -226,12 +207,6 @@ fn literal_substitutions_and_downgrade_policy() {
 
     let echo_rm = "echo 'rm -rf ~'";
     assert_eq!(shellgate::raise_tier(echo_rm, risk::HIGH, ws, ""), risk::HIGH);
-    assert_eq!(
-        shellgate::raise_tier_opts(echo_rm, risk::HIGH, ws, "", None, true, true),
-        risk::LOW
-    );
-    assert_eq!(
-        shellgate::raise_tier_opts("rm -rf /", risk::BLOCK, ws, "", None, true, true),
-        risk::BLOCK
-    );
+    assert_eq!(shellgate::raise_tier_opts(echo_rm, risk::HIGH, ws, "", None, true, true), risk::LOW);
+    assert_eq!(shellgate::raise_tier_opts("rm -rf /", risk::BLOCK, ws, "", None, true, true), risk::BLOCK);
 }

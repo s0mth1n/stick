@@ -9,10 +9,39 @@ use stick_core::MemoryRow;
 
 /// Capitalised words that are not somebody's name.
 const NOT_NAMES: &[&str] = &[
-    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january",
-    "february", "march", "april", "may", "june", "july", "august", "september", "october",
-    "november", "december", "today", "tomorrow", "yesterday", "cell", "club", "society",
-    "committee", "council", "team", "department", "road", "street", "college", "school",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "today",
+    "tomorrow",
+    "yesterday",
+    "cell",
+    "club",
+    "society",
+    "committee",
+    "council",
+    "team",
+    "department",
+    "road",
+    "street",
+    "college",
+    "school",
 ];
 
 fn singular(w: &str) -> String {
@@ -25,8 +54,7 @@ fn singular(w: &str) -> String {
 }
 
 fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .filter(|w| !w.is_empty())
+    text.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty())
 }
 
 /// Up to three people whose relation or notes carry a word of the question.
@@ -67,12 +95,7 @@ pub(crate) fn facts_about(c: &Connection, name: &str, limit: usize) -> Vec<Memor
     };
     let low = name.to_lowercase();
     stmt.query_map(params![format!("%{name}%")], map_memory_row)
-        .map(|rows| {
-            rows.flatten()
-                .filter(|r| words(&r.text).any(|w| w.to_lowercase() == low))
-                .take(limit)
-                .collect()
-        })
+        .map(|rows| rows.flatten().filter(|r| words(&r.text).any(|w| w.to_lowercase() == low)).take(limit).collect())
         .unwrap_or_default()
 }
 
@@ -80,11 +103,8 @@ pub(crate) fn facts_about(c: &Connection, name: &str, limit: usize) -> Vec<Memor
 /// capitalised words of those facts that can be a name.
 pub(crate) fn reached(c: &Connection, query: &str, found: &[MemoryRow]) -> Vec<String> {
     let asked: HashSet<String> = words(query).map(str::to_lowercase).collect();
-    let mut out: Vec<String> = people(c)
-        .into_iter()
-        .map(|(name, _)| name)
-        .filter(|n| asked.contains(&n.to_lowercase()))
-        .collect();
+    let mut out: Vec<String> =
+        people(c).into_iter().map(|(name, _)| name).filter(|n| asked.contains(&n.to_lowercase())).collect();
     for row in found {
         for w in words(&row.text) {
             let mut chars = w.chars();

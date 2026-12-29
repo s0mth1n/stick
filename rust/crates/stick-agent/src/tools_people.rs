@@ -14,9 +14,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 use stick_core::clock::Clock;
-use stick_core::{
-    AccessMode, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec,
-};
+use stick_core::{AccessMode, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_knowledge::{groups, people};
 
 // ---------------- person ----------------
@@ -453,9 +451,7 @@ impl Tool for PeopleAuditTool {
         let known = res["known"].as_u64().unwrap_or(0);
         let messages = res["messages"].as_u64().unwrap_or(0);
         let mut out = Vec::new();
-        out.push(format!(
-            "people table: {known} name(s), checked against {messages} of his messages."
-        ));
+        out.push(format!("people table: {known} name(s), checked against {messages} of his messages."));
         let unknown: Vec<String> = res["unknown"]
             .as_array()
             .map(|a| a.iter().filter_map(|v| v.as_str().map(ToString::to_string)).collect())
@@ -501,33 +497,21 @@ impl Tool for PeopleAuditTool {
 fn find_group_by_name(store: &dyn Store, name: &str) -> Result<groups::GroupState, String> {
     let low = name.to_ascii_lowercase();
     let rows: Vec<groups::GroupState> = groups::all(store);
-    let hits: Vec<groups::GroupState> = rows
-        .into_iter()
-        .filter(|g| g.title.to_ascii_lowercase().contains(&low))
-        .collect();
+    let hits: Vec<groups::GroupState> =
+        rows.into_iter().filter(|g| g.title.to_ascii_lowercase().contains(&low)).collect();
     if hits.is_empty() {
         return Err(format!("error: I am not in a group called {name}."));
     }
     if hits.len() == 1 {
         return Ok(hits.into_iter().next().unwrap());
     }
-    let exact: Vec<groups::GroupState> = hits
-        .iter()
-        .filter(|g| g.title.eq_ignore_ascii_case(name))
-        .cloned()
-        .collect();
+    let exact: Vec<groups::GroupState> = hits.iter().filter(|g| g.title.eq_ignore_ascii_case(name)).cloned().collect();
     if exact.len() == 1 {
         return Ok(exact.into_iter().next().unwrap());
     }
     let names = hits
         .iter()
-        .map(|g| {
-            if g.title.is_empty() {
-                g.chat_id.to_string()
-            } else {
-                g.title.clone()
-            }
-        })
+        .map(|g| if g.title.is_empty() { g.chat_id.to_string() } else { g.title.clone() })
         .collect::<Vec<_>>()
         .join(", ");
     Err(format!("error: which one: {names}? Say the full name."))
@@ -599,9 +583,7 @@ impl Tool for GroupStateTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if crate::tools_approval::is_worker_ctx(ctx) {
-            return Ok(ToolOutput::ok(
-                "refused: groups are his. Ask him from the chat.".to_string(),
-            ));
+            return Ok(ToolOutput::ok("refused: groups are his. Ask him from the chat.".to_string()));
         }
         let op = crate::tools_approval::str_arg(&args, "op").to_ascii_lowercase();
         let now = self.clock.now_unix();
@@ -611,14 +593,10 @@ impl Tool for GroupStateTool {
                 let name = crate::tools_approval::str_arg(&args, "name");
                 let value = crate::tools_approval::str_arg(&args, "value");
                 if name.is_empty() {
-                    return Err(ToolError::InvalidArgs(
-                        "voice needs the group's name".to_string(),
-                    ));
+                    return Err(ToolError::InvalidArgs("voice needs the group's name".to_string()));
                 }
                 if value != "on" && value != "off" {
-                    return Err(ToolError::InvalidArgs(
-                        "error: voice needs value on or off".to_string(),
-                    ));
+                    return Err(ToolError::InvalidArgs("error: voice needs value on or off".to_string()));
                 }
                 let g = match find_group_by_name(&*self.store, name) {
                     Ok(g) => g,
@@ -635,9 +613,7 @@ impl Tool for GroupStateTool {
             "leave" => {
                 let name = crate::tools_approval::str_arg(&args, "name");
                 if name.is_empty() {
-                    return Err(ToolError::InvalidArgs(
-                        "leave needs the group's name".to_string(),
-                    ));
+                    return Err(ToolError::InvalidArgs("leave needs the group's name".to_string()));
                 }
                 let g = match find_group_by_name(&*self.store, name) {
                     Ok(g) => g,
@@ -650,16 +626,12 @@ impl Tool for GroupStateTool {
                 let _ = groups::mark_left(&*self.store, g.chat_id, now);
                 let kept = groups::group_notes(&*self.store, g.chat_id, 1000).len();
                 Ok(ToolOutput::ok(if kept > 0 {
-                    format!(
-                        "Left {title}. I still keep {kept} note(s) from it - say forget {title} and they go."
-                    )
+                    format!("Left {title}. I still keep {kept} note(s) from it - say forget {title} and they go.")
                 } else {
                     format!("Left {title}. Nothing was kept from it.")
                 }))
             }
-            other => Err(ToolError::InvalidArgs(format!(
-                "{other} is not one of list, leave or voice"
-            ))),
+            other => Err(ToolError::InvalidArgs(format!("{other} is not one of list, leave or voice"))),
         }
     }
 }
@@ -675,12 +647,7 @@ pub struct GroupMemoryTool {
 
 impl GroupMemoryTool {
     pub fn new(store: Arc<dyn Store>, clock: Arc<dyn Clock>, data_dir: PathBuf) -> Self {
-        Self {
-            store,
-            clock,
-            data_dir,
-            tz: "UTC".to_string(),
-        }
+        Self { store, clock, data_dir, tz: "UTC".to_string() }
     }
 
     pub fn with_tz(mut self, tz: String) -> Self {
@@ -722,16 +689,12 @@ impl Tool for GroupMemoryTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if crate::tools_approval::is_worker_ctx(ctx) {
-            return Ok(ToolOutput::ok(
-                "refused: a group's memory is his. Ask him from the chat.".to_string(),
-            ));
+            return Ok(ToolOutput::ok("refused: a group's memory is his. Ask him from the chat.".to_string()));
         }
         let op = crate::tools_approval::str_arg(&args, "op").to_ascii_lowercase();
         let name = crate::tools_approval::str_arg(&args, "name");
         if name.is_empty() {
-            return Err(ToolError::InvalidArgs(
-                "group_memory needs the group's name".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("group_memory needs the group's name".to_string()));
         }
         let g = match find_group_by_name(&*self.store, name) {
             Ok(g) => g,
@@ -748,8 +711,7 @@ impl Tool for GroupMemoryTool {
                 let lines: Vec<String> = entries
                     .into_iter()
                     .map(|(id, text, who, ts)| {
-                        let when = stick_core::tz::day_in(&self.tz, ts)
-                            .unwrap_or_else(|_| "no date".to_string());
+                        let when = stick_core::tz::day_in(&self.tz, ts).unwrap_or_else(|_| "no date".to_string());
                         if who.is_empty() {
                             format!("- #{id} \"{text}\" - {when}")
                         } else {
@@ -765,9 +727,7 @@ impl Tool for GroupMemoryTool {
             "forget_all" => {
                 let title = g.title.clone();
                 let n = groups::forget_all(&*self.store, g.chat_id);
-                Ok(ToolOutput::ok(format!(
-                    "Forgotten from {title}: {n} note(s). Nothing is left to rebuild from."
-                )))
+                Ok(ToolOutput::ok(format!("Forgotten from {title}: {n} note(s). Nothing is left to rebuild from.")))
             }
             "forget" => {
                 let entry_id = args
@@ -776,12 +736,10 @@ impl Tool for GroupMemoryTool {
                     .filter(|id| *id > 0);
                 let text = crate::tools_approval::str_arg(&args, "text");
                 if entry_id.is_none() && text.is_empty() {
-                    return Err(ToolError::InvalidArgs(
-                        "forget needs an entry id or words from the entry".to_string(),
-                    ));
+                    return Err(ToolError::InvalidArgs("forget needs an entry id or words from the entry".to_string()));
                 }
-                let removed = groups::forget_entry(&*self.store, g.chat_id, entry_id, text)
-                    .map_err(ToolError::Failed)?;
+                let removed =
+                    groups::forget_entry(&*self.store, g.chat_id, entry_id, text).map_err(ToolError::Failed)?;
                 let n = removed.len();
                 // Scrub copies that reached private memory and memory files.
                 for txt in &removed {
@@ -798,16 +756,10 @@ impl Tool for GroupMemoryTool {
                 let title = g.title;
                 Ok(ToolOutput::ok(format!(
                     "Forgotten entry from {title}{}.",
-                    if n > 0 {
-                        format!(" ({n} note(s))")
-                    } else {
-                        String::new()
-                    }
+                    if n > 0 { format!(" ({n} note(s))") } else { String::new() }
                 )))
             }
-            other => Err(ToolError::InvalidArgs(format!(
-                "{other} is not one of list, forget or forget_all"
-            ))),
+            other => Err(ToolError::InvalidArgs(format!("{other} is not one of list, forget or forget_all"))),
         }
     }
 }
@@ -822,11 +774,7 @@ pub struct GroupDigestTool {
 
 impl GroupDigestTool {
     pub fn new(store: Arc<dyn Store>, clock: Arc<dyn Clock>) -> Self {
-        Self {
-            store,
-            clock,
-            tz: "UTC".to_string(),
-        }
+        Self { store, clock, tz: "UTC".to_string() }
     }
 
     pub fn with_tz(mut self, tz: String) -> Self {
@@ -865,15 +813,11 @@ impl Tool for GroupDigestTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if crate::tools_approval::is_worker_ctx(ctx) {
-            return Ok(ToolOutput::ok(
-                "refused: a group's history is his. Ask him from the chat.".to_string(),
-            ));
+            return Ok(ToolOutput::ok("refused: a group's history is his. Ask him from the chat.".to_string()));
         }
         let name = crate::tools_approval::str_arg(&args, "name");
         if name.is_empty() {
-            return Err(ToolError::InvalidArgs(
-                "group_digest needs the group's name".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("group_digest needs the group's name".to_string()));
         }
         let g = match find_group_by_name(&*self.store, name) {
             Ok(g) => g,
@@ -887,13 +831,7 @@ impl Tool for GroupDigestTool {
         let since = if hours > 0.0 {
             now - hours * 3600.0
         } else {
-            let mark = self
-                .store
-                .kv_get(&key)
-                .ok()
-                .flatten()
-                .and_then(|s| s.parse::<f64>().ok())
-                .unwrap_or(0.0);
+            let mark = self.store.kv_get(&key).ok().flatten().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
             if mark <= 0.0 || mark > now {
                 now - 12.0 * 3600.0
             } else {
@@ -903,19 +841,12 @@ impl Tool for GroupDigestTool {
         let digest_text = groups::digest_since(&*self.store, g.chat_id, since, now, &self.tz);
         let _ = self.store.kv_set(&key, &format!("{now:.3}"));
         if digest_text.is_empty() {
-            return Ok(ToolOutput::ok(format!(
-                "Nothing since the last digest in {}.",
-                g.title
-            )));
+            return Ok(ToolOutput::ok(format!("Nothing since the last digest in {}.", g.title)));
         }
         let rendered = groups::render(&digest_text);
-        Ok(ToolOutput::ok(crate::tools_approval::wrap_untrusted(
-            &format!("group digest: {}", g.title),
-            &rendered,
-        )))
+        Ok(ToolOutput::ok(crate::tools_approval::wrap_untrusted(&format!("group digest: {}", g.title), &rendered)))
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -970,21 +901,9 @@ mod tests {
         let clock = Arc::new(FakeClock::new(nowf()));
         let tool = PersonTool::new(Arc::clone(&store), clock, "UTC".to_string());
         let ctx = ctx_for(&dir);
-        let out = tool
-            .call(
-                json!({"op": "remember", "name": "Asha", "text": "works at Infosys"}),
-                &ctx,
-            )
-            .await
-            .unwrap();
+        let out = tool.call(json!({"op": "remember", "name": "Asha", "text": "works at Infosys"}), &ctx).await.unwrap();
         assert!(out.text.contains("Noted: Asha - works at Infosys."));
-        let out = tool
-            .call(
-                json!({"op": "correct", "name": "Asha", "text": "works at Wipro"}),
-                &ctx,
-            )
-            .await
-            .unwrap();
+        let out = tool.call(json!({"op": "correct", "name": "Asha", "text": "works at Wipro"}), &ctx).await.unwrap();
         assert!(out.text.contains("Corrected: Asha - works at Wipro."));
         let out = tool.call(json!({"op": "ask", "name": "Asha"}), &ctx).await.unwrap();
         assert!(out.text.contains("Asha"));
@@ -1001,22 +920,13 @@ mod tests {
         let tool = PersonTool::new(Arc::clone(&store), clock, "UTC".to_string());
         let ctx = ctx_for(&dir);
         let out = tool
-            .call(
-                json!({"op": "followup", "name": "Ravi", "text": "send the deck", "due": "today"}),
-                &ctx,
-            )
+            .call(json!({"op": "followup", "name": "Ravi", "text": "send the deck", "due": "today"}), &ctx)
             .await
             .unwrap();
         assert!(out.text.contains("Follow-up set: Ravi - send the deck."));
         let due = tool.call(json!({"op": "due"}), &ctx).await.unwrap();
         assert!(due.text.contains("Ravi"));
-        let done = tool
-            .call(
-                json!({"op": "done", "name": "Ravi", "text": "send the deck"}),
-                &ctx,
-            )
-            .await
-            .unwrap();
+        let done = tool.call(json!({"op": "done", "name": "Ravi", "text": "send the deck"}), &ctx).await.unwrap();
         assert!(done.text.contains("Closed:"));
         let due2 = tool.call(json!({"op": "due"}), &ctx).await.unwrap();
         assert!(!due2.text.contains("Ravi"));
@@ -1063,10 +973,7 @@ mod tests {
         let _ = groups::enable(&*store, -100, "stick,badminton", nowf());
         let list = tool.call(json!({"op": "list"}), &ctx).await.unwrap();
         assert!(list.text.contains("Badminton"));
-        let voice = tool
-            .call(json!({"op": "voice", "name": "Badminton", "value": "off"}), &ctx)
-            .await
-            .unwrap();
+        let voice = tool.call(json!({"op": "voice", "name": "Badminton", "value": "off"}), &ctx).await.unwrap();
         assert!(voice.text.contains("voice replies off"));
         let leave = tool.call(json!({"op": "leave", "name": "Badminton"}), &ctx).await.unwrap();
         assert!(leave.text.contains("Left Badminton"));
@@ -1086,13 +993,7 @@ mod tests {
         let list = tool.call(json!({"op": "list", "name": "Badminton"}), &ctx).await.unwrap();
         assert!(list.text.contains("Kept from Badminton"));
         assert!(list.text.contains("tickets"));
-        let forgot = tool
-            .call(
-                json!({"op": "forget", "name": "Badminton", "text": "tickets"}),
-                &ctx,
-            )
-            .await
-            .unwrap();
+        let forgot = tool.call(json!({"op": "forget", "name": "Badminton", "text": "tickets"}), &ctx).await.unwrap();
         assert!(forgot.text.contains("Forgotten entry"));
         let list2 = tool.call(json!({"op": "list", "name": "Badminton"}), &ctx).await.unwrap();
         assert!(!list2.text.contains("tickets"));
@@ -1112,10 +1013,7 @@ mod tests {
         let _ = groups::note_invite(&*store, -100, "Badminton", None, "Asha", true, nowf());
         let _ = groups::enable(&*store, -100, "stick", nowf());
         let _ = groups::log_message(&*store, -100, None, 7, "Rahul", "let's book court 3", nowf());
-        let got = tool
-            .call(json!({"name": "Badminton", "hours": 2}), &ctx)
-            .await
-            .unwrap();
+        let got = tool.call(json!({"name": "Badminton", "hours": 2}), &ctx).await.unwrap();
         assert!(got.ok);
         assert!(got.text.contains("Badminton"));
         // unknown group

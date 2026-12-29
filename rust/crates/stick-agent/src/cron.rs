@@ -21,15 +21,7 @@ const MONTHS: [(&str, u32); 12] = [
     ("dec", 12),
 ];
 
-const DAYS: [(&str, u32); 7] = [
-    ("sun", 0),
-    ("mon", 1),
-    ("tue", 2),
-    ("wed", 3),
-    ("thu", 4),
-    ("fri", 5),
-    ("sat", 6),
-];
+const DAYS: [(&str, u32); 7] = [("sun", 0), ("mon", 1), ("tue", 2), ("wed", 3), ("thu", 4), ("fri", 5), ("sat", 6)];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedCron {
@@ -66,16 +58,10 @@ fn parse_named(tok: &str, names: Option<&[(&str, u32)]>) -> Result<u32, String> 
             }
         }
     }
-    tok.parse::<u32>()
-        .map_err(|_| format!("invalid cron value '{tok}'"))
+    tok.parse::<u32>().map_err(|_| format!("invalid cron value '{tok}'"))
 }
 
-fn parse_field(
-    spec: &str,
-    lo: u32,
-    hi: u32,
-    names: Option<&[(&str, u32)]>,
-) -> Result<BTreeSet<u32>, String> {
+fn parse_field(spec: &str, lo: u32, hi: u32, names: Option<&[(&str, u32)]>) -> Result<BTreeSet<u32>, String> {
     let mut out = BTreeSet::new();
     for part in spec.split(',') {
         let (range_part, step) = match part.split_once('/') {
@@ -145,13 +131,7 @@ pub fn parse_cron(expr: &str) -> Result<ParsedCron, String> {
     let mon = parse_field(fields[3], 1, 12, Some(&MONTHS))?;
     let raw_dow = parse_field(fields[4], 0, 7, Some(&DAYS))?;
     let dow: BTreeSet<u32> = raw_dow.into_iter().map(|d| d % 7).collect();
-    Ok(ParsedCron {
-        mins,
-        hrs,
-        dom,
-        mon,
-        dow,
-    })
+    Ok(ParsedCron { mins, hrs, dom, mon, dow })
 }
 
 pub fn parse_cron_checked(expr: &str) -> bool {
@@ -307,9 +287,7 @@ pub fn cadence_words(every_seconds: Option<i64>, cron: Option<&str>) -> String {
                 30 => "30th",
                 _ => "31st",
             };
-            return format!(
-                "on the {nth} of every month at {hh:02}:{mm:02}, or the last day in a shorter month"
-            );
+            return format!("on the {nth} of every month at {hh:02}:{mm:02}, or the last day in a shorter month");
         }
         let parts: Vec<&str> = expr.split_whitespace().collect();
         if parts.len() == 5 && parts[2] == "*" && parts[3] == "*" && parts[4] == "*" {
@@ -327,19 +305,11 @@ pub fn cadence_words(every_seconds: Option<i64>, cron: Option<&str>) -> String {
     let every = every_seconds.unwrap_or(0).max(0);
     if every > 0 && every % 86_400 == 0 {
         let n = every / 86_400;
-        return if n == 1 {
-            "every day".to_string()
-        } else {
-            format!("every {n} days")
-        };
+        return if n == 1 { "every day".to_string() } else { format!("every {n} days") };
     }
     if every > 0 && every % 3600 == 0 {
         let n = every / 3600;
-        return if n == 1 {
-            "every hour".to_string()
-        } else {
-            format!("every {n} hours")
-        };
+        return if n == 1 { "every hour".to_string() } else { format!("every {n} hours") };
     }
     let n = (every / 60).max(1);
     if n == 1 {

@@ -32,10 +32,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(label: &str) -> Self {
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-p5-store-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-p5-store-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         Self(p)
@@ -101,9 +98,7 @@ fn reminders_schedules_runs_incidents_and_held_queue() {
     assert!(st.reminders_due(NOW).unwrap().is_empty());
 
     // Schedules: start/finish preserves fire ts; sweep marks running interrupted.
-    let sid = st
-        .schedule_add(Some(3600), NOW - 5.0, "check backup", None, false, "owner", "owner", false)
-        .unwrap();
+    let sid = st.schedule_add(Some(3600), NOW - 5.0, "check backup", None, false, "owner", "owner", false).unwrap();
     assert!(st.schedule_set_options(sid, "", "silent").unwrap());
     assert!(st.schedule_set_options(sid, "", "bogus").is_err());
     assert_eq!(st.schedule_get(sid).unwrap().unwrap().deliver, "silent");
@@ -124,8 +119,7 @@ fn reminders_schedules_runs_incidents_and_held_queue() {
 
     // Per-schedule cap (50) and 90-day prune.
     for i in 0..60 {
-        st.schedule_run_add(sid, "ok", &format!("r{i}"), 10, NOW - (100.0 * 86_400.0) + i as f64)
-            .unwrap();
+        st.schedule_run_add(sid, "ok", &format!("r{i}"), 10, NOW - (100.0 * 86_400.0) + i as f64).unwrap();
     }
     assert_eq!(st.schedule_runs(sid, 100).unwrap().len(), 50);
     let pruned = st.prune_old_schedule_runs(NOW).unwrap();
@@ -137,12 +131,8 @@ fn reminders_schedules_runs_incidents_and_held_queue() {
     assert_eq!(st.schedule_record_fire(sid, "2025-12-26").unwrap(), 1);
 
     // Incidents: upsert increments count, ack sets acked, close removes from open.
-    let inc1 = st
-        .incident_record(sid, "provider_error", "error", "timeout", NOW)
-        .unwrap();
-    let inc2 = st
-        .incident_record(sid, "provider_error", "error", "502", NOW + 60.0)
-        .unwrap();
+    let inc1 = st.incident_record(sid, "provider_error", "error", "timeout", NOW).unwrap();
+    let inc2 = st.incident_record(sid, "provider_error", "error", "502", NOW + 60.0).unwrap();
     assert_eq!(inc1, inc2);
     let open = st.incidents_open().unwrap();
     assert_eq!(open.len(), 1);
@@ -197,35 +187,19 @@ fn usage_caps_unpriced_notices_digest_and_yesterday_fix_v66() {
 
     // Seed yesterday (2025-12-24) and tomorrow (2025-12-26) to prove report()
     // reads real yesterday (fixing Python's `today(-1)` tomorrow bug!).
-    usage::record_call(&st, &priced, 10_000, 5_000, None, true, false, "UTC", NOW - 86_400.0, None)
-        .unwrap();
-    usage::record_call(&st, &priced, 999_000, 999_000, None, true, false, "UTC", NOW + 86_400.0, None)
-        .unwrap();
+    usage::record_call(&st, &priced, 10_000, 5_000, None, true, false, "UTC", NOW - 86_400.0, None).unwrap();
+    usage::record_call(&st, &priced, 999_000, 999_000, None, true, false, "UTC", NOW + 86_400.0, None).unwrap();
     // Prior week row for weekly digest.
-    usage::record_call(
-        &st,
-        &priced,
-        50_000,
-        25_000,
-        None,
-        true,
-        false,
-        "UTC",
-        NOW - 9.0 * 86_400.0,
-        None,
-    )
-    .unwrap();
+    usage::record_call(&st, &priced, 50_000, 25_000, None, true, false, "UTC", NOW - 9.0 * 86_400.0, None).unwrap();
 
     // Today hits 85% -> "80" emitted once.
-    usage::record_call(&st, &priced, 225_000, 100_000, None, true, false, "UTC", NOW, None)
-        .unwrap(); // 0.45 + 0.40 = $0.85
+    usage::record_call(&st, &priced, 225_000, 100_000, None, true, false, "UTC", NOW, None).unwrap(); // 0.45 + 0.40 = $0.85
     assert!(!usage::paused_for(&st, false, "UTC", NOW));
     assert_eq!(usage::pending_notices(&st, "UTC", NOW), vec!["80"]);
     assert!(usage::pending_notices(&st, "UTC", NOW).is_empty());
 
     // Push past 100% -> "cap" pauses background only; owner still runs.
-    usage::record_call(&st, &priced, 100_000, 50_000, None, true, false, "UTC", NOW, None)
-        .unwrap(); // +$0.40 = $1.25
+    usage::record_call(&st, &priced, 100_000, 50_000, None, true, false, "UTC", NOW, None).unwrap(); // +$0.40 = $1.25
     assert!(usage::paused_for(&st, false, "UTC", NOW));
     assert!(!usage::paused_for(&st, true, "UTC", NOW));
     assert_eq!(usage::pending_notices(&st, "UTC", NOW), vec!["cap"]);
@@ -268,21 +242,15 @@ fn budget_dry_run_rollups_memory_standing_protection_fts_and_logs() {
         Ok(())
     })
     .unwrap();
-    let sid = st
-        .schedule_add(Some(3600), NOW, "s", None, false, "owner", "owner", false)
-        .unwrap();
+    let sid = st.schedule_add(Some(3600), NOW, "s", None, false, "owner", "owner", false).unwrap();
     st.schedule_run_add(sid, "ok", "old", 10, old_ts).unwrap();
 
     // Seed 1 standing fact (undated obligation/money), 1 pinned fact, and > MAX_MEMORY_ROWS ordinary rows.
-    let standing_res = st
-        .remember(&MemoryWriteRequest::owner_fact("I owe Rahul 5000 rupees", NOW))
-        .unwrap();
+    let standing_res = st.remember(&MemoryWriteRequest::owner_fact("I owe Rahul 5000 rupees", NOW)).unwrap();
     let standing_id = standing_res.stored_id().unwrap();
     assert!(st.memory_get(standing_id).unwrap().unwrap().standing);
 
-    let pinned_res = st
-        .remember(&MemoryWriteRequest::owner_fact("favorite color is blue", NOW))
-        .unwrap();
+    let pinned_res = st.remember(&MemoryWriteRequest::owner_fact("favorite color is blue", NOW)).unwrap();
     let pinned_id = pinned_res.stored_id().unwrap();
     st.memory_pin(pinned_id, true).unwrap();
 
@@ -297,11 +265,7 @@ fn budget_dry_run_rollups_memory_standing_protection_fts_and_logs() {
             )
             .unwrap();
             let rid = tx.last_insert_rowid();
-            tx.execute(
-                "INSERT INTO memory_fts(rowid, text) VALUES (?, ?)",
-                rusqlite::params![rid, txt],
-            )
-            .unwrap();
+            tx.execute("INSERT INTO memory_fts(rowid, text) VALUES (?, ?)", rusqlite::params![rid, txt]).unwrap();
         }
         tx.commit().unwrap();
         Ok(())
@@ -342,11 +306,8 @@ fn budget_dry_run_rollups_memory_standing_protection_fts_and_logs() {
     assert!(hits.is_empty(), "deleted row leaked via memory_fts: {hits:?}");
 
     // Out file cleaned check: mtime is fresh now, so test cleaned_lookup via future `now`.
-    let future_now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs_f64()
-        + (budget::OUT_MAX_AGE_D + 2.0) * 86_400.0;
+    let future_now =
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64() + (budget::OUT_MAX_AGE_D + 2.0) * 86_400.0;
     budget::enforce(&st, future_now, false);
     assert!(!old_file.exists());
     assert!(budget::cleaned_lookup(&st, "ancient.txt").is_some());
@@ -407,12 +368,7 @@ fn backups_classify_verdicts_rotate_restore_and_boot_line() {
     for i in 0..5 {
         let ts = NOW + (i as f64) * 3600.0;
         match st.take_backup_snapshot(ts).unwrap() {
-            SnapshotOutcome::Ok {
-                name,
-                upload_allowed,
-                kept,
-                ..
-            } => {
+            SnapshotOutcome::Ok { name, upload_allowed, kept, .. } => {
                 assert!(upload_allowed);
                 assert!(kept <= backup::KEEP_WEEKLY);
                 last_name = name;
@@ -456,9 +412,7 @@ fn backups_classify_verdicts_rotate_restore_and_boot_line() {
     drop(con);
 
     // Undoable named restore creates a before-restore safety copy.
-    reopened
-        .add_message("chat", "user", "after snapshot", Some(2), NOW + 20_000.0)
-        .unwrap();
+    reopened.add_message("chat", "user", "after snapshot", Some(2), NOW + 20_000.0).unwrap();
     let (from, safety) = reopened.restore_from_point(&last_name).unwrap();
     assert_eq!(from, last_name);
     assert!(safety.starts_with("pre-migration-before-restore-"));

@@ -25,9 +25,7 @@ pub fn normalize_v2(q: &str) -> String {
 
 pub fn looks_structured(q: &str) -> bool {
     let low = q.to_ascii_lowercase();
-    ["name contains", "fulltext contains", "mimetype =", "in parents", "trashed"]
-        .iter()
-        .any(|tok| low.contains(tok))
+    ["name contains", "fulltext contains", "mimetype =", "in parents", "trashed"].iter().any(|tok| low.contains(tok))
 }
 
 pub fn file_type_mime(kind: &str) -> Option<&'static str> {
@@ -47,11 +45,7 @@ pub fn build_list_params(query: &str, page_size: usize) -> String {
         q = format!("fullText contains '{}'", escape_query_value(&q));
     }
     if !has_trashed_clause(&q) {
-        q = if q.is_empty() {
-            "trashed = false".to_string()
-        } else {
-            format!("({q}) and trashed = false")
-        };
+        q = if q.is_empty() { "trashed = false".to_string() } else { format!("({q}) and trashed = false") };
     }
     let enc_q: String = url::form_urlencoded::byte_serialize(q.as_bytes()).collect();
     format!(
@@ -61,11 +55,7 @@ pub fn build_list_params(query: &str, page_size: usize) -> String {
 }
 
 pub fn flag_incomplete(body: &Value) -> &'static str {
-    if body
-        .get("incompleteSearch")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
+    if body.get("incompleteSearch").and_then(Value::as_bool).unwrap_or(false) {
         "\n(Warning: Drive reported incompleteSearch; results may be partial.)"
     } else {
         ""
@@ -90,12 +80,7 @@ pub fn pick_free_name(desired: &str, existing: &[String]) -> String {
     }
 }
 
-pub async fn drive_search(
-    auth: &GoogleAuth,
-    base_url: &str,
-    query: &str,
-    limit: usize,
-) -> Result<String, String> {
+pub async fn drive_search(auth: &GoogleAuth, base_url: &str, query: &str, limit: usize) -> Result<String, String> {
     let base = base_url.trim_end_matches('/');
     let url = format!("{base}/files?{}", build_list_params(query, limit));
     let (status, body) = auth.call("GET", &url, None, Duration::from_secs(12)).await?;
@@ -125,11 +110,7 @@ pub async fn drive_list(auth: &GoogleAuth, base_url: &str, limit: usize) -> Resu
     drive_search(auth, base_url, "", limit).await
 }
 
-pub async fn drive_read(
-    auth: &GoogleAuth,
-    base_url: &str,
-    file_id: &str,
-) -> Result<String, String> {
+pub async fn drive_read(auth: &GoogleAuth, base_url: &str, file_id: &str) -> Result<String, String> {
     let base = base_url.trim_end_matches('/');
     let meta_url = format!("{base}/files/{file_id}?supportsAllDrives=true&fields=id,name,mimeType");
     let (ms, meta) = auth.call("GET", &meta_url, None, Duration::from_secs(12)).await?;
@@ -146,9 +127,7 @@ pub async fn drive_read(
         }
         _ => format!("{base}/files/{file_id}?alt=media&supportsAllDrives=true"),
     };
-    let (ds, bytes) = auth
-        .fetch_bytes("GET", &dl_url, None, Duration::from_secs(30))
-        .await?;
+    let (ds, bytes) = auth.fetch_bytes("GET", &dl_url, None, Duration::from_secs(30)).await?;
     if !(200..300).contains(&ds) {
         return Err(format!("Drive file download failed (HTTP {ds})"));
     }
@@ -182,9 +161,7 @@ pub async fn upload(
         .ok()
         .and_then(|(_, v)| {
             v.get("files").and_then(Value::as_array).map(|a| {
-                a.iter()
-                    .filter_map(|x| x.get("name").and_then(Value::as_str).map(ToString::to_string))
-                    .collect()
+                a.iter().filter_map(|x| x.get("name").and_then(Value::as_str).map(ToString::to_string)).collect()
             })
         })
         .unwrap_or_default();
@@ -194,27 +171,20 @@ pub async fn upload(
     let meta = json!({ "name": final_name, "mimeType": mime_type }).to_string();
     let mut body = Vec::with_capacity(meta.len() + data.len() + 256);
     body.extend_from_slice(
-        format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n")
-            .as_bytes(),
+        format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n").as_bytes(),
     );
-    body.extend_from_slice(
-        format!("--{boundary}\r\nContent-Type: {mime_type}\r\n\r\n").as_bytes(),
-    );
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Type: {mime_type}\r\n\r\n").as_bytes());
     body.extend_from_slice(&data);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let ct = format!("multipart/related; boundary={boundary}");
     let url = format!("{upload_url}?uploadType=multipart&supportsAllDrives=true");
-    let (status, resp_bytes) = auth
-        .fetch_bytes("POST", &url, Some((&ct, body)), Duration::from_secs(30))
-        .await?;
+    let (status, resp_bytes) = auth.fetch_bytes("POST", &url, Some((&ct, body)), Duration::from_secs(30)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Drive upload failed (HTTP {status})"));
     }
     let created: Value = serde_json::from_slice(&resp_bytes).unwrap_or(Value::Null);
-    let fid = created
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "Drive upload response missing id".to_string())?;
+    let fid =
+        created.get("id").and_then(Value::as_str).ok_or_else(|| "Drive upload response missing id".to_string())?;
     let (vs, verified) = auth
         .call(
             "GET",
@@ -224,17 +194,9 @@ pub async fn upload(
         )
         .await?;
     if !(200..300).contains(&vs) {
-        return Err(format!(
-            "uploaded {final_name} ({fid}), but read-back verification failed (HTTP {vs})"
-        ));
+        return Err(format!("uploaded {final_name} ({fid}), but read-back verification failed (HTTP {vs})"));
     }
-    let rname = verified
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or(&final_name);
-    let rsize = verified
-        .get("size")
-        .and_then(Value::as_str)
-        .unwrap_or("0");
+    let rname = verified.get("name").and_then(Value::as_str).unwrap_or(&final_name);
+    let rsize = verified.get("size").and_then(Value::as_str).unwrap_or("0");
     Ok(format!("Uploaded {rname} ({rsize} bytes, id: {fid})."))
 }

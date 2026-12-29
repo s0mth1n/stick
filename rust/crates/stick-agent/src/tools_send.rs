@@ -6,8 +6,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use stick_core::{
-    AccessMode, Channel, Clock, OutboundMessage, Store, Tool, ToolContext, ToolError, ToolOutput,
-    ToolSpec,
+    AccessMode, Channel, Clock, OutboundMessage, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec,
 };
 use stick_knowledge::{memfiles, people};
 
@@ -61,12 +60,8 @@ fn may_have_landed_err(err: &stick_core::ChannelError) -> bool {
 /// name and was not answered, as (chat id, the name Telegram showed).
 fn knocked(store: &dyn Store, name: &str, now: f64) -> Option<(i64, String)> {
     let want = name.split_whitespace().next()?.to_lowercase();
-    let list: Vec<Value> = store
-        .kv_get("tg_knocks")
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let list: Vec<Value> =
+        store.kv_get("tg_knocks").ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     let hits: Vec<(i64, String)> = list
         .iter()
         .filter(|k| k.get("ts").and_then(Value::as_f64).is_some_and(|t| now - t < 7.0 * 86_400.0))
@@ -116,9 +111,7 @@ impl Tool for SendPersonTool {
             ));
         }
         if ctx.chat_id < 0 {
-            return Ok(ToolOutput::err(
-                "refused: nothing is sent out of a group on its own. Ask him in his own chat.",
-            ));
+            return Ok(ToolOutput::err("refused: nothing is sent out of a group on its own. Ask him in his own chat."));
         }
         let approved = self.nonces.consume_if_valid("send_person", &args);
         let args = ApprovalNonces::strip_nonce(&args).1;
@@ -171,9 +164,7 @@ impl Tool for SendPersonTool {
             )));
         };
         if chat == ctx.chat_id || self.channel.owner_id() == Some(chat) {
-            return Ok(ToolOutput::ok(format!(
-                "That is him, so nothing needs sending: say it here instead: {words}"
-            )));
+            return Ok(ToolOutput::ok(format!("That is him, so nothing needs sending: say it here instead: {words}")));
         }
         if approved.is_none() {
             let mut head = match &via_knock {
@@ -188,31 +179,17 @@ impl Tool for SendPersonTool {
             head.push_str(&format!("\n\n{words}"));
             return self
                 .nonces
-                .ask_card(
-                    Some(self.broker.as_ref()),
-                    ctx,
-                    "send_person",
-                    args.clone(),
-                    head,
-                    String::new(),
-                )
+                .ask_card(Some(self.broker.as_ref()), ctx, "send_person", args.clone(), head, String::new())
                 .await;
         }
         // He tapped: what leaves is what the card showed.
         // Note: "sent" means the transport accepted it, never a read receipt (#126).
         let now = self.clock.now_unix();
-        let sent = self
-            .channel
-            .send(&OutboundMessage::plain(chat, words, None))
-            .await;
+        let sent = self.channel.send(&OutboundMessage::plain(chat, words, None)).await;
         let (status, error, in_doubt, plain_why) = match &sent {
             Ok(r) if r.ambiguous || r.queued_tail => (
                 "accepted",
-                if r.queued_tail {
-                    "partial send; tail queued".to_string()
-                } else {
-                    "delivery ambiguous".to_string()
-                },
+                if r.queued_tail { "partial send; tail queued".to_string() } else { "delivery ambiguous".to_string() },
                 true,
                 "Telegram stopped part way or did not confirm the message",
             ),
@@ -220,12 +197,7 @@ impl Tool for SendPersonTool {
             Ok(_) => ("accepted", String::new(), false, ""),
             Err(e) => {
                 let raw = e.to_string();
-                (
-                    "failed",
-                    raw.clone(),
-                    may_have_landed_err(e),
-                    telegram_says(&raw),
-                )
+                ("failed", raw.clone(), may_have_landed_err(e), telegram_says(&raw))
             }
         };
         // His tap on a card that named who wrote in links them from now on.
@@ -238,17 +210,8 @@ impl Tool for SendPersonTool {
         } else {
             id
         };
-        let _ = people::ledger_add(
-            self.store.as_ref(),
-            id,
-            &name,
-            &chat.to_string(),
-            words,
-            added,
-            status,
-            &error,
-            now,
-        );
+        let _ =
+            people::ledger_add(self.store.as_ref(), id, &name, &chat.to_string(), words, added, status, &error, now);
         if status == "sent" {
             let detail = match ctx.origin_msg {
                 Some(mid) => format!("msg={mid} channel=telegram"),
@@ -307,36 +270,24 @@ impl Tool for MemoryFileTool {
         if looks_secret(text) {
             return Ok(ToolOutput::err("refused: that looks like a password or a key, and these files are plain text"));
         }
-        Ok(
-            match memfiles::agent_edit(
-                &ctx.data_dir,
-                self.store.as_ref(),
-                file,
-                op,
-                text,
-                arg(&args, "find"),
-            ) {
-                Ok(done) => {
-                    let _ = self.store.audit_add(
-                        "model",
-                        "memory_file",
-                        Some(&format!("{file} {op}")),
-                        true,
-                        self.clock.now_unix(),
-                    );
-                    ToolOutput::ok(done)
-                }
-                Err(e) => ToolOutput::err(format!("refused: {}", e.0)),
-            },
-        )
+        Ok(match memfiles::agent_edit(&ctx.data_dir, self.store.as_ref(), file, op, text, arg(&args, "find")) {
+            Ok(done) => {
+                let _ = self.store.audit_add(
+                    "model",
+                    "memory_file",
+                    Some(&format!("{file} {op}")),
+                    true,
+                    self.clock.now_unix(),
+                );
+                ToolOutput::ok(done)
+            }
+            Err(e) => ToolOutput::err(format!("refused: {}", e.0)),
+        })
     }
 }
 
 pub(crate) fn register(shared: &Arc<AgentShared>) {
-    let mut front = shared
-        .front_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
     front.register(Arc::new(SendPersonTool {
         store: Arc::clone(&shared.store),
         channel: Arc::clone(&shared.channel),
@@ -344,10 +295,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         broker: Arc::new(WeakAgentOps(Arc::downgrade(shared))),
         nonces: ApprovalNonces::new(),
     }));
-    front.register(Arc::new(MemoryFileTool {
-        store: Arc::clone(&shared.store),
-        clock: Arc::clone(&shared.clock),
-    }));
+    front.register(Arc::new(MemoryFileTool { store: Arc::clone(&shared.store), clock: Arc::clone(&shared.clock) }));
 }
 
 #[cfg(test)]
@@ -359,17 +307,8 @@ mod tests {
     fn telegram_errors_are_plain_and_doubt_is_accurate() {
         assert!(telegram_says("Forbidden: bot was blocked by the user").contains("blocked the bot"));
         assert!(telegram_says("Bad Request: chat not found").contains("does not know that chat"));
-        assert!(!may_have_landed_err(&ChannelError::Api {
-            code: Some(403),
-            message: "blocked".to_string(),
-        }));
-        assert!(!may_have_landed_err(&ChannelError::Transport {
-            never_left: true,
-            message: "dns".to_string(),
-        }));
-        assert!(may_have_landed_err(&ChannelError::Transport {
-            never_left: false,
-            message: "timeout".to_string(),
-        }));
+        assert!(!may_have_landed_err(&ChannelError::Api { code: Some(403), message: "blocked".to_string() }));
+        assert!(!may_have_landed_err(&ChannelError::Transport { never_left: true, message: "dns".to_string() }));
+        assert!(may_have_landed_err(&ChannelError::Transport { never_left: false, message: "timeout".to_string() }));
     }
 }

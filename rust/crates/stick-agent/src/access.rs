@@ -63,23 +63,14 @@ pub fn record_block(
 
 /// Format the precise owner-facing report for a blocked job (VISION V77).
 pub fn format_blocker(rec: &AccessRecord) -> String {
-    let mut parts = vec![format!(
-        "\"{}\" is blocked waiting on {} access ({}).",
-        rec.title, rec.kind, rec.label
-    )];
+    let mut parts = vec![format!("\"{}\" is blocked waiting on {} access ({}).", rec.title, rec.kind, rec.label)];
     if !rec.why.trim().is_empty() {
         parts.push(format!("Why: {}.", rec.why.trim().trim_end_matches('.')));
     }
     if !rec.done_so_far.trim().is_empty() {
-        parts.push(format!(
-            "Already done and waiting: {}.",
-            rec.done_so_far.trim().trim_end_matches('.')
-        ));
+        parts.push(format!("Already done and waiting: {}.", rec.done_so_far.trim().trim_end_matches('.')));
     }
-    parts.push(format!(
-        "To unblock: {}.",
-        rec.unblock_hint.trim().trim_end_matches('.')
-    ));
+    parts.push(format!("To unblock: {}.", rec.unblock_hint.trim().trim_end_matches('.')));
     parts.join(" ")
 }
 
@@ -165,11 +156,7 @@ pub fn read_grant(store: &dyn Store, text: &str) -> GrantReply {
     } else if !named.is_empty() {
         named
     } else {
-        let jobs: Vec<String> = needs
-            .iter()
-            .take(3)
-            .map(|r| format!("{} ({})", r.title, r.label))
-            .collect();
+        let jobs: Vec<String> = needs.iter().take(3).map(|r| format!("{} ({})", r.title, r.label)).collect();
         return GrantReply::Which(format!(
             "More than one job is waiting on me: {}. Which one is in place?",
             jobs.join("; ")
@@ -195,10 +182,7 @@ mod grant_tests {
         block(1, "Download the bank statement", "HDFC netbanking");
         assert_eq!(read_grant(&store, "no, don't bother, leave it"), GrantReply::NotOne);
         assert_eq!(read_grant(&store, "what's the weather"), GrantReply::NotOne);
-        assert_eq!(
-            read_grant(&store, "ok it's in place now"),
-            GrantReply::Grant(vec!["HDFC netbanking".to_string()])
-        );
+        assert_eq!(read_grant(&store, "ok it's in place now"), GrantReply::Grant(vec!["HDFC netbanking".to_string()]));
         block(2, "Post the newsletter", "mail password");
         assert!(matches!(read_grant(&store, "go ahead"), GrantReply::Which(_)));
         assert_eq!(

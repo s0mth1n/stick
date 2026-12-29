@@ -75,10 +75,7 @@ pub fn note(
     let mut should_flush = false;
     {
         let mut g = mem().lock().unwrap_or_else(|e| e.into_inner());
-        let entry = g
-            .by_key
-            .entry((sid, day.clone()))
-            .or_insert_with(|| load_day(store, &day));
+        let entry = g.by_key.entry((sid, day.clone())).or_insert_with(|| load_day(store, &day));
         match event {
             "turn_start" => entry.turns += 1,
             "task_finish" => match status {
@@ -110,12 +107,7 @@ pub fn flush(store: &dyn Store) {
     let sid = store_id(store);
     let pending: Vec<(String, RollupCounts)> = {
         let mut g = mem().lock().unwrap_or_else(|e| e.into_inner());
-        let keys: Vec<(PathBuf, String)> = g
-            .by_key
-            .keys()
-            .filter(|(s, _)| s == &sid)
-            .cloned()
-            .collect();
+        let keys: Vec<(PathBuf, String)> = g.by_key.keys().filter(|(s, _)| s == &sid).cloned().collect();
         let mut out = Vec::new();
         for k in keys {
             if let Some(c) = g.by_key.remove(&k) {
@@ -132,8 +124,8 @@ pub fn flush(store: &dyn Store) {
 }
 
 pub fn prune(store: &dyn Store, tz_name: &str, now: f64, keep_days: i64) -> usize {
-    let cut = tz::day_offset(tz_name, now, keep_days)
-        .unwrap_or_else(|_| tz::day_offset("UTC", now, keep_days).unwrap());
+    let cut =
+        tz::day_offset(tz_name, now, keep_days).unwrap_or_else(|_| tz::day_offset("UTC", now, keep_days).unwrap());
     store.kv_del_prefix_before(PREFIX, &cut).unwrap_or(0)
 }
 
@@ -141,16 +133,10 @@ pub fn days(store: &dyn Store, tz_name: &str, now: f64, n: i64) -> Vec<RollupDay
     flush(store);
     let mut out = Vec::new();
     for i in 0..n.max(1) {
-        let day = tz::day_offset(tz_name, now, i)
-            .unwrap_or_else(|_| tz::day_offset("UTC", now, i).unwrap());
+        let day = tz::day_offset(tz_name, now, i).unwrap_or_else(|_| tz::day_offset("UTC", now, i).unwrap());
         let counts = load_day(store, &day);
         let usage = store.usage_day_total(&day).unwrap_or_default();
-        out.push(RollupDay {
-            day,
-            counts,
-            tokens_in: usage.prompt,
-            tokens_out: usage.completion,
-        });
+        out.push(RollupDay { day, counts, tokens_in: usage.prompt, tokens_out: usage.completion });
     }
     out
 }
@@ -161,12 +147,7 @@ fn top_three(map: &HashMap<String, u64>) -> String {
     }
     let mut items: Vec<(&String, &u64)> = map.iter().collect();
     items.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
-    items
-        .into_iter()
-        .take(3)
-        .map(|(k, v)| format!("{k} {v}"))
-        .collect::<Vec<_>>()
-        .join(", ")
+    items.into_iter().take(3).map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", ")
 }
 
 pub fn summary(store: &dyn Store, tz_name: &str, now: f64, n: i64) -> String {

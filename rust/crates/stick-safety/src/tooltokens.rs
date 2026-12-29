@@ -14,9 +14,7 @@ const MAX_BODY: usize = 4000;
 
 fn mark_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"(?i)<\|\s{0,4}(?:tool_call_arg|tool_call_close|tool_call)\s{0,4}\|>").unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"(?i)<\|\s{0,4}(?:tool_call_arg|tool_call_close|tool_call)\s{0,4}\|>").unwrap())
 }
 
 fn arg_re() -> &'static Regex {
@@ -76,10 +74,7 @@ fn first_body_name(body: &str) -> Option<String> {
         .map(|(idx, ch)| idx + ch.len_utf8())
         .unwrap_or(0);
     let bounded = &body[..end];
-    let first_seg = arg_re()
-        .split(bounded)
-        .map(str::trim)
-        .find(|s| !s.is_empty())?;
+    let first_seg = arg_re().split(bounded).map(str::trim).find(|s| !s.is_empty())?;
     let cleaned = mark_re().replace_all(first_seg, "");
     let name = cleaned.split_whitespace().next()?;
     if name_re().is_match(name) {

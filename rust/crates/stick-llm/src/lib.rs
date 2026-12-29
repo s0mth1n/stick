@@ -5,8 +5,8 @@
 
 #![deny(unsafe_code)]
 
-pub mod keys;
 mod claude;
+pub mod keys;
 mod pace;
 
 use async_trait::async_trait;
@@ -16,15 +16,14 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::{Notify, Semaphore};
 use stick_core::clock::{Clock, SystemClock};
 use stick_core::env::{EnvSource, OsEnv};
 use stick_core::redact::redact_with_key;
 use stick_core::types::ToolCallFunction;
 use stick_core::{
-    ChatRequest, ChatResponse, KeyOutEvent, Provider, ProviderConfig, ProviderError, Store,
-    ToolCall, Usage,
+    ChatRequest, ChatResponse, KeyOutEvent, Provider, ProviderConfig, ProviderError, Store, ToolCall, Usage,
 };
+use tokio::sync::{Notify, Semaphore};
 
 pub const POOL_STATE_KEY: &str = "llm_pool_state";
 const REASONING_FLOOR: u32 = 1024;
@@ -99,9 +98,7 @@ pub struct ProviderChain {
 /// VISION V06/V71: a free model tier is keyless, a `:free` model id, or
 /// configured at zero price without catalog pricing.
 fn is_free_tier(p: &ProviderConfig) -> bool {
-    p.keyless
-        || p.model.ends_with(":free")
-        || (p.price_in == 0.0 && p.price_out == 0.0 && !p.price_from_catalog)
+    p.keyless || p.model.ends_with(":free") || (p.price_in == 0.0 && p.price_out == 0.0 && !p.price_from_catalog)
 }
 
 impl ProviderChain {
@@ -116,10 +113,7 @@ impl ProviderChain {
             .connect_timeout(Duration::from_secs(20))
             .timeout(Duration::from_secs(150))
             .build()
-            .map_err(|e| ProviderError::BadResponse {
-                provider: "client".to_string(),
-                message: e.to_string(),
-            })?;
+            .map_err(|e| ProviderError::BadResponse { provider: "client".to_string(), message: e.to_string() })?;
         let inflight = providers
             .iter()
             .filter(|p| p.max_inflight > 0)
@@ -144,28 +138,16 @@ impl ProviderChain {
         Ok(chain)
     }
 
-    pub fn from_config(
-        cfg: &stick_core::Config,
-        store: Option<Arc<dyn Store>>,
-    ) -> Result<Self, ProviderError> {
-        let mut chain = Self::new(
-            cfg.providers.clone(),
-            cfg.env_overrides.clone(),
-            Arc::new(OsEnv),
-            Arc::new(SystemClock),
-            store,
-        )?;
+    pub fn from_config(cfg: &stick_core::Config, store: Option<Arc<dyn Store>>) -> Result<Self, ProviderError> {
+        let mut chain =
+            Self::new(cfg.providers.clone(), cfg.env_overrides.clone(), Arc::new(OsEnv), Arc::new(SystemClock), store)?;
         chain.front_reasoning = cfg.front_reasoning_default.clone();
         chain.timezone = cfg.timezone.clone();
         Ok(chain)
     }
 
     pub fn last_served(&self) -> Option<String> {
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .last_served
-            .clone()
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).last_served.clone()
     }
 
     pub fn key_report(&self) -> String {
@@ -175,12 +157,10 @@ impl ProviderChain {
         keys::report_line(&rows)
     }
 
-
     pub fn drain_key_out_events(&self) -> Vec<KeyOutEvent> {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         std::mem::take(&mut st.key_out_events)
     }
-
 
     /// Expose whether a provider entry is currently usable (used by tests and ops).
     pub fn available_names(&self, light: bool) -> Vec<String> {
@@ -196,37 +176,17 @@ impl ProviderChain {
                 let (state, reason) = if !p.enabled {
                     ("disabled", "disabled in config".to_string())
                 } else if st.parked.contains_key(&p.name) {
-                    (
-                        "parked",
-                        st.parked.get(&p.name).cloned().unwrap_or_default(),
-                    )
+                    ("parked", st.parked.get(&p.name).cloned().unwrap_or_default())
                 } else if st.down_until.get(&p.name).copied().unwrap_or(0.0) > now {
-                    (
-                        "cooldown",
-                        st.down_reason
-                            .get(&p.name)
-                            .cloned()
-                            .unwrap_or_else(|| "cooling".to_string()),
-                    )
+                    ("cooldown", st.down_reason.get(&p.name).cloned().unwrap_or_else(|| "cooling".to_string()))
                 } else if st.setaside.get(&p.name).copied().unwrap_or(0.0) > now {
-                    (
-                        "cooldown",
-                        st.setaside_reason
-                            .get(&p.name)
-                            .cloned()
-                            .unwrap_or_default(),
-                    )
+                    ("cooldown", st.setaside_reason.get(&p.name).cloned().unwrap_or_default())
                 } else if !p.has_usable_credential(&self.env_overrides, self.env.as_ref()) {
                     ("no_key", format!("no key ({})", p.api_key_env))
                 } else {
                     ("ready", String::new())
                 };
-                ProviderStatus {
-                    name: p.name.clone(),
-                    model: p.model.clone(),
-                    state,
-                    reason,
-                }
+                ProviderStatus { name: p.name.clone(), model: p.model.clone(), state, reason }
             })
             .collect()
     }
@@ -314,11 +274,7 @@ impl ProviderChain {
 
     /// Who may race the first provider: another server or model, of the same
     /// tier, that costs no more and has a token ready now.
-    fn partner<'a>(
-        &self,
-        providers: &'a [ProviderConfig],
-        background: bool,
-    ) -> Option<&'a ProviderConfig> {
+    fn partner<'a>(&self, providers: &'a [ProviderConfig], background: bool) -> Option<&'a ProviderConfig> {
         let first = providers.first()?;
         let now = self.clock.now_unix();
         providers.get(1).filter(|q| {
@@ -332,25 +288,15 @@ impl ProviderChain {
     /// Record a call that lost a race by failing.
     fn bench(&self, p: &ProviderConfig, error: &ProviderError) {
         let (kind, wait, daily) = match error {
-            ProviderError::RateLimited {
-                retry_after_secs,
-                daily,
-                ..
-            } => ("429", *retry_after_secs, *daily),
+            ProviderError::RateLimited { retry_after_secs, daily, .. } => ("429", *retry_after_secs, *daily),
             ProviderError::Auth { .. } => ("auth", 0.0, false),
             ProviderError::Billing { .. } => ("billing", 0.0, false),
-            ProviderError::Server {
-                retry_after_secs, ..
-            } => ("5xx", *retry_after_secs, false),
+            ProviderError::Server { retry_after_secs, .. } => ("5xx", *retry_after_secs, false),
             ProviderError::Transport { .. } => ("5xx", 0.0, false),
             _ => return,
         };
         self.record_failure(p, kind, wait, daily);
-        self.state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .down_reason
-            .insert(p.name.clone(), error.to_string());
+        self.state.lock().unwrap_or_else(|e| e.into_inner()).down_reason.insert(p.name.clone(), error.to_string());
     }
 
     /// Start `a`; if it stays silent, start `b` beside it. Whichever answers
@@ -399,8 +345,7 @@ impl ProviderChain {
     fn record_usage(&self, p: &ProviderConfig, req: &ChatRequest, out: &ChatResponse) {
         let Some(store) = &self.store else { return };
         note_window_cut(store.as_ref(), p, req, out);
-        let (mut prompt, mut completion) =
-            (out.usage.prompt_tokens as i64, out.usage.completion_tokens as i64);
+        let (mut prompt, mut completion) = (out.usage.prompt_tokens as i64, out.usage.completion_tokens as i64);
         let mut estimated = false;
         if prompt == 0 && completion == 0 {
             if out.usage.total_tokens > 0 {
@@ -441,8 +386,7 @@ impl ProviderChain {
         if self.providers.iter().all(|p| p.rpd == 0 && p.tpd == 0) {
             return Vec::new();
         }
-        let Ok(day) = stick_core::tz::day_in(&self.timezone, now)
-            .or_else(|_| stick_core::tz::day_in("UTC", now))
+        let Ok(day) = stick_core::tz::day_in(&self.timezone, now).or_else(|_| stick_core::tz::day_in("UTC", now))
         else {
             return Vec::new();
         };
@@ -452,8 +396,7 @@ impl ProviderChain {
             .filter(|p| {
                 used.iter().any(|u| {
                     u.provider == p.name
-                        && ((p.rpd > 0 && u.calls >= i64::from(p.rpd))
-                            || (p.tpd > 0 && u.tokens >= i64::from(p.tpd)))
+                        && ((p.rpd > 0 && u.calls >= i64::from(p.rpd)) || (p.tpd > 0 && u.tokens >= i64::from(p.tpd)))
                 })
             })
             .map(|p| p.name.clone())
@@ -513,11 +456,7 @@ impl ProviderChain {
         } else if server_wait > 0.0 && server_wait.is_finite() {
             server_wait
         } else {
-            let base = if kind == "429" {
-                p.cooldown_429 as f64
-            } else {
-                p.cooldown_5xx as f64
-            };
+            let base = if kind == "429" { p.cooldown_429 as f64 } else { p.cooldown_5xx as f64 };
             let rung = COOLDOWN_LADDER[(n.saturating_sub(1) as usize).min(3)];
             base.max(rung)
         };
@@ -540,8 +479,7 @@ impl ProviderChain {
             let until = now + wait;
             st.down_until.insert(p.name.clone(), until);
             st.setaside.insert(p.name.clone(), until);
-            st.setaside_reason
-                .insert(p.name.clone(), "daily allowance exhausted".to_string());
+            st.setaside_reason.insert(p.name.clone(), "daily allowance exhausted".to_string());
             let prev = st.key_out_emitted.get(&p.name).copied().unwrap_or(0.0);
             if (until - prev).abs() > 60.0 {
                 let fallback = self
@@ -569,8 +507,7 @@ impl ProviderChain {
         }
 
         if !self.others_can_serve(&p.name, &st, now) {
-            st.down_reason
-                .insert(p.name.clone(), format!("{kind} (only provider, not benched)"));
+            st.down_reason.insert(p.name.clone(), format!("{kind} (only provider, not benched)"));
             st.last_wait.insert(p.name.clone(), wait);
             self.save_pool_state(&st);
             return 0.0;
@@ -584,8 +521,7 @@ impl ProviderChain {
         self.pacer().served(p);
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.empties_seen = 0;
-        let cleared = st.fails.remove(&p.name).is_some()
-            | st.setaside.remove(&p.name).is_some();
+        let cleared = st.fails.remove(&p.name).is_some() | st.setaside.remove(&p.name).is_some();
         st.setaside_reason.remove(&p.name);
         st.down_reason.remove(&p.name);
         st.down_kind.remove(&p.name);
@@ -609,22 +545,14 @@ impl ProviderChain {
             };
         }
         if status == 402 {
-            return ProviderError::Billing {
-                provider: p.name.clone(),
-                message: "402 payment/credits".to_string(),
-            };
+            return ProviderError::Billing { provider: p.name.clone(), message: "402 payment/credits".to_string() };
         }
         if status == 401 || status == 403 {
             let low = text.to_ascii_lowercase();
             if low.contains("insufficient") || low.contains("billing") || low.contains("quota") {
-                return ProviderError::Billing {
-                    provider: p.name.clone(),
-                    message: format!("{status} quota/billing"),
-                };
+                return ProviderError::Billing { provider: p.name.clone(), message: format!("{status} quota/billing") };
             }
-            return ProviderError::Auth {
-                provider: p.name.clone(),
-            };
+            return ProviderError::Auth { provider: p.name.clone() };
         }
         if matches!(status, 500 | 502 | 503 | 504 | 529) {
             return ProviderError::Server {
@@ -665,22 +593,16 @@ impl ProviderChain {
                 heard.notify_one();
             }
         };
-        self.claude
-            .call(p, &key, req, wire, max_tokens, started)
-            .await
-            .map_err(|failed| match failed {
-                claude::Failed::Status { status, body, retry_after } => {
-                    self.refused(p, status, &body, &key, retry_after)
-                }
-                claude::Failed::Transport(message) => ProviderError::Transport {
-                    provider: p.name.clone(),
-                    message: redact_with_key(&message, &key),
-                },
-                claude::Failed::Odd(message) => ProviderError::BadResponse {
-                    provider: p.name.clone(),
-                    message: truncate(&redact_with_key(&message, &key), 200),
-                },
-            })
+        self.claude.call(p, &key, req, wire, max_tokens, started).await.map_err(|failed| match failed {
+            claude::Failed::Status { status, body, retry_after } => self.refused(p, status, &body, &key, retry_after),
+            claude::Failed::Transport(message) => {
+                ProviderError::Transport { provider: p.name.clone(), message: redact_with_key(&message, &key) }
+            }
+            claude::Failed::Odd(message) => ProviderError::BadResponse {
+                provider: p.name.clone(),
+                message: truncate(&redact_with_key(&message, &key), 200),
+            },
+        })
     }
 
     async fn call_once(
@@ -703,10 +625,7 @@ impl ProviderChain {
         let mut headers = HeaderMap::new();
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         for (k, v) in p.auth_headers(&self.env_overrides, self.env.as_ref()) {
-            if let (Ok(hn), Ok(hv)) = (
-                HeaderName::from_bytes(k.as_bytes()),
-                HeaderValue::from_str(&v),
-            ) {
+            if let (Ok(hn), Ok(hv)) = (HeaderName::from_bytes(k.as_bytes()), HeaderValue::from_str(&v)) {
                 headers.insert(hn, hv);
             }
         }
@@ -730,13 +649,9 @@ impl ProviderChain {
             body["stream_options"] = json!({"include_usage": true});
         }
 
-        let transport = |message: String| ProviderError::Transport {
-            provider: p.name.clone(),
-            message,
-        };
+        let transport = |message: String| ProviderError::Transport { provider: p.name.clone(), message };
         // Zero turns the early cut-off off.
-        let first_byte = (req.front && p.first_byte_timeout > 0)
-            .then(|| Duration::from_secs(p.first_byte_timeout));
+        let first_byte = (req.front && p.first_byte_timeout > 0).then(|| Duration::from_secs(p.first_byte_timeout));
         let silent = || transport(format!("{NO_FIRST_BYTE} in {}s", p.first_byte_timeout));
         let sent = self
             .client
@@ -751,12 +666,7 @@ impl ProviderChain {
             .map_err(|e| transport(redact_with_key(&e.to_string(), &key)))?;
 
         let status = resp.status().as_u16();
-        let ctype = resp
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let ctype = resp.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
         let retry_after_hdr = parse_retry_after_headers(resp.headers(), self.clock.now_unix());
         let idle = first_byte.map(|d| d.max(Duration::from_secs(STREAM_IDLE_FLOOR_SECS)));
         let mut raw = Vec::new();
@@ -793,36 +703,17 @@ impl ProviderChain {
             return parse_sse_completion(p, &text);
         }
         if text.trim().is_empty() {
-            return Err(ProviderError::Empty {
-                provider: p.name.clone(),
-                reasoning_only: false,
-            });
+            return Err(ProviderError::Empty { provider: p.name.clone(), reasoning_only: false });
         }
 
         let data: Value = serde_json::from_str(&text).map_err(|_| {
-            let kind = if text.trim_start().starts_with('<') {
-                "an HTML page"
-            } else {
-                "a non-JSON body"
-            };
-            ProviderError::BadResponse {
-                provider: p.name.clone(),
-                message: format!("200 {kind}, not a completion"),
-            }
+            let kind = if text.trim_start().starts_with('<') { "an HTML page" } else { "a non-JSON body" };
+            ProviderError::BadResponse { provider: p.name.clone(), message: format!("200 {kind}, not a completion") }
         })?;
 
-        let no_choices = data
-            .get("choices")
-            .and_then(Value::as_array)
-            .map(|a| a.is_empty())
-            .unwrap_or(true);
+        let no_choices = data.get("choices").and_then(Value::as_array).map(|a| a.is_empty()).unwrap_or(true);
         if data.get("error").is_some() && no_choices {
-            return Err(classify_200_error(
-                &p.name,
-                &data,
-                &key,
-                self.clock.now_unix(),
-            ));
+            return Err(classify_200_error(&p.name, &data, &key, self.clock.now_unix()));
         }
 
         parse_openai_completion(p, &data)
@@ -839,16 +730,8 @@ impl ProviderChain {
             if !st.fails.contains_key(&p.name) && !st.parked.contains_key(&p.name) {
                 return None;
             }
-            let said = st
-                .down_reason
-                .get(&p.name)
-                .or_else(|| st.parked.get(&p.name))
-                .map(String::as_str)
-                .unwrap_or("");
-            let low = said
-                .strip_prefix("parked: ")
-                .unwrap_or(said)
-                .to_ascii_lowercase();
+            let said = st.down_reason.get(&p.name).or_else(|| st.parked.get(&p.name)).map(String::as_str).unwrap_or("");
+            let low = said.strip_prefix("parked: ").unwrap_or(said).to_ascii_lowercase();
             if low.starts_with("bad api key") {
                 has_key = true;
             } else if low.starts_with("quota/billing") || low.starts_with("out of credit") {
@@ -887,9 +770,8 @@ impl ProviderChain {
             let tb = st.down_until.get(&b.name).copied().unwrap_or(0.0);
             ta.partial_cmp(&tb).unwrap_or(std::cmp::Ordering::Equal)
         });
-        let mut wait = soonest
-            .map(|p| (st.down_until.get(&p.name).copied().unwrap_or(0.0) - now).max(5.0))
-            .unwrap_or(30.0);
+        let mut wait =
+            soonest.map(|p| (st.down_until.get(&p.name).copied().unwrap_or(0.0) - now).max(5.0)).unwrap_or(30.0);
         if let Some(p) = soonest {
             if let Some(lw) = st.last_wait.get(&p.name) {
                 if *lw > wait {
@@ -930,19 +812,11 @@ impl ProviderChain {
             Some(ProviderError::RateLimited { message, .. }) => (
                 false,
                 "quota",
-                if message.is_empty() {
-                    "all usable providers rate limited".to_string()
-                } else {
-                    message.clone()
-                },
+                if message.is_empty() { "all usable providers rate limited".to_string() } else { message.clone() },
             ),
             _ => {
                 let any_fault = st.down_kind.values().any(|k| k == "fault");
-                let k = if !st.down_kind.is_empty() && !any_fault {
-                    "quota"
-                } else {
-                    "unavailable"
-                };
+                let k = if !st.down_kind.is_empty() && !any_fault { "quota" } else { "unavailable" };
                 let summary: Vec<String> = self
                     .providers
                     .iter()
@@ -996,10 +870,7 @@ impl Provider for ProviderChain {
     }
 
     fn model(&self) -> &str {
-        self.providers
-            .first()
-            .map(|p| p.model.as_str())
-            .unwrap_or("")
+        self.providers.first().map(|p| p.model.as_str()).unwrap_or("")
     }
 
     fn cache_ttl_s(&self) -> Option<f64> {
@@ -1054,9 +925,7 @@ impl Provider for ProviderChain {
                     .fold(f64::INFINITY, f64::min)
             };
             if shortest_wait.is_finite() && shortest_wait <= 25.0 {
-                self.clock
-                    .sleep(Duration::from_secs_f64(shortest_wait.max(0.0)))
-                    .await;
+                self.clock.sleep(Duration::from_secs_f64(shortest_wait.max(0.0))).await;
                 providers = self.available(req.light);
             }
             if providers.is_empty() {
@@ -1106,8 +975,7 @@ impl Provider for ProviderChain {
                     .flatten();
                 let result = match partner {
                     Some(q) => {
-                        let (second_won, result) =
-                            self.raced(p, q, req, &wire, cap0).await;
+                        let (second_won, result) = self.raced(p, q, req, &wire, cap0).await;
                         if second_won {
                             raced_out = Some(q.name.clone());
                             p = q;
@@ -1125,12 +993,7 @@ impl Provider for ProviderChain {
                     Err(e @ ProviderError::ContextTooLong { .. }) => {
                         return Err(e);
                     }
-                    Err(ProviderError::RateLimited {
-                        retry_after_secs,
-                        message,
-                        daily,
-                        ..
-                    }) => {
+                    Err(ProviderError::RateLimited { retry_after_secs, message, daily, .. }) => {
                         if req.background {
                             last_err = Some(ProviderError::RateLimited {
                                 provider: p.name.clone(),
@@ -1152,11 +1015,7 @@ impl Provider for ProviderChain {
                         } else {
                             format!("429 for {:.0}s: {message}", wait)
                         };
-                        self.state
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .down_reason
-                            .insert(p.name.clone(), reason);
+                        self.state.lock().unwrap_or_else(|e| e.into_inner()).down_reason.insert(p.name.clone(), reason);
                         last_err = Some(ProviderError::RateLimited {
                             provider: p.name.clone(),
                             retry_after_secs,
@@ -1165,21 +1024,11 @@ impl Provider for ProviderChain {
                         });
                         break;
                     }
-                    Err(e @ ProviderError::Billing { .. })
-                    | Err(e @ ProviderError::Auth { .. }) => {
+                    Err(e @ ProviderError::Billing { .. }) | Err(e @ ProviderError::Auth { .. }) => {
                         if !req.background {
                             let is_auth = matches!(e, ProviderError::Auth { .. });
-                            let _ = self.record_failure(
-                                p,
-                                if is_auth { "auth" } else { "billing" },
-                                0.0,
-                                false,
-                            );
-                            let msg = if is_auth {
-                                "bad API key, disabled"
-                            } else {
-                                "quota/billing, disabled 4h"
-                            };
+                            let _ = self.record_failure(p, if is_auth { "auth" } else { "billing" }, 0.0, false);
+                            let msg = if is_auth { "bad API key, disabled" } else { "quota/billing, disabled 4h" };
                             self.state
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner())
@@ -1202,10 +1051,7 @@ impl Provider for ProviderChain {
                                 }
                                 if !size_retried
                                     && status == 413
-                                    && stick_core::images::emergency_strip_large_images(
-                                        &mut wire,
-                                        8 * 1024 * 1024,
-                                    ) > 0
+                                    && stick_core::images::emergency_strip_large_images(&mut wire, 8 * 1024 * 1024) > 0
                                 {
                                     size_retried = true;
                                     attempt -= 1;
@@ -1216,10 +1062,8 @@ impl Provider for ProviderChain {
                         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                         if let ProviderError::Request { status, ref body, .. } = e {
                             if status == 404 && is_retired_model(body) {
-                                st.down_until
-                                    .insert(p.name.clone(), self.clock.now_unix() + RETIRED_BENCH_SECS);
-                                st.down_reason
-                                    .insert(p.name.clone(), "model retired/removed".to_string());
+                                st.down_until.insert(p.name.clone(), self.clock.now_unix() + RETIRED_BENCH_SECS);
+                                st.down_reason.insert(p.name.clone(), "model retired/removed".to_string());
                             } else {
                                 st.down_reason.insert(p.name.clone(), body.clone());
                             }
@@ -1275,18 +1119,13 @@ impl Provider for ProviderChain {
                             &e,
                             ProviderError::Transport { message, .. } if message.starts_with(NO_FIRST_BYTE)
                         );
-                        if attempt == 1
-                            && !silent
-                            && !matches!(e, ProviderError::BadResponse { .. })
-                            && elapsed < 20.0
+                        if attempt == 1 && !silent && !matches!(e, ProviderError::BadResponse { .. }) && elapsed < 20.0
                         {
                             self.clock.sleep(Duration::from_secs(2)).await;
                             continue;
                         }
                         let server_wait = match &e {
-                            ProviderError::Server {
-                                retry_after_secs, ..
-                            } => *retry_after_secs,
+                            ProviderError::Server { retry_after_secs, .. } => *retry_after_secs,
                             _ => 0.0,
                         };
                         let _ = self.record_failure(p, "5xx", server_wait, false);
@@ -1327,34 +1166,22 @@ fn stream_error(text: &str) -> Option<Value> {
 }
 
 fn parse_openai_completion(p: &ProviderConfig, data: &Value) -> Result<ChatResponse, ProviderError> {
-    let choice = data
-        .get("choices")
-        .and_then(Value::as_array)
-        .and_then(|a| a.first())
-        .ok_or_else(|| ProviderError::BadResponse {
+    let choice = data.get("choices").and_then(Value::as_array).and_then(|a| a.first()).ok_or_else(|| {
+        ProviderError::BadResponse {
             provider: p.name.clone(),
             message: format!("malformed: {}", truncate(&data.to_string(), 200)),
-        })?;
-    let msg = choice
-        .get("message")
-        .ok_or_else(|| ProviderError::BadResponse {
-            provider: p.name.clone(),
-            message: "missing message in choice".to_string(),
-        })?;
-    let content = msg
-        .get("content")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+        }
+    })?;
+    let msg = choice.get("message").ok_or_else(|| ProviderError::BadResponse {
+        provider: p.name.clone(),
+        message: "missing message in choice".to_string(),
+    })?;
+    let content = msg.get("content").and_then(Value::as_str).unwrap_or("").to_string();
     let (content, tok_names) = stick_safety::tooltokens::strip(&content);
     let tool_calls = msg
         .get("tool_calls")
         .and_then(Value::as_array)
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|tc| serde_json::from_value::<ToolCall>(tc.clone()).ok())
-                .collect::<Vec<_>>()
-        })
+        .map(|arr| arr.iter().filter_map(|tc| serde_json::from_value::<ToolCall>(tc.clone()).ok()).collect::<Vec<_>>())
         .unwrap_or_default();
     if !tok_names.is_empty() && tool_calls.is_empty() {
         return Err(ProviderError::BadResponse {
@@ -1369,13 +1196,9 @@ fn parse_openai_completion(p: &ProviderConfig, data: &Value) -> Result<ChatRespo
         .filter(|s| !s.trim().is_empty())
         .map(ToString::to_string);
     if content.trim().is_empty() && tool_calls.is_empty() {
-        return Err(ProviderError::Empty {
-            provider: p.name.clone(),
-            reasoning_only: reasoning.is_some(),
-        });
+        return Err(ProviderError::Empty { provider: p.name.clone(), reasoning_only: reasoning.is_some() });
     }
-    let truncated =
-        choice.get("finish_reason").and_then(Value::as_str) == Some("length") && tool_calls.is_empty();
+    let truncated = choice.get("finish_reason").and_then(Value::as_str) == Some("length") && tool_calls.is_empty();
     let usage = parse_usage(data.get("usage"));
     Ok(ChatResponse {
         content,
@@ -1419,10 +1242,7 @@ fn parse_sse_completion(p: &ProviderConfig, text: &str) -> Result<ChatResponse, 
                     parts.push(piece.to_string());
                 }
             }
-            if let Some(th) = delta
-                .get("reasoning_content")
-                .or_else(|| delta.get("reasoning"))
-                .and_then(Value::as_str)
+            if let Some(th) = delta.get("reasoning_content").or_else(|| delta.get("reasoning")).and_then(Value::as_str)
             {
                 if !th.is_empty() {
                     thoughts.push(th.to_string());
@@ -1435,10 +1255,7 @@ fn parse_sse_completion(p: &ProviderConfig, text: &str) -> Result<ChatResponse, 
                         id: String::new(),
                         kind: "function".to_string(),
                         extra_content: None,
-                        function: ToolCallFunction {
-                            name: String::new(),
-                            arguments: String::new(),
-                        },
+                        function: ToolCallFunction { name: String::new(), arguments: String::new() },
                     });
                     if let Some(id) = tc.get("id").and_then(Value::as_str) {
                         slot.id = id.to_string();
@@ -1472,10 +1289,7 @@ fn parse_sse_completion(p: &ProviderConfig, text: &str) -> Result<ChatResponse, 
     }
     let reasoning = (!thoughts.is_empty()).then(|| thoughts.concat());
     if content.trim().is_empty() && tool_calls.is_empty() {
-        return Err(ProviderError::Empty {
-            provider: p.name.clone(),
-            reasoning_only: reasoning.is_some(),
-        });
+        return Err(ProviderError::Empty { provider: p.name.clone(), reasoning_only: reasoning.is_some() });
     }
     Ok(ChatResponse {
         content,
@@ -1494,15 +1308,8 @@ fn parse_usage(val: Option<&Value>) -> Usage {
     };
     let prompt_tokens = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
     let completion_tokens = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
-    let total_tokens = u
-        .get("total_tokens")
-        .and_then(Value::as_u64)
-        .unwrap_or(prompt_tokens + completion_tokens);
-    Usage {
-        prompt_tokens,
-        completion_tokens,
-        total_tokens,
-    }
+    let total_tokens = u.get("total_tokens").and_then(Value::as_u64).unwrap_or(prompt_tokens + completion_tokens);
+    Usage { prompt_tokens, completion_tokens, total_tokens }
 }
 
 fn parse_retry_after_headers(headers: &HeaderMap, now: f64) -> f64 {
@@ -1564,9 +1371,7 @@ pub fn is_context_limit_error(error: &str) -> bool {
 /// without tripping on token counts like "413 tokens".
 pub fn is_payload_too_large_error(error: &str) -> bool {
     let low = error.to_ascii_lowercase();
-    !has_explicit_context_marker(&low)
-        && !has_rate_limit_marker(&low)
-        && has_payload_size_marker(&low)
+    !has_explicit_context_marker(&low) && !has_rate_limit_marker(&low) && has_payload_size_marker(&low)
 }
 
 fn has_explicit_context_marker(low: &str) -> bool {
@@ -1582,9 +1387,7 @@ fn has_explicit_context_marker(low: &str) -> bool {
 }
 
 fn has_rate_limit_marker(low: &str) -> bool {
-    ["rate limit", "rate_limit", "too many requests", "tokens per min", "tokens/min"]
-        .iter()
-        .any(|m| low.contains(m))
+    ["rate limit", "rate_limit", "too many requests", "tokens per min", "tokens/min"].iter().any(|m| low.contains(m))
         || has_http_status(low, "429")
 }
 
@@ -1604,9 +1407,7 @@ fn has_http_status(low: &str, code: &str) -> bool {
         let prefix = low[..i].trim_end();
         let suffix = &low[i + code.len()..];
         (prefix.is_empty()
-            || ["http", "api error", "api error (", "status", "status:"]
-                .iter()
-                .any(|p| prefix.ends_with(p)))
+            || ["http", "api error", "api error (", "status", "status:"].iter().any(|p| prefix.ends_with(p)))
             && !suffix.starts_with(|c: char| c.is_ascii_alphanumeric())
     })
 }
@@ -1631,15 +1432,9 @@ fn classify_400(name: &str, body: &str) -> ProviderError {
         };
     }
     if is_context_limit_error(body) {
-        ProviderError::ContextTooLong {
-            provider: name.to_string(),
-        }
+        ProviderError::ContextTooLong { provider: name.to_string() }
     } else {
-        ProviderError::Request {
-            provider: name.to_string(),
-            status: 400,
-            body: truncate(body, 200),
-        }
+        ProviderError::Request { provider: name.to_string(), status: 400, body: truncate(body, 200) }
     }
 }
 
@@ -1648,12 +1443,7 @@ fn classify_200_error(name: &str, data: &Value, key: &str, now: f64) -> Provider
     let (msg_raw, code) = if let Some(s) = err.as_str() {
         (s.to_string(), 0u16)
     } else if let Some(o) = err.as_object() {
-        let m = o
-            .get("message")
-            .or_else(|| o.get("detail"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let m = o.get("message").or_else(|| o.get("detail")).and_then(Value::as_str).unwrap_or("").to_string();
         let c = o.get("code").and_then(Value::as_u64).unwrap_or(0) as u16;
         (m, c)
     } else {
@@ -1672,34 +1462,17 @@ fn classify_200_error(name: &str, data: &Value, key: &str, now: f64) -> Provider
     }
     if code == 401 || code == 403 || low.contains("api key") || low.contains("unauthor") {
         if low.contains("quota") || low.contains("billing") || low.contains("insufficient") {
-            return ProviderError::Billing {
-                provider: name.to_string(),
-                message: msg,
-            };
+            return ProviderError::Billing { provider: name.to_string(), message: msg };
         }
-        return ProviderError::Auth {
-            provider: name.to_string(),
-        };
+        return ProviderError::Auth { provider: name.to_string() };
     }
     if low.contains("quota") || low.contains("billing") || low.contains("insufficient") {
-        return ProviderError::Billing {
-            provider: name.to_string(),
-            message: msg,
-        };
+        return ProviderError::Billing { provider: name.to_string(), message: msg };
     }
     if matches!(code, 400 | 404 | 409 | 413 | 422) {
-        return ProviderError::Request {
-            provider: name.to_string(),
-            status: code,
-            body: msg,
-        };
+        return ProviderError::Request { provider: name.to_string(), status: code, body: msg };
     }
-    ProviderError::Server {
-        provider: name.to_string(),
-        status: 200,
-        retry_after_secs: 0.0,
-        message: msg,
-    }
+    ProviderError::Server { provider: name.to_string(), status: 200, retry_after_secs: 0.0, message: msg }
 }
 
 fn is_retired_model(body: &str) -> bool {
@@ -1721,16 +1494,10 @@ fn err_words(body: &str, key: &str) -> String {
         if let Some(s) = err.as_str() {
             s
         } else {
-            err.get("message")
-                .or_else(|| err.get("detail"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
+            err.get("message").or_else(|| err.get("detail")).and_then(Value::as_str).unwrap_or("")
         }
     } else {
-        data.get("message")
-            .or_else(|| data.get("detail"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
+        data.get("message").or_else(|| data.get("detail")).and_then(Value::as_str).unwrap_or("")
     };
     truncate(&redact_with_key(raw, key), 200)
 }
@@ -1839,11 +1606,7 @@ fn wire_message(m: &stick_core::types::Message) -> Value {
     let mut out = serde_json::to_value(m).unwrap_or(Value::Null);
     if !m.images.is_empty() {
         let mut parts = vec![json!({ "type": "text", "text": m.content })];
-        parts.extend(
-            m.images
-                .iter()
-                .map(|url| json!({ "type": "image_url", "image_url": { "url": url } })),
-        );
+        parts.extend(m.images.iter().map(|url| json!({ "type": "image_url", "image_url": { "url": url } })));
         out["content"] = Value::Array(parts);
     }
     out
@@ -1888,10 +1651,7 @@ mod scrub_tests {
     fn a_blind_setup_hears_that_there_was_a_picture() {
         let mut msg = stick_core::Message::user("what is this?");
         msg.images = vec!["data:image/png;base64,iVBORw0KGgo=".to_string()];
-        let mut req = ChatRequest {
-            messages: vec![msg],
-            ..Default::default()
-        };
+        let mut req = ChatRequest { messages: vec![msg], ..Default::default() };
         blind(&mut req);
         assert!(req.messages[0].images.is_empty());
         assert!(req.messages[0].content.contains("can see pictures"));
@@ -1912,10 +1672,7 @@ mod scrub_tests {
                 arguments: format!("{{\"command\":\"echo {token}\"}}"),
             },
         }];
-        let req = ChatRequest {
-            messages: vec![msg, said],
-            ..Default::default()
-        };
+        let req = ChatRequest { messages: vec![msg, said], ..Default::default() };
         let out = scrubbed(&req);
         assert!(!format!("{:?}", out.messages).contains(token), "{:?}", out.messages);
         assert_eq!(out.messages[0].images, req.messages[0].images);
@@ -1951,11 +1708,11 @@ mod tests {
                     let mut buf = vec![0u8; 65536];
                     let _ = sock.read(&mut buf).await;
                     hits_c.fetch_add(1, Ordering::SeqCst);
-                    let (status, hdrs, body) = queue
-                        .lock()
-                        .unwrap()
-                        .pop_front()
-                        .unwrap_or((500, vec![], "{\"error\":\"exhausted\"}".to_string()));
+                    let (status, hdrs, body) = queue.lock().unwrap().pop_front().unwrap_or((
+                        500,
+                        vec![],
+                        "{\"error\":\"exhausted\"}".to_string(),
+                    ));
                     let mut resp = format!(
                         "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
                         body.len()
@@ -2001,7 +1758,11 @@ mod tests {
         assert!(to_gem[2]["tool_calls"][1].get("extra_content").is_none());
         // Any other provider gets no extra field at all.
         let to_other = fit_tool_calls(&other, &wire);
-        assert!(to_other.iter().filter_map(|m| m.get("tool_calls")).flat_map(|c| c.as_array().unwrap()).all(|c| c.get("extra_content").is_none()));
+        assert!(to_other
+            .iter()
+            .filter_map(|m| m.get("tool_calls"))
+            .flat_map(|c| c.as_array().unwrap())
+            .all(|c| c.get("extra_content").is_none()));
         // A message stored and read back keeps it too.
         let m = Message { tool_calls: got.tool_calls.clone(), ..Message::assistant("") };
         let back: Message = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
@@ -2060,9 +1821,7 @@ mod tests {
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 65536];
                     let n = sock.read(&mut buf).await.unwrap_or(0);
-                    seen.lock()
-                        .unwrap()
-                        .push(String::from_utf8_lossy(&buf[..n]).into_owned());
+                    seen.lock().unwrap().push(String::from_utf8_lossy(&buf[..n]).into_owned());
                     tokio::time::sleep(before).await;
                     let resp = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -2090,22 +1849,15 @@ mod tests {
     }
 
     fn front_ask() -> ChatRequest {
-        ChatRequest {
-            messages: vec![stick_core::types::Message::user("hi")],
-            front: true,
-            ..ChatRequest::default()
-        }
+        ChatRequest { messages: vec![stick_core::types::Message::user("hi")], front: true, ..ChatRequest::default() }
     }
 
     #[tokio::test]
     async fn a_silent_front_provider_is_raced_by_the_second() {
         let (u1, _h1) = spawn_timed(Duration::from_secs(8), "application/json", SLOW_BODY).await;
         let (u2, h2) = spawn_timed(Duration::ZERO, "text/event-stream", STREAM_BODY).await;
-        let chain = chain_of(vec![
-            mk_provider("p1", &u1, "K1", "m1"),
-            mk_provider("p2", &u2, "K1", "m2"),
-        ])
-        .with_hedge_delay(Duration::from_millis(100));
+        let chain = chain_of(vec![mk_provider("p1", &u1, "K1", "m1"), mk_provider("p2", &u2, "K1", "m2")])
+            .with_hedge_delay(Duration::from_millis(100));
         let started = std::time::Instant::now();
         let out = chain.chat(&front_ask()).await.unwrap();
         assert_eq!(out.content, "from the second");
@@ -2121,10 +1873,7 @@ mod tests {
     async fn a_quick_front_provider_keeps_the_second_unused() {
         let (u1, _h1) = spawn_timed(Duration::ZERO, "application/json", SLOW_BODY).await;
         let (u2, h2) = spawn_timed(Duration::ZERO, "text/event-stream", STREAM_BODY).await;
-        let chain = chain_of(vec![
-            mk_provider("p1", &u1, "K1", "m1"),
-            mk_provider("p2", &u2, "K1", "m2"),
-        ]);
+        let chain = chain_of(vec![mk_provider("p1", &u1, "K1", "m1"), mk_provider("p2", &u2, "K1", "m2")]);
         assert_eq!(chain.chat(&front_ask()).await.unwrap().provider, "p1");
         assert!(h2.lock().unwrap().is_empty());
     }
@@ -2135,8 +1884,7 @@ mod tests {
         let (u2, _h2) = spawn_timed(Duration::ZERO, "text/event-stream", STREAM_BODY).await;
         let mut first = mk_provider("p1", &u1, "K1", "m1");
         first.first_byte_timeout = 1;
-        let chain = chain_of(vec![first, mk_provider("p2", &u2, "K1", "m2")])
-            .with_hedge_delay(Duration::from_secs(30));
+        let chain = chain_of(vec![first, mk_provider("p2", &u2, "K1", "m2")]).with_hedge_delay(Duration::from_secs(30));
         let started = std::time::Instant::now();
         assert_eq!(chain.chat(&front_ask()).await.unwrap().provider, "p2");
         assert!(started.elapsed() < Duration::from_secs(4));
@@ -2160,10 +1908,7 @@ mod tests {
             Some(store),
         )
         .unwrap();
-        let ask = ChatRequest {
-            front: false,
-            ..front_ask()
-        };
+        let ask = ChatRequest { front: false, ..front_ask() };
         assert_eq!(chain.chat(&ask).await.unwrap().provider, "p1");
         assert_eq!(chain.chat(&ask).await.unwrap().provider, "p2");
         assert_eq!(h1.lock().unwrap().len(), 1);
@@ -2178,11 +1923,7 @@ mod tests {
         small.light = true;
         small.reasoning_levels = vec!["none".into(), "high".into()];
         let chain = chain_of(vec![mk_provider("big", &u1, "K1", "m1"), small]);
-        let side = ChatRequest {
-            front: false,
-            light: true,
-            ..front_ask()
-        };
+        let side = ChatRequest { front: false, light: true, ..front_ask() };
         assert_eq!(chain.chat(&side).await.unwrap().provider, "small");
         assert!(h1.lock().unwrap().is_empty());
         assert!(h2.lock().unwrap()[0].contains("\"reasoning_effort\":\"none\""));
@@ -2204,10 +1945,7 @@ mod tests {
         let mut first = mk_provider("p1", &u1, "K1", "m1");
         first.rpm = 1;
         let chain = chain_of(vec![first, mk_provider("p2", &u2, "K1", "m2")]);
-        let ask = ChatRequest {
-            front: false,
-            ..front_ask()
-        };
+        let ask = ChatRequest { front: false, ..front_ask() };
         assert_eq!(chain.chat(&ask).await.unwrap().provider, "p1");
         assert_eq!(chain.chat(&ask).await.unwrap().provider, "p2");
         assert_eq!(h1.lock().unwrap().len(), 1);
@@ -2216,11 +1954,7 @@ mod tests {
     #[tokio::test]
     async fn fails_over_on_429_and_skips_cooling_provider_until_expiry() {
         let (u1, h1) = spawn_fake_openai(vec![
-            (
-                429,
-                vec![("Retry-After", "120")],
-                r#"{"error":{"message":"slow down"}}"#.to_string(),
-            ),
+            (429, vec![("Retry-After", "120")], r#"{"error":{"message":"slow down"}}"#.to_string()),
             (
                 200,
                 vec![],
@@ -2229,11 +1963,7 @@ mod tests {
         ])
         .await;
         let (u2, h2) = spawn_fake_openai(vec![
-            (
-                200,
-                vec![],
-                r#"{"choices":[{"message":{"content":"from p2"},"finish_reason":"stop"}]}"#.to_string(),
-            ),
+            (200, vec![], r#"{"choices":[{"message":{"content":"from p2"},"finish_reason":"stop"}]}"#.to_string()),
             (
                 200,
                 vec![],
@@ -2245,10 +1975,7 @@ mod tests {
         let clock = Arc::new(FakeClock::new(1_700_000_000.0));
         let env = Arc::new(MapEnv::from_pairs([("K1", "key-one-1234"), ("K2", "key-two-5678")]));
         let chain = ProviderChain::new(
-            vec![
-                mk_provider("p1", &u1, "K1", "m1"),
-                mk_provider("p2", &u2, "K2", "m2"),
-            ],
+            vec![mk_provider("p1", &u1, "K1", "m1"), mk_provider("p2", &u2, "K2", "m2")],
             BTreeMap::new(),
             env,
             clock.clone(),
@@ -2256,10 +1983,7 @@ mod tests {
         )
         .unwrap();
 
-        let req = ChatRequest {
-            messages: vec![Message::user("hi")],
-            ..Default::default()
-        };
+        let req = ChatRequest { messages: vec![Message::user("hi")], ..Default::default() };
         let r1 = chain.chat(&req).await.unwrap();
         assert_eq!(r1.content, "from p2");
         assert_eq!(r1.provider, "p2");
@@ -2300,14 +2024,8 @@ mod tests {
     fn classifies_daily_cap_and_permanent_400() {
         let wait = daily_cap_wait("free-models-per-day exceeded", 86_300.0);
         assert!(wait >= 60.0);
-        assert!(matches!(
-            classify_400("p", "maximum context length exceeded"),
-            ProviderError::ContextTooLong { .. }
-        ));
-        assert!(matches!(
-            classify_400("p", "invalid parameter foo"),
-            ProviderError::Request { status: 400, .. }
-        ));
+        assert!(matches!(classify_400("p", "maximum context length exceeded"), ProviderError::ContextTooLong { .. }));
+        assert!(matches!(classify_400("p", "invalid parameter foo"), ProviderError::Request { status: 400, .. }));
         assert!(!is_payload_too_large_error("token limit exceeded by 413 tokens"));
         assert!(is_context_limit_error("token limit exceeded by 413 tokens"));
         assert!(is_payload_too_large_error("HTTP 413 Request Entity Too Large"));
@@ -2324,18 +2042,10 @@ mod tests {
         .await;
         let clock = Arc::new(FakeClock::new(1_766_620_800.0));
         let env = Arc::new(MapEnv::from_pairs([("K1", "secret-key-one-1234")]));
-        let chain = ProviderChain::new(
-            vec![mk_provider("nim", &u1, "K1", "m1")],
-            BTreeMap::new(),
-            env,
-            clock.clone(),
-            None,
-        )
-        .unwrap();
-        let req = ChatRequest {
-            messages: vec![Message::user("hi")],
-            ..Default::default()
-        };
+        let chain =
+            ProviderChain::new(vec![mk_provider("nim", &u1, "K1", "m1")], BTreeMap::new(), env, clock.clone(), None)
+                .unwrap();
+        let req = ChatRequest { messages: vec![Message::user("hi")], ..Default::default() };
         assert!(chain.chat(&req).await.is_err());
         assert!(chain.available_names(false).is_empty());
         let events = chain.drain_key_out_events();
@@ -2358,44 +2068,24 @@ mod tests {
         let env = Arc::new(MapEnv::from_pairs([("KEY", "secret-key-1234")]));
         let mut p = mk_provider("seeing", &url, "KEY", "some-model");
         p.vision = true;
-        let chain = ProviderChain::new(
-            vec![p],
-            BTreeMap::new(),
-            env,
-            Arc::new(FakeClock::new(1_766_620_800.0)),
-            None,
-        )
-        .unwrap();
+        let chain =
+            ProviderChain::new(vec![p], BTreeMap::new(), env, Arc::new(FakeClock::new(1_766_620_800.0)), None).unwrap();
         let mut ask = Message::user("what is this?");
         ask.images = vec!["data:image/png;base64,AAAA".to_string()];
         // A background call gets one attempt; taking the picture out is not one.
-        let req = ChatRequest {
-            messages: vec![ask],
-            background: true,
-            ..Default::default()
-        };
+        let req = ChatRequest { messages: vec![ask], background: true, ..Default::default() };
         assert_eq!(chain.chat(&req).await.unwrap().content, "answered without it");
     }
 
     #[tokio::test]
     async fn free_tier_providers_are_tried_before_paid() {
-        let (u1, _h1) = spawn_fake_openai(vec![(
-            200,
-            vec![],
-            r#"{"choices":[{"message":{"content":"paid"}}]}"#.to_string(),
-        )])
-        .await;
-        let (u2, _h2) = spawn_fake_openai(vec![(
-            200,
-            vec![],
-            r#"{"choices":[{"message":{"content":"free"}}]}"#.to_string(),
-        )])
-        .await;
+        let (u1, _h1) =
+            spawn_fake_openai(vec![(200, vec![], r#"{"choices":[{"message":{"content":"paid"}}]}"#.to_string())]).await;
+        let (u2, _h2) =
+            spawn_fake_openai(vec![(200, vec![], r#"{"choices":[{"message":{"content":"free"}}]}"#.to_string())]).await;
         let clock = Arc::new(FakeClock::new(1_766_620_800.0));
-        let env = Arc::new(MapEnv::from_pairs([
-            ("PAID_KEY", "secret-paid-key-1234"),
-            ("FREE_KEY", "secret-free-key-5678"),
-        ]));
+        let env =
+            Arc::new(MapEnv::from_pairs([("PAID_KEY", "secret-paid-key-1234"), ("FREE_KEY", "secret-free-key-5678")]));
         // Paid key is configured first; free keyless model is configured last.
         let mut paid = mk_provider("paid", &u1, "PAID_KEY", "paid-model");
         paid.price_in = 2.0;
@@ -2404,22 +2094,9 @@ mod tests {
         free.price_in = 0.0;
         free.price_out = 0.0;
         free.price_from_catalog = false;
-        let chain = ProviderChain::new(
-            vec![paid, free],
-            BTreeMap::new(),
-            env,
-            clock,
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            chain.available_names(false),
-            vec!["free".to_string(), "paid".to_string()]
-        );
-        let req = ChatRequest {
-            messages: vec![Message::user("hi")],
-            ..Default::default()
-        };
+        let chain = ProviderChain::new(vec![paid, free], BTreeMap::new(), env, clock, None).unwrap();
+        assert_eq!(chain.available_names(false), vec!["free".to_string(), "paid".to_string()]);
+        let req = ChatRequest { messages: vec![Message::user("hi")], ..Default::default() };
         let out = chain.chat(&req).await.unwrap();
         assert_eq!(out.content, "free");
         assert_eq!(out.provider, "free");
@@ -2427,18 +2104,10 @@ mod tests {
 
     #[tokio::test]
     async fn bad_key_and_billing_report_stuck_for_good_and_tool_tokens_do_not_bench() {
-        let (u_auth, _ha) = spawn_fake_openai(vec![(
-            401,
-            vec![],
-            r#"{"error":{"message":"invalid api key"}}"#.to_string(),
-        )])
-        .await;
-        let (u_bill, _hb) = spawn_fake_openai(vec![(
-            402,
-            vec![],
-            r#"{"error":{"message":"insufficient credits"}}"#.to_string(),
-        )])
-        .await;
+        let (u_auth, _ha) =
+            spawn_fake_openai(vec![(401, vec![], r#"{"error":{"message":"invalid api key"}}"#.to_string())]).await;
+        let (u_bill, _hb) =
+            spawn_fake_openai(vec![(402, vec![], r#"{"error":{"message":"insufficient credits"}}"#.to_string())]).await;
         let (u_tok, _ht) = spawn_fake_openai(vec![(
             200,
             vec![],
@@ -2447,22 +2116,34 @@ mod tests {
         .await;
         let env = Arc::new(MapEnv::from_pairs([("K1", "secret-key-one-1234")]));
         let clock = Arc::new(FakeClock::new(1_766_620_800.0));
-        let req = ChatRequest {
-            messages: vec![Message::user("hi")],
-            ..Default::default()
-        };
+        let req = ChatRequest { messages: vec![Message::user("hi")], ..Default::default() };
 
-        let c_auth = ProviderChain::new(vec![mk_provider("a", &u_auth, "K1", "m")], BTreeMap::new(), env.clone(), clock.clone(), None).unwrap();
+        let c_auth = ProviderChain::new(
+            vec![mk_provider("a", &u_auth, "K1", "m")],
+            BTreeMap::new(),
+            env.clone(),
+            clock.clone(),
+            None,
+        )
+        .unwrap();
         let e_auth = c_auth.chat(&req).await.unwrap_err();
         assert_eq!(c_auth.stuck_for_good().map(|(k, _)| k), Some("key"));
         assert!(matches!(e_auth, ProviderError::AllDown { permanent: true, ref kind, .. } if kind == "key"));
 
-        let c_bill = ProviderChain::new(vec![mk_provider("b", &u_bill, "K1", "m")], BTreeMap::new(), env.clone(), clock.clone(), None).unwrap();
+        let c_bill = ProviderChain::new(
+            vec![mk_provider("b", &u_bill, "K1", "m")],
+            BTreeMap::new(),
+            env.clone(),
+            clock.clone(),
+            None,
+        )
+        .unwrap();
         let e_bill = c_bill.chat(&req).await.unwrap_err();
         assert_eq!(c_bill.stuck_for_good().map(|(k, _)| k), Some("credit"));
         assert!(matches!(e_bill, ProviderError::AllDown { permanent: true, ref kind, .. } if kind == "credit"));
 
-        let c_tok = ProviderChain::new(vec![mk_provider("t", &u_tok, "K1", "m")], BTreeMap::new(), env, clock, None).unwrap();
+        let c_tok =
+            ProviderChain::new(vec![mk_provider("t", &u_tok, "K1", "m")], BTreeMap::new(), env, clock, None).unwrap();
         let e_tok = c_tok.chat(&req).await.unwrap_err();
         assert!(e_tok.to_string().contains("tool_token_leak:"), "{e_tok}");
         assert_eq!(c_tok.available_names(false), vec!["t".to_string()]);
@@ -2495,15 +2176,9 @@ mod budget_tests {
         .unwrap()
         .providers
         .remove(0);
-        let out = ChatResponse {
-            content: "x".repeat(400),
-            ..Default::default()
-        };
+        let out = ChatResponse { content: "x".repeat(400), ..Default::default() };
         chain.record_usage(&p, &ChatRequest::default(), &out);
-        let quiet = ChatRequest {
-            background: true,
-            ..Default::default()
-        };
+        let quiet = ChatRequest { background: true, ..Default::default() };
         let err = chain.chat(&quiet).await.expect_err("over the cap");
         assert!(err.to_string().contains("usage budget"), "{err}");
         let asked = chain.chat(&ChatRequest::default()).await.expect_err("no providers");

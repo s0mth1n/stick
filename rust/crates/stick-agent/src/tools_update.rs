@@ -25,9 +25,7 @@ const WAIT_STEP: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// Where the installer left the settings of the update service.
 pub(crate) fn settings_dir() -> PathBuf {
-    std::env::var_os("STICK_ETC")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/etc/stick"))
+    std::env::var_os("STICK_ETC").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/etc/stick"))
 }
 
 /// The source folder the update service builds from, when it is installed.
@@ -58,13 +56,7 @@ pub(crate) struct UpdateTool {
 
 impl UpdateTool {
     pub(crate) fn new(etc: PathBuf, broker: Option<Arc<dyn ApprovalBroker>>) -> Self {
-        Self {
-            etc,
-            nonces: ApprovalNonces::new(),
-            broker,
-            jobs: None,
-            wait: (WAIT_STEP, WAIT_FOR_JOBS),
-        }
+        Self { etc, nonces: ApprovalNonces::new(), broker, jobs: None, wait: (WAIT_STEP, WAIT_FOR_JOBS) }
     }
 
     pub(crate) fn with_jobs(mut self, store: Arc<dyn Store>) -> Self {
@@ -109,9 +101,7 @@ impl Tool for UpdateTool {
         let approved = self.nonces.consume_if_valid("update_self", &args);
         let (_, clean) = ApprovalNonces::strip_nonce(&args);
         if is_worker_ctx(ctx) || ctx.role_restricted || ctx.chat_id < 0 {
-            return Ok(ToolOutput::err(
-                "refused: updating is his to ask for, from his own chat.",
-            ));
+            return Ok(ToolOutput::err("refused: updating is his to ask for, from his own chat."));
         }
         let from = source(&self.etc);
         match str_arg(&clean, "action") {
@@ -126,9 +116,7 @@ impl Tool for UpdateTool {
                 let Some(dir) = from else {
                     return Ok(ToolOutput::err(BY_HAND));
                 };
-                let command = format!(
-                    "git -C {dir} pull --ff-only && bash {dir}/deploy/install-rust.sh --upgrade"
-                );
+                let command = format!("git -C {dir} pull --ff-only && bash {dir}/deploy/install-rust.sh --upgrade");
                 if approved.is_none() {
                     let summary = format!(
                         "Update myself from the source in {dir} and restart. Running now: {}. The program running now is kept for rollback.",
@@ -136,14 +124,7 @@ impl Tool for UpdateTool {
                     );
                     return self
                         .nonces
-                        .ask_card(
-                            self.broker.as_deref(),
-                            ctx,
-                            "update_self",
-                            clean,
-                            summary,
-                            command,
-                        )
+                        .ask_card(self.broker.as_deref(), ctx, "update_self", clean, summary, command)
                         .await;
                 }
                 let write = |name: &str, body: String| {
@@ -169,10 +150,7 @@ impl Tool for UpdateTool {
                     let start = std::time::Instant::now();
                     loop {
                         tokio::time::sleep(step).await;
-                        let still = store
-                            .as_ref()
-                            .and_then(|s| s.running_tasks().ok())
-                            .is_some_and(|t| !t.is_empty());
+                        let still = store.as_ref().and_then(|s| s.running_tasks().ok()).is_some_and(|t| !t.is_empty());
                         if !still || start.elapsed() >= most {
                             break;
                         }
@@ -192,10 +170,7 @@ impl Tool for UpdateTool {
 }
 
 fn unix_now() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 /// What he should hear about an update he asked for, once there is something

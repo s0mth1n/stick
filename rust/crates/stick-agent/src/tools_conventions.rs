@@ -23,14 +23,8 @@ use crate::tools_approval::str_arg;
 use crate::tools_files::resolve_tool_path;
 use crate::{carddisplay, AgentShared};
 
-const RULE_FILES: &[&str] = &[
-    "CONVENTIONS.md",
-    "AGENTS.md",
-    "CONTRIBUTING.md",
-    "docs/CONVENTIONS.md",
-    ".editorconfig",
-    "STYLE.md",
-];
+const RULE_FILES: &[&str] =
+    &["CONVENTIONS.md", "AGENTS.md", "CONTRIBUTING.md", "docs/CONVENTIONS.md", ".editorconfig", "STYLE.md"];
 const MAX_RULES: usize = 60;
 const MAX_FILES: usize = 400;
 const MAX_BYTES: u64 = 400_000;
@@ -76,10 +70,7 @@ fn py_files(root: &Path) -> Vec<(PathBuf, String)> {
     }
     paths.sort();
     paths.truncate(MAX_FILES);
-    paths
-        .into_iter()
-        .filter_map(|p| read(&p).map(|t| (p, t)))
-        .collect()
+    paths.into_iter().filter_map(|p| read(&p).map(|t| (p, t))).collect()
 }
 
 fn rel(path: &Path, root: &Path) -> String {
@@ -106,10 +97,7 @@ struct Check {
 
 /// One written rule as one check, or `None` when it is ambiguous.
 fn to_check(text: &str, place: &str, negative: bool) -> Option<Check> {
-    let ticks: Vec<&str> = re!(r"`([^`]+)`")
-        .captures_iter(text)
-        .filter_map(|c| c.get(1).map(|m| m.as_str()))
-        .collect();
+    let ticks: Vec<&str> = re!(r"`([^`]+)`").captures_iter(text).filter_map(|c| c.get(1).map(|m| m.as_str())).collect();
     let first = *ticks.first()?;
     let low = text.to_lowercase();
     let made = |token: &str, needs: &str| {
@@ -125,11 +113,7 @@ fn to_check(text: &str, place: &str, negative: bool) -> Option<Check> {
     }
     if ticks.len() >= 2 && re!(r"\b(after|with|unless|in)\b").is_match(&low) {
         // "`timeout=` in a `run(`" anchors on the second token
-        return if re!(r"\bin\b").is_match(&low) {
-            made(ticks[1], first)
-        } else {
-            made(first, ticks[1])
-        };
+        return if re!(r"\bin\b").is_match(&low) { made(ticks[1], first) } else { made(first, ticks[1]) };
     }
     if negative && !low.contains(" without ") && !low.contains(" after ") {
         return made(first, "");
@@ -146,9 +130,10 @@ fn check(root: &Path) -> String {
     for name in RULE_FILES {
         // `docs/` may itself be a link out of the repo
         let file = root.join(name);
-        let inside = file.parent().and_then(|p| fs::canonicalize(p).ok()).is_some_and(|p| {
-            fs::canonicalize(root).is_ok_and(|root| p.starts_with(root))
-        });
+        let inside = file
+            .parent()
+            .and_then(|p| fs::canonicalize(p).ok())
+            .is_some_and(|p| fs::canonicalize(root).is_ok_and(|root| p.starts_with(root)));
         let Some(text) = inside.then(|| read(&file)).flatten() else {
             continue;
         };
@@ -173,12 +158,7 @@ fn check(root: &Path) -> String {
     if docs.is_empty() {
         return "This repo does not write its rules down in a CONVENTIONS.md, AGENTS.md, CONTRIBUTING.md, STYLE.md or .editorconfig, so there is nothing of its own to check. I have not invented rules for it.".to_string();
     }
-    let mut lines = vec![format!(
-        "Read {} rule{} from {}.",
-        checks.len(),
-        plural(checks.len()),
-        docs.join(", ")
-    )];
+    let mut lines = vec![format!("Read {} rule{} from {}.", checks.len(), plural(checks.len()), docs.join(", "))];
     if !skipped.is_empty() {
         lines.push(String::new());
         lines.push("Rules I could not read, so I did not enforce them:".to_string());
@@ -203,10 +183,7 @@ fn check(root: &Path) -> String {
                         continue;
                     }
                     total += 1;
-                    broken
-                        .entry((&c.rule, &c.place))
-                        .or_default()
-                        .push(format!("{}:{}", rel(&path, root), i + 1));
+                    broken.entry((&c.rule, &c.place)).or_default().push(format!("{}:{}", rel(&path, root), i + 1));
                 }
             }
         }
@@ -259,8 +236,8 @@ impl Practice {
 
 /// Is there a docstring under the signature that starts at `at`?
 fn documented(rows: &[&str], at: usize) -> bool {
-    let end = (at..rows.len().min(at + 12))
-        .find(|i| rows[*i].split('#').next().unwrap_or("").trim_end().ends_with(':'));
+    let end =
+        (at..rows.len().min(at + 12)).find(|i| rows[*i].split('#').next().unwrap_or("").trim_end().ends_with(':'));
     let Some(end) = end else {
         return false;
     };
@@ -272,16 +249,14 @@ fn documented(rows: &[&str], at: usize) -> bool {
 }
 
 fn derive(root: &Path, files: &[(PathBuf, String)]) -> Vec<Practice> {
-    let practice = |rule, why| Practice {
-        rule,
-        why,
-        good: 0,
-        exceptions: Vec::new(),
-    };
+    let practice = |rule, why| Practice { rule, why, good: 0, exceptions: Vec::new() };
     let mut all = vec![
         practice("`os.makedirs(` with `exist_ok`", "a second run would otherwise raise"),
         practice("`subprocess.run(` with `timeout=`", "a child that hangs would otherwise hold the run"),
-        practice("an `except` that does something with the error", "a silent handler makes a failure look like a success"),
+        practice(
+            "an `except` that does something with the error",
+            "a silent handler makes a failure look like a success",
+        ),
         practice("a docstring on every public function", "the next reader has to guess otherwise"),
         practice("`open(` inside a `with`", "a file left open leaks handles on a long run"),
     ];
@@ -309,11 +284,8 @@ fn derive(root: &Path, files: &[(PathBuf, String)]) -> Vec<Practice> {
                 note(&mut all[1], window.contains("timeout="));
             }
             if handler.is_match(line) {
-                let first = rows[i + 1..]
-                    .iter()
-                    .take(3)
-                    .map(|l| l.trim())
-                    .find(|l| !l.is_empty() && !l.starts_with('#'));
+                let first =
+                    rows[i + 1..].iter().take(3).map(|l| l.trim()).find(|l| !l.is_empty() && !l.starts_with('#'));
                 let quiet = matches!(first, Some("pass" | "..." | "continue" | "return None" | "return"));
                 note(&mut all[2], !quiet);
             }
@@ -338,16 +310,28 @@ fn proposal(name: &str, files: usize, practices: &[Practice]) -> String {
         format!("## What the code already does ({files} files read)"),
         String::new(),
     ];
-    let (rules, mixed): (Vec<&Practice>, Vec<&Practice>) =
-        practices.iter().partition(|p| p.share() >= MIN_SHARE);
+    let (rules, mixed): (Vec<&Practice>, Vec<&Practice>) = practices.iter().partition(|p| p.share() >= MIN_SHARE);
     if rules.is_empty() {
         lines.push("Nothing is done consistently enough to write down.".to_string());
     }
     for p in &rules {
         lines.push(if p.share() >= CLEAN_SHARE {
-            format!("- **Always** {}. {} of {} places already do it; it matters because {}.", p.rule, p.good, p.total(), p.why)
+            format!(
+                "- **Always** {}. {} of {} places already do it; it matters because {}.",
+                p.rule,
+                p.good,
+                p.total(),
+                p.why
+            )
         } else {
-            format!("- **Prefer** {}. {} of {} places do it, and {} do not: {}.", p.rule, p.good, p.total(), p.exceptions.len(), p.why)
+            format!(
+                "- **Prefer** {}. {} of {} places do it, and {} do not: {}.",
+                p.rule,
+                p.good,
+                p.total(),
+                p.exceptions.len(),
+                p.why
+            )
         });
     }
     if !mixed.is_empty() {
@@ -367,9 +351,14 @@ fn proposal(name: &str, files: usize, practices: &[Practice]) -> String {
     }
     lines.push(String::new());
     lines.push("## My suggestion (mine, not derived from the code)".to_string());
-    lines.push("Add a test for every module that has none: I have not counted this, so it is a suggestion and not a rule.".to_string());
+    lines.push(
+        "Add a test for every module that has none: I have not counted this, so it is a suggestion and not a rule."
+            .to_string(),
+    );
     lines.push(String::new());
-    lines.push("Delete any line you disagree with; the file is only useful if it says what you actually want.".to_string());
+    lines.push(
+        "Delete any line you disagree with; the file is only useful if it says what you actually want.".to_string(),
+    );
     lines.join("\n")
 }
 
@@ -379,19 +368,17 @@ fn propose(root: &Path) -> Result<String, String> {
     if files.is_empty() {
         return Err("I found no Python to read the rules from".to_string());
     }
-    let name = root
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let text = proposal(&name, files.len(), &derive(root, &files));
     // create_new also refuses a link left where the file would go
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(root.join("CONVENTIONS.md"))
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => "there is already a CONVENTIONS.md; I will not overwrite a file that may be yours".to_string(),
-            _ => format!("I could not write CONVENTIONS.md: {e}"),
+    let mut file =
+        fs::OpenOptions::new().write(true).create_new(true).open(root.join("CONVENTIONS.md")).map_err(|e| {
+            match e.kind() {
+                std::io::ErrorKind::AlreadyExists => {
+                    "there is already a CONVENTIONS.md; I will not overwrite a file that may be yours".to_string()
+                }
+                _ => format!("I could not write CONVENTIONS.md: {e}"),
+            }
         })?;
     writeln!(file, "{text}").map_err(|e| e.to_string())?;
     Ok(text)
@@ -455,14 +442,9 @@ impl Tool for ConventionsTool {
 
 pub(crate) fn register(shared: &Arc<AgentShared>) {
     for write in [false, true] {
-        let tool: Arc<dyn Tool> = Arc::new(ConventionsTool {
-            write,
-            deny_cfg: shared.deny_cfg.clone(),
-        });
+        let tool: Arc<dyn Tool> = Arc::new(ConventionsTool { write, deny_cfg: shared.deny_cfg.clone() });
         for set in [&shared.front_tools, &shared.worker_tools] {
-            set.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .register(Arc::clone(&tool));
+            set.lock().unwrap_or_else(|e| e.into_inner()).register(Arc::clone(&tool));
         }
     }
 }
@@ -485,10 +467,7 @@ mod tests {
     fn a_written_rule_is_checked_and_one_it_cannot_read_is_named() {
         let d = folder(
             "check",
-            &[
-                ("AGENTS.md", "- Never `print(`\n- Always be kind\n"),
-                ("a.py", "def f():\n    print(1)\n"),
-            ],
+            &[("AGENTS.md", "- Never `print(`\n- Always be kind\n"), ("a.py", "def f():\n    print(1)\n")],
         );
         let got = check(&d);
         assert!(got.contains("1 place breaks 1"), "{got}");

@@ -78,15 +78,8 @@ pub fn asks_for_voice(user_text: &str) -> bool {
 }
 
 pub fn is_ack(text: &str) -> bool {
-    let low = text
-        .trim()
-        .to_ascii_lowercase()
-        .trim_end_matches(['.', '!', '?'])
-        .to_string();
-    matches!(
-        low.as_str(),
-        "ok" | "okay" | "done" | "got it" | "sure" | "on it" | "yes" | "no"
-    )
+    let low = text.trim().to_ascii_lowercase().trim_end_matches(['.', '!', '?']).to_string();
+    matches!(low.as_str(), "ok" | "okay" | "done" | "got it" | "sure" | "on it" | "yes" | "no")
 }
 
 pub fn carries_copy(text: &str) -> bool {
@@ -136,7 +129,9 @@ fn find(cfg: &TtsConfig, name: &str) -> Option<std::path::PathBuf> {
 /// True when Stick can answer in voice: a speech service with a key, or
 /// Piper or espeak-ng with ffmpeg on this computer.
 pub fn can_speak(cfg: &TtsConfig) -> bool {
-    has_remote(cfg) || (find(cfg, "ffmpeg").is_some() && ((piper_model(cfg).is_some() && find(cfg, "piper").is_some()) || find(cfg, "espeak-ng").is_some()))
+    has_remote(cfg)
+        || (find(cfg, "ffmpeg").is_some()
+            && ((piper_model(cfg).is_some() && find(cfg, "piper").is_some()) || find(cfg, "espeak-ng").is_some()))
 }
 
 /// Speech made on this computer, with no service and no key: Piper with his
@@ -145,7 +140,11 @@ pub fn can_speak(cfg: &TtsConfig) -> bool {
 pub async fn synthesize_locally(cfg: &TtsConfig, text: &str) -> Result<Vec<u8>, String> {
     use tokio::io::AsyncWriteExt;
     let ffmpeg = find(cfg, "ffmpeg").ok_or("speaking on this computer needs ffmpeg")?;
-    let dir = std::env::temp_dir().join(format!("stick-tts-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+    let dir = std::env::temp_dir().join(format!(
+        "stick-tts-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+    ));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let wav = dir.join("say.wav");
     let ogg = dir.join("say.ogg");
@@ -166,7 +165,10 @@ pub async fn synthesize_locally(cfg: &TtsConfig, text: &str) -> Result<Vec<u8>, 
             }
             _ => return Err("speaking on this computer needs Piper or espeak-ng".to_string()),
         };
-        cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).kill_on_drop(true);
+        cmd.stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
         let mut child = cmd.spawn().map_err(|e| format!("could not start the voice: {e}"))?;
         if let Some(mut w) = child.stdin.take() {
             let _ = w.write_all(text.as_bytes()).await;
@@ -177,9 +179,14 @@ pub async fn synthesize_locally(cfg: &TtsConfig, text: &str) -> Result<Vec<u8>, 
             return Err("the voice made no sound".to_string());
         }
         let conv = tokio::process::Command::new(ffmpeg)
-            .args(["-nostdin", "-loglevel", "error", "-y", "-i"]).arg(&wav)
-            .args(["-c:a", "libopus", "-b:a", "32k"]).arg(&ogg)
-            .stdin(std::process::Stdio::null()).output().await.map_err(|e| e.to_string())?;
+            .args(["-nostdin", "-loglevel", "error", "-y", "-i"])
+            .arg(&wav)
+            .args(["-c:a", "libopus", "-b:a", "32k"])
+            .arg(&ogg)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .await
+            .map_err(|e| e.to_string())?;
         if !conv.status.success() {
             return Err("ffmpeg could not make the voice note".to_string());
         }
@@ -258,7 +265,6 @@ pub fn chunks(text: &str, max_chars: usize, max_notes: usize) -> Vec<String> {
     out
 }
 
-
 #[async_trait]
 pub trait TtsTransport: Send + Sync {
     async fn post_speech(
@@ -336,9 +342,7 @@ pub async fn synthesize(
         return synthesize_locally(cfg, &spoken).await;
     }
     let url = format!("{}/audio/speech", cfg.base_url.trim_end_matches('/'));
-    let (status, bytes) = transport
-        .post_speech(&url, &cfg.api_key, &cfg.model, voice, &spoken)
-        .await?;
+    let (status, bytes) = transport.post_speech(&url, &cfg.api_key, &cfg.model, voice, &spoken).await?;
     if !(200..300).contains(&status) {
         return Err(format!("TTS endpoint returned HTTP {status}"));
     }
@@ -348,7 +352,6 @@ pub async fn synthesize(
     Ok(bytes)
 }
 
-
 #[cfg(test)]
 mod local_voice_tests {
     use super::*;
@@ -357,7 +360,9 @@ mod local_voice_tests {
     /// A folder with a stand-in espeak-ng (it makes a tone with ffmpeg and
     /// notes how it was called) and a link to the real ffmpeg.
     fn rig(tag: &str) -> Option<(std::path::PathBuf, TtsConfig)> {
-        let ffmpeg = std::env::split_paths(&std::env::var("PATH").unwrap_or_default()).map(|d| d.join("ffmpeg")).find(|p| p.is_file())?;
+        let ffmpeg = std::env::split_paths(&std::env::var("PATH").unwrap_or_default())
+            .map(|d| d.join("ffmpeg"))
+            .find(|p| p.is_file())?;
         let dir = std::env::temp_dir().join(format!("stick-local-voice-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

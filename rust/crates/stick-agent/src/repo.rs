@@ -7,16 +7,8 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-const ROOT_MARKS: &[&str] = &[
-    ".git",
-    "Cargo.toml",
-    "pyproject.toml",
-    "package.json",
-    "Makefile",
-    "setup.cfg",
-    "tox.ini",
-    "setup.py",
-];
+const ROOT_MARKS: &[&str] =
+    &[".git", "Cargo.toml", "pyproject.toml", "package.json", "Makefile", "setup.cfg", "tox.ini", "setup.py"];
 const MAX_UP: usize = 8;
 
 #[derive(Clone, Debug, Default)]
@@ -120,11 +112,7 @@ pub fn conventions(root: &Path) -> RepoConventions {
     let pkg = read_text(&root.join("package.json"));
     if !pkg.is_empty() {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&pkg) {
-            let script = v
-                .get("scripts")
-                .and_then(|s| s.get("test"))
-                .and_then(|t| t.as_str())
-                .unwrap_or("");
+            let script = v.get("scripts").and_then(|s| s.get("test")).and_then(|t| t.as_str()).unwrap_or("");
             if !script.is_empty() && !script.contains("no test specified") {
                 return RepoConventions {
                     root: root.to_path_buf(),
@@ -155,10 +143,7 @@ pub fn conventions(root: &Path) -> RepoConventions {
 }
 
 fn looks_like_test(path: &Path) -> bool {
-    let name = path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     name.starts_with("test_")
         || name.ends_with("_test.py")
         || name.contains(".test.")
@@ -174,12 +159,7 @@ pub fn scoped_test(command: &str, files: &[PathBuf], root: &Path) -> String {
     let tests: Vec<String> = files
         .iter()
         .filter(|f| looks_like_test(f))
-        .map(|f| {
-            f.strip_prefix(root)
-                .unwrap_or(f)
-                .to_string_lossy()
-                .into_owned()
-        })
+        .map(|f| f.strip_prefix(root).unwrap_or(f).to_string_lossy().into_owned())
         .collect();
     if tests.is_empty() {
         return command.to_string();
@@ -187,10 +167,7 @@ pub fn scoped_test(command: &str, files: &[PathBuf], root: &Path) -> String {
     let joined = tests.join(" ");
     if command.contains("pytest") {
         format!("{command} {joined}")
-    } else if JS_TEST_RE
-        .get_or_init(|| Regex::new(r"\b(?:npm test|jest|vitest)\b").unwrap())
-        .is_match(command)
-    {
+    } else if JS_TEST_RE.get_or_init(|| Regex::new(r"\b(?:npm test|jest|vitest)\b").unwrap()).is_match(command) {
         format!("{command} -- {joined}")
     } else {
         command.to_string()
@@ -245,10 +222,8 @@ pub fn indent_ok(file_text: &str, new: &str) -> String {
     if st.indent.is_empty() {
         return String::new();
     }
-    let added: Vec<&str> = new
-        .lines()
-        .filter(|ln| (ln.starts_with('\t') || ln.starts_with(' ')) && !ln.trim().is_empty())
-        .collect();
+    let added: Vec<&str> =
+        new.lines().filter(|ln| (ln.starts_with('\t') || ln.starts_with(' ')) && !ln.trim().is_empty()).collect();
     if added.is_empty() {
         return String::new();
     }

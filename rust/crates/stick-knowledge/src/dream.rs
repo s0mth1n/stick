@@ -3,7 +3,7 @@
 
 use crate::open_db;
 use std::future::Future;
-use stick_core::{Message, MemoryWriteRequest, Role, Store};
+use stick_core::{MemoryWriteRequest, Message, Role, Store};
 
 pub const KV_DAY: &str = "dream_last_day";
 pub const KV_CURSOR: &str = "dream_cursor";
@@ -26,11 +26,8 @@ fn cut(s: &str, n: usize) -> String {
 
 fn evidence(entry: &serde_json::Value) -> Option<serde_json::Value> {
     let obj = entry.as_object()?;
-    let src = obj.get("src")?.as_i64().or_else(|| {
-        obj.get("src")?
-            .as_str()
-            .and_then(|s| s.trim().parse::<i64>().ok())
-    })?;
+    let src =
+        obj.get("src")?.as_i64().or_else(|| obj.get("src")?.as_str().and_then(|s| s.trim().parse::<i64>().ok()))?;
     if src < 1 {
         return None;
     }
@@ -60,12 +57,8 @@ pub fn parse_proposal(text: &str) -> serde_json::Value {
     let Some(map) = obj.as_object() else {
         return empty;
     };
-    let lst = |k: &str| -> Vec<serde_json::Value> {
-        map.get(k)
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default()
-    };
+    let lst =
+        |k: &str| -> Vec<serde_json::Value> { map.get(k).and_then(|v| v.as_array()).cloned().unwrap_or_default() };
     let mut adds = Vec::new();
     for a in lst("add").into_iter().take(MAX_ADD * 4) {
         let Some(o) = a.as_object() else { continue };
@@ -106,16 +99,13 @@ pub fn parse_proposal(text: &str) -> serde_json::Value {
     serde_json::json!({"add": adds, "drop": drops, "retire": retires, "people": people})
 }
 
-
 /// True when message `src` is an owner message and its text contains `quote`.
 fn quote_ok(store: &dyn Store, src: i64, quote: &str) -> bool {
     let Ok(conn) = open_db(store) else { return false };
     let row: Option<(String, String)> = conn
-        .query_row(
-            "SELECT role, content FROM messages WHERE id=?",
-            rusqlite::params![src],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+        .query_row("SELECT role, content FROM messages WHERE id=?", rusqlite::params![src], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .ok();
     let Some((role, content)) = row else { return false };
     if role != "user" {
@@ -138,7 +128,9 @@ pub fn apply_proposal(store: &dyn Store, prop: &serde_json::Value, now: f64) -> 
         let src = a["src"].as_i64().unwrap_or(0);
         let quote = a["quote"].as_str().unwrap_or("");
         if !quote_ok(store, src, quote) {
-            lost.push(serde_json::json!({"op":"add","text": a["text"], "why":"its quote is not in the message it names"}));
+            lost.push(
+                serde_json::json!({"op":"add","text": a["text"], "why":"its quote is not in the message it names"}),
+            );
             continue;
         }
         let kind = a["kind"].as_str().unwrap_or("fact");
@@ -190,7 +182,9 @@ pub fn apply_proposal(store: &dyn Store, prop: &serde_json::Value, now: f64) -> 
         if can && store.memory_supersede(id, 0, now).unwrap_or(false) {
             retired += 1;
         } else {
-            lost.push(serde_json::json!({"op":"retire","id":id,"why":"row is not a confirmed row this pass can retire"}));
+            lost.push(
+                serde_json::json!({"op":"retire","id":id,"why":"row is not a confirmed row this pass can retire"}),
+            );
         }
     }
     for p in list("people").into_iter().take(MAX_PEOPLE) {
@@ -200,7 +194,8 @@ pub fn apply_proposal(store: &dyn Store, prop: &serde_json::Value, now: f64) -> 
         }
         if let Ok(pid) = crate::people::ensure(store, name, Some(p["relation"].as_str().unwrap_or("")), now) {
             let notes = p["notes"].as_str().unwrap_or("");
-            if !notes.is_empty() && !crate::people::facts(store, pid).iter().any(|f| f["text"].as_str() == Some(notes)) {
+            if !notes.is_empty() && !crate::people::facts(store, pid).iter().any(|f| f["text"].as_str() == Some(notes))
+            {
                 let _ = crate::people::add_fact(store, pid, notes, "about", None, now);
             }
             people += 1;
@@ -214,9 +209,8 @@ pub fn apply_proposal(store: &dyn Store, prop: &serde_json::Value, now: f64) -> 
 
 fn recent_owner_messages(store: &dyn Store, limit: usize) -> Vec<(i64, String)> {
     let Ok(conn) = open_db(store) else { return Vec::new() };
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT id, content FROM messages WHERE role='user' ORDER BY id DESC LIMIT ?",
-    ) else {
+    let Ok(mut stmt) = conn.prepare("SELECT id, content FROM messages WHERE role='user' ORDER BY id DESC LIMIT ?")
+    else {
         return Vec::new();
     };
     let mut rows: Vec<(i64, String)> = stmt
@@ -269,26 +263,19 @@ where
     F: Fn(String, String) -> Fut,
     Fut: Future<Output = Result<(String, Option<u64>), String>>,
 {
-    let cursor: i64 = store
-        .kv_get(KV_CON_CURSOR)
-        .ok()
-        .flatten()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
+    let cursor: i64 = store.kv_get(KV_CON_CURSOR).ok().flatten().and_then(|s| s.parse().ok()).unwrap_or(0);
     let rows: Vec<(i64, String)> = {
         let Ok(conn) = open_db(store) else {
             return serde_json::json!({"ran": false, "why": "error"});
         };
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT id, content FROM messages WHERE id > ? AND role='user' ORDER BY id LIMIT ?",
-        ) else {
+        let Ok(mut stmt) =
+            conn.prepare("SELECT id, content FROM messages WHERE id > ? AND role='user' ORDER BY id LIMIT ?")
+        else {
             return serde_json::json!({"ran": false, "why": "error"});
         };
-        stmt.query_map(rusqlite::params![cursor, limit as i64], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .map(|r| r.filter_map(Result::ok).collect())
-        .unwrap_or_default()
+        stmt.query_map(rusqlite::params![cursor, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map(|r| r.filter_map(Result::ok).collect())
+            .unwrap_or_default()
     };
     if rows.is_empty() {
         return serde_json::json!({"ran": false, "why": "nothing_to_consolidate"});
@@ -315,12 +302,8 @@ where
 
 /// Fold old tool results into short stubs; roles, ids and order untouched.
 pub fn fold_steps(messages: &[Message], keep_recent: usize, stub_chars: usize) -> Vec<Message> {
-    let tool_idx: Vec<usize> = messages
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| m.role == Role::Tool)
-        .map(|(i, _)| i)
-        .collect();
+    let tool_idx: Vec<usize> =
+        messages.iter().enumerate().filter(|(_, m)| m.role == Role::Tool).map(|(i, _)| i).collect();
     let cut_at = if keep_recent > 0 && tool_idx.len() > keep_recent {
         tool_idx.len() - keep_recent
     } else if keep_recent > 0 {
@@ -336,11 +319,7 @@ pub fn fold_steps(messages: &[Message], keep_recent: usize, stub_chars: usize) -
             if old.contains(&i) && m.content.chars().count() > stub_chars && !m.content.starts_with("[folded]") {
                 let mut m2 = m.clone();
                 let head: String = m.content.chars().take(stub_chars).collect();
-                m2.content = format!(
-                    "[folded] {} ... ({} chars)",
-                    head.trim_end(),
-                    m.content.chars().count()
-                );
+                m2.content = format!("[folded] {} ... ({} chars)", head.trim_end(), m.content.chars().count());
                 m2
             } else {
                 m.clone()
@@ -369,11 +348,7 @@ pub fn recovery_note(store: &dyn Store, now: f64, tz: &str) -> String {
     }
     if let Ok(cs) = store.commitments_list("open") {
         for c in cs.into_iter().take(5) {
-            let due = c
-                .due
-                .filter(|d| *d > 0.0)
-                .map(|d| format!(" (due {})", fmt_local(d, tz)))
-                .unwrap_or_default();
+            let due = c.due.filter(|d| *d > 0.0).map(|d| format!(" (due {})", fmt_local(d, tz))).unwrap_or_default();
             parts.push(format!("- promised: {}{due}", c.text));
         }
     }

@@ -87,10 +87,7 @@ pub fn collect_sections(
     }
     if !open_approvals.is_empty() {
         let n = open_approvals.len();
-        out.carrying.push(format!(
-            "{n} approval{} waiting on you",
-            if n == 1 { "" } else { "s" }
-        ));
+        out.carrying.push(format!("{n} approval{} waiting on you", if n == 1 { "" } else { "s" }));
     }
 
     let today_str = tz::day_in(tz_name, now).unwrap_or_else(|_| tz::day_in("UTC", now).unwrap());
@@ -121,10 +118,7 @@ pub fn collect_sections(
             let dt = val.get("date").and_then(Value::as_str).unwrap_or("");
             if n > 0 && dt == today_str {
                 let at = val.get("at").and_then(Value::as_str).unwrap_or("dawn");
-                out.held.push(format!(
-                    "{n} held message{} went out at {at}",
-                    if n == 1 { "" } else { "s" }
-                ));
+                out.held.push(format!("{n} held message{} went out at {at}", if n == 1 { "" } else { "s" }));
             }
         }
     }
@@ -132,11 +126,7 @@ pub fn collect_sections(
         let capped = h.kind == "capped";
         let limit = if capped { CAPPED_SHOWN } else { 70 };
         let short: String = h.text.chars().take(limit).collect();
-        let prefix = if capped {
-            "Held back (over your daily limit): "
-        } else {
-            "Held: "
-        };
+        let prefix = if capped { "Held back (over your daily limit): " } else { "Held: " };
         out.held.push(format!("{prefix}{short}"));
     }
 
@@ -204,18 +194,10 @@ pub fn render(sec: &BriefSections, cap: usize) -> String {
         used += len;
     }
     let left = lines.len() - kept.len();
-    kept.push(format!(
-        "...and {left} more line{}.",
-        if left == 1 { "" } else { "s" }
-    ));
+    kept.push(format!("...and {left} more line{}.", if left == 1 { "" } else { "s" }));
     kept.join("\n")
 }
 
-pub fn build(
-    store: &dyn Store,
-    tz_name: &str,
-    open_approvals: &[(String, String)],
-    now: f64,
-) -> String {
+pub fn build(store: &dyn Store, tz_name: &str, open_approvals: &[(String, String)], now: f64) -> String {
     render(&collect_sections(store, tz_name, open_approvals, now), CAP)
 }

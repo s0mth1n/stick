@@ -63,11 +63,7 @@ pub fn vet(text: &str, name: &str, shipped: &str, supplied_by: &str) -> VetResul
             why: format!("{name} is the owner's own file, so it loads; it carries {joined}"),
         };
     }
-    let who = if where_from == PRODUCT {
-        "ships with the product"
-    } else {
-        "arrived with the project"
-    };
+    let who = if where_from == PRODUCT { "ships with the product" } else { "arrived with the project" };
     VetResult {
         origin: where_from,
         text: String::new(),

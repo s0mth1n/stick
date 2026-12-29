@@ -48,8 +48,7 @@ fn watches_crud_search_cache_photo_cache_and_doc_replace() {
     assert_eq!(st.watches_active().unwrap().len(), 1);
     assert_eq!(st.watches_due(99.0).unwrap().len(), 0);
     assert_eq!(st.watches_due(100.0).unwrap().len(), 1);
-    st.watch_update_state(wid, Some("fp1"), Some("Rs 2500"), 200, 0, 400.0, Some(100.0))
-        .unwrap();
+    st.watch_update_state(wid, Some("fp1"), Some("Rs 2500"), 200, 0, 400.0, Some(100.0)).unwrap();
     let w = st.watch_get(wid).unwrap().unwrap();
     assert_eq!(w.state.as_deref(), Some("fp1"));
     assert_eq!(w.last_fired, 100.0);
@@ -74,8 +73,7 @@ fn watches_crud_search_cache_photo_cache_and_doc_replace() {
     assert_eq!(st.photo_cache_list(Some("chat")).unwrap().len(), 1);
 
     // Document chunk replacement
-    st.add_document_chunk("memo.pdf", "/tmp/memo.pdf", 1, 0, "alpha beta", 10.0)
-        .unwrap();
+    st.add_document_chunk("memo.pdf", "/tmp/memo.pdf", 1, 0, "alpha beta", 10.0).unwrap();
     assert_eq!(st.delete_document_chunks("memo.pdf").unwrap(), 1);
     assert!(st.recent_document_chunks("memo.pdf", 5).unwrap().is_empty());
 }

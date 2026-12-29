@@ -36,24 +36,16 @@ pub fn adler32(data: &[u8]) -> u32 {
 
 // ---------------------------------------------------------------- RFC 1951 inflate
 
-const LEN_BASE: [usize; 29] = [
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
-    163, 195, 227, 258,
-];
-const LEN_EXT: [u32; 29] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
-];
+const LEN_BASE: [usize; 29] =
+    [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LEN_EXT: [u32; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
 const DIST_BASE: [usize; 30] = [
-    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
-    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145,
+    8193, 12289, 16385, 24577,
 ];
-const DIST_EXT: [u32; 30] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
-    13,
-];
-const CODE_LEN_ORDER: [usize; 19] = [
-    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
-];
+const DIST_EXT: [u32; 30] =
+    [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+const CODE_LEN_ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
 
 struct BitReader<'a> {
     data: &'a [u8],
@@ -64,12 +56,7 @@ struct BitReader<'a> {
 
 impl<'a> BitReader<'a> {
     fn new(data: &'a [u8]) -> Self {
-        Self {
-            data,
-            pos: 0,
-            bits: 0,
-            nbits: 0,
-        }
+        Self { data, pos: 0, bits: 0, nbits: 0 }
     }
 
     fn read_bits(&mut self, n: u32) -> Result<u32, String> {
@@ -155,11 +142,7 @@ impl Huffman {
             let count = self.counts[len] as u32;
             if code >= first && code - first < count {
                 let idx = index + (code - first) as usize;
-                return self
-                    .symbols
-                    .get(idx)
-                    .copied()
-                    .ok_or_else(|| "deflate symbol index out of range".to_string());
+                return self.symbols.get(idx).copied().ok_or_else(|| "deflate symbol index out of range".to_string());
             }
             index += count as usize;
             first = (first + count) << 1;
@@ -269,11 +252,7 @@ pub fn inflate(data: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
                 out.extend_from_slice(&raw);
             }
             1 | 2 => {
-                let (litlen, dist) = if btype == 1 {
-                    fixed_trees()?
-                } else {
-                    dynamic_trees(&mut br)?
-                };
+                let (litlen, dist) = if btype == 1 { fixed_trees()? } else { dynamic_trees(&mut br)? };
                 loop {
                     let sym = litlen.decode(&mut br)? as usize;
                     if sym < 256 {
@@ -335,12 +314,8 @@ pub fn zlib_decompress(data: &[u8], max_out: usize) -> Result<Vec<u8>, String> {
     }
     let payload = &data[start..data.len() - 4];
     let out = inflate(payload, max_out)?;
-    let expected = u32::from_be_bytes([
-        data[data.len() - 4],
-        data[data.len() - 3],
-        data[data.len() - 2],
-        data[data.len() - 1],
-    ]);
+    let expected =
+        u32::from_be_bytes([data[data.len() - 4], data[data.len() - 3], data[data.len() - 2], data[data.len() - 1]]);
     if adler32(&out) != expected {
         return Err("zlib checksum mismatch".to_string());
     }
@@ -414,9 +389,7 @@ pub fn read_zip_entries(
         if name.ends_with('/') {
             continue;
         }
-        if local_off.saturating_add(30) > bytes.len()
-            || bytes[local_off..local_off + 4] != [0x50, 0x4b, 0x03, 0x04]
-        {
+        if local_off.saturating_add(30) > bytes.len() || bytes[local_off..local_off + 4] != [0x50, 0x4b, 0x03, 0x04] {
             return Err(format!("corrupt local header for {name}"));
         }
         let l_name_len = u16_le(bytes, local_off + 26) as usize;
@@ -515,11 +488,8 @@ pub fn write_bytes_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("could not create folder: {e}"))?;
     }
-    let tmp_name = format!(
-        ".{}.tmp.{}",
-        path.file_name().and_then(|s| s.to_str()).unwrap_or("out"),
-        std::process::id()
-    );
+    let tmp_name =
+        format!(".{}.tmp.{}", path.file_name().and_then(|s| s.to_str()).unwrap_or("out"), std::process::id());
     let tmp = path.with_file_name(tmp_name);
     fs::write(&tmp, data).map_err(|e| format!("could not write temp file: {e}"))?;
     if let Err(e) = fs::rename(&tmp, path) {
@@ -563,16 +533,11 @@ pub fn xml_unescape(s: &str) -> String {
                     "quot" => Some("\"".to_string()),
                     "apos" => Some("'".to_string()),
                     _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                        u32::from_str_radix(&ent[2..], 16)
-                            .ok()
-                            .and_then(char::from_u32)
-                            .map(|c| c.to_string())
+                        u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32).map(|c| c.to_string())
                     }
-                    _ if ent.starts_with('#') => ent[1..]
-                        .parse::<u32>()
-                        .ok()
-                        .and_then(char::from_u32)
-                        .map(|c| c.to_string()),
+                    _ if ent.starts_with('#') => {
+                        ent[1..].parse::<u32>().ok().and_then(char::from_u32).map(|c| c.to_string())
+                    }
                     _ => None,
                 };
                 if let Some(d) = decoded {

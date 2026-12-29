@@ -77,10 +77,7 @@ fn is_nonchar_or_control(ch: char) -> bool {
 }
 
 fn is_approval_space(ch: char) -> bool {
-    matches!(
-        ch as u32,
-        0x20 | 0x09 | 0x00a0 | 0x1680 | 0x2000..=0x200a | 0x202f | 0x205f | 0x3000
-    )
+    matches!(ch as u32, 0x20 | 0x09 | 0x00a0 | 0x1680 | 0x2000..=0x200a | 0x202f | 0x205f | 0x3000)
 }
 
 fn unicode_escape(ch: char) -> String {

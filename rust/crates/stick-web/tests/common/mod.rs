@@ -3,8 +3,8 @@
 
 #![allow(dead_code)]
 
-use std::net::IpAddr;
 use std::collections::{HashMap, VecDeque};
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use stick_web::egress::{Egress, Resolver, StaticResolver};
@@ -37,11 +37,7 @@ impl Reply {
     }
 
     pub fn redirect(location: &str) -> Self {
-        Self {
-            status: 302,
-            headers: vec![("Location".into(), location.to_string())],
-            body: String::new(),
-        }
+        Self { status: 302, headers: vec![("Location".into(), location.to_string())], body: String::new() }
     }
 }
 
@@ -120,10 +116,7 @@ impl Server {
                             Ok(n) => buf.extend_from_slice(&tmp[..n]),
                         }
                     }
-                    rq.lock().unwrap().push((
-                        head.clone(),
-                        String::from_utf8_lossy(&buf[end..]).to_string(),
-                    ));
+                    rq.lock().unwrap().push((head.clone(), String::from_utf8_lossy(&buf[end..]).to_string()));
                     let bare = path.split('?').next().unwrap_or("").to_string();
                     let queued = qu.lock().unwrap().pop_front();
                     let reply = match queued {
@@ -151,17 +144,7 @@ impl Server {
                 });
             }
         });
-        Self {
-            host: bind.to_string(),
-            port: addr.port(),
-            state,
-            routes,
-            queue,
-            hits,
-            paths,
-            requests,
-            task,
-        }
+        Self { host: bind.to_string(), port: addr.port(), state, routes, queue, hits, paths, requests, task }
     }
 
     pub fn set_reply(&self, reply: Reply) {

@@ -9,7 +9,11 @@ fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("give a folder"));
     std::fs::create_dir_all(&dir).unwrap();
     let body = "Trip budget\n\nThe trip to Goa costs about 18,500 rupees.\n\n| Item | Cost |\n| --- | --- |\n| Train | 2,400 |\n| Hotel | 9,600 |\n| Food | 6,500 |\n\nनमस्ते, Hindi text and an em dash — and quotes “like these”.";
-    std::fs::write(dir.join("report.pdf"), docgen::build_pdf("Goa trip budget", body, "report", &["https://example.com/fares".to_string()])).unwrap();
+    std::fs::write(
+        dir.join("report.pdf"),
+        docgen::build_pdf("Goa trip budget", body, "report", &["https://example.com/fares".to_string()]),
+    )
+    .unwrap();
     photo_doc::build_docx("Goa trip budget", body, &dir.join("report.docx")).unwrap();
     photo_doc::build_pdf("Goa trip budget", body, &dir.join("typed.pdf")).unwrap();
     let rows = vec![
@@ -29,8 +33,12 @@ fn main() {
     let mut png = Vec::new();
     image::DynamicImage::ImageRgb8(img).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
     let mut jpg = Vec::new();
-    image::load_from_memory(&png).unwrap().write_to(&mut std::io::Cursor::new(&mut jpg), image::ImageFormat::Jpeg).unwrap();
-    photo_pdf::build(&[(jpg.clone(), "page one".to_string()), (jpg, "page two".to_string())], &dir.join("photos.pdf")).unwrap();
+    image::load_from_memory(&png)
+        .unwrap()
+        .write_to(&mut std::io::Cursor::new(&mut jpg), image::ImageFormat::Jpeg)
+        .unwrap();
+    photo_pdf::build(&[(jpg.clone(), "page one".to_string()), (jpg, "page two".to_string())], &dir.join("photos.pdf"))
+        .unwrap();
     match photo_pdf::build(&[(png, "a screenshot".to_string())], &dir.join("png-photo.pdf")) {
         Ok(_) => println!("a PNG went into a PDF"),
         Err(e) => println!("a PNG did not go into a PDF: {e}"),

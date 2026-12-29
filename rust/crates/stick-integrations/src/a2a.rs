@@ -69,7 +69,9 @@ pub fn read_result(result: &Value) -> AgentAnswer {
         if text.is_empty() {
             // The agent's last word in the history.
             if let Some(last) = result.get("history").and_then(Value::as_array).and_then(|h| {
-                h.iter().rev().find(|m| matches!(m.get("role").and_then(Value::as_str), Some("agent") | Some("ROLE_AGENT")))
+                h.iter()
+                    .rev()
+                    .find(|m| matches!(m.get("role").and_then(Value::as_str), Some("agent") | Some("ROLE_AGENT")))
             }) {
                 texts_in(last.get("parts"), &mut text);
             }
@@ -156,10 +158,15 @@ impl A2aClient {
     pub async fn ask(&self, peer: &AgentPeer, text: &str, wait: Duration) -> Result<AgentAnswer, String> {
         let card = self.card(peer).await.unwrap_or(Value::Null);
         let url = endpoint_from_card(&peer.url, &card);
-        let id = format!("stick-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+        let id = format!(
+            "stick-{}",
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+        );
         let (result, v1) = match self.post(peer, &url, "message/send", message_v03(text, &id), false).await {
             Ok(r) => (r, false),
-            Err(e) if e.starts_with("rpc -32601") => (self.post(peer, &url, "SendMessage", message_v1(text, &id), true).await?, true),
+            Err(e) if e.starts_with("rpc -32601") => {
+                (self.post(peer, &url, "SendMessage", message_v1(text, &id), true).await?, true)
+            }
             Err(e) => return Err(e),
         };
         let mut answer = read_result(&result);
@@ -236,7 +243,14 @@ mod tests {
     fn answers_are_read_in_both_versions_from_messages_and_tasks() {
         let v03_task = json!({"id": "t1", "kind": "task", "status": {"state": "completed"},
             "artifacts": [{"parts": [{"kind": "text", "text": "Flights from Pune start at 4,200 rupees."}, {"kind": "data", "data": {}}]}]});
-        assert_eq!(read_result(&v03_task), AgentAnswer { state: "completed".into(), text: "Flights from Pune start at 4,200 rupees.".into(), task_id: Some("t1".into()) });
+        assert_eq!(
+            read_result(&v03_task),
+            AgentAnswer {
+                state: "completed".into(),
+                text: "Flights from Pune start at 4,200 rupees.".into(),
+                task_id: Some("t1".into())
+            }
+        );
         let v1_task = json!({"task": {"id": "t2", "status": {"state": "TASK_STATE_INPUT_REQUIRED", "message": {"role": "ROLE_AGENT", "parts": [{"text": "Which date?"}]}}}});
         let a = read_result(&v1_task);
         assert_eq!((a.state.as_str(), a.text.as_str()), ("input-required", "Which date?"));
@@ -249,9 +263,21 @@ mod tests {
 
     #[test]
     fn the_card_names_where_to_send_and_a_bad_address_is_ignored() {
-        assert_eq!(endpoint_from_card("https://a.example", &json!({"url": "https://a.example/rpc"})), "https://a.example/rpc");
-        assert_eq!(endpoint_from_card("https://a.example", &json!({"supportedInterfaces": [{"url": "https://a.example/v1", "protocolBinding": "JSONRPC"}]})), "https://a.example/v1");
-        assert_eq!(endpoint_from_card("https://a.example", &json!({"url": "javascript:alert(1)"})), "https://a.example");
+        assert_eq!(
+            endpoint_from_card("https://a.example", &json!({"url": "https://a.example/rpc"})),
+            "https://a.example/rpc"
+        );
+        assert_eq!(
+            endpoint_from_card(
+                "https://a.example",
+                &json!({"supportedInterfaces": [{"url": "https://a.example/v1", "protocolBinding": "JSONRPC"}]})
+            ),
+            "https://a.example/v1"
+        );
+        assert_eq!(
+            endpoint_from_card("https://a.example", &json!({"url": "javascript:alert(1)"})),
+            "https://a.example"
+        );
         assert_eq!(norm_state("TASK_STATE_AUTH_REQUIRED"), "auth-required");
     }
 }

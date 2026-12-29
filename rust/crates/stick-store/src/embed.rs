@@ -32,7 +32,8 @@ pub fn similarity(q: &[f32], packed: &[u8]) -> f32 {
 }
 
 fn punctuation(c: char) -> bool {
-    c.is_ascii_punctuation() || matches!(c, '\u{2010}'..='\u{205E}' | '\u{3000}'..='\u{303F}' | '¿' | '¡' | '«' | '»' | '·' | '।' | '॥')
+    c.is_ascii_punctuation()
+        || matches!(c, '\u{2010}'..='\u{205E}' | '\u{3000}'..='\u{303F}' | '¿' | '¡' | '«' | '»' | '·' | '।' | '॥')
 }
 
 fn cjk(c: char) -> bool {
@@ -45,10 +46,8 @@ impl Embedder {
         let read = |name: &str| std::fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
         let tokenizer: Value = serde_json::from_slice(&read("tokenizer.json")?).map_err(|e| e.to_string())?;
         let words = tokenizer["model"]["vocab"].as_object().ok_or("tokenizer.json has no word list")?;
-        let vocab: HashMap<String, usize> = words
-            .iter()
-            .filter_map(|(w, i)| Some((w.clone(), usize::try_from(i.as_u64()?).ok()?)))
-            .collect();
+        let vocab: HashMap<String, usize> =
+            words.iter().filter_map(|(w, i)| Some((w.clone(), usize::try_from(i.as_u64()?).ok()?))).collect();
         let unknown = vocab.get("[UNK]").copied().unwrap_or(usize::MAX);
         let lowercase = tokenizer["normalizer"]["lowercase"].as_bool().unwrap_or(true);
 
@@ -112,11 +111,7 @@ impl Embedder {
             while from + 1 < cuts.len() {
                 let found = (from + 1..cuts.len()).rev().find_map(|to| {
                     let part = &word[cuts[from]..cuts[to]];
-                    let id = if from == 0 {
-                        self.vocab.get(part)
-                    } else {
-                        self.vocab.get(&format!("##{part}"))
-                    };
+                    let id = if from == 0 { self.vocab.get(part) } else { self.vocab.get(&format!("##{part}")) };
                     id.map(|&id| (id, to))
                 });
                 let Some((id, to)) = found else {

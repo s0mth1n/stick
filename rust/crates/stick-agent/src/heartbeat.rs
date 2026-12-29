@@ -65,9 +65,7 @@ pub fn read_checklist(data_dir: &Path) -> String {
     };
     let stripped = strip_html_comments(&raw);
     let lines: Vec<&str> = stripped.lines().map(str::trim_end).collect();
-    let has_body = lines
-        .iter()
-        .any(|ln| !ln.trim().is_empty() && !ln.trim_start().starts_with('#'));
+    let has_body = lines.iter().any(|ln| !ln.trim().is_empty() && !ln.trim_start().starts_with('#'));
     if !has_body {
         return String::new();
     }
@@ -101,9 +99,7 @@ pub fn parse_reply(text: &str) -> String {
     if t.is_empty() {
         return String::new();
     }
-    let cleaned = t
-        .trim_matches(|c: char| matches!(c, ' ' | '.' | '!' | '*' | '`' | '"' | '\''))
-        .to_ascii_uppercase();
+    let cleaned = t.trim_matches(|c: char| matches!(c, ' ' | '.' | '!' | '*' | '`' | '"' | '\'')).to_ascii_uppercase();
     if matches!(cleaned.as_str(), "SILENT" | "HEARTBEAT_OK") {
         return String::new();
     }
@@ -118,12 +114,7 @@ pub fn is_due(store: &dyn Store, minutes: u64, now: f64) -> bool {
     if minutes == 0 {
         return false;
     }
-    let last: f64 = store
-        .kv_get(KV_AT)
-        .ok()
-        .flatten()
-        .and_then(|s| s.trim().parse().ok())
-        .unwrap_or(0.0);
+    let last: f64 = store.kv_get(KV_AT).ok().flatten().and_then(|s| s.trim().parse().ok()).unwrap_or(0.0);
     now - last >= (minutes as f64) * 60.0
 }
 

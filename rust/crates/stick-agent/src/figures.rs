@@ -71,10 +71,7 @@ impl Dec {
         if neg {
             num = -num;
         }
-        Some(Self {
-            num,
-            scale: frac_p.len() as u32,
-        })
+        Some(Self { num, scale: frac_p.len() as u32 })
     }
 
     pub fn mul_int(self, m: i128) -> Self {
@@ -126,20 +123,13 @@ pub struct Figure {
     pub unit: &'static str,
 }
 
-const SYM_PREFIX: &[(&str, &str)] = &[
-    ("us$", "usd"),
-    ("a$", "aud"),
-    ("c$", "cad"),
-    ("s$", "sgd"),
-    ("hk$", "hkd"),
-    ("nz$", "nzd"),
-    ("r$", "brl"),
-];
+const SYM_PREFIX: &[(&str, &str)] =
+    &[("us$", "usd"), ("a$", "aud"), ("c$", "cad"), ("s$", "sgd"), ("hk$", "hkd"), ("nz$", "nzd"), ("r$", "brl")];
 
 const CUR_CODES: &[&str] = &[
-    "usd", "eur", "gbp", "inr", "jpy", "cny", "rub", "krw", "try", "brl", "aud", "cad", "sgd",
-    "hkd", "nzd", "chf", "sek", "nok", "dkk", "zar", "aed", "sar", "mxn", "php", "idr", "myr",
-    "thb", "vnd", "pln", "czk", "ils", "egp", "ngn", "kes", "bdt", "pkr", "lkr", "npr", "uah",
+    "usd", "eur", "gbp", "inr", "jpy", "cny", "rub", "krw", "try", "brl", "aud", "cad", "sgd", "hkd", "nzd", "chf",
+    "sek", "nok", "dkk", "zar", "aed", "sar", "mxn", "php", "idr", "myr", "thb", "vnd", "pln", "czk", "ils", "egp",
+    "ngn", "kes", "bdt", "pkr", "lkr", "npr", "uah",
 ];
 
 const MAGS: &[(&str, i128)] = &[
@@ -205,19 +195,16 @@ const COUNT_UNITS: &[(&str, &str)] = &[
     ("passage", "passage"),
 ];
 
-const TIME_UNITS: &[&str] = &[
-    "second", "minute", "hour", "day", "week", "fortnight", "month", "year",
-];
+const TIME_UNITS: &[&str] = &["second", "minute", "hour", "day", "week", "fortnight", "month", "year"];
 
 pub const UNIT_WORDS: &[&str] = &[
-    "percent", "per", "cent", "pct", "percnt", "dollar", "dollars", "rupee", "rupees", "euro",
-    "euros", "pound", "pounds", "yen", "yuan", "won", "ruble", "rubles", "rouble", "roubles",
-    "franc", "francs", "dirham", "dirhams", "riyal", "riyals", "peso", "pesos", "ringgit", "baht",
-    "dong", "zloty", "shekel", "shekels", "hundred", "thousand", "k", "mn", "million", "m", "bn",
-    "billion", "b", "trillion", "lakh", "lakhs", "crore", "crores", "usd", "eur", "gbp", "inr",
-    "jpy", "cny", "rub", "krw", "try", "brl", "aud", "cad", "sgd", "hkd", "nzd", "chf", "sek",
-    "nok", "dkk", "zar", "aed", "sar", "mxn", "php", "idr", "myr", "thb", "vnd", "pln", "czk",
-    "ils", "egp", "ngn", "kes", "bdt", "pkr", "lkr", "npr", "uah", "rs",
+    "percent", "per", "cent", "pct", "percnt", "dollar", "dollars", "rupee", "rupees", "euro", "euros", "pound",
+    "pounds", "yen", "yuan", "won", "ruble", "rubles", "rouble", "roubles", "franc", "francs", "dirham", "dirhams",
+    "riyal", "riyals", "peso", "pesos", "ringgit", "baht", "dong", "zloty", "shekel", "shekels", "hundred", "thousand",
+    "k", "mn", "million", "m", "bn", "billion", "b", "trillion", "lakh", "lakhs", "crore", "crores", "usd", "eur",
+    "gbp", "inr", "jpy", "cny", "rub", "krw", "try", "brl", "aud", "cad", "sgd", "hkd", "nzd", "chf", "sek", "nok",
+    "dkk", "zar", "aed", "sar", "mxn", "php", "idr", "myr", "thb", "vnd", "pln", "czk", "ils", "egp", "ngn", "kes",
+    "bdt", "pkr", "lkr", "npr", "uah", "rs",
 ];
 
 const NUM_WORDS: &[(&str, i128)] = &[
@@ -338,10 +325,7 @@ fn codes_before(s: &str, byte_at: usize) -> (Option<Vec<&'static str>>, usize) {
         }
     }
     // Check last whitespace-delimited token: standalone "Rs"/"Rs." or 3-letter code.
-    let tok_start = trimmed
-        .rfind(|c: char| !c.is_alphanumeric() && c != '.')
-        .map(|i| i + 1)
-        .unwrap_or(0);
+    let tok_start = trimmed.rfind(|c: char| !c.is_alphanumeric() && c != '.').map(|i| i + 1).unwrap_or(0);
     let last_tok = &trimmed[tok_start..];
     let lt = last_tok.trim_end_matches('.').to_ascii_lowercase();
     // "Rs" must stand alone (not tail of "dollars" or "hours").
@@ -450,11 +434,7 @@ fn count_unit_after(s: &str, at: usize) -> (Option<&'static str>, usize) {
 }
 
 fn parse_day_ordinal(tok: &str) -> Option<u32> {
-    let d = tok
-        .trim_end_matches("st")
-        .trim_end_matches("nd")
-        .trim_end_matches("rd")
-        .trim_end_matches("th");
+    let d = tok.trim_end_matches("st").trim_end_matches("nd").trim_end_matches("rd").trim_end_matches("th");
     if !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()) {
         d.parse::<u32>().ok().filter(|&n| (1..=31).contains(&n))
     } else {
@@ -477,11 +457,9 @@ fn parse_dates(s: &str, spans: &mut Vec<(usize, usize)>, out: &mut Vec<Figure>) 
             && bytes[i + 7] == b'-'
             && bytes[i + 8..i + 10].iter().all(|b| b.is_ascii_digit())
         {
-            if let (Ok(y), Ok(m), Ok(d)) = (
-                s[i..i + 4].parse::<i32>(),
-                s[i + 5..i + 7].parse::<u32>(),
-                s[i + 8..i + 10].parse::<u32>(),
-            ) {
+            if let (Ok(y), Ok(m), Ok(d)) =
+                (s[i..i + 4].parse::<i32>(), s[i + 5..i + 7].parse::<u32>(), s[i + 8..i + 10].parse::<u32>())
+            {
                 if (1..=12).contains(&m) && (1..=31).contains(&d) && !overlaps((i, i + 10), spans) {
                     spans.push((i, i + 10));
                     out.push(Figure {
@@ -609,8 +587,7 @@ fn parse_dates(s: &str, spans: &mut Vec<(usize, usize)>, out: &mut Vec<Figure>) 
     static SLASH_DM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static FRACTION_AFTER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static SCORE_BEFORE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let full_re = SLASH_FULL
-        .get_or_init(|| regex::Regex::new(r"(\d{1,2})/(\d{1,2})/(\d{2,4})").unwrap());
+    let full_re = SLASH_FULL.get_or_init(|| regex::Regex::new(r"(\d{1,2})/(\d{1,2})/(\d{2,4})").unwrap());
     let dm_re = SLASH_DM.get_or_init(|| regex::Regex::new(r"(\d{1,2})/(\d{1,2})").unwrap());
     let frac_re = FRACTION_AFTER.get_or_init(|| {
         regex::Regex::new(
@@ -702,8 +679,8 @@ fn parse_dates(s: &str, spans: &mut Vec<(usize, usize)>, out: &mut Vec<Figure>) 
 
 fn glued_cur_prefix(s: &str, start: usize) -> bool {
     const UPPER_CODES: &[&str] = &[
-        "USD", "EUR", "GBP", "INR", "JPY", "CNY", "AUD", "CAD", "SGD", "HKD", "NZD", "CHF", "AED",
-        "SAR", "MYR", "PKR", "BDT", "LKR", "NPR",
+        "USD", "EUR", "GBP", "INR", "JPY", "CNY", "AUD", "CAD", "SGD", "HKD", "NZD", "CHF", "AED", "SAR", "MYR", "PKR",
+        "BDT", "LKR", "NPR",
     ];
     let raw = s[..start].trim_end_matches('.');
     for code in UPPER_CODES {
@@ -746,10 +723,7 @@ fn parse_numeric_tokens(s: &str, spans: &mut Vec<(usize, usize)>, out: &mut Vec<
             let c = bytes[end];
             if c.is_ascii_digit() {
                 end += 1;
-            } else if matches!(c, b',' | b'.')
-                && end + 1 < bytes.len()
-                && bytes[end + 1].is_ascii_digit()
-            {
+            } else if matches!(c, b',' | b'.') && end + 1 < bytes.len() && bytes[end + 1].is_ascii_digit() {
                 end += 1;
             } else {
                 break;
@@ -802,10 +776,7 @@ fn parse_numeric_tokens(s: &str, spans: &mut Vec<(usize, usize)>, out: &mut Vec<
         }
         let head = if pre < start { &s[pre..start] } else { "" };
         let tail = &s[end..stop];
-        let text = format!("{head}{raw}{tail}")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let text = format!("{head}{raw}{tail}").split_whitespace().collect::<Vec<_>>().join(" ");
         spans.push((start, end));
         out.push(Figure {
             text: if text.is_empty() { raw.to_string() } else { text },
@@ -946,10 +917,7 @@ pub fn figures(text: &str) -> Vec<Figure> {
     out
 }
 
-fn date_pair(
-    claim: (Option<i32>, Option<u32>, Option<u32>),
-    src: (Option<i32>, Option<u32>, Option<u32>),
-) -> bool {
+fn date_pair(claim: (Option<i32>, Option<u32>, Option<u32>), src: (Option<i32>, Option<u32>, Option<u32>)) -> bool {
     let (cy, cm, cd) = claim;
     let (sy, sm, sd) = src;
     if cm.is_none() || sm.is_none() || cm != sm {
@@ -971,10 +939,7 @@ pub fn same(claim: &Figure, src: &Figure) -> bool {
     if claim.kind == "date" || src.kind == "date" {
         return claim.kind == "date"
             && src.kind == "date"
-            && claim
-                .dates
-                .iter()
-                .any(|&c| src.dates.iter().any(|&s| date_pair(c, s)));
+            && claim.dates.iter().any(|&c| src.dates.iter().any(|&s| date_pair(c, s)));
     }
     let (Some(cv), Some(sv)) = (claim.value, src.value) else {
         return false;
@@ -1001,10 +966,7 @@ pub fn same(claim: &Figure, src: &Figure) -> bool {
 }
 
 pub fn missing<'a>(claim_figs: &'a [Figure], src_figs: &[Figure]) -> Vec<&'a Figure> {
-    claim_figs
-        .iter()
-        .filter(|c| !src_figs.iter().any(|s| same(c, s)))
-        .collect()
+    claim_figs.iter().filter(|c| !src_figs.iter().any(|s| same(c, s))).collect()
 }
 
 pub fn nearest<'a>(fig: &Figure, src_figs: &'a [Figure]) -> Option<&'a Figure> {
@@ -1012,8 +974,7 @@ pub fn nearest<'a>(fig: &Figure, src_figs: &'a [Figure]) -> Option<&'a Figure> {
         .iter()
         .filter(|g| {
             g.kind == fig.kind
-                && (g.unit == fig.unit
-                    || (TIME_UNITS.contains(&fig.unit) && TIME_UNITS.contains(&g.unit)))
+                && (g.unit == fig.unit || (TIME_UNITS.contains(&fig.unit) && TIME_UNITS.contains(&g.unit)))
         })
         .collect();
     if pool.is_empty() {

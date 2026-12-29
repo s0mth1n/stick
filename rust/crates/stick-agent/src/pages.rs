@@ -92,7 +92,10 @@ impl Tool for PublishPageTool {
         let clean = stick_safety::redact::redact_egress(&raw);
         let blanked = clean != raw;
         let raw = clean;
-        let is_html = src.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+        let is_html = src
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
         let body = if is_html {
             raw
         } else {
@@ -165,7 +168,8 @@ mod tests {
         let saved = "Zq7Wv2MadeUpSavedValue91x";
         stick_safety::redact::register_secret(saved);
         let shaped = format!("ghp_{}", "Ab3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5");
-        std::fs::write(work.join("p.html"), format!("<p>weather key {saved}</p><p>token {shaped}</p><p>keep me</p>")).unwrap();
+        std::fs::write(work.join("p.html"), format!("<p>weather key {saved}</p><p>token {shaped}</p><p>keep me</p>"))
+            .unwrap();
         let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
         let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(1_766_700_000.0));
         let ctx = ToolContext::worker(dir.clone(), work.clone(), 8, None, 1, None, false);

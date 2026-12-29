@@ -155,13 +155,7 @@ impl LoopRegistry {
         for s in specs {
             map.insert(s.name.to_string(), s);
         }
-        Self {
-            boot_ts,
-            inner: Arc::new(Mutex::new(RegistryInner {
-                specs: map,
-                ..Default::default()
-            })),
-        }
+        Self { boot_ts, inner: Arc::new(Mutex::new(RegistryInner { specs: map, ..Default::default() })) }
     }
 
     pub fn beat(&self, name: &str, now: f64) {
@@ -188,14 +182,7 @@ impl LoopRegistry {
             g.dropped += 1;
         }
         let short_err: String = err.chars().take(120).collect();
-        g.ended.insert(
-            name.to_string(),
-            LoopEndedRecord {
-                at: now,
-                how: how.to_string(),
-                err: short_err,
-            },
-        );
+        g.ended.insert(name.to_string(), LoopEndedRecord { at: now, how: how.to_string(), err: short_err });
     }
 
     pub fn stale_limit(&self, name: &str) -> f64 {
@@ -241,10 +228,7 @@ impl LoopRegistry {
     }
 
     pub fn stuck(&self, now: f64) -> Vec<LoopReportRow> {
-        self.state(now)
-            .into_iter()
-            .filter(|r| r.status == LoopStatus::RunningStale)
-            .collect()
+        self.state(now).into_iter().filter(|r| r.status == LoopStatus::RunningStale).collect()
     }
 
     /// Persist a bounded lock-free snapshot into `kv["loops_state"]` and sync
@@ -265,20 +249,11 @@ impl LoopRegistry {
                     }
                 }
             }
-            let ended: HashMap<String, LoopEndedRecord> = g
-                .ended
-                .iter()
-                .map(|(k, v)| (format!("loop:{k}"), v.clone()))
-                .collect();
+            let ended: HashMap<String, LoopEndedRecord> =
+                g.ended.iter().map(|(k, v)| (format!("loop:{k}"), v.clone())).collect();
             (running, ended, g.dropped, stale)
         };
-        let mut snap = LoopSnapshot {
-            at: now,
-            running,
-            ended,
-            dropped,
-            overflow: 0,
-        };
+        let mut snap = LoopSnapshot { at: now, running, ended, dropped, overflow: 0 };
         if let Ok(encoded) = serde_json::to_string(&snap) {
             if encoded.len() > MAX_SNAPSHOT_BYTES {
                 snap.overflow = encoded.len();
@@ -289,8 +264,7 @@ impl LoopRegistry {
             let _ = store.kv_set(KV_LOOPS_STATE, &final_json);
         }
         let existing_stuck = store.kv_prefix(KV_STUCK_PREFIX).unwrap_or_default();
-        let active_names: std::collections::HashSet<&str> =
-            stale_rows.iter().map(|(n, _)| n.as_str()).collect();
+        let active_names: std::collections::HashSet<&str> = stale_rows.iter().map(|(n, _)| n.as_str()).collect();
         for (k, _) in existing_stuck {
             let bare = k.strip_prefix(KV_STUCK_PREFIX).unwrap_or(&k);
             if !active_names.contains(bare) {
@@ -365,10 +339,7 @@ where
 /// Derive a clean 1-line task/job label (adapted from `jcode-swarm-core::derive_swarm_task_label`).
 pub fn derive_task_label(text: &str) -> Option<String> {
     let line = text.lines().map(str::trim).find(|ln| !ln.is_empty())?;
-    let stripped = line
-        .trim_start_matches(['#', '-', '*', '>', ' '])
-        .trim_end_matches(':')
-        .trim();
+    let stripped = line.trim_start_matches(['#', '-', '*', '>', ' ']).trim_end_matches(':').trim();
     let collapsed = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
     if collapsed.is_empty() {
         return None;
@@ -376,19 +347,13 @@ pub fn derive_task_label(text: &str) -> Option<String> {
     if collapsed.chars().count() <= MAX_TASK_LABEL_CHARS {
         return Some(collapsed);
     }
-    let head: String = collapsed
-        .chars()
-        .take(MAX_TASK_LABEL_CHARS.saturating_sub(1))
-        .collect();
+    let head: String = collapsed.chars().take(MAX_TASK_LABEL_CHARS.saturating_sub(1)).collect();
     Some(format!("{}…", head.trim_end()))
 }
 
 /// Keep the newest assistant-visible chunks within an approximate 4-bytes/token
 /// budget on valid UTF-8 boundaries (adapted from `jcode-swarm-core::recent_output_tail`).
-pub fn recent_output_tail<'a>(
-    chunks: impl DoubleEndedIterator<Item = &'a str>,
-    max_tokens: usize,
-) -> Option<String> {
+pub fn recent_output_tail<'a>(chunks: impl DoubleEndedIterator<Item = &'a str>, max_tokens: usize) -> Option<String> {
     let mut remaining = max_tokens.saturating_mul(4);
     let mut parts = Vec::new();
     for chunk in chunks.rev().map(str::trim).filter(|c| !c.is_empty()) {

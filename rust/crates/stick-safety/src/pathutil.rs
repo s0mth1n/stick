@@ -1,7 +1,6 @@
 //! POSIX path helpers mirroring the small subset of Python's `posixpath`
 //! and `os.path` used by the safety modules.
 
-
 /// `posixpath.normpath`.
 pub fn normpath(path: &str) -> String {
     if path.is_empty() {
@@ -119,10 +118,7 @@ pub fn is_abs(path: &str) -> bool {
 }
 
 pub fn current_dir() -> String {
-    std::env::current_dir()
-        .ok()
-        .and_then(|p| p.to_str().map(|s| s.to_string()))
-        .unwrap_or_else(|| ".".to_string())
+    std::env::current_dir().ok().and_then(|p| p.to_str().map(|s| s.to_string())).unwrap_or_else(|| ".".to_string())
 }
 
 pub fn abspath(path: &str) -> String {
@@ -152,4 +148,3 @@ pub fn expanduser(path: &str) -> String {
 pub fn abspath_expand(path: &str) -> String {
     abspath(&expanduser(path))
 }
-

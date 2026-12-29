@@ -72,10 +72,7 @@ pub fn read(unit: &str, timeout: Duration) -> UnitRecord {
             } else {
                 e.to_string().chars().take(120).collect()
             };
-            return UnitRecord {
-                why,
-                ..Default::default()
-            };
+            return UnitRecord { why, ..Default::default() };
         }
     };
 
@@ -95,10 +92,7 @@ pub fn read(unit: &str, timeout: Duration) -> UnitRecord {
                 thread::sleep(Duration::from_millis(10));
             }
             Err(e) => {
-                return UnitRecord {
-                    why: e.to_string().chars().take(120).collect(),
-                    ..Default::default()
-                };
+                return UnitRecord { why: e.to_string().chars().take(120).collect(), ..Default::default() };
             }
         }
     };
@@ -118,28 +112,15 @@ pub fn read(unit: &str, timeout: Duration) -> UnitRecord {
             .lines()
             .last()
             .map(ToString::to_string)
-            .unwrap_or_else(|| {
-                format!(
-                    "systemctl exited {}",
-                    status.code().unwrap_or(-1)
-                )
-            });
-        return UnitRecord {
-            why: why.chars().take(120).collect(),
-            ..Default::default()
-        };
+            .unwrap_or_else(|| format!("systemctl exited {}", status.code().unwrap_or(-1)));
+        return UnitRecord { why: why.chars().take(120).collect(), ..Default::default() };
     }
 
     let got = parse(&stdout);
     if got.is_empty() {
-        return UnitRecord {
-            why: "systemctl printed no unit record".to_string(),
-            ..Default::default()
-        };
+        return UnitRecord { why: "systemctl printed no unit record".to_string(), ..Default::default() };
     }
-    let parsed_status = got
-        .get("ExecMainStatus")
-        .and_then(|s| s.parse::<i32>().ok());
+    let parsed_status = got.get("ExecMainStatus").and_then(|s| s.parse::<i32>().ok());
     UnitRecord {
         ok: true,
         result: got.get("Result").cloned().unwrap_or_default(),
@@ -188,38 +169,18 @@ pub fn signal_words(n: Option<i32>) -> String {
 
 pub fn cause(rec: Option<&UnitRecord>) -> Cause {
     let Some(rec) = rec else {
-        return Cause {
-            kind: "unknown".to_string(),
-            why: "no unit record".to_string(),
-            ..Default::default()
-        };
+        return Cause { kind: "unknown".to_string(), why: "no unit record".to_string(), ..Default::default() };
     };
     if !rec.ok {
-        let why = if rec.why.is_empty() {
-            "no unit record".to_string()
-        } else {
-            rec.why.chars().take(120).collect()
-        };
-        return Cause {
-            kind: "unknown".to_string(),
-            why,
-            ..Default::default()
-        };
+        let why = if rec.why.is_empty() { "no unit record".to_string() } else { rec.why.chars().take(120).collect() };
+        return Cause { kind: "unknown".to_string(), why, ..Default::default() };
     }
     // A unit with no exit on record answers success, code 0, status 0.
     if rec.code == "0" && rec.result == "success" {
-        return Cause {
-            kind: "unknown".to_string(),
-            why: "no exit is on record".to_string(),
-            ..Default::default()
-        };
+        return Cause { kind: "unknown".to_string(), why: "no exit is on record".to_string(), ..Default::default() };
     }
     let named = named_code(&rec.code);
-    let signal = if matches!(named, "killed" | "dumped") {
-        rec.status
-    } else {
-        None
-    };
+    let signal = if matches!(named, "killed" | "dumped") { rec.status } else { None };
     // Result before code so Result=oom-kill + ExecMainCode=killed reads as oom.
     let kind = if rec.result == "core-dump" || named == "dumped" {
         "core"

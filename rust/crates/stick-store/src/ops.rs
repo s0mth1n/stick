@@ -6,8 +6,8 @@ use crate::SqliteStore;
 use rusqlite::{params, Connection, OptionalExtension};
 use stick_core::redact::redact_literals;
 use stick_core::{
-    HeldMessageRow, ReminderRow, ScheduleIncidentRow, ScheduleRow, ScheduleRunRow, StoreError,
-    UsageDayRow, UsageDayTotal, UsageProviderRow,
+    HeldMessageRow, ReminderRow, ScheduleIncidentRow, ScheduleRow, ScheduleRunRow, StoreError, UsageDayRow,
+    UsageDayTotal, UsageProviderRow,
 };
 
 pub const SCHEDULE_RUNS_KEPT: i64 = 50;
@@ -91,12 +91,7 @@ fn prune_runs_conn(c: &Connection, schedule_id: i64) {
 }
 
 impl SqliteStore {
-    pub(crate) fn reminder_add_impl(
-        &self,
-        due: f64,
-        text: &str,
-        msg_id: Option<i64>,
-    ) -> Result<i64, StoreError> {
+    pub(crate) fn reminder_add_impl(&self, due: f64, text: &str, msg_id: Option<i64>) -> Result<i64, StoreError> {
         let safe = redact_literals(text);
         self.with_conn(|c| {
             c.execute(
@@ -116,9 +111,7 @@ impl SqliteStore {
                      WHERE fired=0 AND due <= ? ORDER BY due ASC, id ASC",
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([now], map_reminder)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([now], map_reminder).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -127,10 +120,7 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn reminders_upcoming_impl(
-        &self,
-        limit: usize,
-    ) -> Result<Vec<ReminderRow>, StoreError> {
+    pub(crate) fn reminders_upcoming_impl(&self, limit: usize) -> Result<Vec<ReminderRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
                 .prepare_cached(
@@ -138,9 +128,7 @@ impl SqliteStore {
                      WHERE fired=0 ORDER BY due ASC, id ASC LIMIT ?",
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([limit as i64], map_reminder)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([limit as i64], map_reminder).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -157,18 +145,11 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn reminder_attempt_failed_impl(
-        &self,
-        id: i64,
-        now: f64,
-    ) -> Result<(), StoreError> {
+    pub(crate) fn reminder_attempt_failed_impl(&self, id: i64, now: f64) -> Result<(), StoreError> {
         self.with_conn(|c| {
-            c.execute(
-                "UPDATE reminders SET attempts=attempts+1, last_try=? WHERE id=?",
-                params![now, id],
-            )
-            .map(|_| ())
-            .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.execute("UPDATE reminders SET attempts=attempts+1, last_try=? WHERE id=?", params![now, id])
+                .map(|_| ())
+                .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -182,12 +163,9 @@ impl SqliteStore {
 
     pub(crate) fn reminder_move_impl(&self, id: i64, due: f64) -> Result<bool, StoreError> {
         self.with_conn(|c| {
-            c.execute(
-                "UPDATE reminders SET due=?, attempts=0, last_try=0 WHERE id=? AND fired=0",
-                params![due, id],
-            )
-            .map(|n| n > 0)
-            .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.execute("UPDATE reminders SET due=?, attempts=0, last_try=0 WHERE id=? AND fired=0", params![due, id])
+                .map(|n| n > 0)
+                .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -244,9 +222,7 @@ impl SqliteStore {
     pub(crate) fn schedule_get_impl(&self, id: i64) -> Result<Option<ScheduleRow>, StoreError> {
         self.with_conn(|c| {
             let sql = format!("SELECT {SCHED_COLS} FROM schedules WHERE id=?");
-            c.query_row(&sql, [id], map_schedule)
-                .optional()
-                .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.query_row(&sql, [id], map_schedule).optional().map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -254,9 +230,7 @@ impl SqliteStore {
         self.with_conn(|c| {
             let sql = format!("SELECT {SCHED_COLS} FROM schedules WHERE active=1 ORDER BY next_due ASC, id ASC");
             let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([], map_schedule)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([], map_schedule).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -271,9 +245,7 @@ impl SqliteStore {
                 "SELECT {SCHED_COLS} FROM schedules WHERE active=1 AND next_due <= ? ORDER BY next_due ASC, id ASC"
             );
             let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([now], map_schedule)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([now], map_schedule).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -282,23 +254,13 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn schedule_set_options_impl(
-        &self,
-        id: i64,
-        precheck: &str,
-        deliver: &str,
-    ) -> Result<bool, StoreError> {
+    pub(crate) fn schedule_set_options_impl(&self, id: i64, precheck: &str, deliver: &str) -> Result<bool, StoreError> {
         if !matches!(deliver, "chat" | "silent") {
-            return Err(StoreError::Sqlite(
-                "deliver must be 'chat' or 'silent'".to_string(),
-            ));
+            return Err(StoreError::Sqlite("deliver must be 'chat' or 'silent'".to_string()));
         }
         self.with_conn(|c| {
             let n = c
-                .execute(
-                    "UPDATE schedules SET precheck=?, deliver=? WHERE id=?",
-                    params![precheck, deliver, id],
-                )
+                .execute("UPDATE schedules SET precheck=?, deliver=? WHERE id=?", params![precheck, deliver, id])
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(n > 0)
         })
@@ -323,12 +285,7 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn schedule_deactivate_impl(
-        &self,
-        id: i64,
-        last_status: &str,
-        now: f64,
-    ) -> Result<(), StoreError> {
+    pub(crate) fn schedule_deactivate_impl(&self, id: i64, last_status: &str, now: f64) -> Result<(), StoreError> {
         let st: String = redact_literals(last_status).chars().take(200).collect();
         self.with_conn(|c| {
             c.execute(
@@ -340,38 +297,25 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn schedule_record_fire_impl(
-        &self,
-        id: i64,
-        day: &str,
-    ) -> Result<i64, StoreError> {
+    pub(crate) fn schedule_record_fire_impl(&self, id: i64, day: &str) -> Result<i64, StoreError> {
         self.with_conn(|c| {
             let cur: Option<(i64, String)> = c
-                .query_row(
-                    "SELECT fires_today, fires_day FROM schedules WHERE id=?",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
+                .query_row("SELECT fires_today, fires_day FROM schedules WHERE id=?", [id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
                 .optional()
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let Some((count, prev_day)) = cur else {
                 return Ok(0);
             };
             let next = if prev_day == day { count + 1 } else { 1 };
-            c.execute(
-                "UPDATE schedules SET fires_today=?, fires_day=? WHERE id=?",
-                params![next, day, id],
-            )
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            c.execute("UPDATE schedules SET fires_today=?, fires_day=? WHERE id=?", params![next, day, id])
+                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(next)
         })
     }
 
-    pub(crate) fn schedule_run_start_impl(
-        &self,
-        schedule_id: i64,
-        ts: f64,
-    ) -> Result<i64, StoreError> {
+    pub(crate) fn schedule_run_start_impl(&self, schedule_id: i64, ts: f64) -> Result<i64, StoreError> {
         self.with_conn(|c| {
             c.execute(
                 "INSERT INTO schedule_runs(schedule_id, ts, status, ms, note) VALUES (?, ?, 'running', 0, '')",
@@ -394,12 +338,9 @@ impl SqliteStore {
         let st: String = redact_literals(status).chars().take(120).collect();
         let nt: String = redact_literals(note).chars().take(400).collect();
         self.with_conn(|c| {
-            c.execute(
-                "UPDATE schedule_runs SET status=?, note=?, ms=? WHERE id=?",
-                params![st, nt, ms.max(0), run_id],
-            )
-            .map(|_| ())
-            .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.execute("UPDATE schedule_runs SET status=?, note=?, ms=? WHERE id=?", params![st, nt, ms.max(0), run_id])
+                .map(|_| ())
+                .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -425,11 +366,7 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn schedule_runs_impl(
-        &self,
-        schedule_id: i64,
-        limit: usize,
-    ) -> Result<Vec<ScheduleRunRow>, StoreError> {
+    pub(crate) fn schedule_runs_impl(&self, schedule_id: i64, limit: usize) -> Result<Vec<ScheduleRunRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
                 .prepare_cached(
@@ -531,10 +468,7 @@ impl SqliteStore {
     pub(crate) fn incident_close_impl(&self, id: i64, now: f64) -> Result<bool, StoreError> {
         self.with_conn(|c| {
             let n = c
-                .execute(
-                    "UPDATE schedule_incidents SET state='closed', closed=? WHERE id=?",
-                    params![now, id],
-                )
+                .execute("UPDATE schedule_incidents SET state='closed', closed=? WHERE id=?", params![now, id])
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(n > 0)
         })
@@ -584,9 +518,7 @@ impl SqliteStore {
 
     pub(crate) fn held_clear_impl(&self) -> Result<usize, StoreError> {
         self.with_conn(|c| {
-            let n = c
-                .execute("DELETE FROM held_messages", [])
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let n = c.execute("DELETE FROM held_messages", []).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(n)
         })
     }
@@ -655,11 +587,7 @@ impl SqliteStore {
         self.usage_span_total_impl(day, day)
     }
 
-    pub(crate) fn usage_span_total_impl(
-        &self,
-        start_day: &str,
-        end_day: &str,
-    ) -> Result<UsageDayTotal, StoreError> {
+    pub(crate) fn usage_span_total_impl(&self, start_day: &str, end_day: &str) -> Result<UsageDayTotal, StoreError> {
         self.with_conn(|c| {
             c.query_row(
                 "SELECT COALESCE(SUM(calls),0), COALESCE(SUM(prompt),0), COALESCE(SUM(completion),0), \
@@ -716,10 +644,7 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn usage_by_provider_impl(
-        &self,
-        since_day: &str,
-    ) -> Result<Vec<UsageProviderRow>, StoreError> {
+    pub(crate) fn usage_by_provider_impl(&self, since_day: &str) -> Result<Vec<UsageProviderRow>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
                 .prepare_cached(
@@ -750,17 +675,13 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn usage_unpriced_providers_impl(
-        &self,
-        day: &str,
-    ) -> Result<Vec<String>, StoreError> {
+    pub(crate) fn usage_unpriced_providers_impl(&self, day: &str) -> Result<Vec<String>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
                 .prepare_cached("SELECT DISTINCT provider FROM usage WHERE day=? AND unpriced > 0 ORDER BY provider")
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([day], |r| r.get::<_, String>(0))
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows =
+                stmt.query_map([day], |r| r.get::<_, String>(0)).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -783,11 +704,9 @@ impl SqliteStore {
         name: &str,
     ) -> Result<Option<(Option<f64>, Option<String>, f64, Option<f64>)>, StoreError> {
         self.with_conn(|c| {
-            c.query_row(
-                "SELECT interval_s, cron, grace_s, last_run FROM agent_jobs WHERE name=?",
-                [name],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
+            c.query_row("SELECT interval_s, cron, grace_s, last_run FROM agent_jobs WHERE name=?", [name], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
             .optional()
             .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
@@ -830,19 +749,12 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn kv_del_prefix_before_impl(
-        &self,
-        prefix: &str,
-        before_suffix: &str,
-    ) -> Result<usize, StoreError> {
+    pub(crate) fn kv_del_prefix_before_impl(&self, prefix: &str, before_suffix: &str) -> Result<usize, StoreError> {
         let like = format!("{prefix}%");
         let cut = format!("{prefix}{before_suffix}");
         self.with_conn(|c| {
             let n = c
-                .execute(
-                    "DELETE FROM kv WHERE k LIKE ? AND k < ?",
-                    params![like, cut],
-                )
+                .execute("DELETE FROM kv WHERE k LIKE ? AND k < ?", params![like, cut])
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(n)
         })
@@ -864,18 +776,14 @@ pub fn open_readonly(data_dir: &std::path::Path) -> Result<Connection, StoreErro
         format!("file:{}?immutable=1", db_path.display())
     };
     let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI;
-    let con = Connection::open_with_flags(&uri, flags)
-        .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+    let con = Connection::open_with_flags(&uri, flags).map_err(|e| StoreError::Sqlite(e.to_string()))?;
     let _ = con.execute_batch("PRAGMA busy_timeout=2000");
     Ok(con)
 }
 
 pub fn ro_kv_get(data_dir: &std::path::Path, key: &str) -> Option<String> {
     let con = open_readonly(data_dir).ok()?;
-    con.query_row("SELECT v FROM kv WHERE k=?", [key], |r| r.get(0))
-        .optional()
-        .ok()
-        .flatten()
+    con.query_row("SELECT v FROM kv WHERE k=?", [key], |r| r.get(0)).optional().ok().flatten()
 }
 
 pub fn ro_kv_prefix(data_dir: &std::path::Path, prefix: &str) -> Vec<(String, String)> {
@@ -894,8 +802,7 @@ pub fn ro_kv_prefix(data_dir: &std::path::Path, prefix: &str) -> Vec<(String, St
 
 pub fn ro_quick_check(data_dir: &std::path::Path) -> Result<String, StoreError> {
     let con = open_readonly(data_dir)?;
-    con.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))
-        .map_err(|e| StoreError::Sqlite(e.to_string()))
+    con.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)).map_err(|e| StoreError::Sqlite(e.to_string()))
 }
 
 pub fn ro_schema_status(data_dir: &std::path::Path) -> Result<(i64, Vec<String>), StoreError> {
@@ -924,12 +831,7 @@ pub fn ro_store_can_read_kv(data_dir: &std::path::Path) -> Result<(), StoreError
     Ok(())
 }
 
-pub fn ro_rollup_summary(
-    data_dir: &std::path::Path,
-    tz_name: &str,
-    now: f64,
-    days_n: i64,
-) -> String {
+pub fn ro_rollup_summary(data_dir: &std::path::Path, tz_name: &str, now: f64, days_n: i64) -> String {
     let Ok(con) = open_readonly(data_dir) else {
         return "no readable database yet".to_string();
     };
@@ -941,11 +843,8 @@ pub fn ro_rollup_summary(
     for i in 0..days_n.max(1) {
         let day = stick_core::tz::day_offset(tz_name, now, i)
             .unwrap_or_else(|_| stick_core::tz::day_offset("UTC", now, i).unwrap());
-        if let Ok(Some(raw)) = con
-            .query_row("SELECT v FROM kv WHERE k=?", [format!("rollup:{day}")], |r| {
-                r.get::<_, String>(0)
-            })
-            .optional()
+        if let Ok(Some(raw)) =
+            con.query_row("SELECT v FROM kv WHERE k=?", [format!("rollup:{day}")], |r| r.get::<_, String>(0)).optional()
         {
             if let Ok(c) = serde_json::from_str::<crate::rollup::RollupCounts>(&raw) {
                 turns += c.turns;

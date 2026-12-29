@@ -90,9 +90,7 @@ fn re_has_currency() -> &'static Regex {
 }
 
 pub fn scope_key(task_id: Option<i64>) -> String {
-    task_id
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "front".to_string())
+    task_id.map(|id| id.to_string()).unwrap_or_else(|| "front".to_string())
 }
 
 fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
@@ -130,10 +128,7 @@ fn host_of(url: &str) -> String {
 
 fn path_of(url: &str) -> String {
     let raw = norm_url(url);
-    let rest = raw
-        .split_once("://")
-        .map(|(_, r)| r)
-        .unwrap_or(raw.as_str());
+    let rest = raw.split_once("://").map(|(_, r)| r).unwrap_or(raw.as_str());
     let path_q = match rest.find('/') {
         Some(idx) => &rest[idx..],
         None => "/",
@@ -179,19 +174,12 @@ pub fn same_page(a: &str, b: &str) -> bool {
 }
 
 pub fn stated_rows(text: &str) -> Option<i64> {
-    re_stated_rows()
-        .captures(text)
-        .and_then(|c| c[1].replace(',', "").parse::<i64>().ok())
+    re_stated_rows().captures(text).and_then(|c| c[1].replace(',', "").parse::<i64>().ok())
 }
 
 pub fn fetched_urls_get(store: &dyn Store, task_id: Option<i64>) -> Vec<String> {
     let key = format!("fetched_urls:{}", scope_key(task_id));
-    store
-        .kv_get(&key)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
-        .unwrap_or_default()
+    store.kv_get(&key).ok().flatten().and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok()).unwrap_or_default()
 }
 
 pub fn fetched_urls_add(store: &dyn Store, task_id: Option<i64>, url: &str) {
@@ -219,22 +207,12 @@ pub fn mark_unusable(store: &dyn Store, task_id: Option<i64>, url: &str, reason:
         return;
     }
     let low = reason.to_ascii_lowercase();
-    let why = if low.contains("wall") || low.contains("challenge") || low.contains("consent") {
-        "wall"
-    } else {
-        "empty"
-    };
+    let why =
+        if low.contains("wall") || low.contains("challenge") || low.contains("consent") { "wall" } else { "empty" };
     let key = format!("unusable_pages:{}", scope_key(task_id));
-    let mut items: Vec<Value> = store
-        .kv_get(&key)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    if !items
-        .iter()
-        .any(|v| v.get("url").and_then(Value::as_str) == Some(n.as_str()))
-    {
+    let mut items: Vec<Value> =
+        store.kv_get(&key).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    if !items.iter().any(|v| v.get("url").and_then(Value::as_str) == Some(n.as_str())) {
         items.push(json!({"url": n, "why": why}));
         if let Ok(raw) = serde_json::to_string(&items) {
             let _ = store.kv_set(&key, &raw);
@@ -278,19 +256,11 @@ pub fn page_text_put(
 }
 
 fn page_text_exact(store: &dyn Store, url: &str) -> (String, String) {
-    let sha = store
-        .kv_get(&format!("page_url_sha:{}", url_key(url)))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let sha = store.kv_get(&format!("page_url_sha:{}", url_key(url))).ok().flatten().unwrap_or_default();
     if sha.is_empty() {
         return (String::new(), String::new());
     }
-    let text = store
-        .kv_get(&format!("page_text:{sha}"))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let text = store.kv_get(&format!("page_text:{sha}")).ok().flatten().unwrap_or_default();
     (sha, text)
 }
 
@@ -368,12 +338,7 @@ fn unheld_reason(store: &dyn Store, task_id: Option<i64>, url: &str) -> String {
     let want = norm_url(url);
     let shown = if want.is_empty() { url.trim() } else { &want };
     let key = format!("unusable_pages:{}", scope_key(task_id));
-    if let Some(items) = store
-        .kv_get(&key)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
-    {
+    if let Some(items) = store.kv_get(&key).ok().flatten().and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok()) {
         for u in items {
             if u.get("url").and_then(Value::as_str) == Some(want.as_str()) {
                 return if u.get("why").and_then(Value::as_str) == Some("wall") {
@@ -384,11 +349,7 @@ fn unheld_reason(store: &dyn Store, task_id: Option<i64>, url: &str) -> String {
             }
         }
     }
-    let sha = store
-        .kv_get(&format!("page_url_sha:{}", url_key(url)))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let sha = store.kv_get(&format!("page_url_sha:{}", url_key(url))).ok().flatten().unwrap_or_default();
     if !sha.is_empty() {
         return format!("this run fetched {shown} but the text stored for it is empty, so there is no text to check");
     }
@@ -398,8 +359,7 @@ fn unheld_reason(store: &dyn Store, task_id: Option<i64>, url: &str) -> String {
 }
 
 fn cited_pages(row: &Value) -> Vec<String> {
-    let raw = row.get("source").filter(|v| !v.is_null() && v.as_str() != Some(""))
-        .or_else(|| row.get("source_url"));
+    let raw = row.get("source").filter(|v| !v.is_null() && v.as_str() != Some("")).or_else(|| row.get("source_url"));
     let Some(raw) = raw else {
         return Vec::new();
     };
@@ -440,16 +400,13 @@ pub fn other_prices(txt: &str, span: &str, fare: &str, flight: &str) -> Vec<Stri
     if txt.is_empty() || fl.is_empty() || want.is_empty() {
         return Vec::new();
     }
-    let mut lines: Vec<&str> = txt
-        .lines()
-        .filter(|ln| ln.contains(fl) && ln.replace(',', "").contains(&want))
-        .collect();
+    let mut lines: Vec<&str> =
+        txt.lines().filter(|ln| ln.contains(fl) && ln.replace(',', "").contains(&want)).collect();
     let line = if lines.len() == 1 {
         lines.remove(0)
     } else {
         let sp = span.trim();
-        if !sp.is_empty() && txt.contains(sp) && sp.contains(fl) && sp.replace(',', "").contains(&want)
-        {
+        if !sp.is_empty() && txt.contains(sp) && sp.contains(fl) && sp.replace(',', "").contains(&want) {
             sp
         } else {
             return Vec::new();
@@ -468,10 +425,7 @@ pub fn other_prices(txt: &str, span: &str, fare: &str, flight: &str) -> Vec<Stri
     if prices.len() != 2 {
         return Vec::new();
     }
-    prices
-        .into_iter()
-        .filter(|v| v.replace(',', "") != want)
-        .collect()
+    prices.into_iter().filter(|v| v.replace(',', "") != want).collect()
 }
 
 fn flights_on_page(txt: &str) -> Vec<String> {
@@ -491,8 +445,7 @@ fn flights_on_page(txt: &str) -> Vec<String> {
 }
 
 fn attach_page_prices(acc: &mut [Row], store: &dyn Store, task_id: Option<i64>) -> usize {
-    let mut cache: std::collections::HashMap<String, Option<pageparse::ParseResult>> =
-        std::collections::HashMap::new();
+    let mut cache: std::collections::HashMap<String, Option<pageparse::ParseResult>> = std::collections::HashMap::new();
     let mut touched = 0usize;
     for r in acc.iter_mut() {
         if r.source_url.is_empty() {
@@ -507,30 +460,16 @@ fn attach_page_prices(acc: &mut [Row], store: &dyn Store, task_id: Option<i64>) 
             }
         });
         let Some(res) = parsed.as_ref() else { continue };
-        let want: String = r
-            .flight
-            .to_ascii_uppercase()
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .collect();
+        let want: String = r.flight.to_ascii_uppercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
         if want.is_empty() {
             continue;
         }
         for pr in &res.rows {
-            let got: String = pr
-                .flight()
-                .to_ascii_uppercase()
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .collect();
+            let got: String = pr.flight().to_ascii_uppercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
             if got != want {
                 continue;
             }
-            let prices: Vec<i64> = pr
-                .prices
-                .iter()
-                .filter_map(|c| rows::paise(&c.text).filter(|&p| p > 0))
-                .collect();
+            let prices: Vec<i64> = pr.prices.iter().filter_map(|c| rows::paise(&c.text).filter(|&p| p > 0)).collect();
             if prices.len() >= 2 && r.fare.is_some_and(|f| prices.contains(&f)) {
                 if r.fare != Some(prices[0]) || r.fare_also != prices[1..] {
                     r.fare = Some(prices[0]);
@@ -570,8 +509,7 @@ fn held_page_with_row(store: &dyn Store, task_id: Option<i64>, row: &Value, cite
         if !span.is_empty() && txt.contains(span) {
             return url;
         }
-        if !fl.is_empty() && txt.contains(fl) && (want.is_empty() || txt.replace(',', "").contains(&want))
-        {
+        if !fl.is_empty() && txt.contains(fl) && (want.is_empty() || txt.replace(',', "").contains(&want)) {
             return url;
         }
     }
@@ -579,11 +517,7 @@ fn held_page_with_row(store: &dyn Store, task_id: Option<i64>, row: &Value, cite
 }
 
 fn coherent_held_page(store: &dyn Store, task_id: Option<i64>, acc: &[Row]) -> Option<(String, usize)> {
-    let cited: BTreeSet<&str> = acc
-        .iter()
-        .map(|r| r.source_url.trim())
-        .filter(|u| !u.is_empty())
-        .collect();
+    let cited: BTreeSet<&str> = acc.iter().map(|r| r.source_url.trim()).filter(|u| !u.is_empty()).collect();
     for u in fetched_urls_get(store, task_id) {
         if u.trim().is_empty() || cited.contains(u.trim()) {
             continue;
@@ -702,11 +636,8 @@ fn missing_flights_note(store: &dyn Store, task_id: Option<i64>, acc: &[Row]) ->
     if acc.is_empty() {
         return String::new();
     }
-    let shown: BTreeSet<String> = acc
-        .iter()
-        .map(|r| r.flight.replace(' ', "").to_ascii_uppercase())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let shown: BTreeSet<String> =
+        acc.iter().map(|r| r.flight.replace(' ', "").to_ascii_uppercase()).filter(|s| !s.is_empty()).collect();
     let mut missing: Vec<String> = Vec::new();
     let mut pages: Vec<String> = Vec::new();
     let mut unread: Vec<String> = Vec::new();
@@ -733,11 +664,7 @@ fn missing_flights_note(store: &dyn Store, task_id: Option<i64>, acc: &[Row]) ->
             } else {
                 format!("{} of the pages this table was built from", unread.len())
             };
-            let more = if unread.len() > 4 {
-                format!(" and {} more", unread.len() - 4)
-            } else {
-                String::new()
-            };
+            let more = if unread.len() > 4 { format!(" and {} more", unread.len() - 4) } else { String::new() };
             let head: Vec<&str> = unread.iter().take(4).map(String::as_str).collect();
             return format!(
                 "I could not check {which} for flights it lists and this table does not, because the run does not hold that page's text any more: {}{more}. So this table is not known to carry everything the page offered.",
@@ -747,22 +674,14 @@ fn missing_flights_note(store: &dyn Store, task_id: Option<i64>, acc: &[Row]) ->
         return String::new();
     }
     let named: Vec<&str> = missing.iter().take(4).map(String::as_str).collect();
-    let more = if missing.len() > 4 {
-        format!(" and {} more", missing.len() - 4)
-    } else {
-        String::new()
-    };
+    let more = if missing.len() > 4 { format!(" and {} more", missing.len() - 4) } else { String::new() };
     let which = if pages.len() == 1 {
         "The page this table was built from".to_string()
     } else {
         format!("The {} pages this table was built from", pages.len())
     };
     let s = if missing.len() == 1 { "" } else { "s" };
-    format!(
-        "{which} also lists {} flight{s} not in this table: {}{more}.",
-        missing.len(),
-        named.join(", ")
-    )
+    format!("{which} also lists {} flight{s} not in this table: {}{more}.", missing.len(), named.join(", "))
 }
 
 fn drop_split(store: &dyn Store, scope: &str, gap: usize) -> (usize, usize) {
@@ -772,11 +691,7 @@ fn drop_split(store: &dyn Store, scope: &str, gap: usize) -> (usize, usize) {
         .flatten()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-    let n = recs
-        .iter()
-        .filter(|rec| rec.get("field").and_then(Value::as_str) != Some("source"))
-        .count()
-        .min(gap);
+    let n = recs.iter().filter(|rec| rec.get("field").and_then(Value::as_str) != Some("source")).count().min(gap);
     (n, gap - n)
 }
 
@@ -837,17 +752,13 @@ fn page_claim_sentence(store: &dyn Store, task_id: Option<i64>, scope: &str, acc
     } else {
         let (n_rej, _) = drop_split(store, scope, gap);
         if n_rej >= gap && n_rej > 0 {
-            said.push_str(&format!(
-                " and the document carries {giving}: {n_rej} refused by the row checks."
-            ));
+            said.push_str(&format!(" and the document carries {giving}: {n_rej} refused by the row checks."));
         } else if n_rej > 0 {
             said.push_str(&format!(
                 " and the document carries {giving}: {n_rej} refused by the row checks, and I kept the rest."
             ));
         } else {
-            said.push_str(&format!(
-                " and the document carries {giving} of them, the rows I kept."
-            ));
+            said.push_str(&format!(" and the document carries {giving} of them, the rows I kept."));
         }
     }
     parts.push(said);
@@ -860,11 +771,8 @@ fn page_claim_sentence(store: &dyn Store, task_id: Option<i64>, scope: &str, acc
 }
 
 pub fn coverage(store: &dyn Store, scope: &str, acc: &[Row]) -> (usize, usize) {
-    let shown: BTreeSet<String> = acc
-        .iter()
-        .map(|r| r.flight.replace(' ', "").to_ascii_uppercase())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let shown: BTreeSet<String> =
+        acc.iter().map(|r| r.flight.replace(' ', "").to_ascii_uppercase()).filter(|s| !s.is_empty()).collect();
     if shown.is_empty() {
         return (0, 0);
     }
@@ -879,12 +787,7 @@ pub fn coverage(store: &dyn Store, scope: &str, acc: &[Row]) -> (usize, usize) {
             if rec.get("field").and_then(Value::as_str) == Some("source") {
                 continue;
             }
-            let fl = rec
-                .get("flight")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .replace(' ', "")
-                .to_ascii_uppercase();
+            let fl = rec.get("flight").and_then(Value::as_str).unwrap_or("").replace(' ', "").to_ascii_uppercase();
             if !fl.is_empty() {
                 read.insert(fl);
             }
@@ -906,16 +809,8 @@ fn missing_fields_note(store: &dyn Store, task_id: Option<i64>, ask: &str, acc: 
     }
     let low = ask.to_ascii_lowercase();
     let asked_extra: &[(&str, &str, &[&str])] = &[
-        (
-            "aircraft",
-            "aircraft type",
-            &["aircraft", "aircraft type", "plane type", "equipment", "aircraft model"],
-        ),
-        (
-            "stops",
-            "number of stops",
-            &["number of stops", "stops", "stopover", "non-stop", "nonstop", "direct"],
-        ),
+        ("aircraft", "aircraft type", &["aircraft", "aircraft type", "plane type", "equipment", "aircraft model"]),
+        ("stops", "number of stops", &["number of stops", "stops", "stopover", "non-stop", "nonstop", "direct"]),
     ];
     let mut missing: Vec<(&str, &str)> = asked_extra
         .iter()
@@ -945,11 +840,7 @@ fn missing_fields_note(store: &dyn Store, task_id: Option<i64>, ask: &str, acc: 
     let txt = if names.len() == 1 {
         format!("The {} is not listed on the page this came from.", names[0])
     } else {
-        let joined = format!(
-            "{} and {}",
-            names[..names.len() - 1].join(", "),
-            names[names.len() - 1]
-        );
+        let joined = format!("{} and {}", names[..names.len() - 1].join(", "), names[names.len() - 1]);
         format!("The {joined} are not listed on the page this came from.")
     };
     if rows::register_ok(&txt) {
@@ -980,11 +871,7 @@ fn check_words(kind: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn rejection_records(
-    store: &dyn Store,
-    task_id: Option<i64>,
-    rej: &[(usize, Value, Vec<Problem>)],
-) -> Vec<Value> {
+fn rejection_records(store: &dyn Store, task_id: Option<i64>, rej: &[(usize, Value, Vec<Problem>)]) -> Vec<Value> {
     let order = |c: &str| match c {
         "structure" => 0,
         "provenance" => 1,
@@ -997,11 +884,7 @@ fn rejection_records(
         sorted.sort_by_key(|p| (order(&p.check), if p.layer == "page" { 0 } else { 1 }));
         let Some(first) = sorted.first() else { continue };
         let (mut check, mut fix) = check_words(&first.check);
-        let field = if first.field.is_empty() {
-            "row"
-        } else {
-            first.field.as_str()
-        };
+        let field = if first.field.is_empty() { "row" } else { first.field.as_str() };
         if first.check == "provenance" && field == "fare" {
             check = "the page the fare came from";
             fix = "cite the page the fare came from in the document's sources, or leave the fare out";
@@ -1032,12 +915,7 @@ fn rejection_records(
             "why": reasons,
             "fix": fix.replace("{field}", field),
         });
-        let src = raw
-            .get("source_url")
-            .or_else(|| raw.get("source"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
+        let src = raw.get("source_url").or_else(|| raw.get("source")).and_then(Value::as_str).unwrap_or("").trim();
         if !src.is_empty() {
             if let Some(obj) = rec.as_object_mut() {
                 obj.insert("page".to_string(), json!(src));
@@ -1102,19 +980,11 @@ pub fn rejection_note(store: &dyn Store, scope: &str) -> String {
         let fl = r.get("flight").and_then(Value::as_str).unwrap_or("");
         let air = r.get("airline").and_then(Value::as_str).unwrap_or("");
         let who = if !fl.is_empty() || !air.is_empty() {
-            [fl, air]
-                .into_iter()
-                .filter(|x| !x.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
+            [fl, air].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ")
         } else {
             let dep = r.get("dep").and_then(Value::as_str).unwrap_or("");
             let arr = r.get("arr").and_then(Value::as_str).unwrap_or("");
-            let times = [dep, arr]
-                .into_iter()
-                .filter(|x| !x.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ");
+            let times = [dep, arr].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ");
             if times.is_empty() {
                 "no flight named".to_string()
             } else {
@@ -1124,36 +994,22 @@ pub fn rejection_note(store: &dyn Store, scope: &str) -> String {
         let why_list: Vec<String> = r
             .get("why")
             .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .take(2)
-                    .filter_map(Value::as_str)
-                    .map(ToString::to_string)
-                    .collect()
-            })
+            .map(|a| a.iter().take(2).filter_map(Value::as_str).map(ToString::to_string).collect())
             .unwrap_or_default();
         let why = why_join(&why_list, 260);
         let row_n = r.get("row").and_then(Value::as_u64).unwrap_or(0);
         let field = r.get("field").and_then(Value::as_str).unwrap_or("row");
         let check = r.get("check").and_then(Value::as_str).unwrap_or("");
         let fix = r.get("fix").and_then(Value::as_str).unwrap_or("");
-        let why_seg = if why.is_empty() {
-            String::new()
-        } else {
-            format!("{why}. ")
-        };
-        parts.push(format!(
-            "row {row_n} ({who}) was rejected on its {field}: {why_seg}it needs {check} - {fix}"
-        ));
+        let why_seg = if why.is_empty() { String::new() } else { format!("{why}. ") };
+        parts.push(format!("row {row_n} ({who}) was rejected on its {field}: {why_seg}it needs {check} - {fix}"));
     }
     let quoted = recs
         .iter()
         .find_map(|r| {
             let ex = r.get("page_excerpt").and_then(Value::as_str)?;
             let page = r.get("page").and_then(Value::as_str).unwrap_or("");
-            Some(format!(
-                " The page {page} says, in the copy this run stored: \"{ex}\""
-            ))
+            Some(format!(" The page {page} says, in the copy this run stored: \"{ex}\""))
         })
         .unwrap_or_default();
     format!(
@@ -1163,20 +1019,10 @@ pub fn rejection_note(store: &dyn Store, scope: &str) -> String {
     )
 }
 
-const STATE_KEYS: [&str; 6] = [
-    "doc_rows",
-    "doc_cite",
-    "rows_rejected",
-    "rows_contract",
-    "doc_cover",
-    "doc_scope",
-];
+const STATE_KEYS: [&str; 6] = ["doc_rows", "doc_cite", "rows_rejected", "rows_contract", "doc_cover", "doc_scope"];
 
 pub fn save_state_snapshot(store: &dyn Store, scope: &str) -> Vec<(&'static str, Option<String>)> {
-    STATE_KEYS
-        .iter()
-        .map(|&k| (k, store.kv_get(&format!("{k}:{scope}")).ok().flatten()))
-        .collect()
+    STATE_KEYS.iter().map(|&k| (k, store.kv_get(&format!("{k}:{scope}")).ok().flatten())).collect()
 }
 
 pub fn restore_state_snapshot(store: &dyn Store, scope: &str, snap: &[(&'static str, Option<String>)]) {
@@ -1220,12 +1066,8 @@ pub fn doc_rows_state(
     let Some(proposed) = rows_arg.filter(|r| !r.is_empty()) else {
         let n_parsed = count_markdown_table_rows(body);
         if n_parsed > 0 {
-            let prev_n = store
-                .kv_get("rows_prose_table:n")
-                .ok()
-                .flatten()
-                .and_then(|s| s.parse::<usize>().ok())
-                .unwrap_or(0);
+            let prev_n =
+                store.kv_get("rows_prose_table:n").ok().flatten().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
             let _ = store.kv_set("rows_prose_table:n", &(prev_n + 1).to_string());
             let _ = store.kv_set(&format!("rows_contract:{scope}"), &format!("prose-table:{n_parsed}"));
         } else {
@@ -1303,11 +1145,7 @@ pub fn doc_rows_state(
             page_text_get(store, task_id, &resolved_url)
         };
         if txt.is_empty() {
-            let why = if resolve_why.is_empty() {
-                unheld_reason(store, task_id, &resolved_url)
-            } else {
-                resolve_why
-            };
+            let why = if resolve_why.is_empty() { unheld_reason(store, task_id, &resolved_url) } else { resolve_why };
             rej.push((pos, raw.clone(), vec![Problem::new(why, "provenance", "source", "")]));
             continue;
         }
@@ -1340,11 +1178,7 @@ pub fn doc_rows_state(
             fare_notes.push((fl_s.to_string(), fare_s.clone(), alt));
         }
 
-        let row_date = obj
-            .get("date")
-            .and_then(Value::as_str)
-            .filter(|d| !d.trim().is_empty())
-            .unwrap_or(date);
+        let row_date = obj.get("date").and_then(Value::as_str).filter(|d| !d.trim().is_empty()).unwrap_or(date);
         let candidate = json!({
             "dep": obj.get("dep"),
             "arr": obj.get("arr"),
@@ -1364,9 +1198,7 @@ pub fn doc_rows_state(
         match one {
             Some(row) => acc.push(row),
             None => {
-                let needs_hint = why
-                    .iter()
-                    .any(|p| p.check == "evidence" || p.check == "provenance");
+                let needs_hint = why.iter().any(|p| p.check == "evidence" || p.check == "provenance");
                 let alt_url = if needs_hint {
                     held_page_with_row(store, task_id, &candidate, &resolved_url)
                 } else {
@@ -1514,15 +1346,9 @@ pub fn doc_rows_state(
     }
 
     let _ = store.kv_set(&format!("doc_rows:{scope}"), "[]");
-    let contract = if rej.is_empty() {
-        "no-table".to_string()
-    } else {
-        format!("rejected:{}", rej.len())
-    };
+    let contract = if rej.is_empty() { "no-table".to_string() } else { format!("rejected:{}", rej.len()) };
     let _ = store.kv_set(&format!("rows_contract:{scope}"), &contract);
-    DocRowsOutcome::AllRejected {
-        rejected_note: rejection_note(store, &scope),
-    }
+    DocRowsOutcome::AllRejected { rejected_note: rejection_note(store, &scope) }
 }
 
 /// Remove unbacked parenthetical numbers from a title when they match no row
@@ -1534,12 +1360,7 @@ pub fn title_figures_backed(title: &str, rows: &[Value], extra: &[i64]) -> (Stri
     let mut known: BTreeSet<String> = BTreeSet::new();
     let mut flights: BTreeSet<String> = BTreeSet::new();
     for r in rows {
-        let fl = r
-            .get("flight")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .replace(' ', "")
-            .to_ascii_uppercase();
+        let fl = r.get("flight").and_then(Value::as_str).unwrap_or("").replace(' ', "").to_ascii_uppercase();
         if !fl.is_empty() {
             flights.insert(fl);
         }
@@ -1609,14 +1430,9 @@ pub fn rows_outside_window(body: &str, asks: &[String]) -> (String, usize) {
     for (i, &ln) in lines.iter().enumerate() {
         let trimmed = ln.trim();
         if !in_table && trimmed.contains('|') && lines.get(i + 1).is_some_and(|n| re_sep_line().is_match(n)) {
-            let headers: Vec<String> = trimmed
-                .trim_matches('|')
-                .split('|')
-                .map(|c| c.trim().to_ascii_lowercase())
-                .collect();
-            dep_col = headers
-                .iter()
-                .position(|h| h.starts_with("dep"));
+            let headers: Vec<String> =
+                trimmed.trim_matches('|').split('|').map(|c| c.trim().to_ascii_lowercase()).collect();
+            dep_col = headers.iter().position(|h| h.starts_with("dep"));
             in_table = true;
             out.push(ln.to_string());
             continue;
@@ -1632,16 +1448,10 @@ pub fn rows_outside_window(body: &str, asks: &[String]) -> (String, usize) {
             continue;
         }
         if in_table {
-            let mut cells: Vec<String> = trimmed
-                .trim_matches('|')
-                .split('|')
-                .map(|c| c.trim().to_string())
-                .collect();
+            let mut cells: Vec<String> = trimmed.trim_matches('|').split('|').map(|c| c.trim().to_string()).collect();
             if let Some(idx) = dep_col.filter(|&k| k < cells.len()) {
                 if let Some(dep_m) = rows::clock_minutes(&cells[idx]) {
-                    let near = targets.iter().any(|&t| {
-                        (((dep_m - t + 720).rem_euclid(1440)) - 720).abs() <= 90
-                    });
+                    let near = targets.iter().any(|&t| (((dep_m - t + 720).rem_euclid(1440)) - 720).abs() <= 90);
                     if !near && !cells[idx].contains("outside the hour asked for") {
                         cells[idx].push_str(" (outside the hour asked for)");
                         marked += 1;
@@ -1659,27 +1469,16 @@ pub fn rows_outside_window(body: &str, asks: &[String]) -> (String, usize) {
 /// Guard a follow-up reply against the most recently delivered task's stored
 /// `doc_rows:<id>`: drop sentences citing unbacked flights/fares and prepend
 /// the gathering date when answering from an earlier day in the owner's zone.
-pub fn task_rows_guard(
-    store: &dyn Store,
-    tz_name: &str,
-    now_unix: f64,
-    text: &str,
-) -> (String, Vec<String>) {
+pub fn task_rows_guard(store: &dyn Store, tz_name: &str, now_unix: f64, text: &str) -> (String, Vec<String>) {
     if text.trim().is_empty() {
         return (text.to_string(), Vec::new());
     }
-    let mut delivered = store
-        .recent_tasks(20)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|t| t.delivered)
-        .collect::<Vec<_>>();
+    let mut delivered =
+        store.recent_tasks(20).unwrap_or_default().into_iter().filter(|t| t.delivered).collect::<Vec<_>>();
     delivered.sort_by(|a, b| {
         let fa = a.finished.unwrap_or(0.0);
         let fb = b.finished.unwrap_or(0.0);
-        fb.partial_cmp(&fa)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| b.id.cmp(&a.id))
+        fb.partial_cmp(&fa).unwrap_or(std::cmp::Ordering::Equal).then_with(|| b.id.cmp(&a.id))
     });
     let Some(task) = delivered.first() else {
         return (text.to_string(), Vec::new());
@@ -1694,11 +1493,7 @@ pub fn task_rows_guard(
         return (text.to_string(), Vec::new());
     }
     let today = stick_core::tz::day_in(tz_name, now_unix).unwrap_or_default();
-    let today_opt = if today.is_empty() {
-        None
-    } else {
-        Some(today.as_str())
-    };
+    let today_opt = if today.is_empty() { None } else { Some(today.as_str()) };
     let issues = rows::answer_check(text, &rows_val, today_opt);
     if issues.is_empty() {
         return (text.to_string(), Vec::new());
@@ -1725,12 +1520,7 @@ pub fn task_rows_guard(
             }
         }
     }
-    let mut out = kept
-        .into_iter()
-        .map(|(s, sp)| format!("{s}{sp}"))
-        .collect::<String>()
-        .trim()
-        .to_string();
+    let mut out = kept.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string();
     if let Some(day) = stale_day {
         if out.is_empty() {
             out = format!("From the rows gathered on {day}.");
@@ -1765,10 +1555,7 @@ pub fn spreadsheet_rows_from_doc_rows(store: &dyn Store, scope: &str) -> Vec<Vec
         let r = Row::from_dict(v);
         let vals = rows::cell_values(&r);
         out.push(
-            rows::FIELDS
-                .iter()
-                .map(|f| vals.get(f).cloned().unwrap_or_else(|| rows::NOT_STATED.to_string()))
-                .collect(),
+            rows::FIELDS.iter().map(|f| vals.get(f).cloned().unwrap_or_else(|| rows::NOT_STATED.to_string())).collect(),
         );
     }
     out
@@ -1904,9 +1691,7 @@ impl Tool for ParsePageRowsTool {
         if let Some(obj) = meta.as_object_mut() {
             obj.insert("read_rows".to_string(), json!(res.rows.len()));
         }
-        let _ = self
-            .store
-            .kv_set(&format!("page_meta:{sha}"), truncate_utf8(&meta.to_string(), 4000));
+        let _ = self.store.kv_set(&format!("page_meta:{sha}"), truncate_utf8(&meta.to_string(), 4000));
 
         let sentence = pageparse::reader_sentence(&res, Some(verified.len()), &all_problems);
         let payload = json!({
@@ -1930,18 +1715,7 @@ impl Tool for ParsePageRowsTool {
 
 /// Register table parsing tool on both `worker_tools` and `front_tools`.
 pub(crate) fn register(shared: &Arc<AgentShared>) {
-    let tool: Arc<dyn Tool> = Arc::new(ParsePageRowsTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-    ));
-    shared
-        .front_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(Arc::clone(&tool));
-    shared
-        .worker_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(tool);
+    let tool: Arc<dyn Tool> = Arc::new(ParsePageRowsTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock)));
+    shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).register(Arc::clone(&tool));
+    shared.worker_tools.lock().unwrap_or_else(|e| e.into_inner()).register(tool);
 }

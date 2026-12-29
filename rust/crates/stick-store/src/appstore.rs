@@ -14,8 +14,8 @@ use crate::SqliteStore;
 use rusqlite::{params, Connection, OptionalExtension};
 use stick_core::redact::redact_literals;
 use stick_core::{
-    AppEventRow, AppHistoryRow, BoardTaskRow, CommitmentRow, ConstraintRow, GoalRow, MemoryRow,
-    MemoryWriteRequest, ProjectRow, Store, StoreError, SummaryVersionRow, TodoRow,
+    AppEventRow, AppHistoryRow, BoardTaskRow, CommitmentRow, ConstraintRow, GoalRow, MemoryRow, MemoryWriteRequest,
+    ProjectRow, Store, StoreError, SummaryVersionRow, TodoRow,
 };
 
 pub const MAX_OUTBOX: i64 = 5000;
@@ -72,21 +72,13 @@ CREATE INDEX IF NOT EXISTS idx_goals_status ON goals(status);
 "#;
 
 pub fn ensure_tables(conn: &Connection) -> Result<(), StoreError> {
-    conn.execute_batch(APP_SCHEMA)
-        .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+    conn.execute_batch(APP_SCHEMA).map_err(|e| StoreError::Sqlite(e.to_string()))?;
     // Backfill FTS for any pre-existing app_history rows created without the index.
-    let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM app_history", [], |r| r.get(0))
-        .unwrap_or(0);
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM app_history", [], |r| r.get(0)).unwrap_or(0);
     if count > 0 {
-        let fts_count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM app_history_fts", [], |r| r.get(0))
-            .unwrap_or(0);
+        let fts_count: i64 = conn.query_row("SELECT COUNT(*) FROM app_history_fts", [], |r| r.get(0)).unwrap_or(0);
         if fts_count == 0 {
-            let _ = conn.execute(
-                "INSERT INTO app_history_fts(app_history_fts) VALUES('rebuild')",
-                [],
-            );
+            let _ = conn.execute("INSERT INTO app_history_fts(app_history_fts) VALUES('rebuild')", []);
         }
     }
     Ok(())
@@ -167,13 +159,9 @@ fn push_tombstone(c: &Connection, text: &str) {
     if key.is_empty() {
         return;
     }
-    let existing: Option<String> = c
-        .query_row("SELECT v FROM kv WHERE k='memory_tombstones'", [], |r| r.get(0))
-        .optional()
-        .unwrap_or(None);
-    let mut list: Vec<String> = existing
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
+    let existing: Option<String> =
+        c.query_row("SELECT v FROM kv WHERE k='memory_tombstones'", [], |r| r.get(0)).optional().unwrap_or(None);
+    let mut list: Vec<String> = existing.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     if !list.contains(&key) {
         list.push(key);
         if list.len() > 200 {
@@ -216,10 +204,7 @@ impl SqliteStore {
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             }
-            let _ = c.execute(
-                "DELETE FROM app_outbox WHERE seq <= ? AND type != 'boundary'",
-                [seq - MAX_OUTBOX],
-            );
+            let _ = c.execute("DELETE FROM app_outbox WHERE seq <= ? AND type != 'boundary'", [seq - MAX_OUTBOX]);
             if event_type == "reasoning" {
                 let _ = c.execute(
                     "DELETE FROM app_outbox WHERE type='reasoning' AND seq <= \
@@ -231,11 +216,7 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn app_events_since_impl(
-        &self,
-        since: i64,
-        limit: usize,
-    ) -> Result<Vec<AppEventRow>, StoreError> {
+    pub(crate) fn app_events_since_impl(&self, since: i64, limit: usize) -> Result<Vec<AppEventRow>, StoreError> {
         let lim = limit.clamp(1, 500) as i64;
         self.with_conn(|c| {
             let mut stmt = c
@@ -243,12 +224,7 @@ impl SqliteStore {
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
                 .query_map(params![since, lim], |r| {
-                    Ok(AppEventRow {
-                        seq: r.get(0)?,
-                        event_type: r.get(1)?,
-                        payload_json: r.get(2)?,
-                        ts: r.get(3)?,
-                    })
+                    Ok(AppEventRow { seq: r.get(0)?, event_type: r.get(1)?, payload_json: r.get(2)?, ts: r.get(3)? })
                 })
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
@@ -313,9 +289,7 @@ impl SqliteStore {
                          ORDER BY id DESC LIMIT ?",
                     )
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-                let it = stmt
-                    .query_map([fetch], map_app_history)
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                let it = stmt.query_map([fetch], map_app_history).map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 for r in it {
                     rows.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
                 }
@@ -379,18 +353,13 @@ impl SqliteStore {
     pub(crate) fn app_history_delete_impl(&self, id: i64) -> Result<Vec<AppHistoryRow>, StoreError> {
         self.with_conn(|c| {
             let row = c
-                .query_row(
-                    "SELECT id, role, type, text, extra, ts FROM app_history WHERE id=?",
-                    [id],
-                    map_app_history,
-                )
+                .query_row("SELECT id, role, type, text, extra, ts FROM app_history WHERE id=?", [id], map_app_history)
                 .optional()
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let Some(found) = row else {
                 return Ok(Vec::new());
             };
-            c.execute("DELETE FROM app_history WHERE id=?", [id])
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            c.execute("DELETE FROM app_history WHERE id=?", [id]).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(vec![found])
         })
     }
@@ -415,29 +384,20 @@ impl SqliteStore {
                 rows.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
             }
             drop(stmt);
-            c.execute(
-                "DELETE FROM app_history WHERE ts >= ? AND ts < ?",
-                params![lo_ts, hi_ts],
-            )
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            c.execute("DELETE FROM app_history WHERE ts >= ? AND ts < ?", params![lo_ts, hi_ts])
+                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(rows)
         })
     }
 
-    pub(crate) fn app_history_restore_impl(
-        &self,
-        rows: &[AppHistoryRow],
-    ) -> Result<usize, StoreError> {
+    pub(crate) fn app_history_restore_impl(&self, rows: &[AppHistoryRow]) -> Result<usize, StoreError> {
         self.with_conn(|c| {
             let mut n = 0usize;
             for r in rows.iter().take(2000) {
                 if !matches!(r.role.as_str(), "user" | "agent") {
                     continue;
                 }
-                if !matches!(
-                    r.msg_type.as_str(),
-                    "message" | "reply" | "file" | "proactive" | "boundary"
-                ) {
+                if !matches!(r.msg_type.as_str(), "message" | "reply" | "file" | "proactive" | "boundary") {
                     continue;
                 }
                 let changed = c
@@ -455,9 +415,7 @@ impl SqliteStore {
 
     pub(crate) fn app_history_clear_impl(&self) -> Result<(), StoreError> {
         self.with_conn(|c| {
-            c.execute("DELETE FROM app_history", [])
-                .map(|_| ())
-                .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.execute("DELETE FROM app_history", []).map(|_| ()).map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -474,14 +432,7 @@ impl SqliteStore {
             c.execute(
                 "INSERT INTO goals(text, status, created, updated, steps_left, secs_left, full_tools) \
                  VALUES (?, 'active', ?, ?, ?, ?, ?)",
-                params![
-                    safe,
-                    now,
-                    now,
-                    steps_left,
-                    secs_left,
-                    if full_tools { 1i64 } else { 0i64 }
-                ],
+                params![safe, now, now, steps_left, secs_left, if full_tools { 1i64 } else { 0i64 }],
             )
             .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(c.last_insert_rowid())
@@ -586,9 +537,7 @@ impl SqliteStore {
 
     pub(crate) fn commitments_list_impl(&self, status: &str) -> Result<Vec<CommitmentRow>, StoreError> {
         if !matches!(status, "open" | "done" | "cancelled" | "all") {
-            return Err(StoreError::Sqlite(
-                "status is open, done, cancelled or all".to_string(),
-            ));
+            return Err(StoreError::Sqlite("status is open, done, cancelled or all".to_string()));
         }
         self.with_conn(|c| {
             let mut out = Vec::new();
@@ -599,9 +548,7 @@ impl SqliteStore {
                          FROM commitments ORDER BY CASE WHEN due IS NULL THEN 1 ELSE 0 END, due ASC, id DESC LIMIT 100",
                     )
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-                let it = stmt
-                    .query_map([], map_commitment)
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                let it = stmt.query_map([], map_commitment).map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 for r in it {
                     out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
                 }
@@ -613,9 +560,7 @@ impl SqliteStore {
                          ORDER BY CASE WHEN due IS NULL THEN 1 ELSE 0 END, due ASC, id DESC LIMIT 100",
                     )
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-                let it = stmt
-                    .query_map([status], map_commitment)
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                let it = stmt.query_map([status], map_commitment).map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 for r in it {
                     out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
                 }
@@ -630,9 +575,7 @@ impl SqliteStore {
         status: &str,
     ) -> Result<Option<CommitmentRow>, StoreError> {
         if !matches!(status, "open" | "done" | "cancelled") {
-            return Err(StoreError::Sqlite(
-                "status is open, done or cancelled".to_string(),
-            ));
+            return Err(StoreError::Sqlite("status is open, done or cancelled".to_string()));
         }
         self.with_conn(|c| {
             let n = c
@@ -659,9 +602,7 @@ impl SqliteStore {
                      WHERE active=1 ORDER BY id ASC",
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let it = stmt
-                .query_map([], map_constraint)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let it = stmt.query_map([], map_constraint).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in it {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -670,16 +611,8 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn constraint_add_impl(
-        &self,
-        text: &str,
-        origin: &str,
-        now: f64,
-    ) -> Result<ConstraintRow, StoreError> {
-        let cleaned: String = redact_literals(text.trim())
-            .chars()
-            .take(CONSTRAINT_MAX_CHARS)
-            .collect();
+    pub(crate) fn constraint_add_impl(&self, text: &str, origin: &str, now: f64) -> Result<ConstraintRow, StoreError> {
+        let cleaned: String = redact_literals(text.trim()).chars().take(CONSTRAINT_MAX_CHARS).collect();
         if cleaned.trim().is_empty() {
             return Err(StoreError::Sqlite("missing text".to_string()));
         }
@@ -696,9 +629,8 @@ impl SqliteStore {
             {
                 return Ok(dup);
             }
-            let count: i64 = c
-                .query_row("SELECT COUNT(*) FROM constraints WHERE active=1", [], |r| r.get(0))
-                .unwrap_or(0);
+            let count: i64 =
+                c.query_row("SELECT COUNT(*) FROM constraints WHERE active=1", [], |r| r.get(0)).unwrap_or(0);
             if count as usize >= CONSTRAINT_LIMIT {
                 return Err(StoreError::Sqlite(format!(
                     "{CONSTRAINT_LIMIT} standing rules is the limit; remove one first"
@@ -725,10 +657,7 @@ impl SqliteStore {
             let n = if owner {
                 c.execute("UPDATE constraints SET active=0 WHERE id=? AND active=1", [id])
             } else {
-                c.execute(
-                    "UPDATE constraints SET active=0 WHERE id=? AND active=1 AND origin!='owner'",
-                    [id],
-                )
+                c.execute("UPDATE constraints SET active=0 WHERE id=? AND active=1 AND origin!='owner'", [id])
             }
             .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(n > 0)
@@ -793,9 +722,7 @@ impl SqliteStore {
     ) -> Result<Option<MemoryRow>, StoreError> {
         if let Some(s) = status {
             if !matches!(s, "confirmed" | "tentative") {
-                return Err(StoreError::Sqlite(
-                    "status must be confirmed or tentative".to_string(),
-                ));
+                return Err(StoreError::Sqlite("status must be confirmed or tentative".to_string()));
             }
         }
         if let Some(t) = text {
@@ -837,17 +764,9 @@ impl SqliteStore {
             )
             .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             if new_text != old.text {
-                let _ = c.execute(
-                    "INSERT INTO memory_fts(rowid, text) VALUES (?, ?)",
-                    params![id, new_text],
-                );
+                let _ = c.execute("INSERT INTO memory_fts(rowid, text) VALUES (?, ?)", params![id, new_text]);
             }
-            let updated = MemoryRow {
-                text: new_text,
-                kind: new_kind,
-                status: new_status,
-                ..old
-            };
+            let updated = MemoryRow { text: new_text, kind: new_kind, status: new_status, ..old };
             Ok(Some(updated))
         })
     }
@@ -861,12 +780,9 @@ impl SqliteStore {
             let Some(txt) = old_text else {
                 return Ok(false);
             };
-            let _ = c.execute(
-                "INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', ?, ?)",
-                params![id, txt],
-            );
-            c.execute("DELETE FROM memory WHERE id=?", [id])
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let _ =
+                c.execute("INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', ?, ?)", params![id, txt]);
+            c.execute("DELETE FROM memory WHERE id=?", [id]).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             push_tombstone(c, &txt);
             Ok(true)
         })
@@ -892,8 +808,7 @@ impl SqliteStore {
                     ))
                 })
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let mut by_kind: std::collections::BTreeMap<String, Vec<String>> =
-                std::collections::BTreeMap::new();
+            let mut by_kind: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
             for r in rows {
                 let (kind, status, text, source, pinned, standing) =
                     r.map_err(|e| StoreError::Sqlite(e.to_string()))?;
@@ -912,11 +827,7 @@ impl SqliteStore {
                         tags.push(src.as_str());
                     }
                 }
-                let suffix = if tags.is_empty() {
-                    String::new()
-                } else {
-                    format!(" ({})", tags.join(", "))
-                };
+                let suffix = if tags.is_empty() { String::new() } else { format!(" ({})", tags.join(", ")) };
                 by_kind.entry(kind).or_default().push(format!("- {text}{suffix}"));
             }
             let mut out = vec!["# Stick Memory Export".to_string()];
@@ -942,11 +853,7 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn memory_import_markdown_impl(
-        &self,
-        markdown: &str,
-        now: f64,
-    ) -> Result<usize, StoreError> {
+    pub(crate) fn memory_import_markdown_impl(&self, markdown: &str, now: f64) -> Result<usize, StoreError> {
         let mut kind = "fact".to_string();
         let mut staged = 0usize;
         for line in markdown.lines() {
@@ -1032,11 +939,9 @@ impl SqliteStore {
     pub(crate) fn summary_version_restore_impl(&self, id: i64, now: f64) -> Result<bool, StoreError> {
         self.with_conn(|c| {
             let row: Option<(String, String)> = c
-                .query_row(
-                    "SELECT session, text FROM summary_versions WHERE id=?",
-                    [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
+                .query_row("SELECT session, text FROM summary_versions WHERE id=?", [id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
                 .optional()
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let Some((session, text)) = row else {
@@ -1131,12 +1036,9 @@ impl SqliteStore {
 
     pub(crate) fn todo_done_impl(&self, id: i64, now: f64) -> Result<bool, StoreError> {
         self.with_conn(|c| {
-            c.execute(
-                "UPDATE todos SET done=1, done_at=? WHERE id=? AND done=0",
-                rusqlite::params![now, id],
-            )
-            .map(|n| n > 0)
-            .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.execute("UPDATE todos SET done=1, done_at=? WHERE id=? AND done=0", rusqlite::params![now, id])
+                .map(|n| n > 0)
+                .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -1159,11 +1061,8 @@ impl SqliteStore {
             if let Ok(id) = found {
                 return Ok(id);
             }
-            c.execute(
-                "INSERT INTO projects(name, created) VALUES (?, ?)",
-                rusqlite::params![name, now],
-            )
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            c.execute("INSERT INTO projects(name, created) VALUES (?, ?)", rusqlite::params![name, now])
+                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(c.last_insert_rowid())
         })
     }
@@ -1179,14 +1078,7 @@ impl SqliteStore {
                 )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let it = stmt
-                .query_map([], |r| {
-                    Ok(ProjectRow {
-                        id: r.get(0)?,
-                        name: r.get(1)?,
-                        open: r.get(2)?,
-                        tasks: r.get(3)?,
-                    })
-                })
+                .query_map([], |r| Ok(ProjectRow { id: r.get(0)?, name: r.get(1)?, open: r.get(2)?, tasks: r.get(3)? }))
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in it {
@@ -1199,10 +1091,7 @@ impl SqliteStore {
     pub(crate) fn schedule_set_active_impl(&self, id: i64, active: bool) -> Result<bool, StoreError> {
         self.with_conn(|c| {
             let n = c
-                .execute(
-                    "UPDATE schedules SET active=? WHERE id=?",
-                    params![if active { 1i64 } else { 0i64 }, id],
-                )
+                .execute("UPDATE schedules SET active=? WHERE id=?", params![if active { 1i64 } else { 0i64 }, id])
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(n > 0)
         })
@@ -1210,19 +1099,13 @@ impl SqliteStore {
 
     pub(crate) fn schedule_delete_impl(&self, id: i64) -> Result<bool, StoreError> {
         self.with_conn(|c| {
-            let n = c
-                .execute("DELETE FROM schedules WHERE id=?", [id])
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let n =
+                c.execute("DELETE FROM schedules WHERE id=?", [id]).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             Ok(n > 0)
         })
     }
 
-    pub(crate) fn pending_work_add_impl(
-        &self,
-        text: &str,
-        msg_id: Option<i64>,
-        now: f64,
-    ) -> Result<i64, StoreError> {
+    pub(crate) fn pending_work_add_impl(&self, text: &str, msg_id: Option<i64>, now: f64) -> Result<i64, StoreError> {
         let safe = redact_literals(text.trim());
         self.with_conn(|c| {
             c.execute(

@@ -83,9 +83,6 @@ pub fn drop_failed() -> bool {
     drop_failed_flag().load(Ordering::SeqCst)
 }
 
-
-
-
 fn names_the_drop(said: &str) -> bool {
     let low = said.to_lowercase();
     DROP_WORDS.iter().any(|w| low.contains(w))
@@ -124,23 +121,13 @@ pub fn which_in(name: &str, search_path: &str) -> Option<PathBuf> {
 
 /// Resolve `bwrap` or `firejail` strictly from `DEFPATH`, or verify an
 /// explicit root-owned, non-agent-writable absolute path.
-pub fn resolve_launcher(
-    backend: &str,
-    custom: &str,
-    writable_roots: &[String],
-) -> Result<String, SandboxError> {
+pub fn resolve_launcher(backend: &str, custom: &str, writable_roots: &[String]) -> Result<String, SandboxError> {
     if !matches!(backend, "bwrap" | "firejail") {
-        return Err(SandboxError {
-            reason: "unknown_backend",
-            launcher: backend.to_string(),
-        });
+        return Err(SandboxError { reason: "unknown_backend", launcher: backend.to_string() });
     }
     if custom.is_empty() {
         let Some(found) = which_in(backend, DEFPATH) else {
-            return Err(SandboxError {
-                reason: "launcher_missing",
-                launcher: backend.to_string(),
-            });
+            return Err(SandboxError { reason: "launcher_missing", launcher: backend.to_string() });
         };
         let abs = fs::canonicalize(&found).unwrap_or(found);
         return Ok(abs.to_string_lossy().into_owned());
@@ -148,29 +135,17 @@ pub fn resolve_launcher(
     let cand_s = stick_safety::pathutil::expanduser(custom);
     let cand = Path::new(&cand_s);
     if !cand.is_absolute() {
-        return Err(SandboxError {
-            reason: "path_not_absolute",
-            launcher: cand_s,
-        });
+        return Err(SandboxError { reason: "path_not_absolute", launcher: cand_s });
     }
-    let resolved = fs::canonicalize(cand).map_err(|_| SandboxError {
-        reason: "path_unavailable",
-        launcher: cand_s.clone(),
-    })?;
+    let resolved =
+        fs::canonicalize(cand).map_err(|_| SandboxError { reason: "path_unavailable", launcher: cand_s.clone() })?;
     if !is_executable(&resolved) {
-        return Err(SandboxError {
-            reason: "not_executable",
-            launcher: cand_s,
-        });
+        return Err(SandboxError { reason: "not_executable", launcher: cand_s });
     }
     for root in writable_roots {
-        let rr = fs::canonicalize(stick_safety::pathutil::expanduser(root))
-            .unwrap_or_else(|_| PathBuf::from(root));
+        let rr = fs::canonicalize(stick_safety::pathutil::expanduser(root)).unwrap_or_else(|_| PathBuf::from(root));
         if resolved == rr || resolved.starts_with(&rr) {
-            return Err(SandboxError {
-                reason: "agent_writable",
-                launcher: cand_s,
-            });
+            return Err(SandboxError { reason: "agent_writable", launcher: cand_s });
         }
     }
     #[cfg(unix)]
@@ -178,15 +153,10 @@ pub fn resolve_launcher(
         use std::os::unix::fs::MetadataExt;
         let mut cur: &Path = &resolved;
         loop {
-            let meta = fs::metadata(cur).map_err(|_| SandboxError {
-                reason: "path_unavailable",
-                launcher: cand_s.clone(),
-            })?;
+            let meta =
+                fs::metadata(cur).map_err(|_| SandboxError { reason: "path_unavailable", launcher: cand_s.clone() })?;
             if meta.uid() != 0 || (meta.mode() & 0o022) != 0 {
-                return Err(SandboxError {
-                    reason: "unprotected_installation",
-                    launcher: cand_s,
-                });
+                return Err(SandboxError { reason: "unprotected_installation", launcher: cand_s });
             }
             let Some(parent) = cur.parent() else {
                 break;
@@ -216,10 +186,7 @@ pub fn build_argv(
     proc_fs: bool,
     lock_ro: &[String],
 ) -> Vec<String> {
-    let out = fs::canonicalize(cwd)
-        .unwrap_or_else(|_| PathBuf::from(cwd))
-        .to_string_lossy()
-        .into_owned();
+    let out = fs::canonicalize(cwd).unwrap_or_else(|_| PathBuf::from(cwd)).to_string_lossy().into_owned();
     let mut argv = vec![
         launcher.to_string(),
         "--new-session".to_string(),
@@ -273,10 +240,7 @@ pub fn build_argv(
     argv.push("--dev".to_string());
     argv.push("/dev".to_string());
 
-    let ws = fs::canonicalize(workspace)
-        .unwrap_or_else(|_| PathBuf::from(workspace))
-        .to_string_lossy()
-        .into_owned();
+    let ws = fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace)).to_string_lossy().into_owned();
     if Path::new(&ws).is_dir() {
         argv.push("--bind".to_string());
         argv.push(ws.clone());
@@ -336,11 +300,7 @@ pub fn exec_prefix(uid: Option<u32>, gid: Option<u32>) -> Vec<String> {
         argv.push(format!("--regid={g}"));
         argv.push("--clear-groups".to_string());
     }
-    argv.extend([
-        "--ambient-caps=-all".to_string(),
-        "--inh-caps=-all".to_string(),
-        "--".to_string(),
-    ]);
+    argv.extend(["--ambient-caps=-all".to_string(), "--inh-caps=-all".to_string(), "--".to_string()]);
     argv
 }
 
@@ -354,20 +314,10 @@ pub fn firejail_argv(
     extra_rw: &[String],
     blacklist: &[String],
 ) -> Vec<String> {
-    let out = fs::canonicalize(cwd)
-        .unwrap_or_else(|_| PathBuf::from(cwd))
-        .to_string_lossy()
-        .into_owned();
-    let ws = fs::canonicalize(workspace)
-        .unwrap_or_else(|_| PathBuf::from(workspace))
-        .to_string_lossy()
-        .into_owned();
-    let mut argv = vec![
-        launcher.to_string(),
-        "--quiet".to_string(),
-        "--noprofile".to_string(),
-        "--private-tmp".to_string(),
-    ];
+    let out = fs::canonicalize(cwd).unwrap_or_else(|_| PathBuf::from(cwd)).to_string_lossy().into_owned();
+    let ws = fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace)).to_string_lossy().into_owned();
+    let mut argv =
+        vec![launcher.to_string(), "--quiet".to_string(), "--noprofile".to_string(), "--private-tmp".to_string()];
     if !net {
         argv.push("--net=none".to_string());
     }
@@ -408,10 +358,7 @@ pub fn sweep_leftovers(base: Option<&Path>, older_than_s: u64, force: bool) -> V
         dirs.push(b.to_path_buf());
     } else {
         dirs.push(std::env::temp_dir());
-        for extra in [
-            std::env::var("STICK_WORKSPACE_ROOT").unwrap_or_default(),
-            "/var/lib/stick".to_string(),
-        ] {
+        for extra in [std::env::var("STICK_WORKSPACE_ROOT").unwrap_or_default(), "/var/lib/stick".to_string()] {
             if !extra.is_empty() {
                 let p = PathBuf::from(extra);
                 if p.is_dir() && !dirs.contains(&p) {
@@ -475,10 +422,7 @@ fn probe_script(canary: &str, secret: &str, inside: &str) -> String {
         "if command -v python3 >/dev/null 2>&1; then python3 -c \"import socket;socket.setdefaulttimeout(2);socket.create_connection(('1.1.1.1',443))\" >/dev/null 2>&1 && echo p:net=open || echo p:net=blocked; else echo p:net=untested; fi".to_string(),
     ];
     if !secret.is_empty() {
-        steps.push(format!(
-            "test -r {} && echo p:secret=readable || echo p:secret=absent",
-            q(secret)
-        ));
+        steps.push(format!("test -r {} && echo p:secret=readable || echo p:secret=absent", q(secret)));
     }
     steps.push("echo p:done=1".to_string());
     steps.join("; ")
@@ -577,19 +521,13 @@ fn probe_run(argv: &[String], cwd: &str, canary: &Path, inside: &Path, timeout_s
 }
 
 fn unique_temp_dir(prefix: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     std::env::temp_dir().join(format!("{prefix}{}-{nanos}", std::process::id()))
 }
 
 fn probe_canary_dir(ws: &Path, root: &Path) -> PathBuf {
     let home = PathBuf::from(stick_safety::pathutil::expanduser("~"));
-    for cand in [ws.parent().map(Path::to_path_buf), Some(home), Some(root.to_path_buf())]
-        .into_iter()
-        .flatten()
-    {
+    for cand in [ws.parent().map(Path::to_path_buf), Some(home), Some(root.to_path_buf())].into_iter().flatten() {
         if cand.is_dir() {
             let real = fs::canonicalize(&cand).unwrap_or(cand);
             if !real.starts_with("/tmp") {
@@ -600,25 +538,12 @@ fn probe_canary_dir(ws: &Path, root: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
-pub fn probe(
-    workspace: &str,
-    launcher: &str,
-    timeout_s: u64,
-    use_cache: bool,
-    prefix: &[String],
-) -> ProbeResult {
-    let real_ws = fs::canonicalize(workspace)
-        .unwrap_or_else(|_| PathBuf::from(workspace))
-        .to_string_lossy()
-        .into_owned();
+pub fn probe(workspace: &str, launcher: &str, timeout_s: u64, use_cache: bool, prefix: &[String]) -> ProbeResult {
+    let real_ws =
+        fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace)).to_string_lossy().into_owned();
     let key = (real_ws.clone(), launcher.to_string(), prefix.to_vec());
     if use_cache {
-        if let Some(hit) = probe_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&key)
-            .cloned()
-        {
+        if let Some(hit) = probe_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
             return hit;
         }
     }
@@ -650,18 +575,13 @@ pub fn probe(
         .ok()
         .filter(|s| !s.trim().is_empty() && Path::new(s.trim()).exists())
         .unwrap_or_default();
-    let shell = which_in("bash", DEFPATH)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "/bin/sh".to_string());
+    let shell =
+        which_in("bash", DEFPATH).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "/bin/sh".to_string());
 
     let attempt = |proc_fs: bool, pre: &[String], where_dir: &Path| -> (&'static str, String, i32) {
         let inside = where_dir.join("inside");
         let ws_s = where_dir.to_string_lossy().into_owned();
-        let script = probe_script(
-            &canary.to_string_lossy(),
-            &secret,
-            &inside.to_string_lossy(),
-        );
+        let script = probe_script(&canary.to_string_lossy(), &secret, &inside.to_string_lossy());
         let mut argv = build_argv(&script, &ws_s, &ws_s, launcher, &[], false, &shell, &[], proc_fs, &[]);
         if !pre.is_empty() {
             let mut combined = pre.to_vec();
@@ -692,12 +612,7 @@ pub fn probe(
     }
 
     let result = if v != "confined" && !use_proc && said_now.contains("Can't mount proc") {
-        ProbeResult {
-            confined: false,
-            reason: "probe_no_proc_failed".to_string(),
-            detail: said_now,
-            no_proc: false,
-        }
+        ProbeResult { confined: false, reason: "probe_no_proc_failed".to_string(), detail: said_now, no_proc: false }
     } else if v == "confined" {
         let detail = if !use_drop && names_the_drop(&drop_said) {
             drop_failed_flag().store(true, Ordering::SeqCst);
@@ -710,12 +625,7 @@ pub fn probe(
         } else {
             String::new()
         };
-        ProbeResult {
-            confined: true,
-            reason: String::new(),
-            detail,
-            no_proc: !use_proc,
-        }
+        ProbeResult { confined: true, reason: String::new(), detail, no_proc: !use_proc }
     } else if v == "contradiction" {
         ProbeResult {
             confined: false,
@@ -724,19 +634,9 @@ pub fn probe(
             no_proc: false,
         }
     } else if v == "leaked" {
-        ProbeResult {
-            confined: false,
-            reason: "probe_leaked".to_string(),
-            detail: said_now,
-            no_proc: false,
-        }
+        ProbeResult { confined: false, reason: "probe_leaked".to_string(), detail: said_now, no_proc: false }
     } else if v == "could_not_run" {
-        ProbeResult {
-            confined: false,
-            reason: "probe_could_not_run".to_string(),
-            detail: said_now,
-            no_proc: false,
-        }
+        ProbeResult { confined: false, reason: "probe_could_not_run".to_string(), detail: said_now, no_proc: false }
     } else {
         let scratch = root.join("scratch");
         let _ = fs::create_dir_all(&scratch);
@@ -765,27 +665,17 @@ pub fn probe(
     let _ = fs::remove_file(&canary);
     let _ = fs::remove_dir_all(&root);
     if use_cache {
-        probe_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(key, result.clone());
+        probe_cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, result.clone());
     }
     result
 }
 
 pub fn probe_firejail(workspace: &str, launcher: &str, timeout_s: u64, use_cache: bool) -> (bool, String, String) {
-    let real_ws = fs::canonicalize(workspace)
-        .unwrap_or_else(|_| PathBuf::from(workspace))
-        .to_string_lossy()
-        .into_owned();
+    let real_ws =
+        fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace)).to_string_lossy().into_owned();
     let key = (real_ws, launcher.to_string());
     if use_cache {
-        if let Some(hit) = fj_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&key)
-            .cloned()
-        {
+        if let Some(hit) = fj_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
             return hit;
         }
     }
@@ -811,9 +701,8 @@ pub fn probe_firejail(workspace: &str, launcher: &str, timeout_s: u64, use_cache
     }
     let inside = ws.join("inside");
     let script = probe_script(&canary.to_string_lossy(), "", &inside.to_string_lossy());
-    let shell = which_in("bash", DEFPATH)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "/bin/sh".to_string());
+    let shell =
+        which_in("bash", DEFPATH).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "/bin/sh".to_string());
     let ws_s = ws.to_string_lossy().into_owned();
     let bl = vec![secret_dir.to_string_lossy().into_owned()];
     let argv = firejail_argv(&script, &ws_s, &ws_s, launcher, false, &shell, &[], &bl);
@@ -838,10 +727,7 @@ pub fn probe_firejail(workspace: &str, launcher: &str, timeout_s: u64, use_cache
     };
     let _ = fs::remove_dir_all(&root);
     if use_cache {
-        fj_cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(key, res.clone());
+        fj_cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, res.clone());
     }
     res
 }

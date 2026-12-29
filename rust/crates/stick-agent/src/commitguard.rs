@@ -16,10 +16,7 @@ fn commit_re() -> &'static Regex {
 fn git_cmd(repo: &Path, args: &[&str]) -> (bool, String) {
     // The repository may have been written by the command just run.
     match stick_safety::safegit::command(repo, args).output() {
-        Ok(out) => (
-            out.status.success(),
-            String::from_utf8_lossy(&out.stdout).into_owned(),
-        ),
+        Ok(out) => (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned()),
         Err(_) => (false, String::new()),
     }
 }
@@ -92,10 +89,7 @@ fn where_in_commit(repo: &Path, sha: &str) -> Vec<String> {
     if ok && msg.lines().any(carries_credential) {
         found.push("the commit message".to_string());
     }
-    let (ok, patch) = git_cmd(
-        repo,
-        &["show", "--format=", "--unified=0", "--no-ext-diff", "--no-color", sha],
-    );
+    let (ok, patch) = git_cmd(repo, &["show", "--format=", "--unified=0", "--no-ext-diff", "--no-color", sha]);
     if !ok {
         return found;
     }
@@ -144,11 +138,7 @@ pub fn after(state: &[(PathBuf, String)]) -> String {
         if now.is_empty() || &now == was {
             continue;
         }
-        let exclude = if was.is_empty() {
-            String::new()
-        } else {
-            format!("^{was}")
-        };
+        let exclude = if was.is_empty() { String::new() } else { format!("^{was}") };
         let rev_args: Vec<&str> = if exclude.is_empty() {
             vec!["rev-list", now.as_str()]
         } else {
@@ -159,11 +149,8 @@ pub fn after(state: &[(PathBuf, String)]) -> String {
             continue;
         }
         let (made, before_first) = made_since(repo, was);
-        let inspect: Vec<&str> = if made.is_empty() {
-            list.split_whitespace().collect()
-        } else {
-            made.iter().map(String::as_str).collect()
-        };
+        let inspect: Vec<&str> =
+            if made.is_empty() { list.split_whitespace().collect() } else { made.iter().map(String::as_str).collect() };
         let pushed = inspect.iter().any(|sha| {
             let (ok, on) = git_cmd(repo, &["branch", "-r", "--contains", sha]);
             ok && !on.trim().is_empty() && !where_in_commit(repo, sha).is_empty()
@@ -181,13 +168,11 @@ pub fn after(state: &[(PathBuf, String)]) -> String {
         }
         // Only back to where this commit grew from (or what it amended): after
         // a checkout, the old HEAD belongs to another branch.
-        let grew = was.is_empty()
-            || git_cmd(repo, &["merge-base", "--is-ancestor", was.as_str(), now.as_str()]).0
-            || {
-                let parent = |rev: &str| git_cmd(repo, &["rev-parse", "-q", "--verify", &format!("{rev}^")]);
-                let (old, new) = (parent(was), parent(&now));
-                old.0 && old == new
-            };
+        let grew = was.is_empty() || git_cmd(repo, &["merge-base", "--is-ancestor", was.as_str(), now.as_str()]).0 || {
+            let parent = |rev: &str| git_cmd(repo, &["rev-parse", "-q", "--verify", &format!("{rev}^")]);
+            let (old, new) = (parent(was), parent(&now));
+            old.0 && old == new
+        };
         // After a pull, back to what was pulled and no further.
         let target = if made.is_empty() { was } else { &before_first };
         let (reset_ok, _) = if !grew {
@@ -197,10 +182,7 @@ pub fn after(state: &[(PathBuf, String)]) -> String {
         } else {
             git_cmd(repo, &["update-ref", "-d", "HEAD"])
         };
-        let repo_name = repo
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("repository");
+        let repo_name = repo.file_name().and_then(|s| s.to_str()).unwrap_or("repository");
         let places = found.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
         if reset_ok && head_of(repo) == *target {
             said.push(format!(

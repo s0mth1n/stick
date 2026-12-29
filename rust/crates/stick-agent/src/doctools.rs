@@ -63,10 +63,7 @@ fn str_arg<'a>(args: &'a Value, key: &str) -> &'a str {
 fn target(ctx: &ToolContext, args: &Value, ext: &str) -> Result<PathBuf, ToolError> {
     let given = str_arg(args, "filename");
     let stem = if given.is_empty() { str_arg(args, "title") } else { given };
-    let stem = Path::new(stem)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let stem = Path::new(stem).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut stem = photo_pdf::slug(&stem);
     if stem.is_empty() {
         stem = "document".to_string();
@@ -145,11 +142,7 @@ impl Tool for DocTool {
                 json!({"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}),
             ),
         };
-        ToolSpec {
-            name: name.to_string(),
-            description: description.to_string(),
-            parameters,
-        }
+        ToolSpec { name: name.to_string(), description: description.to_string(), parameters }
     }
 
     fn access_mode(&self) -> AccessMode {
@@ -215,24 +208,14 @@ impl Tool for DocTool {
                 };
                 let scope = tables::scope_key(ctx.task_id);
                 if kind == "table" && !has_rows {
-                    let _ = self
-                        .store
-                        .kv_set(&format!("rows_contract:{scope}"), "refused:no-rows");
-                    let _ = self.store.kv_set(
-                        &format!("doc_refused:{scope}"),
-                        "table had no rows sent as data",
-                    );
+                    let _ = self.store.kv_set(&format!("rows_contract:{scope}"), "refused:no-rows");
+                    let _ = self.store.kv_set(&format!("doc_refused:{scope}"), "table had no rows sent as data");
                     return Ok(ToolOutput::err(
                         "error: This document needs its rows sent as data, and none came with it. Parse the fetched page with parse_page_rows and send its rows, or report that the rows could not be traced to the text they came from.",
                     ));
                 }
                 if kind == "prose" && tables::body_has_table(body_in) {
-                    let prev = self
-                        .store
-                        .kv_get(&format!("doc_refused:{scope}"))
-                        .ok()
-                        .flatten()
-                        .unwrap_or_default();
+                    let prev = self.store.kv_get(&format!("doc_refused:{scope}")).ok().flatten().unwrap_or_default();
                     if !prev.is_empty() {
                         return Ok(ToolOutput::err(format!(
                             "error: a table was already refused for this task ({prev}). Sending the same content as prose does not fix it: fix the rows and send them with kind=table, or leave the table out and answer in words."
@@ -247,8 +230,7 @@ impl Tool for DocTool {
                 let date = {
                     let d = str_arg(&args, "date");
                     if d.is_empty() {
-                        stick_core::tz::day_in(&self.timezone, self.clock.now_unix())
-                            .unwrap_or_default()
+                        stick_core::tz::day_in(&self.timezone, self.clock.now_unix()).unwrap_or_default()
                     } else {
                         d.to_string()
                     }
@@ -269,10 +251,9 @@ impl Tool for DocTool {
                         return Ok(ToolOutput::err(message));
                     }
                     DocRowsOutcome::AllRejected { rejected_note } => {
-                        let _ = self.store.kv_set(
-                            &format!("doc_refused:{scope}"),
-                            "no row could be traced to its source page",
-                        );
+                        let _ = self
+                            .store
+                            .kv_set(&format!("doc_refused:{scope}"), "no row could be traced to its source page");
                         return Ok(ToolOutput::err(format!(
                             "error: no row in this document could be traced to the page it came from, so nothing was built.{rejected_note}"
                         )));
@@ -299,10 +280,7 @@ impl Tool for DocTool {
                 let has_prev = prev_build.as_object().is_some_and(|m| !m.is_empty());
                 if has_prev && new_rows.len() < prev_n {
                     tables::restore_state_snapshot(self.store.as_ref(), &scope, &before_snap);
-                    let was = prev_build
-                        .get("file")
-                        .and_then(Value::as_str)
-                        .unwrap_or("the document");
+                    let was = prev_build.get("file").and_then(Value::as_str).unwrap_or("the document");
                     let s = if prev_n == 1 { "" } else { "s" };
                     return Ok(ToolOutput::err(format!(
                         "error: nothing was replaced. This task already has {was} holding {prev_n} flight{s}, and this build keeps {}: a build that holds fewer rows than the document it would replace is not built.",
@@ -322,22 +300,14 @@ impl Tool for DocTool {
                     }
                 }
                 if !new_rows.is_empty() {
-                    let row_objs: Vec<rows::Row> =
-                        new_rows.iter().map(rows::Row::from_dict).collect();
+                    let row_objs: Vec<rows::Row> = new_rows.iter().map(rows::Row::from_dict).collect();
                     let ask_src = format!("{task_brief} {title}");
-                    let ask_strs: Vec<String> = rows::clock_spans(&ask_src)
-                        .into_iter()
-                        .map(|(_, _, m)| rows::hhm(m))
-                        .collect();
+                    let ask_strs: Vec<String> =
+                        rows::clock_spans(&ask_src).into_iter().map(|(_, _, m)| rows::hhm(m)).collect();
                     let (marked_body, _nout) = tables::rows_outside_window(&final_body, &ask_strs);
                     final_body = marked_body;
                     title = rows::title_with_window(&title, &row_objs, 90);
-                    let doc_scope = self
-                        .store
-                        .kv_get(&format!("doc_scope:{scope}"))
-                        .ok()
-                        .flatten()
-                        .unwrap_or_default();
+                    let doc_scope = self.store.kv_get(&format!("doc_scope:{scope}")).ok().flatten().unwrap_or_default();
                     if !doc_scope.trim().is_empty()
                         && !title.to_ascii_lowercase().contains(&doc_scope.to_ascii_lowercase())
                     {
@@ -355,8 +325,7 @@ impl Tool for DocTool {
                     if shown > 0 && read > shown {
                         title = format!("{title} ({shown} of {read} flights read from the page)");
                     }
-                    let (backed, _dropped) =
-                        tables::title_figures_backed(&title, &new_rows, &[shown, read]);
+                    let (backed, _dropped) = tables::title_figures_backed(&title, &new_rows, &[shown, read]);
                     title = backed;
                 } else if kind == "prose" && tables::body_has_table(body_in) {
                     extra_note.push_str(
@@ -368,8 +337,7 @@ impl Tool for DocTool {
                     extra_note.push_str(&rej_note);
                 }
                 let path = target(ctx, &args, "pdf")?;
-                docgen::write_pdf(&path, &title, &final_body, kind, &cite)
-                    .map_err(ToolError::Failed)?;
+                docgen::write_pdf(&path, &title, &final_body, kind, &cite).map_err(ToolError::Failed)?;
                 if docgen::pdf_loses_letters(&format!("{title}\n{final_body}")) {
                     extra_note.push_str(
                         " Some letters in it cannot be shown in a PDF and came out as '?'. Tell him, and offer a Word file, which keeps them.",
@@ -377,10 +345,7 @@ impl Tool for DocTool {
                 } else if stick_media::translit::has_devanagari(&format!("{title}\n{final_body}")) {
                     extra_note.push_str(" Its Hindi is written in Latin letters, since a PDF here cannot show Devanagari; a Word file keeps the script. Tell him.");
                 }
-                let fname = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                let fname = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let _ = self.store.kv_set(
                     &format!("doc_built:{scope}"),
                     &json!({
@@ -396,8 +361,7 @@ impl Tool for DocTool {
             }
             Kind::Sheet => {
                 let raw_rows = args.get("rows").and_then(Value::as_array);
-                let is_objects = raw_rows
-                    .is_some_and(|arr| !arr.is_empty() && arr.iter().all(Value::is_object));
+                let is_objects = raw_rows.is_some_and(|arr| !arr.is_empty() && arr.iter().all(Value::is_object));
                 let rows: Vec<Vec<String>> = if is_objects {
                     let objs = raw_rows.unwrap();
                     let sources: Vec<String> = args
@@ -408,8 +372,7 @@ impl Tool for DocTool {
                     let date = {
                         let d = str_arg(&args, "date");
                         if d.is_empty() {
-                            stick_core::tz::day_in(&self.timezone, self.clock.now_unix())
-                                .unwrap_or_default()
+                            stick_core::tz::day_in(&self.timezone, self.clock.now_unix()).unwrap_or_default()
                         } else {
                             d.to_string()
                         }
@@ -444,10 +407,7 @@ impl Tool for DocTool {
                 } else {
                     raw_rows
                         .map(|rows| {
-                            rows.iter()
-                                .filter_map(Value::as_array)
-                                .map(|r| r.iter().map(cell).collect())
-                                .collect()
+                            rows.iter().filter_map(Value::as_array).map(|r| r.iter().map(cell).collect()).collect()
                         })
                         .unwrap_or_default()
                 };
@@ -480,16 +440,11 @@ impl Tool for DocTool {
                 path
             }
             Kind::Speak => {
-                let audio = tts::synthesize(
-                    &self.speech,
-                    &tts::ReqwestTtsTransport::new(),
-                    str_arg(&args, "text"),
-                    "alloy",
-                )
-                .await
-                .map_err(ToolError::Failed)?;
-                std::fs::create_dir_all(&ctx.work_dir)
-                    .map_err(|e| ToolError::Failed(e.to_string()))?;
+                let audio =
+                    tts::synthesize(&self.speech, &tts::ReqwestTtsTransport::new(), str_arg(&args, "text"), "alloy")
+                        .await
+                        .map_err(ToolError::Failed)?;
+                std::fs::create_dir_all(&ctx.work_dir).map_err(|e| ToolError::Failed(e.to_string()))?;
                 let path = ctx.work_dir.join("voice-note.ogg");
                 std::fs::write(&path, audio).map_err(|e| ToolError::Failed(e.to_string()))?;
                 path
@@ -498,9 +453,7 @@ impl Tool for DocTool {
         record_produced_file(ctx, &path);
         let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        Ok(ToolOutput::ok(format!(
-            "Wrote {name} ({size} bytes). It is sent to the owner with your reply.{extra_note}"
-        )))
+        Ok(ToolOutput::ok(format!("Wrote {name} ({size} bytes). It is sent to the owner with your reply.{extra_note}")))
     }
 }
 
@@ -515,7 +468,8 @@ mod word_tests {
         let dir = std::env::temp_dir().join(format!("stick-word-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
-        let tools = DocTool::all(tts::TtsConfig::default(), store, Arc::new(stick_core::clock::SystemClock), "UTC".to_string());
+        let tools =
+            DocTool::all(tts::TtsConfig::default(), store, Arc::new(stick_core::clock::SystemClock), "UTC".to_string());
         let word = tools.iter().find(|t| t.spec().name == "word_document").expect("a Word writer");
         let ctx = ToolContext::front(dir.join("job"), 1, None, None);
         let out = word
@@ -523,14 +477,20 @@ mod word_tests {
             .await
             .unwrap();
         assert!(out.ok, "{}", out.text);
-        let made = std::fs::read_dir(&ctx.work_dir).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "docx")).unwrap_or_else(|| panic!("no .docx: {} / {:?}", out.text, ctx.work_dir));
+        let made = std::fs::read_dir(&ctx.work_dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x == "docx"))
+            .unwrap_or_else(|| panic!("no .docx: {} / {:?}", out.text, ctx.work_dir));
         let bytes = std::fs::read(made).unwrap();
         assert!(bytes.starts_with(b"PK"), "not a zip");
         assert!(bytes.windows(17).any(|w| w == b"word/document.xml"));
         // the same ask through write_file is refused, with the writer named
         let store2: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(dir.join("db2")).unwrap());
         let plain = crate::tools::WriteFileTool::new(store2, Arc::new(stick_core::clock::SystemClock));
-        let refused = plain.call(json!({"path": "tips.docx", "content": "Keep the same bedtime."}), &ctx).await.unwrap();
+        let refused =
+            plain.call(json!({"path": "tips.docx", "content": "Keep the same bedtime."}), &ctx).await.unwrap();
         assert!(!refused.ok && refused.text.contains("word_document"), "{}", refused.text);
         assert!(!ctx.work_dir.join("tips.docx").exists());
         let _ = std::fs::remove_dir_all(&dir);

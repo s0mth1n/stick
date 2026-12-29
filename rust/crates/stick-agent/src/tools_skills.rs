@@ -1,5 +1,5 @@
 //! Group 5 skills and code-help tools:
-//! `skill_read`, `skill_save`, `skill_manage`, 
+//! `skill_read`, `skill_save`, `skill_manage`,
 //! `edit_code`, `verify`, `command_history`.
 
 #![deny(unsafe_code)]
@@ -112,9 +112,7 @@ fn valid_skill_name(name: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     !name.is_empty()
         && name.len() <= 64
-        && RE
-            .get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,63}$").unwrap())
-            .is_match(name)
+        && RE.get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,63}$").unwrap()).is_match(name)
 }
 
 fn skill_lint_refusal(name: &str, desc: &str, body: &str) -> Option<String> {
@@ -256,18 +254,13 @@ impl Tool for SkillReadTool {
     }
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let clean: String = str_arg(&args, "name")
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
-            .collect();
+        let clean: String =
+            str_arg(&args, "name").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
         if clean.is_empty() {
             return Err(ToolError::InvalidArgs("name is required".to_string()));
         }
         let disabled = disabled_skills(self.store.as_ref());
-        let candidates = [
-            (learned_dir(&ctx.data_dir), true),
-            (bundled_dir(&ctx.data_dir), false),
-        ];
+        let candidates = [(learned_dir(&ctx.data_dir), true), (bundled_dir(&ctx.data_dir), false)];
         for (dir, is_learned) in candidates {
             let Some(path) = find_skill_file(&dir, &clean) else {
                 continue;
@@ -285,20 +278,10 @@ impl Tool for SkillReadTool {
                 return Ok(ToolOutput::err(format!("skill {name} is turned off by the owner.")));
             }
             let use_key = format!("skill_uses:{name}");
-            let cur: u64 = self
-                .store
-                .kv_get(&use_key)
-                .ok()
-                .flatten()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0);
+            let cur: u64 = self.store.kv_get(&use_key).ok().flatten().and_then(|s| s.parse().ok()).unwrap_or(0);
             let _ = self.store.kv_set(&use_key, &(cur + 1).to_string());
             let clipped: String = body.chars().take(SKILL_BODY_CAP).collect();
-            return Ok(ToolOutput::ok(if is_learned {
-                wrap_untrusted("LEARNED SKILL", &clipped)
-            } else {
-                clipped
-            }));
+            return Ok(ToolOutput::ok(if is_learned { wrap_untrusted("LEARNED SKILL", &clipped) } else { clipped }));
         }
         Ok(ToolOutput::err("no such skill; catalog is in your system prompt"))
     }
@@ -335,21 +318,11 @@ impl Tool for SkillSaveTool {
         if name.is_empty() {
             return Ok(ToolOutput::err("error: bad name"));
         }
-        let desc: String = str_arg(&args, "description")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(300)
-            .collect();
+        let desc: String =
+            str_arg(&args, "description").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect();
         let desc = if desc.is_empty() { name.clone() } else { desc };
-        let body: String = args
-            .get("body")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .chars()
-            .take(SKILL_BODY_CAP)
-            .collect();
+        let body: String =
+            args.get("body").and_then(Value::as_str).unwrap_or("").chars().take(SKILL_BODY_CAP).collect();
         if let Some(why) = skill_lint_refusal(&name, &desc, &body) {
             return Ok(ToolOutput::err(format!("refused: {why}")));
         }
@@ -365,9 +338,7 @@ impl Tool for SkillSaveTool {
                 .map(|e| e.path())
                 .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("md"))
                 .map(|p| {
-                    let mt = fs::metadata(&p)
-                        .and_then(|m| m.modified())
-                        .unwrap_or(std::time::UNIX_EPOCH);
+                    let mt = fs::metadata(&p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
                     (mt, p)
                 })
                 .collect();
@@ -390,8 +361,15 @@ const MIN_STEPS: usize = 4;
 const MIN_TOOLS: usize = 2;
 const MAX_DRAFTS: usize = 20;
 const NOISE: [&str; 9] = [
-    "delegate_task", "note_task", "task_status", "file_done", "skill_save",
-    "skill_read", "follow_up", "remember", "recall",
+    "delegate_task",
+    "note_task",
+    "task_status",
+    "file_done",
+    "skill_save",
+    "skill_read",
+    "follow_up",
+    "remember",
+    "recall",
 ];
 
 fn drafts_dir(data_dir: &Path) -> PathBuf {
@@ -411,8 +389,8 @@ fn names_in(dir: &Path) -> Vec<String> {
 
 fn draft_name(title: &str) -> String {
     const STOP: [&str; 18] = [
-        "the", "and", "for", "with", "that", "this", "from", "into", "your",
-        "please", "make", "find", "get", "give", "send", "can", "you", "a",
+        "the", "and", "for", "with", "that", "this", "from", "into", "your", "please", "make", "find", "get", "give",
+        "send", "can", "you", "a",
     ];
     let lower = title.to_lowercase();
     let words: Vec<&str> = lower
@@ -435,11 +413,8 @@ pub(crate) fn draft_from_job(data_dir: &Path, title: &str, steps: &[(String, boo
             return None;
         }
     }
-    let good: Vec<&str> = steps
-        .iter()
-        .filter(|(t, ok)| *ok && !NOISE.contains(&t.as_str()))
-        .map(|(t, _)| t.as_str())
-        .collect();
+    let good: Vec<&str> =
+        steps.iter().filter(|(t, ok)| *ok && !NOISE.contains(&t.as_str())).map(|(t, _)| t.as_str()).collect();
     let distinct: std::collections::BTreeSet<&str> = good.iter().copied().collect();
     if good.len() < MIN_STEPS || distinct.len() < MIN_TOOLS {
         return None;
@@ -625,10 +600,7 @@ impl Tool for SkillManageTool {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .unwrap_or(&old_desc);
-                let new_body = args
-                    .get("body")
-                    .and_then(Value::as_str)
-                    .unwrap_or(&old_body);
+                let new_body = args.get("body").and_then(Value::as_str).unwrap_or(&old_body);
                 if let Some(why) = skill_lint_refusal(&name, new_desc, new_body) {
                     return Ok(ToolOutput::err(format!("refused: {why}")));
                 }
@@ -664,9 +636,7 @@ impl Tool for SkillManageTool {
                 write_bytes_atomic(&target, md.as_bytes()).map_err(ToolError::Failed)?;
                 Ok(ToolOutput::ok(format!("skill {name} patch ok")))
             }
-            other => Ok(ToolOutput::err(format!(
-                "error: action must be create, edit or patch, got '{other}'"
-            ))),
+            other => Ok(ToolOutput::err(format!("error: action must be create, edit or patch, got '{other}'"))),
         }
     }
 }
@@ -680,11 +650,7 @@ pub struct EditCodeTool {
 }
 
 impl EditCodeTool {
-    pub(crate) fn new(
-        cfg: ShellConfig,
-        nonces: Arc<ApprovalNonces>,
-        broker: Option<Arc<dyn ApprovalBroker>>,
-    ) -> Self {
+    pub(crate) fn new(cfg: ShellConfig, nonces: Arc<ApprovalNonces>, broker: Option<Arc<dyn ApprovalBroker>>) -> Self {
         Self { cfg, nonces, broker }
     }
 }
@@ -738,10 +704,8 @@ impl Tool for EditCodeTool {
         let target = resolve_tool_path(raw_path, ctx, self.cfg.deny_cfg.as_ref(), true)?;
         let planned = codepatch::plan(&target, old, new).map_err(ToolError::Failed)?;
         if approved_clean.is_none() {
-            let fname = target
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| raw_path.to_string());
+            let fname =
+                target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| raw_path.to_string());
             let shown_diff = carddisplay::sanitize_command_for_display(&planned.diff, false);
             return self
                 .nonces
@@ -762,13 +726,8 @@ impl Tool for EditCodeTool {
                 )
                 .await;
         }
-        let root = if target.starts_with(&ctx.work_dir) {
-            ctx.work_dir.clone()
-        } else {
-            ctx.data_dir.clone()
-        };
-        let res = codepatch::apply(&target, old, new, Some(&ctx.data_dir), Some(&root))
-            .map_err(ToolError::Failed)?;
+        let root = if target.starts_with(&ctx.work_dir) { ctx.work_dir.clone() } else { ctx.data_dir.clone() };
+        let res = codepatch::apply(&target, old, new, Some(&ctx.data_dir), Some(&root)).map_err(ToolError::Failed)?;
         let tests = if res.ok && !test_cmd.is_empty() {
             let conv_root = repo::find_root(&target);
             Some(run_gated_tests(test_cmd, &conv_root, ctx, &self.cfg).await)
@@ -798,11 +757,7 @@ pub struct EditCodeSetTool {
 }
 
 impl EditCodeSetTool {
-    pub(crate) fn new(
-        cfg: ShellConfig,
-        nonces: Arc<ApprovalNonces>,
-        broker: Option<Arc<dyn ApprovalBroker>>,
-    ) -> Self {
+    pub(crate) fn new(cfg: ShellConfig, nonces: Arc<ApprovalNonces>, broker: Option<Arc<dyn ApprovalBroker>>) -> Self {
         Self { cfg, nonces, broker }
     }
 }
@@ -873,21 +828,12 @@ impl Tool for EditCodeSetTool {
                     "error: that set is too long to show on one card, so nothing was written. Split it into smaller sets.",
                 ));
             }
-            let mut summary = format!(
-                "change {} file(s), {} line(s), as one",
-                planned.files.len(),
-                planned.changed_lines
-            );
+            let mut summary =
+                format!("change {} file(s), {} line(s), as one", planned.files.len(), planned.changed_lines);
             if !test.is_empty() {
-                summary.push_str(&format!(
-                    ", then run: {}",
-                    carddisplay::sanitize_command_for_display(&test, false)
-                ));
+                summary.push_str(&format!(", then run: {}", carddisplay::sanitize_command_for_display(&test, false)));
             }
-            return self
-                .nonces
-                .ask_card(self.broker.as_deref(), ctx, "edit_code_set", clean, summary, shown)
-                .await;
+            return self.nonces.ask_card(self.broker.as_deref(), ctx, "edit_code_set", clean, summary, shown).await;
         }
         let mut res = editset::edit_set(&edits, &test, &root).map_err(ToolError::Failed)?;
         if res.applied && !res.tests.command.is_empty() {
@@ -941,19 +887,14 @@ impl Tool for VerifyTool {
         let res = run_gated_tests(&cmd, &ctx.work_dir, ctx, &self.cfg).await;
         let cmd = &cmd;
         let out = if res.ran {
-            ToolOutput {
-                ok: res.ok,
-                ..ToolOutput::ok(res.output.clone())
-            }
+            ToolOutput { ok: res.ok, ..ToolOutput::ok(res.output.clone()) }
         } else {
             ToolOutput::err(format!("{}. {}", res.why, res.output))
         };
         let now = self.clock.now_unix();
         let snippet = clip_str(&out.text, 200);
         if let Some(tid) = ctx.task_id {
-            let _ = self
-                .store
-                .task_event_add(tid, "verify", cmd, out.ok, Some(&snippet), now);
+            let _ = self.store.task_event_add(tid, "verify", cmd, out.ok, Some(&snippet), now);
         }
         let _ = self.store.kv_set(
             "last_verify",
@@ -1032,11 +973,7 @@ impl Tool for CommandHistoryTool {
         }
         let mut lines = Vec::new();
         for (i, r) in rows.iter().take(limit).enumerate() {
-            let said = if r.said.trim().is_empty() {
-                "ran a command"
-            } else {
-                r.said.trim()
-            };
+            let said = if r.said.trim().is_empty() { "ran a command" } else { r.said.trim() };
             let state = match r.outcome.as_str() {
                 "ran" => "ran",
                 "failed" => "failed",
@@ -1075,14 +1012,15 @@ mod tests {
         let ctx = ToolContext::front(tmp.clone(), 1, None, None);
 
         let save = SkillSaveTool;
-        let bad = save
-            .call(json!({"name":"bad","description":"leak","body":"api_key=abcdef123456"}), &ctx)
-            .await
-            .unwrap();
+        let bad =
+            save.call(json!({"name":"bad","description":"leak","body":"api_key=abcdef123456"}), &ctx).await.unwrap();
         assert!(!bad.ok);
 
         let ok = save
-            .call(json!({"name":"deploy_app","description":"Deploy steps","body":"Step 1: run tests.\nStep 2: deploy."}), &ctx)
+            .call(
+                json!({"name":"deploy_app","description":"Deploy steps","body":"Step 1: run tests.\nStep 2: deploy."}),
+                &ctx,
+            )
             .await
             .unwrap();
         assert!(ok.ok);
@@ -1122,7 +1060,8 @@ mod tests {
         // command_history renders cmdhist:recent KV accurately.
         let _ = store.kv_set(
             CMDHIST_KV,
-            &json!([{"id":1,"ts":0.0,"said":"ran tests","outcome":"refused","detail":"denied","redacted":true}]).to_string(),
+            &json!([{"id":1,"ts":0.0,"said":"ran tests","outcome":"refused","detail":"denied","redacted":true}])
+                .to_string(),
         );
         let ch = CommandHistoryTool::new(Arc::clone(&store), "UTC".to_string());
         let hout = ch.call(json!({"limit":5}), &ctx).await.unwrap();
@@ -1177,7 +1116,8 @@ mod bundled_tests {
         assert!(super::guides_for(&dir, "what is the iphone price").contains("Your own memory of products"));
         assert!(super::guides_for(&dir, "compare the pixel 9 vs galaxy s24").contains("Your own memory of products"));
         assert!(
-            !super::guides_for(&dir, "Rust vs Go web frameworks comparison: compare axum and gin").contains("Your own memory of products"),
+            !super::guides_for(&dir, "Rust vs Go web frameworks comparison: compare axum and gin")
+                .contains("Your own memory of products"),
             "a comparison of software is not shopping"
         );
         let _ = std::fs::remove_dir_all(dir);

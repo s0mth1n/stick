@@ -13,29 +13,14 @@ use stick_core::Store;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeliveryBatch {
-    Document {
-        path: PathBuf,
-        display_name: String,
-        caption: String,
-    },
-    PhotoAlbum {
-        items: Vec<(PathBuf, String)>,
-        caption: String,
-    },
-    Zip {
-        paths: Vec<PathBuf>,
-        display_name: String,
-        caption: String,
-    },
+    Document { path: PathBuf, display_name: String, caption: String },
+    PhotoAlbum { items: Vec<(PathBuf, String)>, caption: String },
+    Zip { paths: Vec<PathBuf>, display_name: String, caption: String },
 }
 
 fn is_photo_path(p: &Path) -> bool {
     matches!(
-        p.extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase()
-            .as_str(),
+        p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp"
     )
 }
@@ -65,11 +50,7 @@ pub(crate) fn renamed_for_sending(path: &Path, root: &Path, title: &str) -> Path
 
 /// Detect junk scratch filenames (`tmp123.pdf`, `out.txt`, `output.md`, hex ids).
 pub fn is_scratch_name(name: &str) -> bool {
-    let stem = Path::new(name)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let stem = Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
     if stem.is_empty() {
         return true;
     }
@@ -108,10 +89,7 @@ fn slug_title(title: &str) -> String {
 
 /// VISION V59: keep the file's real disk name; only junk scratch names adopt `job_title`.
 pub fn display_filename(path: &Path, job_title: &str) -> String {
-    let base = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("file");
+    let base = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");
     if !is_scratch_name(base) {
         return base.to_string();
     }
@@ -124,20 +102,12 @@ pub fn display_filename(path: &Path, job_title: &str) -> String {
 /// Check that `path` sits strictly inside `work_dir` (refuses traversal & symlinks outside).
 pub fn ensure_inside_workdir(path: &Path, work_dir: &Path) -> Result<PathBuf, String> {
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err(format!(
-            "refused to send {}: path escapes the working folder",
-            path.display()
-        ));
+        return Err(format!("refused to send {}: path escapes the working folder", path.display()));
     }
-    let joined = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        work_dir.join(path)
-    };
-    let canon_dir = std::fs::canonicalize(work_dir)
-        .map_err(|_| "working folder does not exist".to_string())?;
-    let canon_file = std::fs::canonicalize(&joined)
-        .map_err(|_| format!("file is missing or unreadable: {}", joined.display()))?;
+    let joined = if path.is_absolute() { path.to_path_buf() } else { work_dir.join(path) };
+    let canon_dir = std::fs::canonicalize(work_dir).map_err(|_| "working folder does not exist".to_string())?;
+    let canon_file =
+        std::fs::canonicalize(&joined).map_err(|_| format!("file is missing or unreadable: {}", joined.display()))?;
     if !canon_file.starts_with(&canon_dir) {
         return Err(format!(
             "refused to send {}: outside the job's working folder",
@@ -186,18 +156,11 @@ pub fn plan_file_delivery(
         if is_photo_path(&p) {
             photos.push((p, disp));
         } else {
-            batches.push(DeliveryBatch::Document {
-                path: p,
-                display_name: disp,
-                caption: clean_caption.clone(),
-            });
+            batches.push(DeliveryBatch::Document { path: p, display_name: disp, caption: clean_caption.clone() });
         }
     }
     if !photos.is_empty() {
-        batches.push(DeliveryBatch::PhotoAlbum {
-            items: photos,
-            caption: clean_caption,
-        });
+        batches.push(DeliveryBatch::PhotoAlbum { items: photos, caption: clean_caption });
     }
     Ok(batches)
 }
@@ -210,10 +173,7 @@ pub fn spoken_safe(text: &str) -> String {
         Regex::new(r"(?i)(?:(?:/|\./|\.\./)[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+|\b(?:out|data|tmp|home|var|etc|work)/[A-Za-z0-9._/-]+)").unwrap()
     });
     let stripped = re.replace_all(text, "the file");
-    stripped
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    stripped.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A job's own folder is never read out to him: the file keeps its name and
@@ -221,8 +181,7 @@ pub fn spoken_safe(text: &str) -> String {
 pub fn hide_job_folders(text: &str) -> String {
     static FOLDER: OnceLock<Regex> = OnceLock::new();
     let re = FOLDER.get_or_init(|| {
-        Regex::new(r#"(^|[\s"'`(\[])(?:(?:/[^\s"'`()]*?/)|(?:\./))?out/w\d+/"#)
-            .expect("fixed pattern")
+        Regex::new(r#"(^|[\s"'`(\[])(?:(?:/[^\s"'`()]*?/)|(?:\./))?out/w\d+/"#).expect("fixed pattern")
     });
     re.replace_all(text, "$1").into_owned()
 }
@@ -240,19 +199,9 @@ pub fn finalize_file_delivery(
 ) -> Result<i64, String> {
     match send_result {
         Ok(mid) => store
-            .sent_file_add(
-                kind,
-                display_name,
-                &path.to_string_lossy(),
-                mid.as_deref(),
-                task_id,
-                now,
-            )
+            .sent_file_add(kind, display_name, &path.to_string_lossy(), mid.as_deref(), task_id, now)
             .map_err(|e| format!("sent {display_name}, but failed to log it: {e}")),
-        Err(why) => Err(format!(
-            "Could not send {display_name}: {}",
-            why.trim().trim_end_matches('.')
-        )),
+        Err(why) => Err(format!("Could not send {display_name}: {}", why.trim().trim_end_matches('.'))),
     }
 }
 
@@ -264,10 +213,7 @@ mod rename_tests {
     fn job_folders_go_and_links_stay() {
         assert_eq!(hide_job_folders("Saved at out/w3/a.md."), "Saved at a.md.");
         assert_eq!(hide_job_folders("See /srv/x/out/w12/r.pdf\nnow"), "See r.pdf\nnow");
-        assert_eq!(
-            hide_job_folders("https://example.com/out/w3/a.md"),
-            "https://example.com/out/w3/a.md"
-        );
+        assert_eq!(hide_job_folders("https://example.com/out/w3/a.md"), "https://example.com/out/w3/a.md");
     }
 
     #[test]

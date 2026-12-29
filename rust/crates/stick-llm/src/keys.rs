@@ -19,12 +19,7 @@ pub fn pool_name(entry_name: &str) -> &str {
     entry_name
 }
 
-pub fn usable(
-    entry_name: &str,
-    down_until: &HashMap<String, f64>,
-    parked: &HashMap<String, String>,
-    now: f64,
-) -> bool {
+pub fn usable(entry_name: &str, down_until: &HashMap<String, f64>, parked: &HashMap<String, String>, now: f64) -> bool {
     if parked.contains_key(entry_name) {
         return false;
     }
@@ -52,12 +47,8 @@ pub fn describe(
             continue;
         }
         let pname = pool_name(&p.name).to_string();
-        let row = pools.entry(pname.clone()).or_insert_with(|| PoolRow {
-            pool: pname,
-            keys: 0,
-            usable: 0,
-            out: Vec::new(),
-        });
+        let row =
+            pools.entry(pname.clone()).or_insert_with(|| PoolRow { pool: pname, keys: 0, usable: 0, out: Vec::new() });
         row.keys += 1;
         if usable(&p.name, down_until, parked, now) {
             row.usable += 1;
@@ -95,28 +86,17 @@ pub fn report_line(rows: &[PoolRow]) -> String {
 /// Format the one-time owner report when a shared key's daily allowance is
 /// exhausted (VISION V66, V72): label, exact reset date+time, affected jobs,
 /// and active fallback (or waiting note).
-pub fn format_key_out_line(
-    ev: &KeyOutEvent,
-    tz_name: &str,
-    running_titles: &[String],
-) -> String {
+pub fn format_key_out_line(ev: &KeyOutEvent, tz_name: &str, running_titles: &[String]) -> String {
     let reset_str = tz::fmt_in(tz_name, ev.until, "%Y-%m-%d %H:%M %Z")
         .unwrap_or_else(|_| tz::fmt_in("UTC", ev.until, "%Y-%m-%d %H:%M UTC").unwrap());
-    let head = format!(
-        "The {} key hit its daily allowance and is paused until {reset_str}.",
-        ev.label
-    );
+    let head = format!("The {} key hit its daily allowance and is paused until {reset_str}.", ev.label);
     if running_titles.is_empty() {
         return match &ev.fallback {
             Some(fb) => format!("{head} New work uses {fb} until then."),
             None => format!("{head} There is no fallback key ready, so work waits until then."),
         };
     }
-    let jobs = running_titles
-        .iter()
-        .map(|t| format!("\"{t}\""))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let jobs = running_titles.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", ");
     match &ev.fallback {
         Some(fb) => format!("{head} {jobs} now runs on {fb}."),
         None => format!("{head} {jobs} waits until then."),
@@ -146,10 +126,7 @@ mod tests {
         assert!(line.contains("2025-12-26 00:00 UTC"));
         assert!(line.contains("\"Draft newsletter\" now runs on nim-k2"));
 
-        let no_fb = KeyOutEvent {
-            fallback: None,
-            ..ev
-        };
+        let no_fb = KeyOutEvent { fallback: None, ..ev };
         let line2 = format_key_out_line(&no_fb, "UTC", &["Draft newsletter".to_string()]);
         assert!(line2.contains("waits until then"));
     }

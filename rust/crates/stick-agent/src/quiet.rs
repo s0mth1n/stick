@@ -11,16 +11,35 @@ pub const URGENT_KINDS: &[&str] = &["failure", "money", "safety"];
 pub const NEVER_HELD: &[&str] = &["reminder", "answer"];
 
 const URGENT_WORDS: &[&str] = &[
-    "fail", "failed", "failure", "error", "broke", "broken", "down", "expired",
-    "unauthorized", "unauthorised", "suspicious", "breach", "password", "leak",
-    "charged", "declined", "overdraft", "refund", "money", "urgent", "emergency",
-    "asap", "immediately", "hospital", "accident",
+    "fail",
+    "failed",
+    "failure",
+    "error",
+    "broke",
+    "broken",
+    "down",
+    "expired",
+    "unauthorized",
+    "unauthorised",
+    "suspicious",
+    "breach",
+    "password",
+    "leak",
+    "charged",
+    "declined",
+    "overdraft",
+    "refund",
+    "money",
+    "urgent",
+    "emergency",
+    "asap",
+    "immediately",
+    "hospital",
+    "accident",
 ];
 
-const URGENT_PHRASES: &[&str] = &[
-    "could not", "couldn't", "did not run", "did not finish", "payment failed",
-    "payment declined", "right now",
-];
+const URGENT_PHRASES: &[&str] =
+    &["could not", "couldn't", "did not run", "did not finish", "payment failed", "payment declined", "right now"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HoldDecision {
@@ -69,13 +88,9 @@ pub fn is_urgent(text: &str, kind: &str) -> bool {
         }
     }
     // Check "rupee(s) <digit>"
-    let words: Vec<&str> = low
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     for pair in words.windows(2) {
-        if matches!(pair[0], "rupee" | "rupees")
-            && pair[1].chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false)
+        if matches!(pair[0], "rupee" | "rupees") && pair[1].chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false)
         {
             return true;
         }
@@ -126,16 +141,9 @@ pub fn why_now(text: &str, kind: &str) -> String {
 
 pub fn morning_line(held: &[HeldMessageRow]) -> String {
     let n = held.len();
-    let why = if held.iter().any(|item| item.kind == "capped") {
-        "Held back earlier"
-    } else {
-        "Held while you were asleep"
-    };
-    let head = if n > 1 {
-        format!("{why} ({n}):")
-    } else {
-        format!("{why}:")
-    };
+    let why =
+        if held.iter().any(|item| item.kind == "capped") { "Held back earlier" } else { "Held while you were asleep" };
+    let head = if n > 1 { format!("{why} ({n}):") } else { format!("{why}:") };
     let mut lines = vec![head];
     for (i, item) in held.iter().enumerate() {
         let collapsed = item.text.split_whitespace().collect::<Vec<_>>().join(" ");

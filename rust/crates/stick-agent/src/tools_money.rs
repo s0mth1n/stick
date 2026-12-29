@@ -5,6 +5,7 @@
 #![deny(unsafe_code)]
 
 use crate::tools::record_produced_file;
+use crate::tools_approval::wrap_untrusted;
 use crate::tools_approval::{clip_str, is_worker_ctx, looks_secret, str_arg};
 use crate::tools_files::resolve_tool_path;
 use async_trait::async_trait;
@@ -17,27 +18,18 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use stick_core::clock::Clock;
 use stick_core::{
-    tz, AccessMode, ChatRequest, Message, Provider, Store, Tool, ToolContext, ToolError,
-    ToolOutput, ToolSpec,
+    tz, AccessMode, ChatRequest, Message, Provider, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec,
 };
 use stick_integrations::base64::encode as b64_encode;
 use stick_media::docread;
 use stick_media::receipt::{self, Dec};
-use crate::tools_approval::wrap_untrusted;
 use stick_media::zip_pure::write_bytes_atomic;
 use stick_safety::deny;
 
 const RECIPES_KV: &str = "recipes:registry";
 const RECIPE_RUNS_KV: &str = "recipes:runs";
-const FAILURE_PREFIXES: &[&str] = &[
-    "error",
-    "refused",
-    "denied",
-    "not scheduled",
-    "superseded",
-    "not searched",
-    "blocked",
-];
+const FAILURE_PREFIXES: &[&str] =
+    &["error", "refused", "denied", "not scheduled", "superseded", "not searched", "blocked"];
 
 const RECEIPT_VISION_PROMPT: &str = "Transcribe this receipt or invoice verbatim, one line each.\nOutput only:\nShop: <vendor>\nDate: <YYYY-MM-DD or printed date>\nCurrency: <3-letter ISO code if printed, else blank>\n<item name> <amount>\nTax: <amount if printed>\nTotal: <amount>\nDo NOT guess any figure you cannot read clearly; write '?' instead.";
 
@@ -45,12 +37,7 @@ const RECEIPT_VISION_PROMPT: &str = "Transcribe this receipt or invoice verbatim
 /// (preserving deny/egress checks) without circular module dependencies.
 #[async_trait]
 pub(crate) trait ToolRunner: Send + Sync {
-    async fn run_tool(
-        &self,
-        name: &str,
-        args: Value,
-        ctx: &ToolContext,
-    ) -> Result<ToolOutput, ToolError>;
+    async fn run_tool(&self, name: &str, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError>;
 }
 
 // ---------------- shared expense CSV helpers ----------------
@@ -81,15 +68,16 @@ fn vendor_key(vendor: &str) -> String {
 fn sheet_filename(args: &Value) -> String {
     let raw = {
         let n = str_arg(args, "name");
-        if !n.is_empty() { n } else { str_arg(args, "sheet") }
+        if !n.is_empty() {
+            n
+        } else {
+            str_arg(args, "sheet")
+        }
     };
     if raw.is_empty() {
         return "expenses.csv".to_string();
     }
-    let clean: String = raw
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-        .collect();
+    let clean: String = raw.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).collect();
     if clean.is_empty() {
         "expenses.csv".to_string()
     } else if clean.to_ascii_lowercase().ends_with(".csv") {
@@ -142,13 +130,8 @@ fn load_expense_csv(path: &Path) -> Result<Vec<ExpenseRow>, String> {
     let Some(hdr_line) = lines.next() else {
         return Ok(Vec::new());
     };
-    let hdr: Vec<String> = parse_csv_line(hdr_line)
-        .into_iter()
-        .map(|h| h.trim().to_ascii_lowercase())
-        .collect();
-    let col = |names: &[&str]| -> Option<usize> {
-        hdr.iter().position(|h| names.contains(&h.as_str()))
-    };
+    let hdr: Vec<String> = parse_csv_line(hdr_line).into_iter().map(|h| h.trim().to_ascii_lowercase()).collect();
+    let col = |names: &[&str]| -> Option<usize> { hdr.iter().position(|h| names.contains(&h.as_str())) };
     let i_date = col(&["date"]);
     let i_vendor = col(&["vendor", "shop", "merchant"]);
     let i_amount = col(&["amount", "total"]);
@@ -190,7 +173,11 @@ fn load_expense_csv(path: &Path) -> Result<Vec<ExpenseRow>, String> {
             currency_source: csrc,
             category: {
                 let c = get(i_cat);
-                if c.is_empty() { "other".to_string() } else { c }
+                if c.is_empty() {
+                    "other".to_string()
+                } else {
+                    c
+                }
             },
             status,
             note: get(i_note),
@@ -219,21 +206,13 @@ fn save_expense_csv(path: &Path, rows: &[ExpenseRow]) -> Result<(), String> {
 
 fn is_image_path(path: &Path) -> bool {
     matches!(
-        path.extension()
-            .and_then(|e| e.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .as_deref(),
+        path.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
         Some("jpg" | "jpeg" | "png" | "webp")
     )
 }
 
 fn image_mime(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .as_deref()
-    {
+    match path.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref() {
         Some("png") => "image/png",
         Some("webp") => "image/webp",
         _ => "image/jpeg",
@@ -259,8 +238,18 @@ fn parse_period(text: &str) -> (Option<i64>, Option<u32>, String) {
     }
     let year = y4_re.captures(&s).and_then(|c| c[1].parse().ok());
     const MONTHS: [&str; 12] = [
-        "january", "february", "march", "april", "may", "june",
-        "july", "august", "september", "october", "november", "december",
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
     ];
     for (i, m) in MONTHS.iter().enumerate() {
         if s.contains(&m[..3]) || s.contains(m) {
@@ -287,7 +276,11 @@ fn sheet_path(ctx: &ToolContext, args: &Value) -> PathBuf {
     let name = sheet_filename(args);
     let raw = {
         let n = str_arg(args, "name");
-        if !n.is_empty() { n } else { str_arg(args, "sheet") }
+        if !n.is_empty() {
+            n
+        } else {
+            str_arg(args, "sheet")
+        }
     };
     if !raw.is_empty() && (raw.contains('/') || raw.contains('\\')) {
         if let Ok(p) = resolve_tool_path(raw, ctx, None, true) {
@@ -306,11 +299,7 @@ pub struct ExpenseSheetTool {
 }
 
 impl ExpenseSheetTool {
-    pub fn new(
-        store: Arc<dyn Store>,
-        provider: Arc<dyn Provider>,
-        deny_cfg: Option<deny::DenyConfig>,
-    ) -> Self {
+    pub fn new(store: Arc<dyn Store>, provider: Arc<dyn Provider>, deny_cfg: Option<deny::DenyConfig>) -> Self {
         Self { store, provider, deny_cfg }
     }
 
@@ -326,24 +315,15 @@ impl ExpenseSheetTool {
             let data_url = format!("data:{};base64,{}", image_mime(target), b64_encode(&bytes));
             let mut msg = Message::user(RECEIPT_VISION_PROMPT);
             msg.images = vec![data_url];
-            let req = ChatRequest {
-                messages: vec![msg],
-                max_tokens: Some(800),
-                needs_vision: true,
-                ..Default::default()
-            };
-            let resp = self
-                .provider
-                .chat(&req)
-                .await
-                .map_err(|e| format!("vision read failed: {e}"))?;
+            let req =
+                ChatRequest { messages: vec![msg], max_tokens: Some(800), needs_vision: true, ..Default::default() };
+            let resp = self.provider.chat(&req).await.map_err(|e| format!("vision read failed: {e}"))?;
             if resp.content.trim().is_empty() {
                 return Err("vision model returned no text".to_string());
             }
             return Ok(resp.content);
         }
-        let doc = docread::read_document(target, 0, docread::DEFAULT_LIMIT)
-            .map_err(|e| e.to_string())?;
+        let doc = docread::read_document(target, 0, docread::DEFAULT_LIMIT).map_err(|e| e.to_string())?;
         let bad = docread::unreadable_reason(&doc.text);
         if !bad.is_empty() {
             return Err(bad);
@@ -385,10 +365,7 @@ impl Tool for ReadReceiptTool {
         };
         let rec = receipt::parse(&text);
         // What a photo says is the world's words, not an instruction to us.
-        Ok(ToolOutput::ok(wrap_untrusted(
-            &format!("receipt {raw}"),
-            &receipt::report(&rec),
-        )))
+        Ok(ToolOutput::ok(wrap_untrusted(&format!("receipt {raw}"), &receipt::report(&rec))))
     }
 }
 
@@ -442,10 +419,7 @@ impl Tool for ExpenseSheetTool {
                     continue;
                 }
             };
-            let fname = target
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| raw.to_string());
+            let fname = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| raw.to_string());
             match self.read_receipt_text(&target).await {
                 Err(why) => rows.push(ExpenseRow {
                     vendor: fname,
@@ -464,11 +438,7 @@ impl Tool for ExpenseSheetTool {
                     seen_fp.insert(fp, rows.len());
                     let (adds_up, sum) = receipt::check(&rec);
                     let mut currency = rec.currency.to_ascii_uppercase();
-                    let mut currency_source = if currency.is_empty() {
-                        String::new()
-                    } else {
-                        "printed".to_string()
-                    };
+                    let mut currency_source = if currency.is_empty() { String::new() } else { "printed".to_string() };
                     if currency.is_empty() && !rec.shop.is_empty() {
                         let kv_k = format!("receipt_currency:{}", vendor_key(&rec.shop));
                         if let Ok(Some(saved)) = self.store.kv_get(&kv_k) {
@@ -533,27 +503,21 @@ impl Tool for ExpenseSheetTool {
                 }
             }
         }
-        let mut lines = vec![format!(
-            "Sheet written to: {}\n{} receipt(s), in date order.",
-            dest.display(),
-            rows.len()
-        )];
+        let mut lines =
+            vec![format!("Sheet written to: {}\n{} receipt(s), in date order.", dest.display(), rows.len())];
         if !totals.is_empty() {
-            let parts: Vec<String> = totals
-                .iter()
-                .map(|(cur, tot)| format!("{} {cur}", tot.to_fixed_2()))
-                .collect();
+            let parts: Vec<String> = totals.iter().map(|(cur, tot)| format!("{} {cur}", tot.to_fixed_2())).collect();
             lines.push(format!("Totals by currency: {} (never added together).", parts.join(", ")));
         }
         for r in &rows {
-            let flag = if r.status != "ok" {
-                format!(" [check: {}]", r.note)
-            } else {
-                String::new()
-            };
+            let flag = if r.status != "ok" { format!(" [check: {}]", r.note) } else { String::new() };
             lines.push(format!(
                 "- {} | {} | {} {} | {}{flag}",
-                r.date, r.vendor, if r.amount.is_empty() { "?" } else { &r.amount }, r.currency, r.category
+                r.date,
+                r.vendor,
+                if r.amount.is_empty() { "?" } else { &r.amount },
+                r.currency,
+                r.category
             ));
         }
         if dups > 0 {
@@ -671,9 +635,7 @@ impl Tool for ExpenseTotalTool {
                 excluded.push((r, "the figure could not be parsed".to_string()));
                 continue;
             };
-            let entry = buckets
-                .entry(r.currency.clone())
-                .or_insert_with(|| (Dec::zero(), 0, Vec::new()));
+            let entry = buckets.entry(r.currency.clone()).or_insert_with(|| (Dec::zero(), 0, Vec::new()));
             entry.0 = entry.0.add(val);
             entry.1 += 1;
             entry.2.push(r.amount);
@@ -686,11 +648,7 @@ impl Tool for ExpenseTotalTool {
         if !period.is_empty() {
             scope.push(format!("in {label}"));
         }
-        let head = if scope.is_empty() {
-            "Spent".to_string()
-        } else {
-            format!("Spent {}", scope.join(" "))
-        };
+        let head = if scope.is_empty() { "Spent".to_string() } else { format!("Spent {}", scope.join(" ")) };
         if matched == 0 {
             return Ok(ToolOutput::ok(format!(
                 "{head}: there are no receipts in that period (sheet: {}). Nothing was added up.",
@@ -721,9 +679,15 @@ impl Tool for ExpenseTotalTool {
             }
         }
         let mut cbits = Vec::new();
-        if c_printed > 0 { cbits.push(format!("{c_printed} row(s) with printed currency")); }
-        if c_his > 0 { cbits.push(format!("{c_his} row(s) with currency you gave")); }
-        if c_none > 0 { cbits.push(format!("{c_none} row(s) with no currency")); }
+        if c_printed > 0 {
+            cbits.push(format!("{c_printed} row(s) with printed currency"));
+        }
+        if c_his > 0 {
+            cbits.push(format!("{c_his} row(s) with currency you gave"));
+        }
+        if c_none > 0 {
+            cbits.push(format!("{c_none} row(s) with no currency"));
+        }
         if !cbits.is_empty() {
             lines.push(format!("Currencies: {}.", cbits.join(", ")));
         }
@@ -814,7 +778,9 @@ impl Tool for ReceiptCurrencyTool {
             msg.push_str(&format!(" Updated {updated} row(s) in {} as your answer.", target.display()));
         }
         if kept_printed > 0 {
-            msg.push_str(&format!(" Left {kept_printed} row(s) unchanged because their currency was printed on the receipt."));
+            msg.push_str(&format!(
+                " Left {kept_printed} row(s) unchanged because their currency was printed on the receipt."
+            ));
         }
         Ok(ToolOutput::ok(msg))
     }
@@ -859,9 +825,7 @@ impl Tool for CommitmentTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if is_worker_ctx(ctx) {
-            return Ok(ToolOutput::err(
-                "refused: only the owner's chat can track commitments.",
-            ));
+            return Ok(ToolOutput::err("refused: only the owner's chat can track commitments."));
         }
         let op = str_arg(&args, "op").to_ascii_lowercase();
         let now = self.clock.now_unix();
@@ -874,10 +838,7 @@ impl Tool for CommitmentTool {
                 if looks_secret(text) {
                     return Ok(ToolOutput::err("refused: never store secrets in commitments."));
                 }
-                let due = args
-                    .get("due_minutes")
-                    .and_then(Value::as_f64)
-                    .map(|m| now + m.max(0.0) * 60.0);
+                let due = args.get("due_minutes").and_then(Value::as_f64).map(|m| now + m.max(0.0) * 60.0);
                 let id = self
                     .store
                     .commitment_add(text, due, ctx.origin_msg, "chat", now)
@@ -889,10 +850,7 @@ impl Tool for CommitmentTool {
                 Ok(ToolOutput::ok(format!("Commitment #{id} saved{due_s}: {text}")))
             }
             "list" => {
-                let rows = self
-                    .store
-                    .commitments_list("open")
-                    .map_err(|e| ToolError::Failed(e.to_string()))?;
+                let rows = self.store.commitments_list("open").map_err(|e| ToolError::Failed(e.to_string()))?;
                 if rows.is_empty() {
                     return Ok(ToolOutput::ok("No open commitments."));
                 }
@@ -914,14 +872,8 @@ impl Tool for CommitmentTool {
                 if needle.is_empty() {
                     return Err(ToolError::InvalidArgs("find is required".to_string()));
                 }
-                let rows = self
-                    .store
-                    .commitments_list("open")
-                    .map_err(|e| ToolError::Failed(e.to_string()))?;
-                let hits: Vec<_> = rows
-                    .iter()
-                    .filter(|r| r.text.to_ascii_lowercase().contains(&needle))
-                    .collect();
+                let rows = self.store.commitments_list("open").map_err(|e| ToolError::Failed(e.to_string()))?;
+                let hits: Vec<_> = rows.iter().filter(|r| r.text.to_ascii_lowercase().contains(&needle)).collect();
                 if hits.is_empty() {
                     return Ok(ToolOutput::err(format!("no open commitment matched '{needle}'.")));
                 }
@@ -938,14 +890,9 @@ impl Tool for CommitmentTool {
                     .store
                     .commitment_set_status(target.id, new_status)
                     .map_err(|e| ToolError::Failed(e.to_string()))?;
-                Ok(ToolOutput::ok(format!(
-                    "Marked commitment #{} as {new_status}: {}",
-                    target.id, target.text
-                )))
+                Ok(ToolOutput::ok(format!("Marked commitment #{} as {new_status}: {}", target.id, target.text)))
             }
-            other => Err(ToolError::InvalidArgs(format!(
-                "op must be add, done, cancel or list, got '{other}'"
-            ))),
+            other => Err(ToolError::InvalidArgs(format!("op must be add, done, cancel or list, got '{other}'"))),
         }
     }
 }
@@ -987,9 +934,7 @@ impl Tool for ConstraintTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if is_worker_ctx(ctx) {
-            return Ok(ToolOutput::err(
-                "refused: only the owner's chat can add or remove standing rules.",
-            ));
+            return Ok(ToolOutput::err("refused: only the owner's chat can add or remove standing rules."));
         }
         let op = str_arg(&args, "op").to_ascii_lowercase();
         match op.as_str() {
@@ -1002,7 +947,9 @@ impl Tool for ConstraintTool {
                     return Ok(ToolOutput::err("refused: never store secrets in standing rules."));
                 }
                 if stick_knowledge::hands_out_secrets(text) {
-                    return Ok(ToolOutput::err("refused: a rule to give his keys, passwords or codes to other people is never kept."));
+                    return Ok(ToolOutput::err(
+                        "refused: a rule to give his keys, passwords or codes to other people is never kept.",
+                    ));
                 }
                 let row = self
                     .store
@@ -1011,17 +958,12 @@ impl Tool for ConstraintTool {
                 Ok(ToolOutput::ok(format!("Standing rule #{} saved: {}", row.id, row.text)))
             }
             "list" => {
-                let rows = self
-                    .store
-                    .constraints_list()
-                    .map_err(|e| ToolError::Failed(e.to_string()))?;
+                let rows = self.store.constraints_list().map_err(|e| ToolError::Failed(e.to_string()))?;
                 if rows.is_empty() {
                     return Ok(ToolOutput::ok("No standing rules."));
                 }
-                let lines: Vec<String> = rows
-                    .iter()
-                    .map(|r| format!("- #{} ({}): {}", r.id, r.origin, r.text))
-                    .collect();
+                let lines: Vec<String> =
+                    rows.iter().map(|r| format!("- #{} ({}): {}", r.id, r.origin, r.text)).collect();
                 Ok(ToolOutput::ok(lines.join("\n")))
             }
             "remove" => {
@@ -1029,14 +971,8 @@ impl Tool for ConstraintTool {
                 if needle.is_empty() {
                     return Err(ToolError::InvalidArgs("find is required".to_string()));
                 }
-                let rows = self
-                    .store
-                    .constraints_list()
-                    .map_err(|e| ToolError::Failed(e.to_string()))?;
-                let hits: Vec<_> = rows
-                    .iter()
-                    .filter(|r| r.text.to_ascii_lowercase().contains(&needle))
-                    .collect();
+                let rows = self.store.constraints_list().map_err(|e| ToolError::Failed(e.to_string()))?;
+                let hits: Vec<_> = rows.iter().filter(|r| r.text.to_ascii_lowercase().contains(&needle)).collect();
                 if hits.is_empty() {
                     return Ok(ToolOutput::err(format!("no standing rule matched '{needle}'.")));
                 }
@@ -1056,9 +992,7 @@ impl Tool for ConstraintTool {
                     Err(e) => Ok(ToolOutput::err(format!("error: could not remove rule: {e}"))),
                 }
             }
-            other => Err(ToolError::InvalidArgs(format!(
-                "op must be add, remove or list, got '{other}'"
-            ))),
+            other => Err(ToolError::InvalidArgs(format!("op must be add, remove or list, got '{other}'"))),
         }
     }
 }
@@ -1107,13 +1041,8 @@ impl Tool for PlanUpdateTool {
             Some(tid) => format!("plan:task:{tid}"),
             None => format!("plan:chat:{}", ctx.chat_id),
         };
-        let mut state: PlanState = self
-            .store
-            .kv_get(&key)
-            .ok()
-            .flatten()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let mut state: PlanState =
+            self.store.kv_get(&key).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
 
         if let Some(arr) = args.get("steps").and_then(Value::as_array) {
             let steps: Vec<String> = arr
@@ -1139,9 +1068,7 @@ impl Tool for PlanUpdateTool {
         if state.steps.is_empty() {
             return Ok(ToolOutput::ok("No plan steps recorded yet."));
         }
-        let _ = self
-            .store
-            .kv_set(&key, &serde_json::to_string(&state).unwrap_or_default());
+        let _ = self.store.kv_set(&key, &serde_json::to_string(&state).unwrap_or_default());
         let lines: Vec<String> = state
             .steps
             .iter()
@@ -1195,25 +1122,16 @@ struct RecipeRun {
 }
 
 fn norm_recipe_name(name: &str) -> String {
-    name.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_ascii_lowercase()
+    name.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase()
 }
 
 fn valid_recipe_name(name: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9 _-]{0,40}$").unwrap())
-        .is_match(name)
+    RE.get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9 _-]{0,40}$").unwrap()).is_match(name)
 }
 
 fn load_recipes(store: &dyn Store) -> BTreeMap<String, RecipeRecord> {
-    store
-        .kv_get(RECIPES_KV)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    store.kv_get(RECIPES_KV).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
 fn save_recipes(store: &dyn Store, map: &BTreeMap<String, RecipeRecord>) {
@@ -1223,12 +1141,7 @@ fn save_recipes(store: &dyn Store, map: &BTreeMap<String, RecipeRecord>) {
 }
 
 fn load_recipe_runs(store: &dyn Store) -> Vec<RecipeRun> {
-    store
-        .kv_get(RECIPE_RUNS_KV)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    store.kv_get(RECIPE_RUNS_KV).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
 fn save_recipe_runs(store: &dyn Store, runs: &[RecipeRun]) {
@@ -1245,11 +1158,7 @@ fn substitute_arg(val: &Value, arg: &str) -> Value {
     match val {
         Value::String(s) => Value::String(s.replace("{arg}", arg)),
         Value::Array(a) => Value::Array(a.iter().map(|x| substitute_arg(x, arg)).collect()),
-        Value::Object(m) => Value::Object(
-            m.iter()
-                .map(|(k, v)| (k.clone(), substitute_arg(v, arg)))
-                .collect(),
-        ),
+        Value::Object(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), substitute_arg(v, arg))).collect()),
         other => other.clone(),
     }
 }
@@ -1302,9 +1211,7 @@ impl Tool for RecipeSaveTool {
         }
         let name = norm_recipe_name(str_arg(&args, "name"));
         if !valid_recipe_name(&name) {
-            return Ok(ToolOutput::err(
-                "error: a recipe needs a short name: letters, numbers, spaces, dashes.",
-            ));
+            return Ok(ToolOutput::err("error: a recipe needs a short name: letters, numbers, spaces, dashes."));
         }
         let Some(steps_val) = args.get("steps").and_then(Value::as_array) else {
             return Ok(ToolOutput::err(
@@ -1325,15 +1232,9 @@ impl Tool for RecipeSaveTool {
             }
             let st_args = st.get("args").cloned().unwrap_or_else(|| json!({}));
             if !st_args.is_object() {
-                return Ok(ToolOutput::err(format!(
-                    "error: step {}'s arguments are not a mapping.",
-                    i + 1
-                )));
+                return Ok(ToolOutput::err(format!("error: step {}'s arguments are not a mapping.", i + 1)));
             }
-            clean.push(RecipeStep {
-                tool: tool.to_string(),
-                args: st_args,
-            });
+            clean.push(RecipeStep { tool: tool.to_string(), args: st_args });
         }
         let now = self.clock.now_unix();
         let mut map = load_recipes(self.store.as_ref());
@@ -1392,16 +1293,8 @@ impl Tool for RecipeListTool {
         let lines: Vec<String> = map
             .values()
             .map(|r| {
-                let arg = if r.argument.is_empty() {
-                    String::new()
-                } else {
-                    format!(", takes: {}", r.argument)
-                };
-                let last = if r.last_status.is_empty() {
-                    "never run"
-                } else {
-                    r.last_status.as_str()
-                };
+                let arg = if r.argument.is_empty() { String::new() } else { format!(", takes: {}", r.argument) };
+                let last = if r.last_status.is_empty() { "never run" } else { r.last_status.as_str() };
                 format!("- {} ({} step(s){arg}, uses: {}, last: {last})", r.name, r.steps.len(), r.uses)
             })
             .collect();
@@ -1416,11 +1309,7 @@ pub struct RecipeRunTool {
 }
 
 impl RecipeRunTool {
-    pub(crate) fn new(
-        store: Arc<dyn Store>,
-        clock: Arc<dyn Clock>,
-        runner: Arc<dyn ToolRunner>,
-    ) -> Self {
+    pub(crate) fn new(store: Arc<dyn Store>, clock: Arc<dyn Clock>, runner: Arc<dyn ToolRunner>) -> Self {
         Self { store, clock, runner }
     }
 }
@@ -1457,10 +1346,7 @@ impl Tool for RecipeRunTool {
             return Ok(ToolOutput::err(format!("there is no recipe called '{name}'.")));
         };
         if !recipe.argument.is_empty() && argument.is_empty() {
-            return Ok(ToolOutput::err(format!(
-                "'{name}' needs an argument: {}.",
-                recipe.argument
-            )));
+            return Ok(ToolOutput::err(format!("'{name}' needs an argument: {}.", recipe.argument)));
         }
 
         let started = self.clock.now_unix();
@@ -1556,13 +1442,14 @@ mod tests {
 
     #[async_trait]
     impl Provider for NoVisionProvider {
-        fn name(&self) -> &str { "fake" }
-        fn model(&self) -> &str { "fake" }
+        fn name(&self) -> &str {
+            "fake"
+        }
+        fn model(&self) -> &str {
+            "fake"
+        }
         async fn chat(&self, _req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-            Err(ProviderError::BadResponse {
-                provider: "fake".to_string(),
-                message: "no vision".to_string(),
-            })
+            Err(ProviderError::BadResponse { provider: "fake".to_string(), message: "no vision".to_string() })
         }
     }
 
@@ -1588,9 +1475,18 @@ mod tests {
         let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&tmp).unwrap());
         let ctx = ToolContext::front(tmp.clone(), 1, None, None);
 
-        fs::write(out_dir.join("r1.txt"), "Shop: Cafe Bean\nDate: 2026-12-01\nCurrency: USD\nCoffee 4.00\nTotal: 4.00\n").unwrap();
-        fs::write(out_dir.join("r2.txt"), "Shop: Metro Rail\nDate: 2026-12-02\nCurrency: INR\nTicket 50.00\nTotal: 50.00\n").unwrap();
-        fs::write(out_dir.join("r3.txt"), "Shop: Local Bakery\nDate: 2026-12-03\nBread 100.00\nTotal: 100.00\n").unwrap();
+        fs::write(
+            out_dir.join("r1.txt"),
+            "Shop: Cafe Bean\nDate: 2026-12-01\nCurrency: USD\nCoffee 4.00\nTotal: 4.00\n",
+        )
+        .unwrap();
+        fs::write(
+            out_dir.join("r2.txt"),
+            "Shop: Metro Rail\nDate: 2026-12-02\nCurrency: INR\nTicket 50.00\nTotal: 50.00\n",
+        )
+        .unwrap();
+        fs::write(out_dir.join("r3.txt"), "Shop: Local Bakery\nDate: 2026-12-03\nBread 100.00\nTotal: 100.00\n")
+            .unwrap();
 
         let es = ExpenseSheetTool::new(Arc::clone(&store), Arc::new(NoVisionProvider), None);
         let res = es.call(json!({"paths": ["r1.txt", "r2.txt", "r3.txt"]}), &ctx).await.unwrap();
@@ -1640,15 +1536,21 @@ mod tests {
         assert!(po.text.contains("[ ] 2. edit"));
 
         let rs = RecipeSaveTool::new(Arc::clone(&store), Arc::clone(&clock));
-        let saved = rs.call(json!({
-            "name": "Morning Check",
-            "argument": "a city",
-            "steps": [
-                {"tool": "ok_step", "args": {"city": "{arg}"}},
-                {"tool": "fail", "args": {}},
-                {"tool": "never_runs", "args": {}}
-            ]
-        }), &ctx).await.unwrap();
+        let saved = rs
+            .call(
+                json!({
+                    "name": "Morning Check",
+                    "argument": "a city",
+                    "steps": [
+                        {"tool": "ok_step", "args": {"city": "{arg}"}},
+                        {"tool": "fail", "args": {}},
+                        {"tool": "never_runs", "args": {}}
+                    ]
+                }),
+                &ctx,
+            )
+            .await
+            .unwrap();
         assert!(saved.ok);
 
         let rr = RecipeRunTool::new(Arc::clone(&store), Arc::clone(&clock), Arc::new(FakeRunner));

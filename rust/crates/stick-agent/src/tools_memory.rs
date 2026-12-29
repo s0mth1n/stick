@@ -8,18 +8,16 @@
 
 #![deny(unsafe_code)]
 
+use crate::tools_people::{GroupDigestTool, GroupMemoryTool, GroupStateTool, PeopleAuditTool, PersonTool};
 use crate::AgentShared;
-use crate::tools_people::{
-    GroupDigestTool, GroupMemoryTool, GroupStateTool, PeopleAuditTool, PersonTool,
-};
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use stick_core::clock::Clock;
 use stick_core::{
-    AccessMode, MemoryRow, MemoryWriteOutcome, MemoryWriteRequest, RecallOptions, Store, Tool,
-    ToolContext, ToolError, ToolOutput, ToolSpec,
+    AccessMode, MemoryRow, MemoryWriteOutcome, MemoryWriteRequest, RecallOptions, Store, Tool, ToolContext, ToolError,
+    ToolOutput, ToolSpec,
 };
 use stick_knowledge::timeline;
 use stick_store::decay;
@@ -36,11 +34,7 @@ pub struct MemoryExportTool {
 
 impl MemoryExportTool {
     pub fn new(store: Arc<dyn Store>, clock: Arc<dyn Clock>) -> Self {
-        Self {
-            store,
-            clock,
-            tz: "UTC".to_string(),
-        }
+        Self { store, clock, tz: "UTC".to_string() }
     }
 
     pub fn with_tz(mut self, tz: String) -> Self {
@@ -75,8 +69,7 @@ impl Tool for MemoryExportTool {
 
     async fn call(&self, _args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let now = self.clock.now_unix();
-        let (md, counts, redacted) =
-            timeline::build_export(&*self.store, now, &self.tz).map_err(ToolError::Failed)?;
+        let (md, counts, redacted) = timeline::build_export(&*self.store, now, &self.tz).map_err(ToolError::Failed)?;
         let dir = self.store.data_dir().join("exports");
         std::fs::create_dir_all(&dir).map_err(|e| ToolError::Failed(e.to_string()))?;
         let stamp = timeline::export_stamp(now, &self.tz);
@@ -124,9 +117,7 @@ impl MemoryPinTool {
 fn as_bool(v: Option<&Value>) -> bool {
     match v {
         Some(Value::Bool(b)) => *b,
-        Some(Value::String(s)) => {
-            !matches!(s.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no" | "off" | "")
-        }
+        Some(Value::String(s)) => !matches!(s.trim().to_ascii_lowercase().as_str(), "false" | "0" | "no" | "off" | ""),
         Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0) != 0.0,
         _ => true,
     }
@@ -160,16 +151,12 @@ impl Tool for MemoryPinTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let query = crate::tools_approval::str_arg(&args, "query");
         if query.is_empty() {
-            return Err(ToolError::InvalidArgs(
-                "memory_pin needs the words to match".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("memory_pin needs the words to match".to_string()));
         }
         let pinned = as_bool(args.get("pinned"));
         let now = self.clock.now_unix();
-        let rows = self
-            .store
-            .memory_list_paged(None, Some(query), None, 10)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let rows =
+            self.store.memory_list_paged(None, Some(query), None, 10).map_err(|e| ToolError::Failed(e.to_string()))?;
         if rows.is_empty() {
             return Ok(ToolOutput::ok(format!(
                 "Nothing stored matches {query:?}, so nothing was {}.",
@@ -184,9 +171,7 @@ impl Tool for MemoryPinTool {
                 already.push(r.text);
                 continue;
             }
-            if self.store.memory_pin(r.id, pinned).map_err(|e| {
-                ToolError::Failed(e.to_string())
-            })? {
+            if self.store.memory_pin(r.id, pinned).map_err(|e| ToolError::Failed(e.to_string()))? {
                 done += 1;
                 done_texts.push(r.text);
             }
@@ -194,11 +179,7 @@ impl Tool for MemoryPinTool {
         let _ = self.store.audit_add(
             "model",
             "memory_pin",
-            Some(&format!(
-                "{} {}",
-                done,
-                if pinned { "pinned" } else { "unpinned" }
-            )),
+            Some(&format!("{} {}", done, if pinned { "pinned" } else { "unpinned" })),
             true,
             now,
         );
@@ -261,29 +242,20 @@ impl Tool for MemoryUpdateTool {
         let new = crate::tools_approval::str_arg(&args, "new");
         let old = crate::tools_approval::str_arg(&args, "old");
         if crate::tools_approval::looks_secret(new) || stick_knowledge::hands_out_secrets(new) {
-            return Ok(ToolOutput::ok(
-                "refused: never store secrets in the profile block".to_string(),
-            ));
+            return Ok(ToolOutput::ok("refused: never store secrets in the profile block".to_string()));
         }
-        let cur = self
-            .store
-            .kv_get("core_memory")
-            .map_err(|e| ToolError::Failed(e.to_string()))?
-            .unwrap_or_default();
+        let cur = self.store.kv_get("core_memory").map_err(|e| ToolError::Failed(e.to_string()))?.unwrap_or_default();
         let nxt = if !old.is_empty() {
             if !cur.contains(old) {
                 return Ok(ToolOutput::ok(
-                    "old text not found in the profile block - send the exact lines you want to replace"
-                        .to_string(),
+                    "old text not found in the profile block - send the exact lines you want to replace".to_string(),
                 ));
             }
             cur.replacen(old, new, 1)
         } else if !new.is_empty() {
             format!("{cur}\n{new}").trim().to_string()
         } else {
-            return Ok(ToolOutput::ok(
-                "nothing to do: give new text (and old text to replace)".to_string(),
-            ));
+            return Ok(ToolOutput::ok("nothing to do: give new text (and old text to replace)".to_string()));
         };
         if nxt.chars().count() > CORE_MEMORY_CAP {
             return Ok(ToolOutput::ok(format!(
@@ -292,9 +264,7 @@ impl Tool for MemoryUpdateTool {
                 cur.chars().count()
             )));
         }
-        self.store
-            .kv_set("core_memory", &nxt)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        self.store.kv_set("core_memory", &nxt).map_err(|e| ToolError::Failed(e.to_string()))?;
         Ok(ToolOutput::ok(format!("profile block updated ({} chars)", nxt.chars().count())))
     }
 }
@@ -352,43 +322,28 @@ impl Tool for MemoryRefreshTool {
             Some(f) => f,
             None => {
                 if query.is_empty() {
-                    return Ok(ToolOutput::ok(
-                        "error: name the fact by id or by the question it answered"
-                            .to_string(),
-                    ));
+                    return Ok(ToolOutput::ok("error: name the fact by id or by the question it answered".to_string()));
                 }
-                let opts = RecallOptions {
-                    limit: 1,
-                    ..RecallOptions::new(now)
-                };
-                let (rows, _) = self
-                    .store
-                    .memory_recall_rows(query, &opts)
-                    .map_err(|e| ToolError::Failed(e.to_string()))?;
+                let opts = RecallOptions { limit: 1, ..RecallOptions::new(now) };
+                let (rows, _) =
+                    self.store.memory_recall_rows(query, &opts).map_err(|e| ToolError::Failed(e.to_string()))?;
                 match rows.into_iter().next() {
                     Some(r) => r.id,
                     None => {
                         return Ok(ToolOutput::ok(
-                            "error: name the fact by id or by the question it answered"
-                                .to_string(),
+                            "error: name the fact by id or by the question it answered".to_string(),
                         ));
                     }
                 }
             }
         };
         if action == "decline" {
-            let cur = self
-                .store
-                .kv_get(REFRESH_STATE_KEY)
-                .map_err(|e| ToolError::Failed(e.to_string()))?
-                .unwrap_or_default();
+            let cur =
+                self.store.kv_get(REFRESH_STATE_KEY).map_err(|e| ToolError::Failed(e.to_string()))?.unwrap_or_default();
             let mut state: Map<String, Value> = serde_json::from_str(&cur).unwrap_or_default();
             let fid_key = fid.to_string();
-            let mut entry: Map<String, Value> = state
-                .get(&fid_key)
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
+            let mut entry: Map<String, Value> =
+                state.get(&fid_key).and_then(Value::as_object).cloned().unwrap_or_default();
             entry.insert("declined".to_string(), json!(now));
             state.insert(fid_key, Value::Object(entry));
             self.store
@@ -399,14 +354,9 @@ impl Tool for MemoryRefreshTool {
         if action == "take" {
             let value = crate::tools_approval::str_arg(&args, "value");
             if value.is_empty() {
-                return Ok(ToolOutput::ok(
-                    "not changed: no new value was given".to_string(),
-                ));
+                return Ok(ToolOutput::ok("not changed: no new value was given".to_string()));
             }
-            let row = self
-                .store
-                .memory_get_any(fid)
-                .map_err(|e| ToolError::Failed(e.to_string()))?;
+            let row = self.store.memory_get_any(fid).map_err(|e| ToolError::Failed(e.to_string()))?;
             let Some(row) = row else {
                 return Ok(ToolOutput::ok(format!("no fact with id {fid}")));
             };
@@ -422,9 +372,7 @@ impl Tool for MemoryRefreshTool {
                 words: None,
                 now,
             };
-            let new_id = match self.store.remember(&req).map_err(|e| {
-                ToolError::Failed(e.to_string())
-            })? {
+            let new_id = match self.store.remember(&req).map_err(|e| ToolError::Failed(e.to_string()))? {
                 MemoryWriteOutcome::Stored(id) | MemoryWriteOutcome::ConfirmedExisting(id) => id,
                 MemoryWriteOutcome::Split(mut ids) => ids.remove(0),
                 MemoryWriteOutcome::DateConflict { new_id, .. } => new_id,
@@ -442,28 +390,16 @@ impl Tool for MemoryRefreshTool {
                     return Ok(ToolOutput::ok("not changed: the store refused the new value".to_string()));
                 }
             };
-            let superseded = self
-                .store
-                .memory_supersede(fid, new_id, now)
-                .map_err(|e| ToolError::Failed(e.to_string()))?;
-            let still = self
-                .store
-                .memory_get_any(fid)
-                .map_err(|e| ToolError::Failed(e.to_string()))?;
-            let replaced = superseded
-                || still.as_ref().and_then(|r| r.superseded_by) == Some(new_id);
-            let cur = self
-                .store
-                .kv_get(REFRESH_STATE_KEY)
-                .map_err(|e| ToolError::Failed(e.to_string()))?
-                .unwrap_or_default();
+            let superseded =
+                self.store.memory_supersede(fid, new_id, now).map_err(|e| ToolError::Failed(e.to_string()))?;
+            let still = self.store.memory_get_any(fid).map_err(|e| ToolError::Failed(e.to_string()))?;
+            let replaced = superseded || still.as_ref().and_then(|r| r.superseded_by) == Some(new_id);
+            let cur =
+                self.store.kv_get(REFRESH_STATE_KEY).map_err(|e| ToolError::Failed(e.to_string()))?.unwrap_or_default();
             let mut state: Map<String, Value> = serde_json::from_str(&cur).unwrap_or_default();
             let fid_key = fid.to_string();
-            let mut entry: Map<String, Value> = state
-                .get(&fid_key)
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
+            let mut entry: Map<String, Value> =
+                state.get(&fid_key).and_then(Value::as_object).cloned().unwrap_or_default();
             entry.insert("answered".to_string(), json!(now));
             entry.insert("new_id".to_string(), json!(new_id));
             entry.insert("replaced".to_string(), json!(replaced));
@@ -619,21 +555,12 @@ impl Tool for RecallWhyTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let q = crate::tools_approval::str_arg(&args, "query");
         if q.is_empty() {
-            return Ok(ToolOutput::ok(
-                "error: give the question the memory came back for".to_string(),
-            ));
+            return Ok(ToolOutput::ok("error: give the question the memory came back for".to_string()));
         }
         let now = self.clock.now_unix();
-        let opts = RecallOptions {
-            limit: 8,
-            ..RecallOptions::new(now)
-        };
-        let (rows, explain) = self
-            .store
-            .memory_recall_rows(q, &opts)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
-        let by_id: std::collections::HashMap<i64, &MemoryRow> =
-            rows.iter().map(|r| (r.id, r)).collect();
+        let opts = RecallOptions { limit: 8, ..RecallOptions::new(now) };
+        let (rows, explain) = self.store.memory_recall_rows(q, &opts).map_err(|e| ToolError::Failed(e.to_string()))?;
+        let by_id: std::collections::HashMap<i64, &MemoryRow> = rows.iter().map(|r| (r.id, r)).collect();
         let mut out: Vec<String> = Vec::new();
         if explain.nothing {
             let words: String = explain.words.join(", ");
@@ -646,8 +573,7 @@ impl Tool for RecallWhyTool {
             out.push(format!("rows matched: {}", explain.total_matched));
             out.push("the meaning lane did not run".to_string());
             out.push(
-                "not looked at: retired facts (not quoted here), your messages by content not searched."
-                    .to_string(),
+                "not looked at: retired facts (not quoted here), your messages by content not searched.".to_string(),
             );
             return Ok(ToolOutput::ok(out.join("\n")));
         }
@@ -655,16 +581,9 @@ impl Tool for RecallWhyTool {
         for (i, p) in explain.scored.iter().enumerate() {
             out.push(format!("{}. {}", i + 1, p.text));
             if let Some(row) = by_id.get(&p.id) {
-                let who =
-                    stick_store::provenance::words(row.source.as_deref(), row.trust.as_deref());
-                let from_msg = row
-                    .source_message_id
-                    .map(|m| format!(" (message #{m})"))
-                    .unwrap_or_default();
-                out.push(format!(
-                    "   from: {}{from_msg}",
-                    decay::told_phrase(row.ts, now, who)
-                ));
+                let who = stick_store::provenance::words(row.source.as_deref(), row.trust.as_deref());
+                let from_msg = row.source_message_id.map(|m| format!(" (message #{m})")).unwrap_or_default();
+                out.push(format!("   from: {}{from_msg}", decay::told_phrase(row.ts, now, who)));
             }
             out.push(format!(
                 "   score {:.2} = relevance {:.2} + recency {:.2} + trust {:.2} ({})",
@@ -687,10 +606,7 @@ impl Tool for RecallWhyTool {
         }
         if !explain.conflicts.is_empty() {
             for c in &explain.conflicts {
-                out.push(format!(
-                    "conflict: {} beat {} - {}",
-                    c.winner_text, c.loser_text, c.why
-                ));
+                out.push(format!("conflict: {} beat {} - {}", c.winner_text, c.loser_text, c.why));
             }
         }
         if explain.scored.len() > 1 {
@@ -709,15 +625,8 @@ impl Tool for RecallWhyTool {
             if r.lane != top.lane {
                 lost.push("lane");
             }
-            let why = if lost.is_empty() {
-                "score".to_string()
-            } else {
-                lost.join(" and ")
-            };
-            out.push(format!(
-                "runner-up: {} ({:.2}) - it lost on {why}",
-                r.text, r.score
-            ));
+            let why = if lost.is_empty() { "score".to_string() } else { lost.join(" and ") };
+            out.push(format!("runner-up: {} ({:.2}) - it lost on {why}", r.text, r.score));
         } else {
             out.push("runner-up: none - only one row matched".to_string());
         }
@@ -766,14 +675,10 @@ impl Tool for MarkNewTopicTool {
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if crate::tools_approval::is_worker_ctx(ctx) {
             return Ok(ToolOutput::ok(
-                "not marked: a job does not start topics in his chat. Leave the note in your report."
-                    .to_string(),
+                "not marked: a job does not start topics in his chat. Leave the note in your report.".to_string(),
             ));
         }
-        let subject: String = crate::tools_approval::str_arg(&args, "subject")
-            .chars()
-            .take(60)
-            .collect();
+        let subject: String = crate::tools_approval::str_arg(&args, "subject").chars().take(60).collect();
         let now = self.clock.now_unix();
         let mut fields = Map::new();
         fields.insert("subject".to_string(), json!(subject));
@@ -794,33 +699,19 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let clock: Arc<dyn Clock> = Arc::clone(&shared.clock);
     let tz = shared.timezone.clone();
 
-    let memory_export: Arc<dyn Tool> = Arc::new(
-        MemoryExportTool::new(Arc::clone(&store), Arc::clone(&clock)).with_tz(tz.clone()),
-    );
-    let memory_pin: Arc<dyn Tool> = Arc::new(MemoryPinTool::new(
-        Arc::clone(&store),
-        Arc::clone(&clock),
-    ));
+    let memory_export: Arc<dyn Tool> =
+        Arc::new(MemoryExportTool::new(Arc::clone(&store), Arc::clone(&clock)).with_tz(tz.clone()));
+    let memory_pin: Arc<dyn Tool> = Arc::new(MemoryPinTool::new(Arc::clone(&store), Arc::clone(&clock)));
     let memory_update: Arc<dyn Tool> = Arc::new(MemoryUpdateTool::new(Arc::clone(&store)));
-    let memory_refresh: Arc<dyn Tool> = Arc::new(MemoryRefreshTool::new(
-        Arc::clone(&store),
-        Arc::clone(&clock),
-    ));
-    let memory_timeline: Arc<dyn Tool> = Arc::new(MemoryTimelineTool::new(
-        Arc::clone(&store),
-        tz.clone(),
-        Arc::clone(&clock),
-    ));
+    let memory_refresh: Arc<dyn Tool> = Arc::new(MemoryRefreshTool::new(Arc::clone(&store), Arc::clone(&clock)));
+    let memory_timeline: Arc<dyn Tool> =
+        Arc::new(MemoryTimelineTool::new(Arc::clone(&store), tz.clone(), Arc::clone(&clock)));
     let memory_age: Arc<dyn Tool> = Arc::new(MemoryAgeTool);
     let recall_why: Arc<dyn Tool> = Arc::new(RecallWhyTool::new(Arc::clone(&store), Arc::clone(&clock)));
-    let mark_new_topic: Arc<dyn Tool> =
-        Arc::new(MarkNewTopicTool::new(Arc::clone(&store), Arc::clone(&clock)));
+    let mark_new_topic: Arc<dyn Tool> = Arc::new(MarkNewTopicTool::new(Arc::clone(&store), Arc::clone(&clock)));
 
     {
-        let mut front = shared
-            .front_tools
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
         front.register(Arc::clone(&memory_export));
         front.register(Arc::clone(&memory_pin));
         front.register(Arc::clone(&memory_update));
@@ -831,10 +722,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         front.register(Arc::clone(&mark_new_topic));
     }
     {
-        let mut worker = shared
-            .worker_tools
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut worker = shared.worker_tools.lock().unwrap_or_else(|e| e.into_inner());
         worker.register(memory_export);
         worker.register(memory_timeline);
         worker.register(memory_age);
@@ -843,36 +731,19 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
 
     // People and group tools are front-only (the owner's own chat data).
     {
-        let mut front = shared
-            .front_tools
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        front.register(Arc::new(PersonTool::new(
-            Arc::clone(&store),
-            Arc::clone(&clock),
-            tz.clone(),
-        )));
+        let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
+        front.register(Arc::new(PersonTool::new(Arc::clone(&store), Arc::clone(&clock), tz.clone())));
         front.register(Arc::new(PeopleAuditTool::new(Arc::clone(&store))));
-        front.register(Arc::new(GroupStateTool::new(
-            Arc::clone(&store),
-            Arc::clone(&clock),
-        )));
-        front.register(Arc::new(GroupMemoryTool::new(
-            Arc::clone(&store),
-            Arc::clone(&clock),
-            shared.store.data_dir().to_path_buf(),
-        )
-        .with_tz(tz.clone())));
+        front.register(Arc::new(GroupStateTool::new(Arc::clone(&store), Arc::clone(&clock))));
         front.register(Arc::new(
-            GroupDigestTool::new(Arc::clone(&store), Arc::clone(&clock)).with_tz(tz.clone()),
+            GroupMemoryTool::new(Arc::clone(&store), Arc::clone(&clock), shared.store.data_dir().to_path_buf())
+                .with_tz(tz.clone()),
         ));
+        front.register(Arc::new(GroupDigestTool::new(Arc::clone(&store), Arc::clone(&clock)).with_tz(tz.clone())));
     }
     // people_audit is read-only, so it is also eligible for workers.
     {
-        let mut worker = shared
-            .worker_tools
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut worker = shared.worker_tools.lock().unwrap_or_else(|e| e.into_inner());
         worker.register(Arc::new(PeopleAuditTool::new(Arc::clone(&store))));
     }
 }
@@ -890,10 +761,7 @@ mod tests {
         let p = std::env::temp_dir().join(format!(
             "stick-tools-mem-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
         ));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
@@ -910,12 +778,10 @@ mod tests {
         let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
         let clock = Arc::new(FakeClock::new(1_800_000_000.0));
         let tool = MemoryExportTool::new(Arc::clone(&store), clock);
-        let _ = store.remember(
-            &stick_core::MemoryWriteRequest::owner_fact(
-                "the gym membership costs 1500 rupees a month",
-                1_800_000_000.0,
-            ),
-        );
+        let _ = store.remember(&stick_core::MemoryWriteRequest::owner_fact(
+            "the gym membership costs 1500 rupees a month",
+            1_800_000_000.0,
+        ));
         let out = tool.call(json!({}), &ctx_for(&dir)).await.unwrap();
         assert!(out.ok);
         assert!(out.text.starts_with("everything I hold about you is in a file: "));
@@ -943,23 +809,14 @@ mod tests {
         };
         let _ = id;
         let ctx = ctx_for(&dir);
-        let out = tool
-            .call(
-                json!({"query": "mom's flight", "pinned": true}),
-                &ctx,
-            )
-            .await
-            .unwrap();
+        let out = tool.call(json!({"query": "mom's flight", "pinned": true}), &ctx).await.unwrap();
         assert!(out.ok);
         assert!(out.text.contains("Kept for good"));
         // already pinned now
         let again = tool.call(json!({"query": "mom's flight", "pinned": true}), &ctx).await.unwrap();
         assert!(again.text.contains("Already kept for good"));
         // release
-        let out = tool
-            .call(json!({"query": "mom's flight", "pinned": false}), &ctx)
-            .await
-            .unwrap();
+        let out = tool.call(json!({"query": "mom's flight", "pinned": false}), &ctx).await.unwrap();
         assert!(out.text.contains("Released"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -976,16 +833,10 @@ mod tests {
         let ctx = ctx_for(&dir);
         let out = tool.call(json!({"new": "he likes filter coffee"}), &ctx).await.unwrap();
         assert!(out.text.contains("profile block updated"));
-        let out = tool
-            .call(json!({"new": "he likes tea", "old": "he likes filter coffee"}), &ctx)
-            .await
-            .unwrap();
+        let out = tool.call(json!({"new": "he likes tea", "old": "he likes filter coffee"}), &ctx).await.unwrap();
         assert!(out.text.contains("profile block updated"));
         // secret refused
-        let out = tool
-            .call(json!({"new": "api_key=sk-live-abcdef1234567890"}), &ctx)
-            .await
-            .unwrap();
+        let out = tool.call(json!({"new": "api_key=sk-live-abcdef1234567890"}), &ctx).await.unwrap();
         assert!(out.text.contains("refused: never store secrets"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1007,13 +858,7 @@ mod tests {
             MemoryWriteOutcome::Stored(i) => i,
             _ => 0,
         };
-        let out = tool
-            .call(
-                json!({"action": "decline", "fact_id": id}),
-                &ctx,
-            )
-            .await
-            .unwrap();
+        let out = tool.call(json!({"action": "decline", "fact_id": id}), &ctx).await.unwrap();
         assert!(out.text.contains("noted: I will not ask about that one again"));
         let out = tool
             .call(
@@ -1032,10 +877,7 @@ mod tests {
         let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
         let clock = Arc::new(FakeClock::new(1_800_000_000.0));
         let tool = MemoryTimelineTool::new(Arc::clone(&store), "UTC".to_string(), clock);
-        let out = tool
-            .call(json!({"period": "sometime soon"}), &ctx_for(&dir))
-            .await
-            .unwrap();
+        let out = tool.call(json!({"period": "sometime soon"}), &ctx_for(&dir)).await.unwrap();
         assert!(!out.ok || out.text.contains("cannot read") || out.text.contains("error"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1061,9 +903,8 @@ mod tests {
         let ctx = ctx_for(&dir);
         let empty = tool.call(json!({"query": "zzznothingzzz"}), &ctx).await.unwrap();
         assert!(empty.text.contains("nothing came back"));
-        let _ = store.remember(
-            &stick_core::MemoryWriteRequest::owner_fact("my sister is called Meera", 1_800_000_000.0),
-        );
+        let _ =
+            store.remember(&stick_core::MemoryWriteRequest::owner_fact("my sister is called Meera", 1_800_000_000.0));
         let hit = tool.call(json!({"query": "sister"}), &ctx).await.unwrap();
         assert!(hit.text.contains("why these came back"));
         let _ = std::fs::remove_dir_all(&dir);

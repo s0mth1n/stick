@@ -110,8 +110,7 @@ fn imports(blob: &[u8]) -> Result<Vec<String>, String> {
 }
 
 fn has_node() -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("node").is_file()))
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("node").is_file()))
 }
 
 fn quote(s: &str) -> String {
@@ -139,11 +138,7 @@ async fn run_module(
     }
     let blob = fs::read(module).map_err(|e| format!("I could not read the module: {e}"))?;
     let declared = imports(&blob)?;
-    let denied: Vec<&str> = declared
-        .iter()
-        .map(String::as_str)
-        .filter(|n| *n != "env.log")
-        .collect();
+    let denied: Vec<&str> = declared.iter().map(String::as_str).filter(|n| *n != "env.log").collect();
     if !denied.is_empty() {
         return Err(format!(
             "the module declares {}, which this host does not grant (it grants: env.log)",
@@ -151,12 +146,11 @@ async fn run_module(
         ));
     }
     if !has_node() {
-        return Err("this box has no WebAssembly runtime (node is not installed), so a wasm tool cannot run here".to_string());
+        return Err(
+            "this box has no WebAssembly runtime (node is not installed), so a wasm tool cannot run here".to_string()
+        );
     }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let here = Scratch(std::env::temp_dir().join(format!("stick-wasm-{}-{nanos}", std::process::id())));
     fs::create_dir(&here.0).map_err(|e| e.to_string())?;
     let copy = here.0.join("module.wasm");
@@ -185,11 +179,8 @@ async fn run_module(
     boxed.network_unsandboxed = Some(false);
     boxed.mem_mb = 0;
     let out = run_shell_raw(&command, &here.0, data_dir, &boxed, "wasm", false, TIMEOUT_S).await;
-    let said = out.text.lines().rev().find_map(|l| {
-        serde_json::from_str::<Value>(l.trim())
-            .ok()
-            .filter(Value::is_object)
-    });
+    let said =
+        out.text.lines().rev().find_map(|l| serde_json::from_str::<Value>(l.trim()).ok().filter(Value::is_object));
     match said {
         Some(got) if out.ok => Ok(got),
         _ => Err(format!("the module did not run: {}", out.text.trim())),
@@ -237,10 +228,7 @@ impl Tool for WasmTool {
                 if let Some(why) = got.get("error").and_then(Value::as_str) {
                     return Ok(ToolOutput::err(format!("error: {why}")));
                 }
-                let mut text = format!(
-                    "the module returned {}",
-                    got.get("value").unwrap_or(&Value::Null)
-                );
+                let mut text = format!("the module returned {}", got.get("value").unwrap_or(&Value::Null));
                 if let Some(logged) = got.get("logged").and_then(Value::as_array) {
                     if !logged.is_empty() {
                         text.push_str(&format!("\nit logged {}", Value::Array(logged.clone())));
@@ -254,13 +242,9 @@ impl Tool for WasmTool {
 }
 
 pub(crate) fn register(shared: &Arc<AgentShared>) {
-    let tool: Arc<dyn Tool> = Arc::new(WasmTool {
-        cfg: shared.shell_config(),
-    });
+    let tool: Arc<dyn Tool> = Arc::new(WasmTool { cfg: shared.shell_config() });
     for set in [&shared.front_tools, &shared.worker_tools] {
-        set.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .register(Arc::clone(&tool));
+        set.lock().unwrap_or_else(|e| e.into_inner()).register(Arc::clone(&tool));
     }
 }
 
@@ -269,9 +253,9 @@ mod tests {
     use super::*;
 
     const ADD: &[u8] = &[
-        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x07, 0x01, 0x60, 0x02, 0x7f, 0x7f,
-        0x01, 0x7f, 0x03, 0x02, 0x01, 0x00, 0x07, 0x07, 0x01, 0x03, 0x61, 0x64, 0x64, 0x00, 0x00,
-        0x0a, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b,
+        0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x07, 0x01, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7f, 0x03,
+        0x02, 0x01, 0x00, 0x07, 0x07, 0x01, 0x03, 0x61, 0x64, 0x64, 0x00, 0x00, 0x0a, 0x09, 0x01, 0x07, 0x00, 0x20,
+        0x00, 0x20, 0x01, 0x6a, 0x0b,
     ];
 
     fn ctx_with(label: &str, blob: &[u8]) -> ToolContext {
@@ -283,9 +267,7 @@ mod tests {
     }
 
     async fn run(ctx: &ToolContext, args: Value) -> ToolOutput {
-        let tool = WasmTool {
-            cfg: ShellConfig::default(),
-        };
+        let tool = WasmTool { cfg: ShellConfig::default() };
         tool.call(args, ctx).await.unwrap()
     }
 

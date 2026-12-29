@@ -53,10 +53,7 @@ pub struct Page {
 
 impl Page {
     pub fn new(url: &str) -> Self {
-        Self {
-            url: url.to_string(),
-            ..Default::default()
-        }
+        Self { url: url.to_string(), ..Default::default() }
     }
 
     pub fn chars(&self) -> usize {
@@ -87,11 +84,7 @@ pub struct ReadOptions {
 
 impl Default for ReadOptions {
     fn default() -> Self {
-        Self {
-            timeout: Duration::from_secs(20),
-            readable: true,
-            allowed: Vec::new(),
-        }
+        Self { timeout: Duration::from_secs(20), readable: true, allowed: Vec::new() }
     }
 }
 
@@ -130,11 +123,7 @@ pub async fn read_page(egress: &Egress, url: &str, opts: &ReadOptions) -> Page {
         return page;
     }
     let started = Instant::now();
-    let fetched = tokio::time::timeout(
-        FETCH_DEADLINE,
-        get_with_retry(egress, url, opts.timeout, &opts.allowed),
-    )
-    .await;
+    let fetched = tokio::time::timeout(FETCH_DEADLINE, get_with_retry(egress, url, opts.timeout, &opts.allowed)).await;
     let resp = match fetched {
         Err(_) => {
             page.reason = format!(
@@ -156,11 +145,7 @@ pub async fn read_page(egress: &Egress, url: &str, opts: &ReadOptions) -> Page {
     };
     page.elapsed_ms = started.elapsed().as_millis() as u64;
     page.status = resp.status;
-    page.final_url = if resp.final_url.is_empty() {
-        url.to_string()
-    } else {
-        resp.final_url.clone()
-    };
+    page.final_url = if resp.final_url.is_empty() { url.to_string() } else { resp.final_url.clone() };
     if page.status >= 400 {
         page.reason = status_reason(page.status);
         return page;
@@ -181,11 +166,7 @@ pub async fn read_page(egress: &Egress, url: &str, opts: &ReadOptions) -> Page {
     } else {
         (title_of(&body), whole.clone(), "page_text".to_string())
     };
-    page.title = if title.is_empty() {
-        title_of(&body)
-    } else {
-        title
-    };
+    page.title = if title.is_empty() { title_of(&body) } else { title };
     page.extractor = extractor;
     let wall = blocked_reason(&page.title, &page.final_url, &whole);
     if !wall.is_empty() {
@@ -193,15 +174,11 @@ pub async fn read_page(egress: &Egress, url: &str, opts: &ReadOptions) -> Page {
         return page;
     }
     if text.trim().is_empty() {
-        page.reason =
-            "it came back with no readable text (built by a script, or held behind a wall)".into();
+        page.reason = "it came back with no readable text (built by a script, or held behind a wall)".into();
         return page;
     }
     if text.trim().chars().count() < MIN_TEXT {
-        page.reason = format!(
-            "it came back with almost no readable text ({} chars)",
-            text.trim().chars().count()
-        );
+        page.reason = format!("it came back with almost no readable text ({} chars)", text.trim().chars().count());
         return page;
     }
     page.text = text;
@@ -303,10 +280,7 @@ pub fn extract_readable(html: &str, _url: &str) -> (String, String, String) {
 // ------------------------------------------------ structured data
 fn ld_pattern() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r#"(?is)<script[^>]+type=["']?application/ld\+json[^>]*>(.*?)</script>"#)
-            .unwrap()
-    })
+    RE.get_or_init(|| Regex::new(r#"(?is)<script[^>]+type=["']?application/ld\+json[^>]*>(.*?)</script>"#).unwrap())
 }
 
 fn meta_pattern() -> &'static Regex {
@@ -349,10 +323,7 @@ pub fn structured_text(html: &str) -> (String, String) {
         }
     }
     if !found.is_empty() {
-        let best = found
-            .into_iter()
-            .max_by_key(|s| s.chars().count())
-            .unwrap_or_default();
+        let best = found.into_iter().max_by_key(|s| s.chars().count()).unwrap_or_default();
         static TAGS: OnceLock<Regex> = OnceLock::new();
         let tags = TAGS.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
         let plain = tags.replace_all(&best, " ");
@@ -361,21 +332,14 @@ pub fn structured_text(html: &str) -> (String, String) {
     let mut descs: Vec<String> = Vec::new();
     static NAME: OnceLock<Regex> = OnceLock::new();
     static CONTENT: OnceLock<Regex> = OnceLock::new();
-    let name_re = NAME.get_or_init(|| {
-        Regex::new(r#"(?i)\b(?:property|name)=["']([^"']+)"#).unwrap()
-    });
-    let content_re = CONTENT.get_or_init(|| {
-        Regex::new(r#"(?is)\bcontent=("([^"]*)"|'([^']*)')"#).unwrap()
-    });
+    let name_re = NAME.get_or_init(|| Regex::new(r#"(?i)\b(?:property|name)=["']([^"']+)"#).unwrap());
+    let content_re = CONTENT.get_or_init(|| Regex::new(r#"(?is)\bcontent=("([^"]*)"|'([^']*)')"#).unwrap());
     for tag in meta_pattern().find_iter(body) {
         let tag = tag.as_str();
         let Some(name) = name_re.captures(tag).map(|c| c[1].to_lowercase()) else {
             continue;
         };
-        if !matches!(
-            name.as_str(),
-            "og:description" | "description" | "twitter:description"
-        ) {
+        if !matches!(name.as_str(), "og:description" | "description" | "twitter:description") {
             continue;
         }
         if let Some(c) = content_re.captures(tag) {
@@ -384,10 +348,7 @@ pub fn structured_text(html: &str) -> (String, String) {
         }
     }
     if !descs.is_empty() {
-        let best = descs
-            .into_iter()
-            .max_by_key(|s| s.chars().count())
-            .unwrap_or_default();
+        let best = descs.into_iter().max_by_key(|s| s.chars().count()).unwrap_or_default();
         return (best.split_whitespace().collect::<Vec<_>>().join(" "), "description".into());
     }
     (String::new(), String::new())
@@ -422,8 +383,7 @@ fn page_text_re() -> &'static [Regex; 5] {
     RE.get_or_init(|| {
         [
             Regex::new(r"(?is)<!--.*?-->").unwrap(),
-            Regex::new(r"(?is)<(?:script|style|noscript|head)\b[^>]*>.*?</(?:script|style|noscript|head)\s*>")
-                .unwrap(),
+            Regex::new(r"(?is)<(?:script|style|noscript|head)\b[^>]*>.*?</(?:script|style|noscript|head)\s*>").unwrap(),
             stick_safety::re::new(r"(?is)<head\b[^>]*/?>").unwrap(),
             stick_safety::re::new(&format!(r"(?is)</?(?:{PAGE_BLOCK})\b[^>]*>")).unwrap(),
             stick_safety::re::new(r"(?s)<[^>]+>").unwrap(),
@@ -466,12 +426,8 @@ pub fn blocked_reason(title: &str, url: &str, text: &str) -> String {
         )
         .unwrap()
     });
-    let et = EMPTY_TITLE.get_or_init(|| {
-        Regex::new(r"(?i)captcha|robot|challenge|denied|sorry").unwrap()
-    });
-    let lu = LOGIN_URL.get_or_init(|| {
-        Regex::new(r"(?i)/(login|signin|sign-in|captcha|challenge|consent)\b").unwrap()
-    });
+    let et = EMPTY_TITLE.get_or_init(|| Regex::new(r"(?i)captcha|robot|challenge|denied|sorry").unwrap());
+    let lu = LOGIN_URL.get_or_init(|| Regex::new(r"(?i)/(login|signin|sign-in|captcha|challenge|consent)\b").unwrap());
     let t = title.trim();
     if bt.is_match(t) {
         return format!("title \"{}\"", truncate_chars(t, 60));
@@ -499,19 +455,15 @@ fn truncate_chars(s: &str, n: usize) -> String {
 }
 
 // ------------------------------------------------ readability port
-const VOID: &[&str] = &[
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
-    "track", "wbr",
-];
+const VOID: &[&str] =
+    &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"];
 const SKIP: &[&str] = &[
-    "script", "style", "noscript", "template", "iframe", "svg", "canvas", "form", "button",
-    "select", "option", "textarea", "head",
+    "script", "style", "noscript", "template", "iframe", "svg", "canvas", "form", "button", "select", "option",
+    "textarea", "head",
 ];
 const DROP: &[&str] = &["nav", "footer", "aside", "menu"];
-const BLOCK: &[&str] = &[
-    "p", "div", "article", "section", "td", "pre", "blockquote", "li", "main", "figure",
-    "figcaption", "dd", "dt",
-];
+const BLOCK: &[&str] =
+    &["p", "div", "article", "section", "td", "pre", "blockquote", "li", "main", "figure", "figcaption", "dd", "dt"];
 const MIN_CANDIDATE: usize = 25;
 
 fn neg_pattern() -> &'static Regex {
@@ -527,8 +479,7 @@ fn neg_pattern() -> &'static Regex {
 fn pos_pattern() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)(article|body|content|entry|hentry|main|page|post|text|blog|story|read)")
-            .unwrap()
+        Regex::new(r"(?i)(article|body|content|entry|hentry|main|page|post|text|blog|story|read)").unwrap()
     })
 }
 
@@ -548,16 +499,8 @@ struct Node {
 
 impl Node {
     fn classes(&self) -> String {
-        let get = |name: &str| {
-            self.attrs
-                .iter()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.as_str())
-                .unwrap_or("")
-        };
-        format!("{} {}", get("class"), get("id"))
-            .trim()
-            .to_string()
+        let get = |name: &str| self.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str()).unwrap_or("");
+        format!("{} {}", get("class"), get("id")).trim().to_string()
     }
 }
 
@@ -574,12 +517,7 @@ fn is_void(tag: &str) -> bool {
 impl Tree {
     fn new() -> Self {
         Self {
-            nodes: vec![Node {
-                tag: "#root".into(),
-                attrs: Vec::new(),
-                children: Vec::new(),
-                parent: None,
-            }],
+            nodes: vec![Node { tag: "#root".into(), attrs: Vec::new(), children: Vec::new(), parent: None }],
             stack: vec![0],
             skip: 0,
         }
@@ -609,12 +547,7 @@ impl Tree {
         }
         let parent = self.current();
         let idx = self.nodes.len();
-        self.nodes.push(Node {
-            tag: tag.clone(),
-            attrs,
-            children: Vec::new(),
-            parent: Some(parent),
-        });
+        self.nodes.push(Node { tag: tag.clone(), attrs, children: Vec::new(), parent: Some(parent) });
         self.nodes[parent].children.push(Child::Node(idx));
         if SKIP.contains(&tag.as_str()) {
             self.skip += 1;
@@ -673,10 +606,7 @@ impl Tree {
             let Some(end) = find_tag_end(rest) else { break };
             let raw = &rest[1..end];
             if let Some(closing) = raw.strip_prefix('/') {
-                let name = closing
-                    .split(|c: char| c.is_whitespace() || c == '>')
-                    .next()
-                    .unwrap_or("");
+                let name = closing.split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or("");
                 self.end_tag(name);
             } else {
                 let self_closing = raw.trim_end().ends_with('/');
@@ -731,11 +661,7 @@ fn parse_tag(raw: &str) -> (String, Vec<(String, String)>) {
             break;
         }
         let start = i;
-        while i < rb.len()
-            && !(rb[i] as char).is_whitespace()
-            && rb[i] != b'='
-            && rb[i] != b'/'
-        {
+        while i < rb.len() && !(rb[i] as char).is_whitespace() && rb[i] != b'=' && rb[i] != b'/' {
             i += 1;
         }
         if start == i {
@@ -850,10 +776,7 @@ fn prune(nodes: &mut [Node], idx: usize) {
                     continue;
                 }
                 let cls = nodes[ci].classes();
-                if !cls.is_empty()
-                    && neg_pattern().is_match(&cls)
-                    && !pos_pattern().is_match(&cls)
-                {
+                if !cls.is_empty() && neg_pattern().is_match(&cls) && !pos_pattern().is_match(&cls) {
                     continue;
                 }
                 recurse.push(ci);
@@ -882,8 +805,7 @@ fn block_score(nodes: &[Node], idx: usize) -> f64 {
     if len < MIN_CANDIDATE {
         return 0.0;
     }
-    let mut score =
-        1.0 + text.matches(',').count() as f64 + text.matches('\u{3002}').count() as f64;
+    let mut score = 1.0 + text.matches(',').count() as f64 + text.matches('\u{3002}').count() as f64;
     score += (len as f64 / 100.0).min(3.0);
     let links = link_chars(nodes, idx);
     if links > 0 {
@@ -923,13 +845,8 @@ pub fn readability_text(html: &str) -> String {
     // Python's `max` keeps the FIRST key on a tie, because dict order is
     // insertion order. `max_by` keeps the last, so the winner is chosen here
     // with a strict comparison.
-    let Some(best_id) = first_seen.iter().copied().reduce(|best, x| {
-        if scores[&x] > scores[&best] {
-            x
-        } else {
-            best
-        }
-    }) else {
+    let Some(best_id) = first_seen.iter().copied().reduce(|best, x| if scores[&x] > scores[&best] { x } else { best })
+    else {
         return String::new();
     };
     let top = scores[&best_id];
@@ -955,12 +872,11 @@ pub fn readability_text(html: &str) -> String {
 
 // ------------------------------------------------ passages
 const STOP: &[&str] = &[
-    "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "had", "has", "have",
-    "how", "i", "if", "in", "into", "is", "it", "its", "me", "my", "no", "not", "of", "on", "or",
-    "our", "so", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this",
-    "to", "was", "we", "were", "what", "when", "where", "which", "who", "why", "will", "with",
-    "you", "your", "about", "does", "do", "did", "can", "could", "should", "would", "vs", "versus",
-    "tell", "give", "show", "find",
+    "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "had", "has", "have", "how", "i", "if",
+    "in", "into", "is", "it", "its", "me", "my", "no", "not", "of", "on", "or", "our", "so", "than", "that", "the",
+    "their", "them", "then", "there", "these", "they", "this", "to", "was", "we", "were", "what", "when", "where",
+    "which", "who", "why", "will", "with", "you", "your", "about", "does", "do", "did", "can", "could", "should",
+    "would", "vs", "versus", "tell", "give", "show", "find",
 ];
 
 /// The content words a question is asking about.
@@ -1008,11 +924,7 @@ pub fn passages(text: &str, question: &str, budget: usize, max_n: usize) -> Vec<
         scored.push((hits, i, b));
     }
     let mut picked: Vec<(f64, usize, &String)> = scored.into_iter().filter(|s| s.0 > 0.0).collect();
-    picked.sort_by(|a, b| {
-        b.0.partial_cmp(&a.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.1.cmp(&b.1))
-    });
+    picked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
     picked.truncate(max_n);
     let mut chosen = picked;
     chosen.sort_by_key(|s| s.1);
@@ -1029,11 +941,7 @@ pub fn passages(text: &str, question: &str, budget: usize, max_n: usize) -> Vec<
         let cut_len = per.min(budget - used);
         let cut: String = b.chars().take(cut_len).collect();
         used += cut.chars().count();
-        out.push(Passage {
-            text: cut,
-            start: i,
-            score: (score * 100.0).round() / 100.0,
-        });
+        out.push(Passage { text: cut, start: i, score: (score * 100.0).round() / 100.0 });
     }
     out
 }
@@ -1052,10 +960,7 @@ pub fn blocks(text: &str) -> Vec<String> {
             }
             continue;
         }
-        if line.chars().count() < 60
-            && !cur.is_empty()
-            && cur.last().map(|l| l.chars().count()).unwrap_or(0) < 60
-        {
+        if line.chars().count() < 60 && !cur.is_empty() && cur.last().map(|l| l.chars().count()).unwrap_or(0) < 60 {
             cur.push(line);
             continue;
         }
@@ -1090,10 +995,7 @@ pub fn unescape_html(s: &str) -> String {
             } else {
                 num.parse::<u32>().ok()
             };
-            return code
-                .and_then(char::from_u32)
-                .map(|ch| ch.to_string())
-                .unwrap_or_else(|| c[0].to_string());
+            return code.and_then(char::from_u32).map(|ch| ch.to_string()).unwrap_or_else(|| c[0].to_string());
         }
         let ch = match ent {
             "amp" => "&",

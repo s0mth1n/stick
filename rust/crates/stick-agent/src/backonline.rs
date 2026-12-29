@@ -134,11 +134,7 @@ pub fn boot_line(
     down_override: &str,
 ) -> String {
     let mut head = if down_s > 0.0 {
-        let d = if down_override.is_empty() {
-            phrase(down_s)
-        } else {
-            down_override.to_string()
-        };
+        let d = if down_override.is_empty() { phrase(down_s) } else { down_override.to_string() };
         format!("I was down for {d}.")
     } else {
         "I was away, and the record carries no readable time to say how long.".to_string()
@@ -174,25 +170,14 @@ pub fn boot_line(
                 count_noun(schedules.len(), "schedule came due", "schedules came due")
             ));
         } else {
-            let named = schedules
-                .iter()
-                .take(3)
-                .map(|s| s.chars().take(60).collect::<String>())
-                .collect::<Vec<_>>()
-                .join("; ");
-            parts.push(format!(
-                "{} ({named})",
-                count_noun(schedules.len(), "schedule came due", "schedules came due")
-            ));
+            let named =
+                schedules.iter().take(3).map(|s| s.chars().take(60).collect::<String>()).collect::<Vec<_>>().join("; ");
+            parts.push(format!("{} ({named})", count_noun(schedules.len(), "schedule came due", "schedules came due")));
         }
     }
     if !tasks.is_empty() {
         if long || tasks.len() > MANY_MESSAGES {
-            parts.push(count_noun(
-                tasks.len(),
-                "task was cut off",
-                "tasks were cut off",
-            ));
+            parts.push(count_noun(tasks.len(), "task was cut off", "tasks were cut off"));
         } else {
             let named = tasks
                 .iter()
@@ -200,10 +185,7 @@ pub fn boot_line(
                 .map(|t| format!("\"{}\"", t.chars().take(50).collect::<String>()))
                 .collect::<Vec<_>>()
                 .join("; ");
-            parts.push(format!(
-                "{} ({named})",
-                count_noun(tasks.len(), "task was cut off", "tasks were cut off")
-            ));
+            parts.push(format!("{} ({named})", count_noun(tasks.len(), "task was cut off", "tasks were cut off")));
         }
     }
     if parts.is_empty() {

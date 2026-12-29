@@ -28,9 +28,7 @@ pub fn classify(text: &str) -> Option<&'static str> {
     if rx(&OK, r"(?i)^\s*(ok|okay|k|kk|cool)[!.👌]*\s*$").is_match(text) {
         return Some("👌");
     }
-    if rx(&YES, r"(?i)^\s*(yes|yep|yeah|yup|sure|go ahead|do it|perfect|great|nice)[!.👍]*\s*$")
-        .is_match(text)
-    {
+    if rx(&YES, r"(?i)^\s*(yes|yep|yeah|yup|sure|go ahead|do it|perfect|great|nice)[!.👍]*\s*$").is_match(text) {
         return Some("👍");
     }
     let win = rx(
@@ -64,8 +62,7 @@ pub fn work(text: &str) -> &'static str {
 
 fn is_thanks_only(text: &str) -> bool {
     static BARE: OnceLock<Regex> = OnceLock::new();
-    rx(&BARE, r"(?i)^\s*(thanks|thank you|thx|ty|tysm|thanks a lot|thank u)[!.😊🙏❤️]*\s*$")
-        .is_match(text)
+    rx(&BARE, r"(?i)^\s*(thanks|thank you|thx|ty|tysm|thanks a lot|thank u)[!.😊🙏❤️]*\s*$").is_match(text)
 }
 
 /// A message the reaction alone answers: thanks, "you there?", "quick one".

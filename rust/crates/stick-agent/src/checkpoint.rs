@@ -18,14 +18,8 @@ pub const MAX_CONTENT: usize = 4000;
 pub const MAX_ID: usize = 128;
 pub const MAX_NAME: usize = 64;
 
-pub const OUTBOUND_TOOLS: &[&str] = &[
-    "mail_send",
-    "send_person",
-    "speak",
-    "schedule_task",
-    "set_reminder",
-    "manage_schedule",
-];
+pub const OUTBOUND_TOOLS: &[&str] =
+    &["mail_send", "send_person", "speak", "schedule_task", "set_reminder", "manage_schedule"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Checkpoint {
@@ -58,11 +52,7 @@ pub fn inflight_of(msgs: &[Value]) -> Vec<String> {
         };
         for c in calls {
             let id = c.get("id").and_then(Value::as_str).unwrap_or("");
-            let name = c
-                .get("function")
-                .and_then(|f| f.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let name = c.get("function").and_then(|f| f.get("name")).and_then(Value::as_str).unwrap_or("");
             if !answered.contains(id) && OUTBOUND_TOOLS.contains(&name) {
                 out.insert(name.to_string());
             }
@@ -109,14 +99,7 @@ pub fn build(task_id: i64, msgs: &[Message], step: usize, written_at: f64) -> Ch
         slim.push(Value::Object(obj));
     }
     let inflight = inflight_of(&slim);
-    Checkpoint {
-        version: VERSION,
-        task_id,
-        step: step as i64,
-        written_at,
-        inflight,
-        messages: slim,
-    }
+    Checkpoint { version: VERSION, task_id, step: step as i64, written_at, inflight, messages: slim }
 }
 
 /// What the job had already done, short enough to hand back to it.
@@ -147,9 +130,7 @@ pub fn done_so_far(ckpt: &Checkpoint) -> String {
 
 pub fn save(store: &dyn stick_core::Store, ckpt: &Checkpoint) -> Result<(), String> {
     let raw = serde_json::to_string(ckpt).map_err(|e| e.to_string())?;
-    store
-        .kv_set(&format!("task_ckpt_{}", ckpt.task_id), &raw)
-        .map_err(|e| e.to_string())
+    store.kv_set(&format!("task_ckpt_{}", ckpt.task_id), &raw).map_err(|e| e.to_string())
 }
 
 pub fn load_checked(store: &dyn stick_core::Store, task_id: i64) -> Result<Checkpoint, String> {
@@ -161,31 +142,23 @@ pub fn load_checked(store: &dyn stick_core::Store, task_id: i64) -> Result<Check
 }
 
 pub fn check_str(raw: &str, task_id: i64) -> Result<Checkpoint, String> {
-    let value: Value =
-        serde_json::from_str(raw).map_err(|_| "the saved state is not JSON".to_string())?;
+    let value: Value = serde_json::from_str(raw).map_err(|_| "the saved state is not JSON".to_string())?;
     let Some(obj) = value.as_object() else {
-        return Err(
-            "the saved state has no version and no fields, so nothing in it can be checked"
-                .to_string(),
-        );
+        return Err("the saved state has no version and no fields, so nothing in it can be checked".to_string());
     };
     let ver = obj
         .get("version")
         .and_then(|v| if v.is_boolean() { None } else { v.as_i64() })
         .ok_or_else(|| "the saved state is missing a valid version".to_string())?;
     if ver != VERSION {
-        return Err(format!(
-            "the saved state is version {ver}; this build writes {VERSION}"
-        ));
+        return Err(format!("the saved state is version {ver}; this build writes {VERSION}"));
     }
     let tid = obj
         .get("task_id")
         .and_then(|v| if v.is_boolean() { None } else { v.as_i64() })
         .ok_or_else(|| "the saved state does not say which task it belongs to".to_string())?;
     if tid != task_id {
-        return Err(format!(
-            "the saved state belongs to task {tid}, not {task_id}"
-        ));
+        return Err(format!("the saved state belongs to task {tid}, not {task_id}"));
     }
     let step = obj
         .get("step")
@@ -222,9 +195,7 @@ pub fn check_str(raw: &str, task_id: i64) -> Result<Checkpoint, String> {
                 Value::Null => {}
                 Value::String(s) if s.chars().count() <= MAX_CONTENT => {}
                 _ => {
-                    return Err(format!(
-                        "message {i} carries a body this build cannot check"
-                    ));
+                    return Err(format!("message {i} carries a body this build cannot check"));
                 }
             }
         }
@@ -234,9 +205,7 @@ pub fn check_str(raw: &str, task_id: i64) -> Result<Checkpoint, String> {
                     return Err(format!("message {i} carries invalid tool calls"));
                 };
                 if arr.len() > MAX_TOOL_CALLS {
-                    return Err(format!(
-                        "message {i} carries more tool calls than this build writes"
-                    ));
+                    return Err(format!("message {i} carries more tool calls than this build writes"));
                 }
                 for c in arr {
                     let Some(cobj) = c.as_object() else {
@@ -258,9 +227,7 @@ pub fn check_str(raw: &str, task_id: i64) -> Result<Checkpoint, String> {
                         .ok_or_else(|| format!("message {i} has a tool call with no name"))?;
                     let _ = name;
                     if !fn_obj.get("arguments").map(Value::is_string).unwrap_or(false) {
-                        return Err(format!(
-                            "message {i}'s call {id} carries arguments that are not text"
-                        ));
+                        return Err(format!("message {i}'s call {id} carries arguments that are not text"));
                     }
                     call_ids.insert(id.to_string());
                 }
@@ -277,17 +244,13 @@ pub fn check_str(raw: &str, task_id: i64) -> Result<Checkpoint, String> {
             .filter(|s| s.len() <= MAX_ID)
             .ok_or_else(|| format!("message {i} is a tool result with no call id"))?;
         if !call_ids.contains(tcid) {
-            return Err(format!(
-                "a tool result answers call {tcid}, which is not in the tree"
-            ));
+            return Err(format!("a tool result answers call {tcid}, which is not in the tree"));
         }
     }
     let declared_arr = obj
         .get("inflight")
         .and_then(Value::as_array)
-        .ok_or_else(|| {
-            "the saved state does not list the calls that were in flight".to_string()
-        })?;
+        .ok_or_else(|| "the saved state does not list the calls that were in flight".to_string())?;
     let mut declared_set: HashSet<String> = HashSet::new();
     for v in declared_arr {
         let s = v
@@ -300,27 +263,9 @@ pub fn check_str(raw: &str, task_id: i64) -> Result<Checkpoint, String> {
     declared.sort();
     let actual = inflight_of(msgs);
     if declared != actual {
-        let d_s = if declared.is_empty() {
-            "none".to_string()
-        } else {
-            declared.join(", ")
-        };
-        let a_s = if actual.is_empty() {
-            "none".to_string()
-        } else {
-            actual.join(", ")
-        };
-        return Err(format!(
-            "the saved state says calls [{d_s}] were in flight but its own messages say [{a_s}]"
-        ));
+        let d_s = if declared.is_empty() { "none".to_string() } else { declared.join(", ") };
+        let a_s = if actual.is_empty() { "none".to_string() } else { actual.join(", ") };
+        return Err(format!("the saved state says calls [{d_s}] were in flight but its own messages say [{a_s}]"));
     }
-    Ok(Checkpoint {
-        version: ver,
-        task_id: tid,
-        step,
-        written_at,
-        inflight: declared,
-        messages: msgs.clone(),
-    })
+    Ok(Checkpoint { version: ver, task_id: tid, step, written_at, inflight: declared, messages: msgs.clone() })
 }
-

@@ -57,12 +57,53 @@ pub const TOOL_DEVICE_WORDS: &[&str] = &[
 ];
 
 const NEVER_ALWAYS_VERBS: &[&str] = &[
-    "rm", "rmdir", "unlink", "shred", "truncate", "sudo", "doas", "su",
-    "pkexec", "runuser", "dd", "mkfs", "fdisk", "parted", "wipefs", "chmod",
-    "chown", "chgrp", "kill", "killall", "pkill", "reboot", "shutdown",
-    "poweroff", "halt", "mount", "umount", "eval", "exec", "sh", "bash",
-    "zsh", "dash", "ksh", "curl", "wget", "nc", "ncat", "netcat", "socat",
-    "ssh", "scp", "sftp", "rsync", "crontab", "systemctl", "service",
+    "rm",
+    "rmdir",
+    "unlink",
+    "shred",
+    "truncate",
+    "sudo",
+    "doas",
+    "su",
+    "pkexec",
+    "runuser",
+    "dd",
+    "mkfs",
+    "fdisk",
+    "parted",
+    "wipefs",
+    "chmod",
+    "chown",
+    "chgrp",
+    "kill",
+    "killall",
+    "pkill",
+    "reboot",
+    "shutdown",
+    "poweroff",
+    "halt",
+    "mount",
+    "umount",
+    "eval",
+    "exec",
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "ksh",
+    "curl",
+    "wget",
+    "nc",
+    "ncat",
+    "netcat",
+    "socat",
+    "ssh",
+    "scp",
+    "sftp",
+    "rsync",
+    "crontab",
+    "systemctl",
+    "service",
 ];
 
 fn has_shell_metachar(cmd: &str) -> bool {
@@ -156,11 +197,7 @@ pub fn shell_action_key(cmd: &str) -> String {
             if force {
                 return String::new();
             }
-            let targets: Vec<String> = sub_args
-                .iter()
-                .filter(|a| !a.starts_with('-'))
-                .cloned()
-                .collect();
+            let targets: Vec<String> = sub_args.iter().filter(|a| !a.starts_with('-')).cloned().collect();
             if targets.is_empty() {
                 return String::new();
             }
@@ -195,14 +232,8 @@ pub fn tool_standing_key(tool_name: &str, label: &str, destructive_hint: bool) -
         return String::new();
     }
     let hay = format!("{} {}", tool_name.to_lowercase(), label.to_lowercase());
-    let words: Vec<&str> = hay
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
-    if words
-        .iter()
-        .any(|w| TOOL_NEVER_SAVE_WORDS.contains(w) || TOOL_DEVICE_WORDS.contains(w))
-    {
+    let words: Vec<&str> = hay.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    if words.iter().any(|w| TOOL_NEVER_SAVE_WORDS.contains(w) || TOOL_DEVICE_WORDS.contains(w)) {
         return String::new();
     }
     if tool_name.is_empty() {
@@ -246,10 +277,7 @@ pub fn parse_revoke_plain(text: &str) -> Option<String> {
     if target.is_empty() {
         return None;
     }
-    if matches!(
-        target.as_str(),
-        "all" | "all rules" | "everything" | "all standing rules" | "all approvals"
-    ) {
+    if matches!(target.as_str(), "all" | "all rules" | "everything" | "all standing rules" | "all approvals") {
         return Some("*".to_string());
     }
     Some(target)

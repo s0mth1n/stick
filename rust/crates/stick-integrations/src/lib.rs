@@ -4,16 +4,16 @@
 
 #![deny(unsafe_code)]
 
-pub mod desktop;
 pub mod a2a;
 pub mod appapi;
 pub mod base64;
 pub mod browser;
+pub mod desktop;
 pub mod filelinks;
 pub mod google;
 pub mod handover;
-pub mod hook;
 pub mod home;
+pub mod hook;
 pub mod imap;
 pub mod mcp;
 pub mod mcp_auth;

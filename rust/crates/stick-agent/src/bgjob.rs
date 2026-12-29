@@ -32,10 +32,7 @@ fn lock() -> MutexGuard<'static, ()> {
 }
 
 fn now() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 fn registry_path(data_dir: &Path) -> PathBuf {
@@ -61,12 +58,7 @@ fn write_registry(data_dir: &Path, rows: &Map<String, Value>) -> std::io::Result
     use std::os::unix::fs::OpenOptionsExt;
     let path = registry_path(data_dir);
     let tmp = path.with_extension("json.tmp");
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
+    let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
     file.write_all(Value::Object(rows.clone()).to_string().as_bytes())?;
     fs::rename(tmp, path)
 }
@@ -174,11 +166,7 @@ pub fn render(data_dir: &Path, id: &str) -> Option<String> {
         out.push_str(&format!("\n{note}"));
     }
     let output = tail(text_of(row, "log"));
-    out.push_str(&if output.is_empty() {
-        "\n(no output yet)".to_string()
-    } else {
-        format!("\nlast lines:\n{output}")
-    });
+    out.push_str(&if output.is_empty() { "\n(no output yet)".to_string() } else { format!("\nlast lines:\n{output}") });
     Some(out)
 }
 
@@ -233,8 +221,7 @@ fn refusal(cmd: &str, cfg: &ShellConfig, store: &dyn Store, ctx: &ToolContext) -
         return Some("this command could destroy the device or its data and is never run".into());
     }
     let key = approvals::shell_action_key(cmd);
-    let allowed_before = !key.is_empty()
-        && store.rule_list().unwrap_or_default().iter().any(|(k, _)| k == &key);
+    let allowed_before = !key.is_empty() && store.rule_list().unwrap_or_default().iter().any(|(k, _)| k == &key);
     let card = secondfactor::gates(cmd, &data)
         || protect::shell_mentions_protected(cmd)
         || (!allowed_before && risk::needs_ask(tier, &cfg.approval_mode));
@@ -260,12 +247,7 @@ fn refusal(cmd: &str, cfg: &ShellConfig, store: &dyn Store, ctx: &ToolContext) -
 }
 
 /// Register the row, then start the command on its own thread.
-fn start(
-    cmd: &str,
-    cfg: &ShellConfig,
-    ctx: &ToolContext,
-    notice: Arc<dyn JobNotice>,
-) -> Result<String, String> {
+fn start(cmd: &str, cfg: &ShellConfig, ctx: &ToolContext, notice: Arc<dyn JobNotice>) -> Result<String, String> {
     if running(&ctx.data_dir).len() >= MAX_RUNNING {
         return Err(format!("{MAX_RUNNING} background commands are already running"));
     }
@@ -325,12 +307,7 @@ fn start(
         update(
             &data_dir,
             &job,
-            &[
-                ("status", json!(status)),
-                ("exit", json!(rc)),
-                ("note", json!(note.trim())),
-                ("ended", json!(now())),
-            ],
+            &[("status", json!(status)), ("exit", json!(rc)), ("note", json!(note.trim())), ("ended", json!(now()))],
         );
         if let Some(line) = render(&data_dir, &job) {
             runtime.block_on(notice.job_ended(format!("Background command {line}")));
@@ -359,20 +336,12 @@ pub struct JobTool {
 }
 
 impl JobTool {
-    pub fn all(
-        cfg: &ShellConfig,
-        store: &Arc<dyn Store>,
-        notice: &Arc<dyn JobNotice>,
-    ) -> Vec<Arc<dyn Tool>> {
+    pub fn all(cfg: &ShellConfig, store: &Arc<dyn Store>, notice: &Arc<dyn JobNotice>) -> Vec<Arc<dyn Tool>> {
         [Op::Start, Op::Status, Op::Stop, Op::List]
             .into_iter()
             .map(|op| {
-                Arc::new(JobTool {
-                    op,
-                    cfg: cfg.clone(),
-                    store: Arc::clone(store),
-                    notice: Arc::clone(notice),
-                }) as Arc<dyn Tool>
+                Arc::new(JobTool { op, cfg: cfg.clone(), store: Arc::clone(store), notice: Arc::clone(notice) })
+                    as Arc<dyn Tool>
             })
             .collect()
     }
@@ -402,11 +371,7 @@ impl Tool for JobTool {
                 json!({"type": "object", "properties": {}}),
             ),
         };
-        ToolSpec {
-            name: name.to_string(),
-            description: description.to_string(),
-            parameters,
-        }
+        ToolSpec { name: name.to_string(), description: description.to_string(), parameters }
     }
 
     fn access_mode(&self) -> AccessMode {
@@ -432,9 +397,7 @@ impl Tool for JobTool {
                 if let Some(why) = refusal(&cmd, &self.cfg, self.store.as_ref(), ctx) {
                     return Err(ToolError::Denied(why));
                 }
-                start(&cmd, &self.cfg, ctx, Arc::clone(&self.notice))
-                    .map(ToolOutput::ok)
-                    .map_err(ToolError::Failed)
+                start(&cmd, &self.cfg, ctx, Arc::clone(&self.notice)).map(ToolOutput::ok).map_err(ToolError::Failed)
             }
             Op::Status => {
                 let id = arg("id");

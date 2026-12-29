@@ -24,8 +24,7 @@ pub const TASKS_KEPT: usize = 20;
 const WHY_TOO_BIG: &str = "it was over the 8 MB a single copy may take";
 const WHY_BUDGET: &str = "the task had used its 32 MB of copies";
 const WHY_UNSEEN: &str = "no copy was taken before it changed";
-const WHY_GIVEN_BACK: &str =
-    "its copy was given back to keep the checkpoint store under its budget";
+const WHY_GIVEN_BACK: &str = "its copy was given back to keep the checkpoint store under its budget";
 
 pub fn validate_ref(r: &str) -> Result<(), String> {
     static REF_RE: OnceLock<Regex> = OnceLock::new();
@@ -36,13 +35,8 @@ pub fn validate_ref(r: &str) -> Result<(), String> {
     if s.starts_with('-') {
         return Err(format!("Invalid reference (must not start with '-'): {s:?}"));
     }
-    if !REF_RE
-        .get_or_init(|| Regex::new(r"^[0-9a-fA-F]{4,64}$").unwrap())
-        .is_match(s)
-    {
-        return Err(format!(
-            "Invalid reference (expected 4-64 hex characters): {s:?}"
-        ));
+    if !REF_RE.get_or_init(|| Regex::new(r"^[0-9a-fA-F]{4,64}$").unwrap()).is_match(s) {
+        return Err(format!("Invalid reference (expected 4-64 hex characters): {s:?}"));
     }
     Ok(())
 }
@@ -53,17 +47,13 @@ pub fn validate_rel_path(rel: &str, root: &Path) -> Result<(), String> {
         return Err("Empty file path".to_string());
     }
     if Path::new(s).is_absolute() {
-        return Err(format!(
-            "File path must be relative, got absolute path: {s:?}"
-        ));
+        return Err(format!("File path must be relative, got absolute path: {s:?}"));
     }
     let base = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let joined = base.join(s);
     let got = canonical_with_tail(&joined);
     if got != base && !got.starts_with(&base) {
-        return Err(format!(
-            "File path escapes the working directory via traversal: {s:?}"
-        ));
+        return Err(format!("File path escapes the working directory via traversal: {s:?}"));
     }
     Ok(())
 }
@@ -119,22 +109,15 @@ fn tasks_dir(data_dir: &Path) -> PathBuf {
 
 pub fn task_key_ok(key: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^(?:task|turn)-[0-9]{1,24}$").unwrap())
-        .is_match(key)
+    RE.get_or_init(|| Regex::new(r"^(?:task|turn)-[0-9]{1,24}$").unwrap()).is_match(key)
 }
 
 fn now_s() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 fn now_ns() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
 }
 
 fn atomic_write(path: &Path, body: &[u8]) -> std::io::Result<()> {
@@ -223,10 +206,7 @@ pub struct UndoResult {
 }
 
 fn read_index(data_dir: &Path) -> BTreeMap<String, Vec<VersionRow>> {
-    fs::read_to_string(index_path(data_dir))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    fs::read_to_string(index_path(data_dir)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
 fn write_index(data_dir: &Path, idx: &BTreeMap<String, Vec<VersionRow>>) -> std::io::Result<()> {
@@ -239,10 +219,8 @@ fn read_ledger(data_dir: &Path) -> Result<BTreeMap<String, LedgerRow>, String> {
     if !p.exists() {
         return Ok(BTreeMap::new());
     }
-    let s = fs::read_to_string(&p)
-        .map_err(|e| format!("the record of what tasks wrote could not be read: {e}"))?;
-    serde_json::from_str(&s)
-        .map_err(|e| format!("the record of what tasks wrote could not be parsed: {e}"))
+    let s = fs::read_to_string(&p).map_err(|e| format!("the record of what tasks wrote could not be read: {e}"))?;
+    serde_json::from_str(&s).map_err(|e| format!("the record of what tasks wrote could not be parsed: {e}"))
 }
 
 fn write_ledger(data_dir: &Path, ledger: &BTreeMap<String, LedgerRow>) -> std::io::Result<()> {
@@ -261,9 +239,7 @@ pub fn read_task(data_dir: &Path, key: &str) -> Option<TaskManifest> {
     if !task_key_ok(key) {
         return None;
     }
-    fs::read_to_string(tasks_dir(data_dir).join(format!("{key}.json")))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
+    fs::read_to_string(tasks_dir(data_dir).join(format!("{key}.json"))).ok().and_then(|s| serde_json::from_str(&s).ok())
 }
 
 fn write_task(data_dir: &Path, man: &TaskManifest) -> std::io::Result<()> {
@@ -279,8 +255,7 @@ pub fn list_tasks(data_dir: &Path) -> Result<Vec<TaskManifest>, String> {
     if !dir.exists() {
         return Ok(Vec::new());
     }
-    let entries = fs::read_dir(&dir)
-        .map_err(|e| format!("the kept task manifests could not be read: {e}"))?;
+    let entries = fs::read_dir(&dir).map_err(|e| format!("the kept task manifests could not be read: {e}"))?;
     let mut out = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -376,12 +351,8 @@ pub fn prune(data_dir: &Path, budget: u64) -> PruneReport {
         }
         for (rel, drop_set) in to_remove {
             if let Some(rows) = idx.get_mut(&rel) {
-                let kept: Vec<VersionRow> = rows
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| !drop_set.contains(i))
-                    .map(|(_, r)| r.clone())
-                    .collect();
+                let kept: Vec<VersionRow> =
+                    rows.iter().enumerate().filter(|(i, _)| !drop_set.contains(i)).map(|(_, r)| r.clone()).collect();
                 *rows = kept;
             }
         }
@@ -428,17 +399,10 @@ pub fn snapshot(data_dir: &Path, path: &Path, root: &Path) -> Result<String, Str
     }
     let base = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let rel = real
-        .strip_prefix(&base)
-        .unwrap_or(&real)
-        .to_string_lossy()
-        .into_owned();
+    let rel = real.strip_prefix(&base).unwrap_or(&real).to_string_lossy().into_owned();
     let mut idx = read_index(data_dir);
     let rows = idx.entry(rel).or_default();
-    rows.push(VersionRow {
-        blob_ref: blob_ref.clone(),
-        at: now_s(),
-    });
+    rows.push(VersionRow { blob_ref: blob_ref.clone(), at: now_s() });
     if rows.len() > VERSIONS_KEPT {
         let start = rows.len() - VERSIONS_KEPT;
         rows.drain(0..start);
@@ -454,21 +418,10 @@ pub fn snapshot(data_dir: &Path, path: &Path, root: &Path) -> Result<String, Str
 pub fn record_write(data_dir: &Path, path: &Path, root: &Path) -> Result<String, String> {
     let base = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let rel = real
-        .strip_prefix(&base)
-        .unwrap_or(&real)
-        .to_string_lossy()
-        .into_owned();
+    let rel = real.strip_prefix(&base).unwrap_or(&real).to_string_lossy().into_owned();
     let digest = file_ref(&real);
     let mut ledger = read_ledger(data_dir)?;
-    ledger.insert(
-        rel,
-        LedgerRow {
-            blob_ref: digest.clone(),
-            at: now_s(),
-            root: base.to_string_lossy().into_owned(),
-        },
-    );
+    ledger.insert(rel, LedgerRow { blob_ref: digest.clone(), at: now_s(), root: base.to_string_lossy().into_owned() });
     if ledger.len() > LEDGER_KEPT {
         let mut by_age: Vec<(u64, String)> = ledger.iter().map(|(k, v)| (v.at, k.clone())).collect();
         by_age.sort();
@@ -480,7 +433,12 @@ pub fn record_write(data_dir: &Path, path: &Path, root: &Path) -> Result<String,
     Ok(digest)
 }
 
-pub fn task_prepare(data_dir: &Path, key: &str, files: &BTreeMap<String, [u64; 2]>, label: &str) -> Option<TaskManifest> {
+pub fn task_prepare(
+    data_dir: &Path,
+    key: &str,
+    files: &BTreeMap<String, [u64; 2]>,
+    label: &str,
+) -> Option<TaskManifest> {
     if !task_key_ok(key) {
         return None;
     }
@@ -509,23 +467,13 @@ pub fn task_prepare(data_dir: &Path, key: &str, files: &BTreeMap<String, [u64; 2
         if sig[0] > TASK_FILE_MAX_BYTES {
             man.pending.insert(
                 path.clone(),
-                PendingEntry {
-                    sig: *sig,
-                    blob_ref: String::new(),
-                    why: WHY_TOO_BIG.to_string(),
-                },
+                PendingEntry { sig: *sig, blob_ref: String::new(), why: WHY_TOO_BIG.to_string() },
             );
             continue;
         }
         if used.saturating_add(sig[0]) > TASK_BYTES_MAX {
-            man.pending.insert(
-                path.clone(),
-                PendingEntry {
-                    sig: *sig,
-                    blob_ref: String::new(),
-                    why: WHY_BUDGET.to_string(),
-                },
-            );
+            man.pending
+                .insert(path.clone(), PendingEntry { sig: *sig, blob_ref: String::new(), why: WHY_BUDGET.to_string() });
             continue;
         }
         let Ok(body) = fs::read(path) else {
@@ -538,14 +486,7 @@ pub fn task_prepare(data_dir: &Path, key: &str, files: &BTreeMap<String, [u64; 2
             let _ = atomic_write(&blob, &body);
         }
         used = used.saturating_add(body.len() as u64);
-        man.pending.insert(
-            path.clone(),
-            PendingEntry {
-                sig: *sig,
-                blob_ref,
-                why: String::new(),
-            },
-        );
+        man.pending.insert(path.clone(), PendingEntry { sig: *sig, blob_ref, why: String::new() });
     }
     man.pending_bytes = used;
     let _ = write_task(data_dir, &man);
@@ -589,11 +530,7 @@ pub fn task_record(
     let now = now_s();
     let mut out = Vec::new();
     for (path, still_exists) in touched {
-        let now_ref = if still_exists {
-            file_ref(Path::new(&path))
-        } else {
-            String::new()
-        };
+        let now_ref = if still_exists { file_ref(Path::new(&path)) } else { String::new() };
         if let Some(existing) = man.changes.get_mut(&path) {
             existing.after = now_ref;
             existing.at = now;
@@ -607,11 +544,7 @@ pub fn task_record(
         let root_path = root_of(Path::new(&path));
         let root_canon = fs::canonicalize(&root_path).unwrap_or(root_path);
         let real = fs::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&path));
-        let rel = real
-            .strip_prefix(&root_canon)
-            .unwrap_or(&real)
-            .to_string_lossy()
-            .into_owned();
+        let rel = real.strip_prefix(&root_canon).unwrap_or(&real).to_string_lossy().into_owned();
         let (kind, before_ref, why) = if !before.contains_key(&path) {
             ("created", Some(String::new()), String::new())
         } else {
@@ -679,13 +612,7 @@ pub fn undo_hint(data_dir: &Path, key: &str) -> String {
     line
 }
 
-pub fn task_undo_one(
-    data_dir: &Path,
-    key: &str,
-    path: &str,
-    allowed_roots: &[PathBuf],
-    force: bool,
-) -> UndoResult {
+pub fn task_undo_one(data_dir: &Path, key: &str, path: &str, allowed_roots: &[PathBuf], force: bool) -> UndoResult {
     let Some(mut man) = read_task(data_dir, key) else {
         return UndoResult {
             ok: false,
@@ -728,19 +655,10 @@ pub fn task_undo_one(
         };
     }
     if let Err(why) = validate_rel_path(&row.rel, &root) {
-        return UndoResult {
-            ok: false,
-            path: path.to_string(),
-            did: String::new(),
-            changed: false,
-            why,
-        };
+        return UndoResult { ok: false, path: path.to_string(), did: String::new(), changed: false, why };
     }
     let target = root.join(&row.rel);
-    if fs::symlink_metadata(&target)
-        .map(|m| m.file_type().is_symlink())
-        .unwrap_or(false)
-    {
+    if fs::symlink_metadata(&target).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
         return UndoResult {
             ok: false,
             path: target.to_string_lossy().into_owned(),
@@ -755,10 +673,7 @@ pub fn task_undo_one(
             path: target.to_string_lossy().into_owned(),
             did: String::new(),
             changed: false,
-            why: format!(
-                "no copy was kept, because {}",
-                if row.why.is_empty() { WHY_UNSEEN } else { &row.why }
-            ),
+            why: format!("no copy was kept, because {}", if row.why.is_empty() { WHY_UNSEEN } else { &row.why }),
         };
     };
     let now_ref = file_ref(&target);

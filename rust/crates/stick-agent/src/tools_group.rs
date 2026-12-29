@@ -101,11 +101,8 @@ impl BriefcaseTool {
             ));
         };
         let op = text(args, "op");
-        let mut key: String = text(args, "key")
-            .chars()
-            .filter(|c| c.is_alphanumeric() || "_ .:/-".contains(*c))
-            .take(60)
-            .collect();
+        let mut key: String =
+            text(args, "key").chars().filter(|c| c.is_alphanumeric() || "_ .:/-".contains(*c)).take(60).collect();
         // Each sibling's STATUS line is its own, so none overwrites another.
         if matches!(op, "set" | "get") && key.eq_ignore_ascii_case("STATUS") {
             key = format!("STATUS:{task_id}");

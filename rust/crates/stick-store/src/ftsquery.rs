@@ -6,7 +6,6 @@
 //! Short numeric tokens (e.g. `"41"`, `"7"`) are preserved; 1-char
 //! non-numeric tokens are dropped.
 
-
 /// Extract searchable word tokens in order of appearance.
 /// Short numeric tokens survive (a code is a code); single non-numeric chars drop.
 pub fn terms(text: &str, most: usize) -> Vec<String> {
@@ -44,12 +43,7 @@ pub fn quote(term: &str) -> String {
 
 /// Join pre-selected words with `OR`, quoting every term.
 pub fn join(words: &[String]) -> String {
-    let kept: Vec<String> = words
-        .iter()
-        .map(|w| w.trim())
-        .filter(|w| !w.is_empty())
-        .map(quote)
-        .collect();
+    let kept: Vec<String> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).map(quote).collect();
     kept.join(" OR ")
 }
 
@@ -60,15 +54,6 @@ pub fn query(text: &str, most: usize, mode: &str) -> String {
     if words.is_empty() {
         return String::new();
     }
-    let sep = if mode.eq_ignore_ascii_case("and") {
-        " AND "
-    } else {
-        " OR "
-    };
-    words
-        .iter()
-        .map(|w| quote(w))
-        .collect::<Vec<_>>()
-        .join(sep)
+    let sep = if mode.eq_ignore_ascii_case("and") { " AND " } else { " OR " };
+    words.iter().map(|w| quote(w)).collect::<Vec<_>>().join(sep)
 }
-

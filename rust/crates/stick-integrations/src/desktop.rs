@@ -8,8 +8,8 @@ use std::io::Cursor;
 
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, ImageFormat, StackMode,
-    Window, BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT,
+    AtomEnum, ClientMessageEvent, ConfigureWindowAux, ConnectionExt as _, EventMask, ImageFormat, StackMode, Window,
+    BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, KEY_PRESS_EVENT, KEY_RELEASE_EVENT, MOTION_NOTIFY_EVENT,
 };
 use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
@@ -184,9 +184,7 @@ impl Desktop {
             None => {
                 let spare = self.spare_code().ok_or("the keyboard has no free key to type that letter")?;
                 let row = vec![keysym; self.per_code];
-                self.conn
-                    .change_keyboard_mapping(1, spare, self.per_code as u8, &row)
-                    .map_err(err)?;
+                self.conn.change_keyboard_mapping(1, spare, self.per_code as u8, &row).map_err(err)?;
                 self.flush()?;
                 (spare, false, true)
             }
@@ -353,9 +351,7 @@ impl Desktop {
             let _ = self.conn.send_event(false, self.root, mask, ev);
         }
         let _ = self.conn.configure_window(id, &ConfigureWindowAux::new().stack_mode(StackMode::ABOVE));
-        self.conn
-            .set_input_focus(x11rb::protocol::xproto::InputFocus::PARENT, id, CURRENT_TIME)
-            .map_err(err)?;
+        self.conn.set_input_focus(x11rb::protocol::xproto::InputFocus::PARENT, id, CURRENT_TIME).map_err(err)?;
         self.flush()
     }
 }
@@ -365,7 +361,8 @@ impl Desktop {
 /// Stick does. Fails plainly when Xvfb is not installed.
 pub fn start_virtual() -> Result<String, String> {
     use std::process::{Command, Stdio};
-    static SCREEN: std::sync::OnceLock<std::sync::Mutex<Option<(std::process::Child, String)>>> = std::sync::OnceLock::new();
+    static SCREEN: std::sync::OnceLock<std::sync::Mutex<Option<(std::process::Child, String)>>> =
+        std::sync::OnceLock::new();
     let slot = SCREEN.get_or_init(|| std::sync::Mutex::new(None));
     let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((child, name)) = slot.as_mut() {

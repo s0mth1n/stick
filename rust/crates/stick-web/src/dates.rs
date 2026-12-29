@@ -14,15 +14,7 @@ use chrono::{Datelike, NaiveDate, Weekday};
 use regex::Regex;
 use std::sync::OnceLock;
 
-const WEEKDAYS: [&str; 7] = [
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-];
+const WEEKDAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 
 const MONTHS: [&str; 12] = [
     "january",
@@ -47,10 +39,7 @@ fn month_number(name: &str) -> Option<u32> {
     if lower == "sept" {
         return Some(9);
     }
-    MONTHS
-        .iter()
-        .position(|m| m[..3] == lower)
-        .map(|i| i as u32 + 1)
+    MONTHS.iter().position(|m| m[..3] == lower).map(|i| i as u32 + 1)
 }
 
 fn number_word(s: &str) -> Option<i64> {
@@ -74,13 +63,7 @@ fn number_word(s: &str) -> Option<i64> {
     })
 }
 
-const HI_DAY: [(&str, i64); 5] = [
-    ("aaj", 0),
-    ("aj", 0),
-    ("kal", 1),
-    ("parso", 2),
-    ("parason", 2),
-];
+const HI_DAY: [(&str, i64); 5] = [("aaj", 0), ("aj", 0), ("kal", 1), ("parso", 2), ("parason", 2)];
 
 const HI_PART: [(&str, &str); 6] = [
     ("subah", "morning"),
@@ -123,10 +106,7 @@ fn hi_num(word: &str) -> Option<u32> {
     if word == "barah" {
         return Some(12);
     }
-    HI_NUM
-        .iter()
-        .find(|(w, _)| *w == word)
-        .map(|(_, n)| *n)
+    HI_NUM.iter().find(|(w, _)| *w == word).map(|(_, n)| *n)
 }
 
 fn part_hour(part: &str) -> u32 {
@@ -230,9 +210,7 @@ fn add_months(d: NaiveDate, n: i64) -> Option<NaiveDate> {
 }
 
 fn weekday_on_or_after(today: NaiveDate, wd: Weekday, strict: bool) -> NaiveDate {
-    let mut delta = (wd.num_days_from_monday() as i64
-        - today.weekday().num_days_from_monday() as i64)
-        .rem_euclid(7);
+    let mut delta = (wd.num_days_from_monday() as i64 - today.weekday().num_days_from_monday() as i64).rem_euclid(7);
     if strict && delta == 0 {
         delta = 7;
     }
@@ -276,9 +254,8 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
     };
 
     static EN_DAY: OnceLock<Regex> = OnceLock::new();
-    let en_day = EN_DAY.get_or_init(|| {
-        Regex::new(r"\b(day after tomorrow|tomorrow|tmrw|today|tonight|yesterday)\b").unwrap()
-    });
+    let en_day =
+        EN_DAY.get_or_init(|| Regex::new(r"\b(day after tomorrow|tomorrow|tmrw|today|tonight|yesterday)\b").unwrap());
     for c in en_day.captures_iter(&t) {
         let w = &c[1];
         let k = match w {
@@ -294,20 +271,14 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
     let hi = HI.get_or_init(|| Regex::new(r"\b(aaj|aj|kal|parso|parason)\b").unwrap());
     for c in hi.captures_iter(&t) {
         let w = &c[1];
-        let k = HI_DAY
-            .iter()
-            .find(|(n, _)| *n == w)
-            .map(|(_, k)| *k)
-            .unwrap_or(0);
+        let k = HI_DAY.iter().find(|(n, _)| *n == w).map(|(_, k)| *k).unwrap_or(0);
         add(w, Some(today + chrono::Duration::days(k)));
     }
 
     static WD: OnceLock<Regex> = OnceLock::new();
     let wd = WD.get_or_init(|| {
-        Regex::new(
-            r"\b(next|this|last|coming)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b",
-        )
-        .unwrap()
+        Regex::new(r"\b(next|this|last|coming)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
+            .unwrap()
     });
     for c in wd.captures_iter(&t) {
         let modifier = c.get(1).map(|m| m.as_str()).unwrap_or("");
@@ -324,8 +295,7 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
         };
         let d = match modifier {
             "last" => {
-                let back = (today.weekday().num_days_from_monday() as i64
-                    - weekday.num_days_from_monday() as i64)
+                let back = (today.weekday().num_days_from_monday() as i64 - weekday.num_days_from_monday() as i64)
                     .rem_euclid(7);
                 let back = if back == 0 { 7 } else { back };
                 today - chrono::Duration::days(back)
@@ -333,11 +303,7 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
             "next" | "coming" => weekday_on_or_after(today, weekday, true),
             _ => weekday_on_or_after(today, weekday, false),
         };
-        let phrase = if modifier.is_empty() {
-            name.to_string()
-        } else {
-            format!("{modifier} {name}")
-        };
+        let phrase = if modifier.is_empty() { name.to_string() } else { format!("{modifier} {name}") };
         add(&phrase, Some(d));
     }
 
@@ -381,10 +347,7 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
     }
 
     if word_in(&t, "next week") {
-        add(
-            "next week (Monday)",
-            Some(weekday_on_or_after(today, Weekday::Mon, true)),
-        );
+        add("next week (Monday)", Some(weekday_on_or_after(today, Weekday::Mon, true)));
     }
     if word_in(&t, "next month") {
         add("next month", add_months(today, 1));
@@ -401,10 +364,9 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
         let year = c.get(2).and_then(|m| m.as_str().parse().ok());
         add(c.get(0).map(|m| m.as_str()).unwrap_or(""), month_day(today, 1, mon, year));
     }
-    let dmy = stick_safety::re::new(&format!(
-        r"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({mons})\b(?:,?\s+(\d{{4}}))?"
-    ))
-    .unwrap();
+    let dmy =
+        stick_safety::re::new(&format!(r"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({mons})\b(?:,?\s+(\d{{4}}))?"))
+            .unwrap();
     for c in dmy.captures_iter(&t) {
         let mon = month_number(&c[2]).unwrap_or(0);
         add(
@@ -412,10 +374,8 @@ pub fn resolve(text: &str, today: NaiveDate) -> Vec<(String, NaiveDate)> {
             month_day(today, c[1].parse().unwrap_or(0), mon, c.get(3).and_then(|m| m.as_str().parse().ok())),
         );
     }
-    let mdy = stick_safety::re::new(&format!(
-        r"\b({mons})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?"
-    ))
-    .unwrap();
+    let mdy =
+        stick_safety::re::new(&format!(r"\b({mons})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?")).unwrap();
     for c in mdy.captures_iter(&t) {
         let mon = month_number(&c[1]).unwrap_or(0);
         add(
@@ -478,20 +438,14 @@ pub fn annotate(text: &str, today: NaiveDate) -> String {
     let mut notes = Vec::new();
     for (phrase, d) in resolve(text, today) {
         let p = phrase.trim();
-        if relative_pattern().find(p).map(|m| m.as_str() == p).unwrap_or(false)
-            || relative_pattern().is_match(p)
-        {
+        if relative_pattern().find(p).map(|m| m.as_str() == p).unwrap_or(false) || relative_pattern().is_match(p) {
             notes.push(format!("{p} = {}", fmt(d)));
         }
     }
     if notes.is_empty() {
         return text.to_string();
     }
-    format!(
-        "{} (resolved: {})",
-        text.trim_end(),
-        notes.iter().take(3).cloned().collect::<Vec<_>>().join("; ")
-    )
+    format!("{} (resolved: {})", text.trim_end(), notes.iter().take(3).cloned().collect::<Vec<_>>().join("; "))
 }
 
 /// `annotate` with today given as "YYYY-MM-DD".
@@ -516,4 +470,3 @@ pub fn dur(seconds: f64) -> String {
     }
     format!("{}d", (s / 86400.0) as i64)
 }
-

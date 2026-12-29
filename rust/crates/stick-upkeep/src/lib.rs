@@ -7,7 +7,6 @@
 //! FFI block for POSIX `flock`/`fcntl`/`kill`.
 
 pub mod abilities;
-pub mod offbox;
 pub mod configguard;
 pub mod contextfiles;
 pub mod crashnote;
@@ -17,6 +16,7 @@ pub mod diskguard;
 pub mod hygiene;
 pub mod hygienegate;
 pub mod modes;
+pub mod offbox;
 pub mod pricing;
 pub mod providerenv;
 pub mod receipts;

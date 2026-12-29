@@ -65,12 +65,7 @@ fn needle(value: &str) -> String {
 
 fn leaks() -> Vec<(&'static str, String, bool)> {
     let mut rng = Rng(1219);
-    let jwt = format!(
-        "eyJ{}.eyJ{}.{}",
-        rng.body(20, U64),
-        rng.body(30, U64),
-        rng.body(43, U64)
-    );
+    let jwt = format!("eyJ{}.eyJ{}.{}", rng.body(20, U64), rng.body(30, U64), rng.body(43, U64));
     let aws_secret = format!("{}/{}/{}", rng.body(13, A62), rng.body(7, A62), rng.body(18, A62));
     vec![
         ("openai project key", format!("sk-proj-{}", rng.body(64, U64)), true),
@@ -83,7 +78,16 @@ fn leaks() -> Vec<(&'static str, String, bool)> {
         ("github oauth", format!("gho_{}", rng.body(36, A62)), true),
         ("slack bot", format!("{}{}-1234567890123-{}", "xox", "b-1234567890123", rng.body(24, A62)), true),
         ("slack refresh", format!("xoxe-1-{}", rng.body(140, U64)), true),
-        ("slack webhook", format!("https://hooks.slack.com/services/T0{}/B0{}/{}", rng.body(8, UPPER_DIG), rng.body(8, UPPER_DIG), rng.body(24, A62)), true),
+        (
+            "slack webhook",
+            format!(
+                "https://hooks.slack.com/services/T0{}/B0{}/{}",
+                rng.body(8, UPPER_DIG),
+                rng.body(8, UPPER_DIG),
+                rng.body(24, A62)
+            ),
+            true,
+        ),
         ("discord webhook", format!("https://discord.com/api/webhooks/1234567890123456/{}", rng.body(68, U64)), true),
         ("discord bot token", format!("MTA{}.{}.{}", rng.body(23, A62), rng.body(6, U64), rng.body(38, U64)), true),
         ("telegram bot", format!("123456789:AA{}", rng.body(33, U64)), true),
@@ -101,7 +105,15 @@ fn leaks() -> Vec<(&'static str, String, bool)> {
         ("postman", format!("PMAK-{}-{}", rng.body(24, HEX), rng.body(34, HEX)), true),
         ("new relic", format!("NRAK-{}", rng.body(27, UPPER_DIG)), true),
         ("databricks", format!("dapi{}", rng.body(32, HEX)), true),
-        ("pem block", format!("{}OPENSSH PRIVATE KEY-----\n{}\n-----END OPENSSH PRIVATE KEY-----", "-----BEGIN ", rng.body(70, U64)), true),
+        (
+            "pem block",
+            format!(
+                "{}OPENSSH PRIVATE KEY-----\n{}\n-----END OPENSSH PRIVATE KEY-----",
+                "-----BEGIN ",
+                rng.body(70, U64)
+            ),
+            true,
+        ),
         ("url userinfo", format!("https://admin:{}@example.com/p", rng.body(14, A62)), false),
         ("postgres url", format!("postgresql://app:{}@db.example.com/app", rng.body(16, A62)), false),
         ("dotenv secret", format!("SECRET_KEY_BASE={}", rng.body(40, HEX)), false),
@@ -122,10 +134,7 @@ fn secrets_do_not_leave_by_any_redaction_path() {
         assert!(!redact::redact_credentials(&text).contains(&n), "{name} leaked in redact_credentials");
         assert!(!redact::log_text(&text).contains(&n), "{name} leaked in log_text");
         let (msgs, _) = redact::scrub_messages(&json!([{"role": "user", "content": text}]));
-        assert!(
-            !msgs[0]["content"].as_str().unwrap().contains(&n),
-            "{name} leaked in scrub_messages"
-        );
+        assert!(!msgs[0]["content"].as_str().unwrap().contains(&n), "{name} leaked in scrub_messages");
         if chat {
             assert!(
                 !redact::redact_literals(&format!("Here is the key: {value}")).contains(&n),
@@ -184,10 +193,7 @@ fn benign_shapes_pass_and_entropy_gate_holds_99_percent() {
             }
         }
     }
-    assert!(
-        (caught as f64) / (total as f64) >= 0.99,
-        "entropy gate caught {caught}/{total}"
-    );
+    assert!((caught as f64) / (total as f64) >= 0.99, "entropy gate caught {caught}/{total}");
     for id in [
         "ThisIsAVeryLongJavaClassNameFactoryBean2",
         "SimpleBeanFactoryAwareAspectInstanceFactory3",

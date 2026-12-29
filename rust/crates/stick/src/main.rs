@@ -20,21 +20,18 @@ use stick_core::clock::{Clock, SystemClock};
 use stick_core::env::OsEnv;
 use stick_core::signals::new_soft_interrupt_queue;
 use stick_core::{
-    AppEventSink, Channel, ChannelError, Config, InboundEvent, InterruptSignal, OutboundMessage,
-    Provider, SendReceipt, Store,
+    AppEventSink, Channel, ChannelError, Config, InboundEvent, InterruptSignal, OutboundMessage, Provider, SendReceipt,
+    Store,
 };
 use stick_integrations::appapi::{AppApi, AppApiConfig, AppHooks};
 use stick_llm::ProviderChain;
 use stick_safety::{consent, secondfactor, secrets};
 use stick_store::{backup, budget, rollup, usage, SqliteStore};
 use stick_telegram::{pairing, TelegramClient};
-use stick_upkeep::{
-    configguard, crashnote, dirlock, diskfull, modes, pricing, providerenv, unitrecord,
-};
+use stick_upkeep::{configguard, crashnote, dirlock, diskfull, modes, pricing, providerenv, unitrecord};
 use stick_web::{Egress, Policy};
 
 fn main() {
-
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("");
     let env = OsEnv;
@@ -172,13 +169,7 @@ fn run_check(cfg_path: &str, env: &OsEnv) -> i32 {
         problems.push(format!("data_dir {} is not writable: {e}", cfg.data_dir.display()));
     }
     if problems.is_empty() {
-        println!(
-            "ok (stick {} {}, tg={}, app_api={})",
-            buildinfo::version(),
-            buildinfo::sha(),
-            tg_on,
-            cfg.app_api
-        );
+        println!("ok (stick {} {}, tg={}, app_api={})", buildinfo::version(), buildinfo::sha(), tg_on, cfg.app_api);
         0
     } else {
         for p in problems {
@@ -199,7 +190,11 @@ fn run_running_build(cfg_path: &str, env: &OsEnv) -> i32 {
     match buildinfo::read_running_build(&cfg.data_dir) {
         Some(rec) => {
             println!("{} {} {}", rec.build, rec.pid, rec.live);
-            if rec.live { 0 } else { 1 }
+            if rec.live {
+                0
+            } else {
+                1
+            }
         }
         None => 1,
     }
@@ -264,17 +259,14 @@ fn run_health(cfg_path: &str, as_json: bool, env: &OsEnv, now: f64) -> i32 {
             println!("Not paired yet. Send this code to your bot in a private Telegram chat: {code}");
         }
     }
-    if h["ok"].as_bool().unwrap_or(false) { 0 } else { 1 }
+    if h["ok"].as_bool().unwrap_or(false) {
+        0
+    } else {
+        1
+    }
 }
 
-fn run_doctor(
-    cfg_path: &str,
-    fix: bool,
-    dry_run: bool,
-    as_json: bool,
-    env: &OsEnv,
-    now: f64,
-) -> i32 {
+fn run_doctor(cfg_path: &str, fix: bool, dry_run: bool, as_json: bool, env: &OsEnv, now: f64) -> i32 {
     let cfg = match Config::load_with_env(cfg_path, env) {
         Ok(c) => c,
         Err(e) => {
@@ -284,25 +276,21 @@ fn run_doctor(
     };
     let p = Path::new(cfg_path);
     let mut checks = ops::doctor::check(&cfg, Some(p), env, now);
-    let repairs = if fix || dry_run {
-        ops::doctor::repair(&cfg, Some(p), now, dry_run)
-    } else {
-        Vec::new()
-    };
+    let repairs = if fix || dry_run { ops::doctor::repair(&cfg, Some(p), now, dry_run) } else { Vec::new() };
     if !repairs.is_empty() && !dry_run {
         checks = ops::doctor::check(&cfg, Some(p), env, now);
     }
     let fail = checks.iter().filter(|c| c.level == "fail").count();
     if as_json {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&ops::doctor::to_json(&checks, &repairs))
-                .unwrap_or_default()
-        );
+        println!("{}", serde_json::to_string_pretty(&ops::doctor::to_json(&checks, &repairs)).unwrap_or_default());
     } else {
         println!("{}", ops::doctor::render(&checks, &repairs));
     }
-    if fail == 0 { 0 } else { 1 }
+    if fail == 0 {
+        0
+    } else {
+        1
+    }
 }
 
 fn run_budget(cfg_path: &str, enforce: bool, dry: bool, env: &OsEnv, now: f64) -> i32 {
@@ -322,10 +310,7 @@ fn run_budget(cfg_path: &str, enforce: bool, dry: bool, env: &OsEnv, now: f64) -
     };
     if enforce || dry {
         for act in budget::enforce(&store, now, dry) {
-            println!(
-                "{}: {} -> {} ({})",
-                act.store, act.before, act.after, act.rolled
-            );
+            println!("{}: {} -> {} ({})", act.store, act.before, act.after, act.rolled);
         }
     }
     for line in budget::report(&store, now) {
@@ -344,7 +329,11 @@ fn run_backup_check(cfg_path: &str, env: &OsEnv, now: f64) -> i32 {
     };
     let v = backup::verify(&cfg.data_dir, None, now);
     println!("{}", backup::format_line(&v));
-    if v.ok { 0 } else { 1 }
+    if v.ok {
+        0
+    } else {
+        1
+    }
 }
 
 struct StoreFactorKv(Arc<SqliteStore>);
@@ -369,12 +358,7 @@ impl Channel for NoopChannel {
         Ok(Vec::new())
     }
     async fn send(&self, _msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
-        Ok(SendReceipt {
-            message_id: Some(1),
-            ambiguous: false,
-            chunks_sent: 1,
-            queued_tail: false,
-        })
+        Ok(SendReceipt { message_id: Some(1), ambiguous: false, chunks_sent: 1, queued_tail: false })
     }
     async fn react(&self, _chat_id: i64, _message_id: i64, _emoji: &str) -> Result<bool, ChannelError> {
         Ok(false)
@@ -555,12 +539,7 @@ impl AppHooks for DaemonAppHooks {
 
 /// Provider keys saved in the data folder, then what a paired owner answered.
 fn load_saved(cfg: &mut Config) {
-    let extra: Vec<String> = cfg
-        .providers
-        .iter()
-        .map(|p| p.api_key_env.clone())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let extra: Vec<String> = cfg.providers.iter().map(|p| p.api_key_env.clone()).filter(|s| !s.is_empty()).collect();
     providerenv::ProviderEnv::new(&cfg.data_dir, extra).load_into_env();
     let data_dir = cfg.data_dir.clone();
     firstrun::apply_answers(&data_dir, cfg);
@@ -584,9 +563,8 @@ async fn onboard(
         if let Err(err) = tg.setup().await {
             eprintln!("[stick] telegram setup warning: {err}");
         }
-        let paired = pairing::wait_for_owner(&tg, &cfg.data_dir, clock.as_ref(), shutdown)
-            .await
-            .map_err(|e| e.to_string())?;
+        let paired =
+            pairing::wait_for_owner(&tg, &cfg.data_dir, clock.as_ref(), shutdown).await.map_err(|e| e.to_string())?;
         let Some(owner) = paired else { return Ok(()) };
         cfg.allowed_users = vec![owner];
         firstrun::seed_paired(&cfg.data_dir, owner, cfg.any_usable(&env)).map_err(|e| e.to_string())?;
@@ -615,10 +593,7 @@ async fn onboard(
         return Ok(());
     }
     load_saved(cfg);
-    let name = firstrun::load(&cfg.data_dir)
-        .get("name")
-        .and_then(Value::as_str)
-        .map(str::to_string);
+    let name = firstrun::load(&cfg.data_dir).get("name").and_then(Value::as_str).map(str::to_string);
     if let Some(name) = name {
         stick_knowledge::memfiles::seed(&cfg.data_dir);
         let line = format!("Call the owner {name}.");
@@ -637,9 +612,7 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
         }
         Err(first_err) => {
             let dd = configguard::data_dir_for(cfg_p);
-            if configguard::rollback(cfg_p, &dd, &first_err.to_string(), SystemClock.now_unix())
-                .is_some()
-            {
+            if configguard::rollback(cfg_p, &dd, &first_err.to_string(), SystemClock.now_unix()).is_some() {
                 Config::load_with_env(cfg_path, &env).map_err(|e| e.to_string())?
             } else {
                 return Err(first_err.to_string());
@@ -703,9 +676,7 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
     {
         let dd = cfg.data_dir.clone();
         let kv = Arc::new(StoreFactorKv(Arc::clone(&sqlite)));
-        consent::set_factor_verifier(Some(Arc::new(move |code| {
-            secondfactor::verify(&dd, kv.as_ref(), code, None)
-        })));
+        consent::set_factor_verifier(Some(Arc::new(move |code| secondfactor::verify(&dd, kv.as_ref(), code, None))));
     }
 
     let store: Arc<dyn Store> = Arc::clone(&sqlite) as Arc<dyn Store>;
@@ -772,13 +743,10 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
     for line in stick_upkeep::abilities::fill(&mut cfg.providers, &stick_upkeep::abilities::load(&cfg.data_dir)) {
         eprintln!("[stick] from the model catalogue: {line}");
     }
-    let provider = Arc::new(
-        ProviderChain::from_config(&cfg, Some(Arc::clone(&store))).map_err(|e| e.to_string())?,
-    );
+    let provider = Arc::new(ProviderChain::from_config(&cfg, Some(Arc::clone(&store))).map_err(|e| e.to_string())?);
     let channel: Arc<dyn Channel> = if tg_on {
         let tg = Arc::new(
-            TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env)
-                .map_err(|e| e.to_string())?,
+            TelegramClient::from_config(&cfg, Arc::clone(&store), clock.clone(), &env).map_err(|e| e.to_string())?,
         );
         if let Err(err) = tg.setup().await {
             eprintln!("[stick] telegram setup warning: {err}");
@@ -789,11 +757,8 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
     };
     // WhatsApp is off unless switched on; with Telegram it is one conversation
     // with two doors.
-    let whatsapp = if cfg.whatsapp_on {
-        stick_whatsapp::register(&cfg, Arc::clone(&store), clock.clone(), &env)
-    } else {
-        None
-    };
+    let whatsapp =
+        if cfg.whatsapp_on { stick_whatsapp::register(&cfg, Arc::clone(&store), clock.clone(), &env) } else { None };
     let channel: Arc<dyn Channel> = match whatsapp {
         Some(wa) if tg_on => {
             let both = stick_whatsapp::dual::DualChannel::new(channel, wa, Arc::clone(&store));
@@ -860,15 +825,10 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
         });
     }
 
-    let mem_guard = Arc::new(mempressure::MemGuard::system(
-        Arc::clone(&store),
-        cfg.mem_pause_percent,
-        cfg.mem_resume_percent,
-    ));
-    let loop_registry = loops::LoopRegistry::new(
-        now,
-        loops::default_specs(cfg.jobs_poll_s, cfg.heartbeat_minutes, cfg.budget_minutes),
-    );
+    let mem_guard =
+        Arc::new(mempressure::MemGuard::system(Arc::clone(&store), cfg.mem_pause_percent, cfg.mem_resume_percent));
+    let loop_registry =
+        loops::LoopRegistry::new(now, loops::default_specs(cfg.jobs_poll_s, cfg.heartbeat_minutes, cfg.budget_minutes));
     let late_sink = Arc::new(LateAppSink(OnceLock::new()));
 
     let mut builder = Agent::new(
@@ -896,12 +856,7 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
     .with_auto_remember(cfg.auto_memory)
     .with_quiet_hours(cfg.quiet_start, cfg.quiet_end)
     .with_brief_config(cfg.brief_enabled, cfg.brief_hour, cfg.brief_minute)
-    .with_schedule_limits(
-        cfg.jobs_poll_s,
-        cfg.reminder_poll_s,
-        cfg.daily_fire_cap,
-        cfg.heartbeat_minutes,
-    )
+    .with_schedule_limits(cfg.jobs_poll_s, cfg.reminder_poll_s, cfg.daily_fire_cap, cfg.heartbeat_minutes)
     .with_goal_limits(cfg.goal_max_steps, cfg.goal_max_minutes)
     .with_public_base_url(cfg.public_base_url.clone())
     .with_approval_mode(cfg.approval_mode.clone())
@@ -931,12 +886,7 @@ async fn run_daemon(cfg_path: &str) -> Result<(), String> {
             cfg_path: PathBuf::from(cfg_path),
             clock: Arc::clone(&clock),
         });
-        let api = Arc::new(AppApi::new(
-            api_cfg,
-            Arc::clone(&store),
-            hooks,
-            Arc::clone(&clock) as Arc<dyn Clock>,
-        )?);
+        let api = Arc::new(AppApi::new(api_cfg, Arc::clone(&store), hooks, Arc::clone(&clock) as Arc<dyn Clock>)?);
         let _ = late_sink.0.set(Arc::clone(&api));
         let (addr, h) = api.clone().start_spawned().await?;
         eprintln!("[stick] app api listening on http://{addr}");

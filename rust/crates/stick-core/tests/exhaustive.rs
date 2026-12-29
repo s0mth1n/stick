@@ -34,7 +34,16 @@ fn every_day_for_five_thousand_years_round_trips() {
 ///   becomes 3:30 while 3:00 stays 3:00, the rule phones and Java follow.)
 #[test]
 fn every_half_hour_in_awkward_zones_maps_back() {
-    let zones = ["Asia/Kolkata", "America/New_York", "Europe/London", "Australia/Sydney", "Australia/Lord_Howe", "Pacific/Chatham", "America/Santiago", "Asia/Kathmandu"];
+    let zones = [
+        "Asia/Kolkata",
+        "America/New_York",
+        "Europe/London",
+        "Australia/Sydney",
+        "Australia/Lord_Howe",
+        "Pacific/Chatham",
+        "America/Santiago",
+        "Asia/Kathmandu",
+    ];
     for name in zones {
         let z = tz::resolve_zone(name).unwrap();
         let mut last = f64::MIN;
@@ -46,7 +55,8 @@ fn every_half_hour_in_awkward_zones_maps_back() {
                 let t = z.to_unix(y, m, d, h, mi, 0);
                 let back = z.local_datetime(t);
                 let asked = day * 1440 + i64::from(h * 60 + mi);
-                let got = dates::days_from_civil(back.year, back.month, back.day) * 1440 + i64::from(back.hour * 60 + back.minute);
+                let got = dates::days_from_civil(back.year, back.month, back.day) * 1440
+                    + i64::from(back.hour * 60 + back.minute);
                 if got == asked {
                     assert!(t >= last, "{name} {y}-{m}-{d} {h}:{mi:02} goes back in time");
                     last = t;
@@ -55,7 +65,15 @@ fn every_half_hour_in_awkward_zones_maps_back() {
                     let before = z.offset_at(t as i64 - 86_400);
                     let after = z.offset_at(t as i64 + 86_400);
                     let jump = i64::from(after - before) / 60;
-                    assert!(jump > 0 && got - asked == jump, "{name} {y}-{m}-{d} {h}:{mi:02} read back as {}:{:02} on {}-{}-{}", back.hour, back.minute, back.year, back.month, back.day);
+                    assert!(
+                        jump > 0 && got - asked == jump,
+                        "{name} {y}-{m}-{d} {h}:{mi:02} read back as {}:{:02} on {}-{}-{}",
+                        back.hour,
+                        back.minute,
+                        back.year,
+                        back.month,
+                        back.day
+                    );
                 }
             }
         }
@@ -84,7 +102,11 @@ fn shortening_every_length_against_every_limit() {
                 let at = out.find(elide::MARKER_PREFIX).expect("note present");
                 let kept = &out[..at];
                 assert!(text.starts_with(kept), "len {len} limit {limit}");
-                assert_eq!(&out[at..], elide::marker(len - kept.chars().count(), len, ""), "the note counts what was cut, len {len} limit {limit}");
+                assert_eq!(
+                    &out[at..],
+                    elide::marker(len - kept.chars().count(), len, ""),
+                    "the note counts what was cut, len {len} limit {limit}"
+                );
             }
         }
     }

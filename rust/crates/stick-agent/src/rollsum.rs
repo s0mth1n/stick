@@ -21,8 +21,7 @@ fn dropped_codes(summary: &str, said: &str) -> Vec<String> {
     for word in said.split_whitespace() {
         let word = word.trim_matches(|c: char| !c.is_alphanumeric());
         let digits = word.chars().filter(char::is_ascii_digit).count();
-        if digits >= 3 && word.len() <= 40 && !summary.contains(word) && !out.iter().any(|w| w == word)
-        {
+        if digits >= 3 && word.len() <= 40 && !summary.contains(word) && !out.iter().any(|w| w == word) {
             out.push(word.to_string());
         }
     }
@@ -45,11 +44,7 @@ async fn roll_impl(shared: &AgentShared, idle: bool) -> bool {
     let Ok(rows) = shared.store.unsummarized(CHAT_SESSION) else {
         return false;
     };
-    let enough = if idle {
-        rows.len() > keep
-    } else {
-        rows.len() >= keep + EVERY
-    };
+    let enough = if idle { rows.len() > keep } else { rows.len() >= keep + EVERY };
     if !enough {
         return false;
     }
@@ -66,12 +61,7 @@ async fn roll_impl(shared: &AgentShared, idle: bool) -> bool {
         })
         .collect();
     let said = said.join("\n");
-    let previous = shared
-        .store
-        .summary_get(CHAT_SESSION)
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    let previous = shared.store.summary_get(CHAT_SESSION).ok().flatten().unwrap_or_default();
     let req = ChatRequest {
         messages: vec![Message::user(format!(
             "{PROMPT}\n\nSummary so far:\n{}\n\nNew messages:\n{said}",
@@ -95,9 +85,7 @@ async fn roll_impl(shared: &AgentShared, idle: bool) -> bool {
         summary.push_str(&format!("\nAlso mentioned: {}", lost.join(", ")));
     }
     let upto = old.last().map_or(0, |(id, _, _)| *id);
-    let _ = shared
-        .store
-        .summary_fold(CHAT_SESSION, &summary, upto, shared.clock.now_unix());
+    let _ = shared.store.summary_fold(CHAT_SESSION, &summary, upto, shared.clock.now_unix());
     true
 }
 

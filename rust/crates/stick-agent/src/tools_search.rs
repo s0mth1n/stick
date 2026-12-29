@@ -12,8 +12,28 @@ use stick_core::{AccessMode, Tool, ToolContext, ToolError, ToolOutput, ToolSpec}
 
 const NAME: &str = "tool_search";
 const FILLER: &[&str] = &[
-    "a", "an", "and", "the", "to", "of", "on", "in", "for", "my", "me", "his", "with", "it",
-    "is", "can", "do", "some", "someone", "something", "tool", "please",
+    "a",
+    "an",
+    "and",
+    "the",
+    "to",
+    "of",
+    "on",
+    "in",
+    "for",
+    "my",
+    "me",
+    "his",
+    "with",
+    "it",
+    "is",
+    "can",
+    "do",
+    "some",
+    "someone",
+    "something",
+    "tool",
+    "please",
 ];
 
 fn words(text: &str) -> Vec<String> {
@@ -42,10 +62,8 @@ pub fn rank<'a>(specs: &'a [ToolSpec], query: &str, limit: usize) -> Vec<&'a Too
         .filter_map(|s| {
             let name = words(&s.name);
             let said = words(&s.description);
-            let score = asked
-                .iter()
-                .map(|w| 4 * usize::from(name.contains(w)) + usize::from(said.contains(w)))
-                .sum::<usize>();
+            let score =
+                asked.iter().map(|w| 4 * usize::from(name.contains(w)) + usize::from(said.contains(w))).sum::<usize>();
             (score > 0).then_some((score, s))
         })
         .collect();
@@ -125,9 +143,7 @@ impl Tool for ToolSearchTool {
 }
 
 pub(crate) fn register(shared: &Arc<AgentShared>) {
-    let tool: Arc<dyn Tool> = Arc::new(ToolSearchTool {
-        shared: Arc::downgrade(shared),
-    });
+    let tool: Arc<dyn Tool> = Arc::new(ToolSearchTool { shared: Arc::downgrade(shared) });
     shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).register(tool);
 }
 

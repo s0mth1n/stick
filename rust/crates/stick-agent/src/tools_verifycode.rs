@@ -92,17 +92,13 @@ impl Tool for VerifyCodeTool {
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let path = resolve_tool_path(str_arg(&args, "path"), ctx, self.cfg.deny_cfg.as_ref(), true)?;
         let Some((lang, program)) = language(&path) else {
-            return Ok(ToolOutput::err(
-                "error: that is not a script I can run - python, bash or node, please",
-            ));
+            return Ok(ToolOutput::err("error: that is not a script I can run - python, bash or node, please"));
         };
-        let code = fs::read_to_string(&path)
-            .map_err(|e| ToolError::Failed(format!("could not read the script: {e}")))?;
-        if let Some(why) = egress::inspect_shell(
-            "execute_code",
-            &json!({"language": lang, "code": code}),
-            self.cfg.deny_cfg.as_ref(),
-        ) {
+        let code =
+            fs::read_to_string(&path).map_err(|e| ToolError::Failed(format!("could not read the script: {e}")))?;
+        if let Some(why) =
+            egress::inspect_shell("execute_code", &json!({"language": lang, "code": code}), self.cfg.deny_cfg.as_ref())
+        {
             return Err(ToolError::Denied(why));
         }
         let tried = {
@@ -122,21 +118,14 @@ impl Tool for VerifyCodeTool {
             .filter(|t| *t > 0)
             .unwrap_or(CHECK_TIMEOUT)
             .min(self.cfg.timeout_s.max(1));
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let copy = Scratch(
-            std::env::temp_dir().join(format!("stick-check-{}-{nanos}", std::process::id())),
-        );
+        let nanos =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let copy = Scratch(std::env::temp_dir().join(format!("stick-check-{}-{nanos}", std::process::id())));
         fs::create_dir(&copy.0).map_err(|e| ToolError::Failed(e.to_string()))?;
         if let Some(folder) = path.parent() {
             copy_neighbours(folder, &copy.0);
         }
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let cwd = copy.0.clone();
         let data = ctx.data_dir.to_string_lossy().into_owned();
         let (sandbox, mem_mb) = (self.cfg.sandbox, self.cfg.mem_mb);
@@ -151,10 +140,7 @@ impl Tool for VerifyCodeTool {
         let mut out = if ok {
             format!("Verified: `{program} {name}` ran and exited 0 (attempt {tried}).")
         } else {
-            format!(
-                "Not verified: `{program} {name}` exited {} (attempt {tried}).",
-                res.exit_code
-            )
+            format!("Not verified: `{program} {name}` exited {} (attempt {tried}).", res.exit_code)
         };
         out.push('\n');
         out.push_str(&codeexec::render(&res));
@@ -171,15 +157,9 @@ impl Tool for VerifyCodeTool {
 }
 
 pub(crate) fn register(shared: &Arc<AgentShared>) {
-    let tool: Arc<dyn Tool> = Arc::new(VerifyCodeTool {
-        cfg: shared.shell_config(),
-        attempts: Mutex::new(HashMap::new()),
-    });
-    shared
-        .worker_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(tool);
+    let tool: Arc<dyn Tool> =
+        Arc::new(VerifyCodeTool { cfg: shared.shell_config(), attempts: Mutex::new(HashMap::new()) });
+    shared.worker_tools.lock().unwrap_or_else(|e| e.into_inner()).register(tool);
 }
 
 #[cfg(test)]
@@ -195,10 +175,7 @@ mod tests {
         fs::write(data.join("out/wipe.sh"), "read -r x < keep.txt || true\necho \"$x\"\nrm keep.txt\n").unwrap();
         fs::write(data.join("out/bad.sh"), "exit 3\n").unwrap();
         let ctx = ToolContext::front(data.clone(), 7, None, None);
-        let tool = VerifyCodeTool {
-            cfg: ShellConfig::default(),
-            attempts: Mutex::new(HashMap::new()),
-        };
+        let tool = VerifyCodeTool { cfg: ShellConfig::default(), attempts: Mutex::new(HashMap::new()) };
         let out = tool.call(json!({"path": "out/wipe.sh"}), &ctx).await.unwrap();
         assert!(out.ok && out.text.contains("mine"), "{}", out.text);
         assert!(out.text.contains("sh wipe.sh`"), "{}", out.text);

@@ -9,14 +9,7 @@ pub const MAX_WRAPPER_DEPTH: usize = 8;
 
 pub fn wrapper_options(base: &str) -> Option<&'static [(&'static str, usize)]> {
     Some(match base {
-        "env" => &[
-            ("-i", 0),
-            ("--ignore-environment", 0),
-            ("-u", 1),
-            ("--unset", 1),
-            ("-C", 1),
-            ("--chdir", 1),
-        ],
+        "env" => &[("-i", 0), ("--ignore-environment", 0), ("-u", 1), ("--unset", 1), ("-C", 1), ("--chdir", 1)],
         "sudo" => &[
             ("-E", 0),
             ("-H", 0),
@@ -48,22 +41,8 @@ pub fn wrapper_options(base: &str) -> Option<&'static [(&'static str, usize)]> {
         "chroot" => &[("--userspec", 1), ("--groups", 1), ("--skip-chdir", 0)],
         "busybox" => &[],
         "toybox" => &[],
-        "setsid" => &[
-            ("-f", 0),
-            ("--fork", 0),
-            ("-c", 0),
-            ("--ctty", 0),
-            ("-w", 0),
-            ("--wait", 0),
-        ],
-        "stdbuf" => &[
-            ("-i", 1),
-            ("--input", 1),
-            ("-o", 1),
-            ("--output", 1),
-            ("-e", 1),
-            ("--error", 1),
-        ],
+        "setsid" => &[("-f", 0), ("--fork", 0), ("-c", 0), ("--ctty", 0), ("-w", 0), ("--wait", 0)],
+        "stdbuf" => &[("-i", 1), ("--input", 1), ("-o", 1), ("--output", 1), ("-e", 1), ("--error", 1)],
         "strace" => &[("-f", 0), ("-o", 1), ("-e", 1), ("-p", 1), ("-s", 1)],
         "prlimit" => &[
             ("-p", 1),
@@ -147,10 +126,7 @@ fn is_query_option(base: &str, literal: &str) -> bool {
     base == "command" && (literal == "-v" || literal == "-V")
 }
 
-pub const SHELL_RUNNERS: &[&str] = &[
-    "sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash", "fish", "csh",
-    "tcsh",
-];
+pub const SHELL_RUNNERS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash", "fish", "csh", "tcsh"];
 
 pub fn inline_code_flags(base: &str) -> Option<&'static [&'static str]> {
     Some(match base {
@@ -181,7 +157,6 @@ pub struct Resolved {
 }
 
 impl Resolved {
-
     pub fn has_dynamic_args(&self) -> bool {
         self.words.iter().any(|w| w.dynamic)
     }
@@ -216,10 +191,7 @@ fn skip_wrapper(base: &str, words: &[Word]) -> Option<usize> {
             continue;
         }
         if !ended && literal.starts_with('-') && literal != "-" {
-            if is_assignment_wrapper(base)
-                && literal.contains('=')
-                && !literal.starts_with("--")
-            {
+            if is_assignment_wrapper(base) && literal.contains('=') && !literal.starts_with("--") {
                 i += 1;
                 continue;
             }

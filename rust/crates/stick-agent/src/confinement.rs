@@ -51,17 +51,11 @@ pub fn rung_name(rung: &str) -> &str {
 }
 
 fn key_for(rung: &str, workspace: &str, data_dir: &str) -> (String, String, String) {
-    let ws = fs::canonicalize(workspace)
-        .unwrap_or_else(|_| PathBuf::from(workspace))
-        .to_string_lossy()
-        .into_owned();
+    let ws = fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace)).to_string_lossy().into_owned();
     let dd = if data_dir.is_empty() {
         String::new()
     } else {
-        fs::canonicalize(data_dir)
-            .unwrap_or_else(|_| PathBuf::from(data_dir))
-            .to_string_lossy()
-            .into_owned()
+        fs::canonicalize(data_dir).unwrap_or_else(|_| PathBuf::from(data_dir)).to_string_lossy().into_owned()
     };
     (rung.to_string(), ws, dd)
 }
@@ -69,12 +63,7 @@ fn key_for(rung: &str, workspace: &str, data_dir: &str) -> (String, String, Stri
 pub fn prove(rung: &str, workspace: &str, data_dir: &str, use_cache: bool) -> RungProof {
     let key = key_for(rung, workspace, data_dir);
     if use_cache {
-        if let Some(hit) = cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&key)
-            .cloned()
-        {
+        if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
             return hit;
         }
     }
@@ -91,10 +80,7 @@ pub fn prove(rung: &str, workspace: &str, data_dir: &str, use_cache: bool) -> Ru
         },
     };
     if use_cache {
-        cache()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(key, got.clone());
+        cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, got.clone());
     }
     got
 }
@@ -163,7 +149,9 @@ fn firejail_words(why: &str) -> String {
         "launcher_missing" => "firejail is not installed",
         "probe_leaked" => "firejail was installed and did not hide a file outside the command's folder",
         "probe_net_open" => "firejail was installed and the command still reached the network",
-        "probe_net_untested" => "firejail's check could not measure the network half, so it is not known to withhold it",
+        "probe_net_untested" => {
+            "firejail's check could not measure the network half, so it is not known to withhold it"
+        }
         "probe_no_write" => "firejail was installed and a command could not write in its own folder",
         "probe_could_not_run" => "firejail is installed but its jail could not be run here",
         "probe_failed" => "firejail's check could not be run",
@@ -238,8 +226,8 @@ pub fn his_folder_without_the_scratch(workspace: &str) -> Vec<String> {
     if folders.is_empty() {
         return Vec::new();
     }
-    let scratch_real = fs::canonicalize(shellrun::scratch_root())
-        .unwrap_or_else(|_| PathBuf::from(shellrun::scratch_root()));
+    let scratch_real =
+        fs::canonicalize(shellrun::scratch_root()).unwrap_or_else(|_| PathBuf::from(shellrun::scratch_root()));
     let here = fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace));
     if !(here == scratch_real || here.starts_with(&scratch_real)) {
         return folders;

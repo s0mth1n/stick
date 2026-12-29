@@ -26,7 +26,8 @@ async fn search_and_read_work_on_the_real_internet() {
         }
     };
     println!("search: {found:?}");
-    let page = read_page(&egress, "https://en.wikipedia.org/wiki/Rust_(programming_language)", &ReadOptions::default()).await;
+    let page =
+        read_page(&egress, "https://en.wikipedia.org/wiki/Rust_(programming_language)", &ReadOptions::default()).await;
     println!("read: {} {} title={:?}", page.status, page.why(), page.title);
     assert!(page.ok, "{}", page.why());
     let (lines, _) = found.expect("no search engine answered");

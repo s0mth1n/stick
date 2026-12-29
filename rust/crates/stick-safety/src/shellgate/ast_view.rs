@@ -24,13 +24,7 @@ impl Word {
 
     fn plain(text: String) -> Self {
         let literal_value = Some(text.clone());
-        Self {
-            text,
-            node_type: "word",
-            opaque: false,
-            dynamic: false,
-            literal_value,
-        }
+        Self { text, node_type: "word", opaque: false, dynamic: false, literal_value }
     }
 }
 
@@ -50,11 +44,7 @@ pub(crate) struct RedirectEntry {
 
 impl RedirectEntry {
     fn plain(redirect: Redirect, heredoc_quoted: bool, sub_stmts: Vec<Stmt>) -> Self {
-        Self {
-            redirect,
-            heredoc_quoted,
-            sub_stmts,
-        }
+        Self { redirect, heredoc_quoted, sub_stmts }
     }
 }
 
@@ -118,10 +108,7 @@ pub struct FuncDefInfo {
     pub text: String,
 }
 
-const OPAQUE_CHARS: &[char] = &[
-    '`', '\\', '$', '*', '?', '[', ']', '{', '}', '(', ')', '<', '>', '|', '&',
-    ';', '!',
-];
+const OPAQUE_CHARS: &[char] = &['`', '\\', '$', '*', '?', '[', ']', '{', '}', '(', ')', '<', '>', '|', '&', ';', '!'];
 
 fn is_opaque_char(c: char) -> bool {
     OPAQUE_CHARS.contains(&c)
@@ -197,13 +184,7 @@ fn make_word(raw: &str) -> Word {
         let dynamic = inner.chars().any(is_dynamic_char);
         let opaque = dynamic || inner.chars().any(is_opaque_char);
         let literal_value = if opaque { None } else { Some(inner) };
-        return Word {
-            text: raw.to_string(),
-            node_type: "string",
-            opaque,
-            dynamic,
-            literal_value,
-        };
+        return Word { text: raw.to_string(), node_type: "string", opaque, dynamic, literal_value };
     }
     if n >= 2 && chars[0] == '`' && find_backtick_end(&chars, 0) == Some(n) {
         return Word {
@@ -221,11 +202,7 @@ fn make_word(raw: &str) -> Word {
                     let is_arith = match_paren_chars(&chars, 2, 0) == Some(n - 1);
                     return Word {
                         text: raw.to_string(),
-                        node_type: if is_arith {
-                            "arithmetic_expansion"
-                        } else {
-                            "command_substitution"
-                        },
+                        node_type: if is_arith { "arithmetic_expansion" } else { "command_substitution" },
                         opaque: true,
                         dynamic: true,
                         literal_value: None,
@@ -257,13 +234,7 @@ fn make_word(raw: &str) -> Word {
     let dynamic = raw.chars().any(is_dynamic_char);
     let opaque = dynamic || raw.chars().any(is_opaque_char);
     let literal_value = if opaque { None } else { Some(raw.to_string()) };
-    Word {
-        text: raw.to_string(),
-        node_type: "word",
-        opaque,
-        dynamic,
-        literal_value,
-    }
+    Word { text: raw.to_string(), node_type: "word", opaque, dynamic, literal_value }
 }
 
 /// Index just after the `}` matching the `{` at `open`, or `None`.
@@ -381,12 +352,7 @@ fn match_paren_chars(chars: &[char], open: usize, depth: usize) -> Option<usize>
             }
             continue;
         }
-        if c == '#'
-            && (i == open + 1
-                || matches!(
-                    chars[i - 1],
-                    ' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | '(' | ')'
-                ))
+        if c == '#' && (i == open + 1 || matches!(chars[i - 1], ' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | '(' | ')'))
         {
             while i < n && chars[i] != '\n' {
                 i += 1;
@@ -475,12 +441,7 @@ fn match_paren_chars(chars: &[char], open: usize, depth: usize) -> Option<usize>
 enum TokKind {
     Word(Word),
     Op(String),
-    Redirect {
-        op: String,
-        fd: Option<String>,
-        heredoc_delim: Option<Word>,
-        heredoc_quoted: bool,
-    },
+    Redirect { op: String, fd: Option<String>, heredoc_delim: Option<Word>, heredoc_quoted: bool },
     HeredocBody(String),
 }
 
@@ -501,12 +462,7 @@ fn starts_with_chars(chars: &[char], pos: usize, pat: &str) -> bool {
     chars[pos..pos + p.len()] == p[..]
 }
 
-fn read_word_chars(
-    chars: &[char],
-    pos: &mut usize,
-    has_error: &mut bool,
-    depth: usize,
-) -> Word {
+fn read_word_chars(chars: &[char], pos: &mut usize, has_error: &mut bool, depth: usize) -> Word {
     let n = chars.len();
     let start = *pos;
     while *pos < n {
@@ -788,17 +744,7 @@ fn lex_redirect(
     }
     let end = *pos;
     let text: String = chars[start..end.min(n)].iter().collect();
-    RawTok {
-        kind: TokKind::Redirect {
-            op,
-            fd,
-            heredoc_delim,
-            heredoc_quoted,
-        },
-        text,
-        start,
-        end,
-    }
+    RawTok { kind: TokKind::Redirect { op, fd, heredoc_delim, heredoc_quoted }, text, start, end }
 }
 
 fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
@@ -817,12 +763,7 @@ fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
         if c == '\n' {
             let start = pos;
             pos += 1;
-            tokens.push(RawTok {
-                kind: TokKind::Op("\n".to_string()),
-                text: "\n".to_string(),
-                start,
-                end: pos,
-            });
+            tokens.push(RawTok { kind: TokKind::Op("\n".to_string()), text: "\n".to_string(), start, end: pos });
             if !pending.is_empty() {
                 let items = std::mem::take(&mut pending);
                 for (delim, strip_tabs) in items {
@@ -842,11 +783,7 @@ fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
                             pos += 1;
                         }
                         let line: String = chars[line_start..line_end].iter().collect();
-                        let cmp_line = if strip_tabs {
-                            line.trim_start_matches('\t')
-                        } else {
-                            line.as_str()
-                        };
+                        let cmp_line = if strip_tabs { line.trim_start_matches('\t') } else { line.as_str() };
                         if cmp_line == delim {
                             break;
                         }
@@ -858,12 +795,7 @@ fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
                             break;
                         }
                     }
-                    tokens.push(RawTok {
-                        kind: TokKind::HeredocBody(body.clone()),
-                        text: body,
-                        start: pos,
-                        end: pos,
-                    });
+                    tokens.push(RawTok { kind: TokKind::HeredocBody(body.clone()), text: body, start: pos, end: pos });
                 }
             }
             continue;
@@ -882,21 +814,10 @@ fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
             while j < n && chars[j].is_ascii_digit() {
                 j += 1;
             }
-            if j < n
-                && (chars[j] == '<' || chars[j] == '>')
-                && chars.get(j + 1) != Some(&'(')
-            {
+            if j < n && (chars[j] == '<' || chars[j] == '>') && chars.get(j + 1) != Some(&'(') {
                 let fd: String = chars[pos..j].iter().collect();
                 pos = j;
-                let tok = lex_redirect(
-                    chars,
-                    &mut pos,
-                    Some(fd),
-                    start,
-                    &mut pending,
-                    &mut has_error,
-                    depth,
-                );
+                let tok = lex_redirect(chars, &mut pos, Some(fd), start, &mut pending, &mut has_error, depth);
                 tokens.push(tok);
                 continue;
             }
@@ -905,23 +826,10 @@ fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
             if chars.get(pos + 1) == Some(&'(') {
                 let w = read_word_chars(chars, &mut pos, &mut has_error, depth);
                 let text = w.text.clone();
-                tokens.push(RawTok {
-                    kind: TokKind::Word(w),
-                    text,
-                    start,
-                    end: pos,
-                });
+                tokens.push(RawTok { kind: TokKind::Word(w), text, start, end: pos });
                 continue;
             }
-            let tok = lex_redirect(
-                chars,
-                &mut pos,
-                None,
-                start,
-                &mut pending,
-                &mut has_error,
-                depth,
-            );
+            let tok = lex_redirect(chars, &mut pos, None, start, &mut pending, &mut has_error, depth);
             tokens.push(tok);
             continue;
         }
@@ -929,12 +837,7 @@ fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
             let op = "&>>".to_string();
             pos += 3;
             tokens.push(RawTok {
-                kind: TokKind::Redirect {
-                    op,
-                    fd: None,
-                    heredoc_delim: None,
-                    heredoc_quoted: false,
-                },
+                kind: TokKind::Redirect { op, fd: None, heredoc_delim: None, heredoc_quoted: false },
                 text: "&>>".to_string(),
                 start,
                 end: pos,
@@ -945,12 +848,7 @@ fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
             let op = "&>".to_string();
             pos += 2;
             tokens.push(RawTok {
-                kind: TokKind::Redirect {
-                    op,
-                    fd: None,
-                    heredoc_delim: None,
-                    heredoc_quoted: false,
-                },
+                kind: TokKind::Redirect { op, fd: None, heredoc_delim: None, heredoc_quoted: false },
                 text: "&>".to_string(),
                 start,
                 end: pos,
@@ -961,62 +859,37 @@ fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
             let op: String = chars[pos..pos + 2].iter().collect();
             let text = op.clone();
             pos += 2;
-            tokens.push(RawTok {
-                kind: TokKind::Op(op),
-                text,
-                start,
-                end: pos,
-            });
+            tokens.push(RawTok { kind: TokKind::Op(op), text, start, end: pos });
             continue;
         }
         if starts_with_chars(chars, pos, "|&") || starts_with_chars(chars, pos, ";;") {
             let op: String = chars[pos..pos + 2].iter().collect();
             let text = op.clone();
             pos += 2;
-            tokens.push(RawTok {
-                kind: TokKind::Op(op),
-                text,
-                start,
-                end: pos,
-            });
+            tokens.push(RawTok { kind: TokKind::Op(op), text, start, end: pos });
             continue;
         }
         if matches!(c, '|' | ';' | '&' | '(' | ')') {
             let op = c.to_string();
             pos += 1;
-            tokens.push(RawTok {
-                kind: TokKind::Op(op.clone()),
-                text: op,
-                start,
-                end: pos,
-            });
+            tokens.push(RawTok { kind: TokKind::Op(op.clone()), text: op, start, end: pos });
             continue;
         }
         if (c == '{' || c == '}') && {
-            let next_ok = pos + 1 >= n
-                || matches!(chars[pos + 1], ' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | ')' | '}');
-            let prev_ok = pos == 0
-                || matches!(chars[pos - 1], ' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | '(' | ')' | '{');
+            let next_ok =
+                pos + 1 >= n || matches!(chars[pos + 1], ' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | ')' | '}');
+            let prev_ok =
+                pos == 0 || matches!(chars[pos - 1], ' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | '(' | ')' | '{');
             next_ok && prev_ok
         } {
             let op = c.to_string();
             pos += 1;
-            tokens.push(RawTok {
-                kind: TokKind::Op(op.clone()),
-                text: op,
-                start,
-                end: pos,
-            });
+            tokens.push(RawTok { kind: TokKind::Op(op.clone()), text: op, start, end: pos });
             continue;
         }
         let w = read_word_chars(chars, &mut pos, &mut has_error, depth);
         let text = w.text.clone();
-        tokens.push(RawTok {
-            kind: TokKind::Word(w),
-            text,
-            start,
-            end: pos,
-        });
+        tokens.push(RawTok { kind: TokKind::Word(w), text, start, end: pos });
     }
     if !pending.is_empty() {
         has_error = true;
@@ -1031,11 +904,7 @@ fn tokenize(chars: &[char], depth: usize) -> (Vec<RawTok>, bool) {
 /// single and double quotes are treated as literal characters.
 ///
 /// Returns `(raw_texts, inner_scripts, has_error)`.
-fn scan_substitutions_inner(
-    src: &str,
-    in_heredoc: bool,
-    depth: usize,
-) -> (Vec<String>, Vec<String>, bool) {
+fn scan_substitutions_inner(src: &str, in_heredoc: bool, depth: usize) -> (Vec<String>, Vec<String>, bool) {
     scan_substitutions_ctx(src, in_heredoc, false, false, depth)
 }
 
@@ -1239,10 +1108,7 @@ impl<'a> Parser<'a> {
             match &self.tokens[i].kind {
                 TokKind::HeredocBody(_) => continue,
                 TokKind::Op(op) => {
-                    return matches!(
-                        op.as_str(),
-                        ";" | "&" | "\n" | "&&" | "||" | "|" | "|&" | "{" | "(" | ";;"
-                    );
+                    return matches!(op.as_str(), ";" | "&" | "\n" | "&&" | "||" | "|" | "|&" | "{" | "(" | ";;");
                 }
                 _ => return false,
             }
@@ -1258,10 +1124,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_subst_inners(&mut self, src: &str, in_heredoc: bool) -> (Vec<String>, Vec<Stmt>) {
-        if !src.contains("$(")
-            && !src.contains('`')
-            && (in_heredoc || (!src.contains("<(") && !src.contains(">(")))
-        {
+        if !src.contains("$(") && !src.contains('`') && (in_heredoc || (!src.contains("<(") && !src.contains(">("))) {
             return (Vec::new(), Vec::new());
         }
         if self.depth >= MAX_PARSE_DEPTH {
@@ -1288,23 +1151,14 @@ impl<'a> Parser<'a> {
     fn consume_redirect(&mut self) -> Option<RedirectEntry> {
         let tok = self.peek()?.clone();
         let (op, fd, heredoc_delim, heredoc_quoted) = match tok.kind {
-            TokKind::Redirect {
-                op,
-                fd,
-                heredoc_delim,
-                heredoc_quoted,
-            } => (op, fd, heredoc_delim, heredoc_quoted),
+            TokKind::Redirect { op, fd, heredoc_delim, heredoc_quoted } => (op, fd, heredoc_delim, heredoc_quoted),
             _ => return None,
         };
         let _ = fd;
         self.pos += 1;
         if let Some(delim) = heredoc_delim {
             return Some(RedirectEntry::plain(
-                Redirect {
-                    op,
-                    dest: Some(delim),
-                    heredoc: None,
-                },
+                Redirect { op, dest: Some(delim), heredoc: None },
                 heredoc_quoted,
                 Vec::new(),
             ));
@@ -1314,10 +1168,8 @@ impl<'a> Parser<'a> {
                 let w = w.clone();
                 self.pos += 1;
                 Some(w)
-            } else if matches!(
-                op.as_str(),
-                ">" | ">>" | "&>" | "&>>" | ">&" | ">|" | "<>"
-            ) && matches!(&next.kind, TokKind::Redirect { op: nop, .. } if nop == "<")
+            } else if matches!(op.as_str(), ">" | ">>" | "&>" | "&>>" | ">&" | ">|" | "<>")
+                && matches!(&next.kind, TokKind::Redirect { op: nop, .. } if nop == "<")
             {
                 // Match tree-sitter-bash error recovery for malformed `> < /path`
                 // (e.g. HTML fragments like `></h2>`), while preserving `has_error`.
@@ -1343,21 +1195,9 @@ impl<'a> Parser<'a> {
         if dest.is_none() {
             self.has_error = true;
         }
-        let sub_stmts = if let Some(ref w) = dest {
-            self.parse_subst_inners(&w.text, false).1
-        } else {
-            Vec::new()
-        };
-        let heredoc = if op == "<<<" {
-            dest.as_ref().and_then(|w| w.literal())
-        } else {
-            None
-        };
-        Some(RedirectEntry::plain(
-            Redirect { op, dest, heredoc },
-            false,
-            sub_stmts,
-        ))
+        let sub_stmts = if let Some(ref w) = dest { self.parse_subst_inners(&w.text, false).1 } else { Vec::new() };
+        let heredoc = if op == "<<<" { dest.as_ref().and_then(|w| w.literal()) } else { None };
+        Some(RedirectEntry::plain(Redirect { op, dest, heredoc }, false, sub_stmts))
     }
 
     fn parse_sequence(&mut self, stop_ops: &[&str], stop_words: &[&str]) -> Vec<Stmt> {
@@ -1386,11 +1226,7 @@ impl<'a> Parser<'a> {
                             at_line_start = true;
                             after_sep = false;
                         } else {
-                            if (!seen_any && !after_list_op)
-                                || after_list_op
-                                || after_sep
-                                || at_line_start
-                            {
+                            if (!seen_any && !after_list_op) || after_list_op || after_sep || at_line_start {
                                 self.has_error = true;
                             }
                             after_sep = true;
@@ -1560,10 +1396,7 @@ impl<'a> Parser<'a> {
                 _ => {
                     let mut rs = prefix_redirects;
                     rs.extend(trailing);
-                    stmt = Stmt::Redirected {
-                        inner: Box::new(stmt),
-                        redirects: rs,
-                    };
+                    stmt = Stmt::Redirected { inner: Box::new(stmt), redirects: rs };
                 }
             }
         }
@@ -1599,17 +1432,9 @@ impl<'a> Parser<'a> {
                     if !matches!(body, Stmt::Compound { .. }) {
                         self.has_error = true;
                     }
-                    let end = self
-                        .tokens
-                        .get(self.pos.saturating_sub(1))
-                        .map(|t| t.end)
-                        .unwrap_or(start);
+                    let end = self.tokens.get(self.pos.saturating_sub(1)).map(|t| t.end).unwrap_or(start);
                     let text = self.slice(start, end);
-                    return Stmt::FunctionDef {
-                        name,
-                        body: Box::new(body),
-                        text,
-                    };
+                    return Stmt::FunctionDef { name, body: Box::new(body), text };
                 }
             }
             if w.text == "function" {
@@ -1641,17 +1466,9 @@ impl<'a> Parser<'a> {
                         if !matches!(body, Stmt::Compound { .. }) {
                             self.has_error = true;
                         }
-                        let end = self
-                            .tokens
-                            .get(self.pos.saturating_sub(1))
-                            .map(|t| t.end)
-                            .unwrap_or(start);
+                        let end = self.tokens.get(self.pos.saturating_sub(1)).map(|t| t.end).unwrap_or(start);
                         let text = self.slice(start, end);
-                        return Stmt::FunctionDef {
-                            name,
-                            body: Box::new(body),
-                            text,
-                        };
+                        return Stmt::FunctionDef { name, body: Box::new(body), text };
                     }
                 }
                 self.has_error = true;
@@ -1680,11 +1497,7 @@ impl<'a> Parser<'a> {
                 } else {
                     self.has_error = true;
                 }
-                Stmt::Compound {
-                    kind: "subshell",
-                    children: vec![Stmt::List(inner)],
-                    sub_stmts: Vec::new(),
-                }
+                Stmt::Compound { kind: "subshell", children: vec![Stmt::List(inner)], sub_stmts: Vec::new() }
             }
             TokKind::Op(op) if op == "{" => {
                 if self.depth >= MAX_PARSE_DEPTH {
@@ -1711,19 +1524,13 @@ impl<'a> Parser<'a> {
                 } else {
                     self.has_error = true;
                 }
-                Stmt::Compound {
-                    kind: "block",
-                    children: vec![Stmt::List(inner)],
-                    sub_stmts: Vec::new(),
-                }
+                Stmt::Compound { kind: "block", children: vec![Stmt::List(inner)], sub_stmts: Vec::new() }
             }
             TokKind::Word(w) if w.text == "for" || w.text == "select" => self.parse_for(),
             TokKind::Word(w) if w.text == "case" => self.parse_case(),
             TokKind::Word(w) if w.text == "while" || w.text == "until" => self.parse_while_like(),
             TokKind::Word(w) if w.text == "if" => self.parse_if_like(),
-            TokKind::Word(w)
-                if matches!(w.text.as_str(), "do" | "then" | "else" | "elif") =>
-            {
+            TokKind::Word(w) if matches!(w.text.as_str(), "do" | "then" | "else" | "elif") => {
                 self.has_error = true;
                 if self.depth >= MAX_PARSE_DEPTH {
                     self.pos += 1;
@@ -1733,11 +1540,7 @@ impl<'a> Parser<'a> {
                 self.depth += 1;
                 let inner = self.parse_sequence(&[], &["done", "fi", "else", "elif"]);
                 self.depth -= 1;
-                Stmt::Compound {
-                    kind: "clause",
-                    children: vec![Stmt::List(inner)],
-                    sub_stmts: Vec::new(),
-                }
+                Stmt::Compound { kind: "clause", children: vec![Stmt::List(inner)], sub_stmts: Vec::new() }
             }
             TokKind::Word(w) if matches!(w.text.as_str(), "done" | "fi" | "esac" | "in") => {
                 self.has_error = true;
@@ -1807,11 +1610,7 @@ impl<'a> Parser<'a> {
         } else {
             self.has_error = true;
         }
-        Stmt::Compound {
-            kind: "do_group",
-            children: vec![Stmt::List(body)],
-            sub_stmts,
-        }
+        Stmt::Compound { kind: "do_group", children: vec![Stmt::List(body)], sub_stmts }
     }
 
     fn parse_case(&mut self) -> Stmt {
@@ -1933,11 +1732,7 @@ impl<'a> Parser<'a> {
         if !saw_esac {
             self.has_error = true;
         }
-        Stmt::Compound {
-            kind: "case",
-            children,
-            sub_stmts,
-        }
+        Stmt::Compound { kind: "case", children, sub_stmts }
     }
 
     fn parse_while_like(&mut self) -> Stmt {
@@ -1981,11 +1776,7 @@ impl<'a> Parser<'a> {
         } else {
             self.has_error = true;
         }
-        Stmt::Compound {
-            kind: "loop",
-            children: vec![Stmt::List(cond), Stmt::List(body)],
-            sub_stmts: Vec::new(),
-        }
+        Stmt::Compound { kind: "loop", children: vec![Stmt::List(cond), Stmt::List(body)], sub_stmts: Vec::new() }
     }
 
     fn parse_if_like(&mut self) -> Stmt {
@@ -2071,11 +1862,7 @@ impl<'a> Parser<'a> {
             }
         }
         self.depth -= 1;
-        Stmt::Compound {
-            kind: "if",
-            children,
-            sub_stmts: Vec::new(),
-        }
+        Stmt::Compound { kind: "if", children, sub_stmts: Vec::new() }
     }
 
     fn parse_simple(&mut self) -> Stmt {
@@ -2095,11 +1882,7 @@ impl<'a> Parser<'a> {
                     if let Some(r) = self.consume_redirect() {
                         redirects.push(r);
                     }
-                    end = self
-                        .peek()
-                        .map(|t| t.start)
-                        .filter(|s| *s >= end_pos)
-                        .unwrap_or(end_pos);
+                    end = self.peek().map(|t| t.start).filter(|s| *s >= end_pos).unwrap_or(end_pos);
                     if let Some(prev) = self.tokens.get(self.pos.saturating_sub(1)) {
                         if prev.start >= start && prev.end >= end {
                             end = prev.end;
@@ -2122,14 +1905,9 @@ impl<'a> Parser<'a> {
             idx += 1;
         }
         let assignments = words[..idx].to_vec();
-        let (name, args) = if idx < words.len() {
-            (Some(words[idx].clone()), words[idx + 1..].to_vec())
-        } else {
-            (None, Vec::new())
-        };
-        if name.as_ref().map(|w| w.text.as_str()) == Some("[")
-            && args.last().map(|w| w.text.as_str()) != Some("]")
-        {
+        let (name, args) =
+            if idx < words.len() { (Some(words[idx].clone()), words[idx + 1..].to_vec()) } else { (None, Vec::new()) };
+        if name.as_ref().map(|w| w.text.as_str()) == Some("[") && args.last().map(|w| w.text.as_str()) != Some("]") {
             self.has_error = true;
         }
         if name.as_ref().map(|w| w.text.as_str()) == Some("[[") {
@@ -2137,31 +1915,16 @@ impl<'a> Parser<'a> {
             let closed_later = !closed_here
                 && self.tokens[self.pos..]
                     .iter()
-                    .take_while(|t| {
-                        !matches!(&t.kind, TokKind::Op(op) if matches!(op.as_str(), ";" | "\n"))
-                    })
+                    .take_while(|t| !matches!(&t.kind, TokKind::Op(op) if matches!(op.as_str(), ";" | "\n")))
                     .any(|t| matches!(&t.kind, TokKind::Word(w) if w.text == "]]"));
             if !closed_here && !closed_later {
                 self.has_error = true;
             }
         }
-        if name.is_none()
-            && args.is_empty()
-            && redirects.is_empty()
-            && assignments.is_empty()
-            && sub_stmts.is_empty()
-        {
+        if name.is_none() && args.is_empty() && redirects.is_empty() && assignments.is_empty() && sub_stmts.is_empty() {
             return Stmt::Empty;
         }
-        Stmt::Simple(SimpleData {
-            name,
-            args,
-            assignments,
-            redirects,
-            text,
-            substitutions,
-            sub_stmts,
-        })
+        Stmt::Simple(SimpleData { name, args, assignments, redirects, text, substitutions, sub_stmts })
     }
 }
 
@@ -2194,15 +1957,13 @@ fn is_assignment_word(text: &str) -> bool {
 /// Attach one heredoc body to the first pending `<<` / `<<-` redirect in
 /// source (FIFO) order. Returns `(heredoc_quoted, &mut redirect.sub_stmts)` if
 /// attached.
-fn attach_heredoc_in_stmt<'a>(
-    stmt: &'a mut Stmt,
-    body: &str,
-) -> Option<(bool, &'a mut Vec<Stmt>)> {
+fn attach_heredoc_in_stmt<'a>(stmt: &'a mut Stmt, body: &str) -> Option<(bool, &'a mut Vec<Stmt>)> {
     match stmt {
         Stmt::Simple(data) => {
-            let idx = data.redirects.iter().position(|r| {
-                (r.redirect.op == "<<" || r.redirect.op == "<<-") && r.redirect.heredoc.is_none()
-            })?;
+            let idx = data
+                .redirects
+                .iter()
+                .position(|r| (r.redirect.op == "<<" || r.redirect.op == "<<-") && r.redirect.heredoc.is_none())?;
             let r = &mut data.redirects[idx];
             r.redirect.heredoc = Some(body.to_string());
             Some((r.heredoc_quoted, &mut r.sub_stmts))
@@ -2211,9 +1972,9 @@ fn attach_heredoc_in_stmt<'a>(
             if stmt_has_pending_heredoc(inner) {
                 return attach_heredoc_in_stmt(inner, body);
             }
-            let idx = redirects.iter().position(|r| {
-                (r.redirect.op == "<<" || r.redirect.op == "<<-") && r.redirect.heredoc.is_none()
-            })?;
+            let idx = redirects
+                .iter()
+                .position(|r| (r.redirect.op == "<<" || r.redirect.op == "<<-") && r.redirect.heredoc.is_none())?;
             let r = &mut redirects[idx];
             r.redirect.heredoc = Some(body.to_string());
             Some((r.heredoc_quoted, &mut r.sub_stmts))
@@ -2235,9 +1996,9 @@ fn stmt_has_pending_heredoc(stmt: &Stmt) -> bool {
             .any(|r| (r.redirect.op == "<<" || r.redirect.op == "<<-") && r.redirect.heredoc.is_none()),
         Stmt::Redirected { inner, redirects } => {
             stmt_has_pending_heredoc(inner)
-                || redirects.iter().any(|r| {
-                    (r.redirect.op == "<<" || r.redirect.op == "<<-") && r.redirect.heredoc.is_none()
-                })
+                || redirects
+                    .iter()
+                    .any(|r| (r.redirect.op == "<<" || r.redirect.op == "<<-") && r.redirect.heredoc.is_none())
         }
         Stmt::Pipeline(stages) | Stmt::List(stages) | Stmt::Compound { children: stages, .. } => {
             stages.iter().any(stmt_has_pending_heredoc)
@@ -2247,43 +2008,22 @@ fn stmt_has_pending_heredoc(stmt: &Stmt) -> bool {
     }
 }
 
-fn attach_heredoc_fifo<'a>(
-    stmts: &'a mut [Stmt],
-    body: String,
-) -> Option<(bool, &'a mut Vec<Stmt>)> {
+fn attach_heredoc_fifo<'a>(stmts: &'a mut [Stmt], body: String) -> Option<(bool, &'a mut Vec<Stmt>)> {
     let idx = stmts.iter().position(stmt_has_pending_heredoc)?;
     attach_heredoc_in_stmt(&mut stmts[idx], &body)
 }
 
 fn parse_with_depth(source: &str, depth: usize) -> Program {
     if depth > MAX_PARSE_DEPTH {
-        return Program {
-            source: source.to_string(),
-            has_error: true,
-            root: Stmt::Empty,
-        };
+        return Program { source: source.to_string(), has_error: true, root: Stmt::Empty };
     }
     let chars: Vec<char> = source.chars().collect();
     let (tokens, mut has_error) = tokenize(&chars, depth);
-    let mut parser = Parser {
-        chars: &chars,
-        tokens,
-        pos: 0,
-        has_error: false,
-        depth,
-    };
+    let mut parser = Parser { chars: &chars, tokens, pos: 0, has_error: false, depth };
     let stmts = parser.parse_sequence(&[], &[]);
     has_error = has_error || parser.has_error;
-    let root = if stmts.len() == 1 {
-        stmts.into_iter().next().unwrap_or(Stmt::Empty)
-    } else {
-        Stmt::List(stmts)
-    };
-    Program {
-        source: source.to_string(),
-        has_error,
-        root,
-    }
+    let root = if stmts.len() == 1 { stmts.into_iter().next().unwrap_or(Stmt::Empty) } else { Stmt::List(stmts) };
+    Program { source: source.to_string(), has_error, root }
 }
 
 pub fn parse(source: &str) -> Program {
@@ -2346,8 +2086,7 @@ fn walk_stmt(stmt: &Stmt, cwd: Option<String>, pending: Option<Vec<Redirect>>) -
     match stmt {
         Stmt::Empty => Vec::new(),
         Stmt::Simple(data) => {
-            let mut redirects: Vec<Redirect> =
-                data.redirects.iter().map(|r| r.redirect.clone()).collect();
+            let mut redirects: Vec<Redirect> = data.redirects.iter().map(|r| r.redirect.clone()).collect();
             if let Some(rs) = pending {
                 redirects.extend(rs);
             }
@@ -2392,11 +2131,7 @@ fn walk_stmt(stmt: &Stmt, cwd: Option<String>, pending: Option<Vec<Redirect>>) -
             }
             append_pending(out, pending)
         }
-        Stmt::Compound {
-            children,
-            sub_stmts,
-            ..
-        } => {
+        Stmt::Compound { children, sub_stmts, .. } => {
             let mut current = cwd;
             let mut out = Vec::new();
             for sub in sub_stmts {
@@ -2440,13 +2175,10 @@ fn simple_command_of(stmt: &Stmt, cwd: Option<String>) -> Option<Command> {
         }
         Stmt::Redirected { inner, redirects } => {
             let mut cmd = simple_command_of(inner, cwd)?;
-            cmd.redirects
-                .extend(redirects.iter().map(|r| r.redirect.clone()));
+            cmd.redirects.extend(redirects.iter().map(|r| r.redirect.clone()));
             Some(cmd)
         }
-        Stmt::Compound {
-            kind, children, ..
-        } if matches!(*kind, "subshell" | "block") => {
+        Stmt::Compound { kind, children, .. } if matches!(*kind, "subshell" | "block") => {
             if let [Stmt::List(items)] = children.as_slice() {
                 if let [only] = items.as_slice() {
                     return simple_command_of(only, cwd);
@@ -2477,11 +2209,7 @@ fn collect_pipelines(stmt: &Stmt, out: &mut Vec<Vec<Command>>) {
                 collect_pipelines(c, out);
             }
         }
-        Stmt::Compound {
-            children,
-            sub_stmts,
-            ..
-        } => {
+        Stmt::Compound { children, sub_stmts, .. } => {
             for s in sub_stmts {
                 collect_pipelines(s, out);
             }
@@ -2573,11 +2301,7 @@ fn count_calls(stmt: &Stmt, name: &str, calls: &mut usize, has_pipe: &mut bool) 
                 count_calls(c, name, calls, has_pipe);
             }
         }
-        Stmt::Compound {
-            children,
-            sub_stmts,
-            ..
-        } => {
+        Stmt::Compound { children, sub_stmts, .. } => {
             for s in sub_stmts {
                 count_calls(s, name, calls, has_pipe);
             }
@@ -2603,12 +2327,7 @@ fn collect_funcs(stmt: &Stmt, out: &mut Vec<FuncDefInfo>) {
             let mut calls = 0usize;
             let mut has_pipe = false;
             count_calls(body, name, &mut calls, &mut has_pipe);
-            out.push(FuncDefInfo {
-                name: name.clone(),
-                calls,
-                has_pipe,
-                text: text.clone(),
-            });
+            out.push(FuncDefInfo { name: name.clone(), calls, has_pipe, text: text.clone() });
             collect_funcs(body, out);
         }
         Stmt::Pipeline(children) | Stmt::List(children) => {
@@ -2616,11 +2335,7 @@ fn collect_funcs(stmt: &Stmt, out: &mut Vec<FuncDefInfo>) {
                 collect_funcs(c, out);
             }
         }
-        Stmt::Compound {
-            children,
-            sub_stmts,
-            ..
-        } => {
+        Stmt::Compound { children, sub_stmts, .. } => {
             for s in sub_stmts {
                 collect_funcs(s, out);
             }
@@ -2667,10 +2382,7 @@ mod tests {
 
     fn cmd_names(src: &str) -> Vec<String> {
         let p = parse(src);
-        iter_commands(&p, Some("/work"))
-            .into_iter()
-            .filter_map(|c| c.name.and_then(|w| w.literal()))
-            .collect()
+        iter_commands(&p, Some("/work")).into_iter().filter_map(|c| c.name.and_then(|w| w.literal())).collect()
     }
 
     #[test]
@@ -2682,14 +2394,8 @@ mod tests {
         assert_eq!(cmd_names("const s = `rm -rf ~`"), vec!["const", "rm"]);
         assert_eq!(cmd_names("echo \"it's $(rm -rf /)\""), vec!["echo", "rm"]);
         assert_eq!(cmd_names("echo \"it's `rm -rf /`\""), vec!["echo", "rm"]);
-        assert_eq!(
-            cmd_names("echo \"${x:-\"it's $(rm -rf /)\"}\""),
-            vec!["echo", "rm"]
-        );
-        assert_eq!(
-            cmd_names("echo \"${x:-'$(rm -rf /)'}\""),
-            vec!["echo", "rm"]
-        );
+        assert_eq!(cmd_names("echo \"${x:-\"it's $(rm -rf /)\"}\""), vec!["echo", "rm"]);
+        assert_eq!(cmd_names("echo \"${x:-'$(rm -rf /)'}\""), vec!["echo", "rm"]);
         assert_eq!(cmd_names("echo ${x:-'$(rm -rf /)'}"), vec!["echo"]);
         assert_eq!(cmd_names("echo $(reboot)"), vec!["echo", "reboot"]);
         assert_eq!(cmd_names("diff <(rm -rf /) <(ls)"), vec!["diff", "rm", "ls"]);
@@ -2714,10 +2420,7 @@ mod tests {
 
     #[test]
     fn unquoted_heredoc_expands_even_with_apostrophe() {
-        assert_eq!(
-            cmd_names("cat <<EOF\ndon't forget $(rm -rf /)\nEOF"),
-            vec!["cat", "rm"]
-        );
+        assert_eq!(cmd_names("cat <<EOF\ndon't forget $(rm -rf /)\nEOF"), vec!["cat", "rm"]);
         assert_eq!(cmd_names("cat <<EOF\n`rm -rf /`\nEOF"), vec!["cat", "rm"]);
     }
 
@@ -2815,12 +2518,7 @@ mod tests {
         let cmds = iter_commands(&p, Some("/work"));
         let has_slash_redir = cmds.iter().any(|c| {
             c.redirects.iter().any(|r| {
-                r.op == ">"
-                    && r.dest
-                        .as_ref()
-                        .and_then(|w| w.literal())
-                        .map(|s| s.starts_with('/'))
-                        .unwrap_or(false)
+                r.op == ">" && r.dest.as_ref().and_then(|w| w.literal()).map(|s| s.starts_with('/')).unwrap_or(false)
             })
         });
         assert!(has_slash_redir);

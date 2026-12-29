@@ -61,12 +61,7 @@ impl Held {
 }
 
 pub fn held(store: &dyn Store) -> Vec<Held> {
-    store
-        .kv_get(HELD_KV)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    store.kv_get(HELD_KV).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
 fn save_held(store: &dyn Store, rows: &[Held]) {
@@ -170,11 +165,7 @@ pub fn answer_local(
         });
     }
 
-    if low.contains("waiting on me")
-        || low.contains("pending")
-        || low.contains("approval")
-        || low.contains("owe")
-    {
+    if low.contains("waiting on me") || low.contains("pending") || low.contains("approval") || low.contains("owe") {
         let mut bits = Vec::new();
         for c in store.commitments_list("open").unwrap_or_default().into_iter().take(3) {
             let short: String = c.text.chars().take(80).collect();
@@ -218,11 +209,7 @@ pub fn answer_local(
         let opts = RecallOptions::new(now);
         if let Ok((hits, _)) = store.memory_recall(t, &opts) {
             if !hits.is_empty() {
-                let short: Vec<String> = hits
-                    .into_iter()
-                    .take(2)
-                    .map(|h| h.chars().take(120).collect())
-                    .collect();
+                let short: Vec<String> = hits.into_iter().take(2).map(|h| h.chars().take(120).collect()).collect();
                 return Some(format!("From what I hold: {}.", short.join("; ")));
             }
         }
@@ -242,13 +229,7 @@ pub fn deferred(store: &dyn Store) -> Vec<String> {
 
 pub fn defer(store: &dyn Store, text: &str, msg_id: Option<i64>, now: f64) -> Vec<String> {
     let mut rows = deferred(store);
-    let norm: String = text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(160)
-        .collect();
+    let norm: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
     if !norm.is_empty() && !rows.contains(&norm) {
         rows.push(norm.clone());
         if rows.len() > 10 {
@@ -263,28 +244,16 @@ pub fn defer(store: &dyn Store, text: &str, msg_id: Option<i64>, now: f64) -> Ve
     rows
 }
 
-pub fn refusal(
-    store: &dyn Store,
-    text: &str,
-    msg_id: Option<i64>,
-    provider_names: &[String],
-    now: f64,
-) -> String {
+pub fn refusal(store: &dyn Store, text: &str, msg_id: Option<i64>, provider_names: &[String], now: f64) -> String {
     let rows = defer(store, text, msg_id, now);
     let what = if provider_names.is_empty() {
         "no provider".to_string()
     } else {
-        provider_names
-            .iter()
-            .take(3)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ")
+        provider_names.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
     };
     let verb = if provider_names.len() == 1 { "is" } else { "are" };
-    let mut line = format!(
-        "No model is reachable right now ({what} {verb} down or rate-limited), so I cannot answer this one."
-    );
+    let mut line =
+        format!("No model is reachable right now ({what} {verb} down or rate-limited), so I cannot answer this one.");
     if rows.len() > 1 {
         line.push_str(&format!(
             " I am holding it, with {} earlier ask(s), and will answer it when a model is back.",
@@ -302,14 +271,7 @@ pub fn returned_line(store: &dyn Store) -> String {
         return String::new();
     }
     let _ = store.kv_set(DEFERRED_KV, "[]");
-    let listed: Vec<String> = rows
-        .iter()
-        .take(3)
-        .map(|r| r.chars().take(80).collect())
-        .collect();
+    let listed: Vec<String> = rows.iter().take(3).map(|r| r.chars().take(80).collect()).collect();
     let tail = if rows.len() <= 3 { "." } else { "; and more." };
-    format!(
-        "A model is back. While it was down I could not answer: {}{tail}",
-        listed.join("; ")
-    )
+    format!("A model is back. While it was down I could not answer: {}{tail}", listed.join("; "))
 }

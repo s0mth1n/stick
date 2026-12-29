@@ -46,9 +46,7 @@ pub fn data_dir_for(cfg_path: &Path) -> PathBuf {
     if rel.is_absolute() {
         rel
     } else {
-        std::env::current_dir()
-            .map(|cwd| cwd.join(&rel))
-            .unwrap_or(rel)
+        std::env::current_dir().map(|cwd| cwd.join(&rel)).unwrap_or(rel)
     }
 }
 
@@ -115,10 +113,7 @@ pub fn line(note: &Value) -> String {
     } else {
         raw_why.to_string()
     };
-    let rejected_raw = note
-        .get("rejected")
-        .and_then(Value::as_str)
-        .unwrap_or("the rejected file");
+    let rejected_raw = note.get("rejected").and_then(Value::as_str).unwrap_or("the rejected file");
     let rejected = Path::new(rejected_raw)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -138,10 +133,7 @@ mod tests {
     #[test]
     fn snapshots_rolls_back_broken_yaml_and_reads_note_once() {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "stick-configguard-{}-{id}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("stick-configguard-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let data = dir.join("data");

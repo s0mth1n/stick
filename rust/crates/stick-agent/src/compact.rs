@@ -15,8 +15,7 @@ pub const VERBATIM_BUDGET_CHARS: usize = 12_000;
 pub const VERBATIM_MSG_MAX: usize = 800;
 
 pub const VERBATIM_HEADING: &str = "## His words (verbatim, newest first)";
-pub const OVERRIDE_LINE: &str =
-    "These are the user's actual words and override any paraphrase of them above.";
+pub const OVERRIDE_LINE: &str = "These are the user's actual words and override any paraphrase of them above.";
 pub const CHECKPOINT_PREFIX: &str = "[earlier steps, summarised to fit the context;";
 
 pub const COMPACT_PROMPT: &str = "You are compacting a work log so the assistant can continue with a small context. Write a summary under these headings, terse, no filler:
@@ -91,10 +90,7 @@ fn carried_words(note: &str) -> Vec<String> {
     for block in body.trim().split("\n\n") {
         let mut lines = Vec::new();
         for ln in block.lines() {
-            let cleaned = ln
-                .strip_prefix("> ")
-                .or_else(|| ln.strip_prefix('>'))
-                .unwrap_or(ln);
+            let cleaned = ln.strip_prefix("> ").or_else(|| ln.strip_prefix('>')).unwrap_or(ln);
             lines.push(cleaned);
         }
         let joined = lines.join("\n").trim().to_string();
@@ -286,11 +282,7 @@ pub fn split_front(msgs: &[Message], window: usize) -> (Vec<Message>, Vec<Messag
         head.push(msgs[a].clone());
     }
     let pre = &msgs[sys_head..ask.unwrap_or(msgs.len())];
-    let post = if let Some(a) = ask {
-        &msgs[a + 1..]
-    } else {
-        &[]
-    };
+    let post = if let Some(a) = ask { &msgs[a + 1..] } else { &[] };
     let budget = ((window as f64) * TAIL_FRAC) as usize;
     let mut used = 0usize;
     let mut cut = post.len();
@@ -320,23 +312,12 @@ pub fn render_middle(middle: &[Message], cap: usize) -> String {
         }
         for tc in &m.tool_calls {
             by_id.insert(tc.id.clone(), tc.function.name.clone());
-            let args: String = redact_literals(&tc.function.arguments)
-                .chars()
-                .take(200)
-                .collect();
+            let args: String = redact_literals(&tc.function.arguments).chars().take(200).collect();
             lines.push(format!("CALL {}({args})", tc.function.name));
         }
         if m.role == Role::Tool {
-            let name = m
-                .tool_call_id
-                .as_ref()
-                .and_then(|id| by_id.get(id))
-                .map(String::as_str)
-                .unwrap_or("?");
-            let res_flat = redact_literals(&m.content)
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
+            let name = m.tool_call_id.as_ref().and_then(|id| by_id.get(id)).map(String::as_str).unwrap_or("?");
+            let res_flat = redact_literals(&m.content).split_whitespace().collect::<Vec<_>>().join(" ");
             let res = truncate_tool_result_head_tail(&res_flat, 500);
             lines.push(format!("RESULT {name}: {res}"));
         } else if !m.content.trim().is_empty() {
@@ -420,18 +401,12 @@ pub fn fold_steps(middle: &[Message]) -> String {
 /// Strip standalone `UNVERIFIED:` claim promotion lines into plain unverified
 /// markings and remove scratch plan blocks.
 pub fn strip_plans(text: &str) -> String {
-    text.lines()
-        .filter(|ln| !ln.trim_start().starts_with("[plan checkpoint]"))
-        .collect::<Vec<_>>()
-        .join("\n")
+    text.lines().filter(|ln| !ln.trim_start().starts_with("[plan checkpoint]")).collect::<Vec<_>>().join("\n")
 }
 
 pub fn normalise_unverified(summary: &str) -> String {
-    summary
-        .replace("unverified:", "UNVERIFIED:")
-        .replace("Unverified:", "UNVERIFIED:")
+    summary.replace("unverified:", "UNVERIFIED:").replace("Unverified:", "UNVERIFIED:")
 }
-
 
 /// Build the checkpoint user message combining summary, recovery line, and
 /// verbatim owner words (carried across repeated compactions).
@@ -444,10 +419,7 @@ pub fn build_checkpoint_message(summary: &str, middle: &[Message]) -> Message {
     ];
     let words = extract_owner_words_verbatim(middle);
     if !words.is_empty() {
-        parts.push(format!(
-            "{VERBATIM_HEADING}\n{}\n\n{OVERRIDE_LINE}",
-            words.join("\n\n")
-        ));
+        parts.push(format!("{VERBATIM_HEADING}\n{}\n\n{OVERRIDE_LINE}", words.join("\n\n")));
     }
     Message::user(parts.join("\n\n"))
 }
@@ -460,18 +432,12 @@ pub fn compact_messages(
     is_front: bool,
     summary_opt: Option<&str>,
 ) -> (Vec<Message>, bool) {
-    let (head, middle, tail) = if is_front {
-        split_front(msgs, window)
-    } else {
-        split_worker(msgs, window)
-    };
+    let (head, middle, tail) = if is_front { split_front(msgs, window) } else { split_worker(msgs, window) };
     if middle.len() < 4 {
         return (msgs.to_vec(), false);
     }
     let summary_text = match summary_opt {
-        Some(s) if s.trim().len() >= 60 && s.to_ascii_lowercase().contains("## goal") => {
-            s.trim().to_string()
-        }
+        Some(s) if s.trim().len() >= 60 && s.to_ascii_lowercase().contains("## goal") => s.trim().to_string(),
         _ => fold_steps(&middle),
     };
     let note = build_checkpoint_message(&summary_text, &middle);
@@ -490,13 +456,7 @@ pub fn edge_delay_s(ttl_s: f64) -> Option<f64> {
     Some((ttl_s * 5.0 / 6.0).min(ttl_s - 10.0).max(1.0))
 }
 
-pub fn idle_fold_due(
-    now: f64,
-    last_ts: f64,
-    ttl_s: f64,
-    done_upto: Option<i64>,
-    newest_id: Option<i64>,
-) -> bool {
+pub fn idle_fold_due(now: f64, last_ts: f64, ttl_s: f64, done_upto: Option<i64>, newest_id: Option<i64>) -> bool {
     let Some(edge) = edge_delay_s(ttl_s) else {
         return false;
     };
@@ -507,8 +467,6 @@ pub fn idle_fold_due(
 }
 
 pub use stick_core::images::{
-    decay_old_tool_images, emergency_strip_large_images, is_image_rejection_error,
-    strip_all_images_in_values, IMAGE_TOKEN_COST, TOOL_IMAGE_DECAY_KEEP_BYTES,
-    TOOL_IMAGE_DECAY_TRIGGER_BYTES,
+    decay_old_tool_images, emergency_strip_large_images, is_image_rejection_error, strip_all_images_in_values,
+    IMAGE_TOKEN_COST, TOOL_IMAGE_DECAY_KEEP_BYTES, TOOL_IMAGE_DECAY_TRIGGER_BYTES,
 };
-

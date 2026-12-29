@@ -6,8 +6,8 @@ use std::sync::Arc;
 use stick_core::Store;
 use stick_media::{
     asr::{self, AsrConfig, AsrHttpResponse, AsrTransport},
-    docanswer, docedit, docgen, docindex, docread, photo_doc, photo_pdf, photocache, receipt,
-    sheetwrite, slidewrite, translit,
+    docanswer, docedit, docgen, docindex, docread, photo_doc, photo_pdf, photocache, receipt, sheetwrite, slidewrite,
+    translit,
     tts::{self, ReplyMode, TtsConfig, TtsTransport},
     vision, zip_pure,
 };
@@ -63,8 +63,7 @@ fn docs_pdf_xlsx_pptx_roundtrip_and_docedit() {
     // PDF generate + read back + strip worker marks
     let pdf_path = dir.0.join("report.pdf");
     let body = "# Summary\nPick: Option A\n- Cost is Rs.1200\n| A | B |\n|---|---|\n| 1 | 2 |\nSTATUS: DONE";
-    docgen::write_pdf(&pdf_path, "Desk Report", body, "report", &["https://example.com".into()])
-        .unwrap();
+    docgen::write_pdf(&pdf_path, "Desk Report", body, "report", &["https://example.com".into()]).unwrap();
     let raw_pdf = fs::read(&pdf_path).unwrap();
     assert!(raw_pdf.starts_with(b"%PDF-1.4"));
     assert!(raw_pdf.ends_with(b"%%EOF\n"));
@@ -116,11 +115,8 @@ fn docindex_docanswer_and_supersede() {
     let dir = TempDir::new("index");
     let st = SqliteStore::open(&dir.0).unwrap();
     let txt_path = dir.0.join("policy.txt");
-    fs::write(
-        &txt_path,
-        "Annual renewal fee is $199 per year. Refunds are available within 30 days of purchase.",
-    )
-    .unwrap();
+    fs::write(&txt_path, "Annual renewal fee is $199 per year. Refunds are available within 30 days of purchase.")
+        .unwrap();
     let n = docindex::index_document(&st, "policy.txt", &txt_path, 100.0).unwrap();
     assert_eq!(n, 1);
     assert_eq!(docindex::backfill(&st, &dir.0, 101.0), 1);
@@ -243,10 +239,7 @@ impl AsrTransport for FakeAsr {
     ) -> Result<AsrHttpResponse, String> {
         let i = self.calls.fetch_add(1, Ordering::SeqCst);
         let (st, body) = self.statuses.get(i).copied().unwrap_or((500, "err"));
-        Ok(AsrHttpResponse {
-            status: st,
-            body: body.to_string(),
-        })
+        Ok(AsrHttpResponse { status: st, body: body.to_string() })
     }
 }
 
@@ -273,38 +266,23 @@ async fn asr_retries_caps_seams_and_tts_policy() {
 
     // 429 retried -> succeeds
     let calls1 = Arc::new(AtomicUsize::new(0));
-    let t1 = FakeAsr {
-        calls: Arc::clone(&calls1),
-        statuses: vec![(429, "rate"), (200, r#"{"text":"hello world"}"#)],
-    };
-    let out = asr::transcribe_bytes(&cfg, &t1, "a.ogg", "audio/ogg", vec![1, 2, 3], Some(5.0), &[0])
-        .await
-        .unwrap();
+    let t1 = FakeAsr { calls: Arc::clone(&calls1), statuses: vec![(429, "rate"), (200, r#"{"text":"hello world"}"#)] };
+    let out = asr::transcribe_bytes(&cfg, &t1, "a.ogg", "audio/ogg", vec![1, 2, 3], Some(5.0), &[0]).await.unwrap();
     assert_eq!(out, "hello world");
     assert_eq!(calls1.load(Ordering::SeqCst), 2);
 
     // 400 NOT retried
     let calls2 = Arc::new(AtomicUsize::new(0));
-    let t2 = FakeAsr {
-        calls: Arc::clone(&calls2),
-        statuses: vec![(400, "bad audio"), (200, r#"{"text":"nope"}"#)],
-    };
+    let t2 = FakeAsr { calls: Arc::clone(&calls2), statuses: vec![(400, "bad audio"), (200, r#"{"text":"nope"}"#)] };
     assert!(asr::transcribe_bytes(&cfg, &t2, "a.ogg", "audio/ogg", vec![1, 2, 3], Some(5.0), &[0]).await.is_err());
     assert_eq!(calls2.load(Ordering::SeqCst), 1);
 
     // Noise & seams
     assert!(asr::looks_like_noise("Thank you for watching."));
-    assert_eq!(
-        asr::join_seams(&["one two three".into(), "two three four".into()]),
-        "one two three four"
-    );
+    assert_eq!(asr::join_seams(&["one two three".into(), "two three four".into()]), "one two three four");
 
     // TTS invariants
-    let tcfg = TtsConfig {
-        base_url: "https://tts.example/v1".into(),
-        api_key: "k".into(),
-        ..Default::default()
-    };
+    let tcfg = TtsConfig { base_url: "https://tts.example/v1".into(), api_key: "k".into(), ..Default::default() };
     assert_eq!(tts::primary_engine(&tcfg), tts::voice_plan("en", &tcfg)[0]);
     assert_eq!(tts::policy("Done", "hi", true), ReplyMode::Text);
     assert_eq!(tts::policy("See https://a.com", "hi", true), ReplyMode::VoiceAndText);
@@ -342,9 +320,8 @@ async fn a_long_voice_note_is_heard_in_pieces() {
     };
     let mut cfg = AsrConfig::default();
     cfg.env.insert("GROQ_API_KEY".to_string(), "test-key".to_string());
-    let heard = stick_media::asr::transcribe_note(&cfg, &fake, "note.ogg", "audio/ogg", audio, Some(180.0), &[])
-        .await
-        .unwrap();
+    let heard =
+        stick_media::asr::transcribe_note(&cfg, &fake, "note.ogg", "audio/ogg", audio, Some(180.0), &[]).await.unwrap();
     assert!(calls.load(Ordering::SeqCst) >= 3);
     assert!(heard.contains("the first part ends here") && heard.contains("and the last part"), "{heard}");
     assert!(heard.contains("could be heard"), "{heard}");
@@ -361,15 +338,9 @@ async fn silence_the_model_disowns_is_not_transcribed_as_his_words() {
           {"text":" thank you for watching","no_speech_prob":0.8,"avg_logprob":-1.4}]}"#;
     // The first answer refuses the detailed format; the plain retry works.
     let calls = Arc::new(AtomicUsize::new(0));
-    let t = FakeAsr {
-        calls: Arc::clone(&calls),
-        statuses: vec![(400, "unknown response_format"), (200, body)],
-    };
-    let text = stick_media::asr::transcribe_bytes(
-        &cfg, &t, "n.ogg", "audio/ogg", vec![1, 2, 3], None, &[],
-    )
-    .await
-    .unwrap();
+    let t = FakeAsr { calls: Arc::clone(&calls), statuses: vec![(400, "unknown response_format"), (200, body)] };
+    let text =
+        stick_media::asr::transcribe_bytes(&cfg, &t, "n.ogg", "audio/ogg", vec![1, 2, 3], None, &[]).await.unwrap();
     assert_eq!(text, "call Sam at five");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }

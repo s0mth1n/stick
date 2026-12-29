@@ -78,9 +78,7 @@ pub fn encode_vec(v: &[f32]) -> String {
 }
 
 pub fn decode_vec(s: &str) -> Vec<f32> {
-    s.split(',')
-        .filter_map(|x| x.trim().parse::<f32>().ok())
-        .collect()
+    s.split(',').filter_map(|x| x.trim().parse::<f32>().ok()).collect()
 }
 
 pub fn cosine(a: &[f32], b: &[f32]) -> f32 {
@@ -106,9 +104,7 @@ pub fn index_chunks(store: &dyn Store, document: &str, now: f64) -> Result<usize
         .prepare("SELECT id, path, text FROM document_chunks WHERE document=? ORDER BY idx")
         .map_err(|e| e.to_string())?;
     let rows: Vec<(i64, String, String)> = stmt
-        .query_map(rusqlite::params![document], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
+        .query_map(rusqlite::params![document], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .map_err(|e| e.to_string())?
         .filter_map(Result::ok)
         .collect();
@@ -194,15 +190,7 @@ pub fn vector_hits(conn: &rusqlite::Connection, query: &str, limit: usize) -> Ve
         .filter_map(Result::ok)
         .map(|(id, doc, path, page, idx, text, vec)| {
             let v = decode_vec(&vec);
-            Hit {
-                chunk_id: id,
-                document: doc,
-                path,
-                page,
-                idx,
-                text,
-                score: cosine(&qv, &v),
-            }
+            Hit { chunk_id: id, document: doc, path, page, idx, text, score: cosine(&qv, &v) }
         })
         .filter(|h| h.score > 0.0)
         .collect();
@@ -227,12 +215,7 @@ pub fn search(store: &dyn Store, query: &str, limit: usize) -> Result<Vec<serde_
 }
 
 /// Keyword + vector results fused by reciprocal rank.
-pub fn hybrid(
-    store: &dyn Store,
-    query: &str,
-    limit: usize,
-    k: f32,
-) -> Result<Vec<serde_json::Value>, String> {
+pub fn hybrid(store: &dyn Store, query: &str, limit: usize, k: f32) -> Result<Vec<serde_json::Value>, String> {
     let conn = open_db(store)?;
     ensure_schema(&conn)?;
     let kw = keyword_hits(&conn, query, limit * 2);
@@ -304,10 +287,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("stick-knowledge-idx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let s = stick_store::SqliteStore::open(&dir).unwrap();
-        s.add_document_chunk("doc1", "/data/doc1.txt", 1, 0, "flight to goa on friday", 1.0)
-            .unwrap();
-        s.add_document_chunk("doc1", "/data/doc1.txt", 2, 1, "invoice for office chairs", 1.0)
-            .unwrap();
+        s.add_document_chunk("doc1", "/data/doc1.txt", 1, 0, "flight to goa on friday", 1.0).unwrap();
+        s.add_document_chunk("doc1", "/data/doc1.txt", 2, 1, "invoice for office chairs", 1.0).unwrap();
         assert_eq!(index_chunks(&s, "doc1", 1.0).unwrap(), 2);
         let hits = hybrid(&s, "flight goa", 3, 60.0).unwrap();
         assert!(!hits.is_empty());

@@ -97,12 +97,8 @@ impl Tool for TodoTool {
                         self.open_list()?
                     )));
                 };
-                let changed = if act == "done" {
-                    self.store.todo_done(id, now)
-                } else {
-                    self.store.todo_remove(id)
-                }
-                .map_err(failed)?;
+                let changed = if act == "done" { self.store.todo_done(id, now) } else { self.store.todo_remove(id) }
+                    .map_err(failed)?;
                 if !changed {
                     return Ok(ToolOutput::ok(format!(
                         "There is no open todo {id}. Open ones:\n{}",

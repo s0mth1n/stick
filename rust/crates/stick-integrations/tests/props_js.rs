@@ -9,10 +9,19 @@ use stick_integrations::browser::ops;
 fn hostile() -> impl Strategy<Value = String> {
     prop::collection::vec(
         prop_oneof![
-            Just("\"".to_string()), Just("'".to_string()), Just("`".to_string()), Just("\\".to_string()),
-            Just("</script>".to_string()), Just("${x}".to_string()), Just("\u{2028}".to_string()),
-            Just("\u{2029}".to_string()), Just("\u{0}".to_string()), Just("\n".to_string()),
-            Just("*/".to_string()), Just("//".to_string()), Just("');alert(1);//".to_string()),
+            Just("\"".to_string()),
+            Just("'".to_string()),
+            Just("`".to_string()),
+            Just("\\".to_string()),
+            Just("</script>".to_string()),
+            Just("${x}".to_string()),
+            Just("\u{2028}".to_string()),
+            Just("\u{2029}".to_string()),
+            Just("\u{0}".to_string()),
+            Just("\n".to_string()),
+            Just("*/".to_string()),
+            Just("//".to_string()),
+            Just("');alert(1);//".to_string()),
             "\\PC{1,6}",
         ],
         0..8,
@@ -44,7 +53,11 @@ fn page_scripts_built_from_hostile_text_stay_valid() {
             scripts.borrow_mut().push(ops::point_js(&a));
             scripts.borrow_mut().push(ops::html_drag_js(&a, &b));
             scripts.borrow_mut().push(ops::is_html_draggable_js(&a));
-            scripts.borrow_mut().push(ops::fill_fields_js(&serde_json::json!([{"selector": a, "value": b}]), true, Some("https://example.com")));
+            scripts.borrow_mut().push(ops::fill_fields_js(
+                &serde_json::json!([{"selector": a, "value": b}]),
+                true,
+                Some("https://example.com"),
+            ));
             Ok(())
         })
         .unwrap();

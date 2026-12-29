@@ -23,9 +23,7 @@ use crate::AgentShared;
 
 /// Run git; `Err` carries what it said.
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let out = stick_safety::safegit::command(root, args)
-        .output()
-        .map_err(|e| format!("git could not be run: {e}"))?;
+    let out = stick_safety::safegit::command(root, args).output().map_err(|e| format!("git could not be run: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().chars().take(200).collect());
     }
@@ -34,11 +32,7 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
 
 /// The nearest folder with a `.git` entry: a linked worktree has a file there.
 fn repo_root(path: &Path) -> Option<PathBuf> {
-    fs::canonicalize(path)
-        .ok()?
-        .ancestors()
-        .find(|d| d.join(".git").exists())
-        .map(Path::to_path_buf)
+    fs::canonicalize(path).ok()?.ancestors().find(|d| d.join(".git").exists()).map(Path::to_path_buf)
 }
 
 fn lane_ok(lane: &str) -> bool {
@@ -102,16 +96,17 @@ fn finish(info: &Value) -> (String, bool) {
     }
     let unknown = |what: &str| {
         (
-            format!("could not inspect the worktree: {what} UNKNOWN, so nothing was removed. It is at {path} on {branch}."),
+            format!(
+                "could not inspect the worktree: {what} UNKNOWN, so nothing was removed. It is at {path} on {branch}."
+            ),
             false,
         )
     };
     if base.is_empty() {
         return unknown("commits");
     }
-    let Some(commits) = git(&tree, &["rev-list", "--count", &format!("{base}..HEAD")])
-        .ok()
-        .and_then(|n| n.parse::<u64>().ok())
+    let Some(commits) =
+        git(&tree, &["rev-list", "--count", &format!("{base}..HEAD")]).ok().and_then(|n| n.parse::<u64>().ok())
     else {
         return unknown("commits");
     };
@@ -133,10 +128,7 @@ fn finish(info: &Value) -> (String, bool) {
             let _ = git(&root, &["branch", "-d", &branch]);
             (format!("nothing was done in it, so the worktree at {path} and its branch are removed"), true)
         }
-        Err(e) => (
-            format!("nothing was done in it, but git refused to remove it ({e}); it is at {path}."),
-            false,
-        ),
+        Err(e) => (format!("nothing was done in it, but git refused to remove it ({e}); it is at {path}."), false),
     }
 }
 
@@ -173,9 +165,7 @@ impl Tool for WorktreeTool {
         }
         let lane = str_arg(&args, "lane").trim();
         if !lane_ok(lane) {
-            return Ok(ToolOutput::err(
-                "error: a lane name is up to 40 letters, digits, dots, dashes or underscores",
-            ));
+            return Ok(ToolOutput::err("error: a lane name is up to 40 letters, digits, dots, dashes or underscores"));
         }
         let key = format!("worktree:{lane}");
         let failed = |e: stick_core::StoreError| ToolError::Failed(e.to_string());
@@ -203,15 +193,10 @@ impl Tool for WorktreeTool {
                 )))
             }
             "finish" => {
-                let recorded = self
-                    .store
-                    .kv_get(&key)
-                    .map_err(failed)?
-                    .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+                let recorded =
+                    self.store.kv_get(&key).map_err(failed)?.and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
                 let Some(info) = recorded else {
-                    return Ok(ToolOutput::err(format!(
-                        "error: no worktree was recorded for lane {lane}"
-                    )));
+                    return Ok(ToolOutput::err(format!("error: no worktree was recorded for lane {lane}")));
                 };
                 let (said, done) = finish(&info);
                 if done {
@@ -225,14 +210,10 @@ impl Tool for WorktreeTool {
 }
 
 pub(crate) fn register(shared: &Arc<AgentShared>) {
-    let tool: Arc<dyn Tool> = Arc::new(WorktreeTool {
-        store: Arc::clone(&shared.store),
-        deny_cfg: shared.deny_cfg.clone(),
-    });
+    let tool: Arc<dyn Tool> =
+        Arc::new(WorktreeTool { store: Arc::clone(&shared.store), deny_cfg: shared.deny_cfg.clone() });
     for set in [&shared.front_tools, &shared.worker_tools] {
-        set.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .register(Arc::clone(&tool));
+        set.lock().unwrap_or_else(|e| e.into_inner()).register(Arc::clone(&tool));
     }
 }
 

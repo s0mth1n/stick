@@ -52,9 +52,7 @@ pub(crate) fn forget_withdraws(text: &str) -> bool {
     if not_before.is_match(before) || his_own.is_match(before) {
         return false;
     }
-    !before
-        .trim_matches(|c: char| matches!(c, ' ' | '\t' | ',' | '.' | ';' | ':' | '-'))
-        .is_empty()
+    !before.trim_matches(|c: char| matches!(c, ' ' | '\t' | ',' | '.' | ';' | ':' | '-')).is_empty()
 }
 
 /// A message that orders something done to memory or to a reminder is not a
@@ -80,29 +78,15 @@ pub(crate) fn is_operation(text: &str) -> bool {
         }
     }
     let low = text.trim().to_lowercase();
-    let mut words = low
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .filter(|w| !w.is_empty())
-        .skip_while(|w| {
-            matches!(
-                *w,
-                "please" | "hey" | "ok" | "okay" | "and" | "also" | "now" | "can" | "could"
-                    | "would" | "you"
-            )
-        });
-    matches!(
-        words.next(),
-        Some("forget" | "delete" | "erase" | "drop" | "cancel" | "remind" | "stop" | "pause")
-    ) || low.contains("remind me")
+    let mut words = low.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).skip_while(|w| {
+        matches!(*w, "please" | "hey" | "ok" | "okay" | "and" | "also" | "now" | "can" | "could" | "would" | "you")
+    });
+    matches!(words.next(), Some("forget" | "delete" | "erase" | "drop" | "cancel" | "remind" | "stop" | "pause"))
+        || low.contains("remind me")
 }
 
 fn pending(store: &dyn Store) -> Vec<(String, Option<i64>)> {
-    store
-        .kv_get(PENDING)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    store.kv_get(PENDING).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
 fn set_pending(store: &dyn Store, mut queue: Vec<(String, Option<i64>)>) {
@@ -115,7 +99,10 @@ fn set_pending(store: &dyn Store, mut queue: Vec<(String, Option<i64>)>) {
 
 pub(crate) async fn memorize(shared: &AgentShared, owner_text: &str, msg_id: Option<i64>) {
     // a password he mentions is never kept, queued or sent on by itself
-    if evidence::is_question_or_tag(owner_text) || is_operation(owner_text) || crate::tools_approval::looks_secret(owner_text) {
+    if evidence::is_question_or_tag(owner_text)
+        || is_operation(owner_text)
+        || crate::tools_approval::looks_secret(owner_text)
+    {
         return;
     }
     let mut queue = pending(shared.store.as_ref());
@@ -154,11 +141,8 @@ async fn extract(shared: &AgentShared, text: &str, msg_id: Option<i64>) -> bool 
         ask.push_str("\nAlready saved from this message; add nothing these already say:\n");
         ask.push_str(&saved.join("\n"));
     }
-    let req = ChatRequest {
-        messages: vec![Message::system(ask), Message::user(said)],
-        light: true,
-        ..Default::default()
-    };
+    let req =
+        ChatRequest { messages: vec![Message::system(ask), Message::user(said)], light: true, ..Default::default() };
     let Ok(resp) = shared.provider.chat(&req).await else {
         return false;
     };
@@ -210,11 +194,7 @@ async fn retire_replaced(shared: &AgentShared, new_id: i64, fact: &str, said: &s
     if old.is_empty() {
         return;
     }
-    let listing: Vec<String> = old
-        .iter()
-        .enumerate()
-        .map(|(i, m)| format!("{}. {}", i + 1, m.text))
-        .collect();
+    let listing: Vec<String> = old.iter().enumerate().map(|(i, m)| format!("{}. {}", i + 1, m.text)).collect();
     let req = ChatRequest {
         messages: vec![Message::user(format!(
             "A new fact was just remembered. Which of the older facts does it make untrue - the same \
@@ -304,17 +284,12 @@ pub fn covered_by(text: &str, facts: &[String]) -> bool {
             .collect()
     };
     let fact_words: Vec<_> = facts.iter().map(|f| words(f)).collect();
-    let clauses: Vec<&str> = text
-        .split([',', ';'])
-        .flat_map(|c| c.split(" and "))
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-        .collect();
+    let clauses: Vec<&str> =
+        text.split([',', ';']).flat_map(|c| c.split(" and ")).map(str::trim).filter(|c| !c.is_empty()).collect();
     !clauses.is_empty()
         && clauses.iter().all(|c| {
             let cw = words(c);
-            cw.is_empty()
-                || fact_words.iter().any(|fw| cw.intersection(fw).count() >= cw.len().min(2))
+            cw.is_empty() || fact_words.iter().any(|fw| cw.intersection(fw).count() >= cw.len().min(2))
         })
 }
 

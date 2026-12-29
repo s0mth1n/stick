@@ -17,9 +17,7 @@ use stick_core::clock::{Clock, SystemClock};
 use stick_core::env::EnvSource;
 use stick_core::redact::redact_literals;
 use stick_core::types::{Attachment, AttachmentKind};
-use stick_core::{
-    Channel, ChannelError, Config, InboundEvent, InboundKind, OutboundMessage, SendReceipt, Store,
-};
+use stick_core::{Channel, ChannelError, Config, InboundEvent, InboundKind, OutboundMessage, SendReceipt, Store};
 
 pub const DEFAULT_TG_API: &str = "https://api.telegram.org";
 pub const POLL_CONFLICT_GRACE: u32 = 4;
@@ -47,11 +45,7 @@ pub struct TelegramClient {
 }
 
 impl TelegramClient {
-    async fn upload(
-        &self,
-        method: &str,
-        form: reqwest::multipart::Form,
-    ) -> Result<SendReceipt, ChannelError> {
+    async fn upload(&self, method: &str, form: reqwest::multipart::Form) -> Result<SendReceipt, ChannelError> {
         let failed = |e: reqwest::Error| ChannelError::Transport {
             never_left: e.is_connect(),
             message: redact_literals(&e.without_url().to_string()),
@@ -68,10 +62,7 @@ impl TelegramClient {
         let data: Value = resp.json().await.map_err(failed)?;
         if !data.get("ok").and_then(Value::as_bool).unwrap_or(false) {
             let why = data.get("description").and_then(Value::as_str).unwrap_or("refused");
-            return Err(ChannelError::Api {
-                code: Some(status),
-                message: redact_literals(why),
-            });
+            return Err(ChannelError::Api { code: Some(status), message: redact_literals(why) });
         }
         // An album answers with a list of messages.
         Ok(SendReceipt {
@@ -101,27 +92,14 @@ impl TelegramClient {
             .build()
             .map_err(|e| ChannelError::Other(e.to_string()))?;
 
-        let offset = store
-            .kv_get("tg_offset")
-            .ok()
-            .flatten()
-            .and_then(|s| s.trim().parse::<i64>().ok())
-            .unwrap_or(0);
-        let mut chat_id = store
-            .kv_get("tg_chat_id")
-            .ok()
-            .flatten()
-            .and_then(|s| s.trim().parse::<i64>().ok());
+        let offset = store.kv_get("tg_offset").ok().flatten().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0);
+        let mut chat_id = store.kv_get("tg_chat_id").ok().flatten().and_then(|s| s.trim().parse::<i64>().ok());
         let chats: BTreeMap<i64, i64> = store
             .kv_get("tg_chat_ids")
             .ok()
             .flatten()
             .and_then(|raw| serde_json::from_str::<BTreeMap<String, i64>>(&raw).ok())
-            .map(|m| {
-                m.into_iter()
-                    .filter_map(|(k, v)| k.parse::<i64>().ok().map(|id| (id, v)))
-                    .collect()
-            })
+            .map(|m| m.into_iter().filter_map(|(k, v)| k.parse::<i64>().ok().map(|id| (id, v))).collect())
             .unwrap_or_default();
         if chat_id.is_none() && allowed_users.len() == 1 {
             chat_id = Some(allowed_users[0]);
@@ -137,12 +115,7 @@ impl TelegramClient {
             store,
             clock,
             client,
-            state: Mutex::new(TgState {
-                offset,
-                chat_id,
-                chats,
-                ..Default::default()
-            }),
+            state: Mutex::new(TgState { offset, chat_id, chats, ..Default::default() }),
         })
     }
 
@@ -153,30 +126,16 @@ impl TelegramClient {
         clock: Arc<dyn Clock>,
         env: &dyn EnvSource,
     ) -> Result<Self, ChannelError> {
-        let api_base = env
-            .get("STICK_TG_API")
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_TG_API.to_string());
+        let api_base =
+            env.get("STICK_TG_API").filter(|s| !s.trim().is_empty()).unwrap_or_else(|| DEFAULT_TG_API.to_string());
         let token = cfg.telegram_token(env);
         if token.trim().is_empty() {
             return Err(ChannelError::Unauthorized { status: 401 });
         }
-        Self::new(
-            api_base,
-            token,
-            cfg.allowed_users.clone(),
-            cfg.telegram_unknown_senders.clone(),
-            30,
-            store,
-            clock,
-        )
+        Self::new(api_base, token, cfg.allowed_users.clone(), cfg.telegram_unknown_senders.clone(), 30, store, clock)
     }
 
-    pub fn from_config_system(
-        cfg: &Config,
-        store: Arc<dyn Store>,
-        env: &dyn EnvSource,
-    ) -> Result<Self, ChannelError> {
+    pub fn from_config_system(cfg: &Config, store: Arc<dyn Store>, env: &dyn EnvSource) -> Result<Self, ChannelError> {
         Self::from_config(cfg, store, Arc::new(SystemClock), env)
     }
 
@@ -184,42 +143,27 @@ impl TelegramClient {
         self.state.lock().unwrap_or_else(|e| e.into_inner()).offset
     }
 
-
     fn url(&self, method: &str) -> String {
         format!("{}/bot{}/{method}", self.api_base, self.token)
     }
 
     async fn post(&self, method: &str, payload: &Value) -> Result<Value, ChannelError> {
-        let resp = self
-            .client
-            .post(self.url(method))
-            .json(payload)
-            .send()
-            .await
-            .map_err(|e| ChannelError::Transport {
-                message: redact_literals(&e.to_string()),
-                never_left: e.is_connect(),
-            })?;
+        let resp = self.client.post(self.url(method)).json(payload).send().await.map_err(|e| {
+            ChannelError::Transport { message: redact_literals(&e.to_string()), never_left: e.is_connect() }
+        })?;
 
         let status = resp.status().as_u16();
-        let text = resp.text().await.map_err(|e| ChannelError::Transport {
-            message: redact_literals(&e.to_string()),
-            never_left: false,
-        })?;
+        let text = resp
+            .text()
+            .await
+            .map_err(|e| ChannelError::Transport { message: redact_literals(&e.to_string()), never_left: false })?;
         let data: Value = serde_json::from_str(&text).map_err(|_| ChannelError::Api {
             code: Some(status),
             message: format!("telegram {method} failed: HTTP {status}, answer was not JSON"),
         })?;
         if !data.get("ok").and_then(Value::as_bool).unwrap_or(false) {
-            let code = data
-                .get("error_code")
-                .and_then(Value::as_u64)
-                .map(|c| c as u16)
-                .or(Some(status));
-            let desc = data
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or(&text);
+            let code = data.get("error_code").and_then(Value::as_u64).map(|c| c as u16).or(Some(status));
+            let desc = data.get("description").and_then(Value::as_str).unwrap_or(&text);
             return Err(ChannelError::Api {
                 code,
                 message: redact_literals(&desc.chars().take(200).collect::<String>()),
@@ -247,9 +191,7 @@ impl TelegramClient {
                     _ => None,
                 };
                 if matches!(code, Some(401) | Some(404)) {
-                    return Err(ChannelError::Unauthorized {
-                        status: code.unwrap_or(401),
-                    });
+                    return Err(ChannelError::Unauthorized { status: code.unwrap_or(401) });
                 }
                 let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 st.fails += 1;
@@ -269,11 +211,7 @@ impl TelegramClient {
     fn remember_chat(&self, user_id: i64, chat_id: i64, is_owner: bool) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
         st.chats.insert(user_id, chat_id);
-        let serialized: BTreeMap<String, i64> = st
-            .chats
-            .iter()
-            .map(|(k, v)| (k.to_string(), *v))
-            .collect();
+        let serialized: BTreeMap<String, i64> = st.chats.iter().map(|(k, v)| (k.to_string(), *v)).collect();
         if let Ok(json) = serde_json::to_string(&serialized) {
             let _ = self.store.kv_set("tg_chat_ids", &json);
         }
@@ -317,12 +255,7 @@ impl TelegramClient {
         // Log only id and timestamp, never message text.
         let mut fields = serde_json::Map::new();
         fields.insert("from_id".to_string(), json!(user_id));
-        stick_core::log::log_line(
-            self.store.data_dir(),
-            "telegram_stranger_ignored",
-            self.clock.now_unix(),
-            fields,
-        );
+        stick_core::log::log_line(self.store.data_dir(), "telegram_stranger_ignored", self.clock.now_unix(), fields);
     }
 
     async fn send_chunk(&self, payload: &Value) -> Result<Option<i64>, ChannelError> {
@@ -336,10 +269,7 @@ impl Channel for TelegramClient {
     async fn setup(&self) -> Result<(), ChannelError> {
         let me = self.post("getMe", &json!({})).await?;
         if let Some(username) = me.get("username").and_then(Value::as_str) {
-            self.state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .bot_username = username.to_string();
+            self.state.lock().unwrap_or_else(|e| e.into_inner()).bot_username = username.to_string();
         }
         // VISION rule 1: Telegram keeps exactly two commands (/start and /help).
         let _ = self
@@ -359,24 +289,13 @@ impl Channel for TelegramClient {
     async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> {
         let offset = self.current_offset();
         let result = self
-            .get_updates(json!([
-                "message",
-                "edited_message",
-                "callback_query",
-                "inline_query",
-                "my_chat_member"
-            ]))
+            .get_updates(json!(["message", "edited_message", "callback_query", "inline_query", "my_chat_member"]))
             .await?;
 
         let Some(updates) = result.as_array() else {
             return Ok(Vec::new());
         };
-        let bot_username = self
-            .state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .bot_username
-            .clone();
+        let bot_username = self.state.lock().unwrap_or_else(|e| e.into_inner()).bot_username.clone();
         let owner_id = self.owner_id();
         let mut max_offset = offset;
         let mut out = Vec::new();
@@ -388,10 +307,7 @@ impl Channel for TelegramClient {
             let update_id = u.get("update_id").and_then(Value::as_i64).unwrap_or(0);
 
             if let Some(cb) = u.get("callback_query") {
-                let from_id = cb
-                    .pointer("/from/id")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
+                let from_id = cb.pointer("/from/id").and_then(Value::as_i64).unwrap_or(0);
                 let cb_id = cb.get("id").and_then(Value::as_str).unwrap_or("");
                 if !self.is_allowed(from_id) {
                     self.note_stranger(from_id);
@@ -401,15 +317,8 @@ impl Channel for TelegramClient {
                     continue;
                 }
                 let msg = cb.get("message").unwrap_or(&Value::Null);
-                let chat_id = msg
-                    .pointer("/chat/id")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
-                let chat_type = msg
-                    .pointer("/chat/type")
-                    .and_then(Value::as_str)
-                    .unwrap_or("private")
-                    .to_string();
+                let chat_id = msg.pointer("/chat/id").and_then(Value::as_i64).unwrap_or(0);
+                let chat_type = msg.pointer("/chat/type").and_then(Value::as_str).unwrap_or("private").to_string();
                 out.push(InboundEvent {
                     update_id,
                     kind: InboundKind::Callback {
@@ -444,9 +353,7 @@ impl Channel for TelegramClient {
                 let status = mc.pointer("/new_chat_member/status").and_then(Value::as_str);
                 let event = match status {
                     Some("left" | "kicked") if owner_id == Some(from_id) => "left_group",
-                    Some("member" | "administrator")
-                        if chat_type == "group" || chat_type == "supergroup" =>
-                    {
+                    Some("member" | "administrator") if chat_type == "group" || chat_type == "supergroup" => {
                         "joined_group"
                     }
                     _ => continue,
@@ -484,11 +391,7 @@ impl Channel for TelegramClient {
 
             let from_id = m.pointer("/from/id").and_then(Value::as_i64).unwrap_or(0);
             let chat_id = m.pointer("/chat/id").and_then(Value::as_i64).unwrap_or(0);
-            let chat_type = m
-                .pointer("/chat/type")
-                .and_then(Value::as_str)
-                .unwrap_or("private")
-                .to_string();
+            let chat_type = m.pointer("/chat/type").and_then(Value::as_str).unwrap_or("private").to_string();
             let in_group = chat_type == "group" || chat_type == "supergroup";
             // In a group anyone may speak: whether Stick listens there is the
             // agent's call (only a group he switched on, with no tools and
@@ -501,34 +404,18 @@ impl Channel for TelegramClient {
                 }
                 continue;
             }
-            let chat_title = m
-                .pointer("/chat/title")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
+            let chat_title = m.pointer("/chat/title").and_then(Value::as_str).unwrap_or("").to_string();
             if chat_type == "private" {
                 self.remember_chat(from_id, chat_id, owner_id == Some(from_id));
             }
 
-            let mut text = m
-                .get("text")
-                .or_else(|| m.get("caption"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
+            let mut text = m.get("text").or_else(|| m.get("caption")).and_then(Value::as_str).unwrap_or("").to_string();
             let rtm = m.get("reply_to_message").unwrap_or(&Value::Null);
-            let reply_to_bot = rtm
-                .pointer("/from/is_bot")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let reply_to_bot = rtm.pointer("/from/is_bot").and_then(Value::as_bool).unwrap_or(false);
             let mut mentioned = false;
 
             if chat_type == "group" || chat_type == "supergroup" {
-                let mention = if bot_username.is_empty() {
-                    String::new()
-                } else {
-                    format!("@{bot_username}")
-                };
+                let mention = if bot_username.is_empty() { String::new() } else { format!("@{bot_username}") };
                 if !mention.is_empty() && text.contains(&mention) {
                     mentioned = true;
                     text = text.replace(&mention, "").trim().to_string();
@@ -552,9 +439,7 @@ impl Channel for TelegramClient {
                 .then(|| UNREADABLE.iter().find(|(key, _)| m.get(*key).is_some()))
                 .flatten();
             let kind = match unreadable {
-                Some((_, what)) => InboundKind::Unreadable {
-                    what: (*what).to_string(),
-                },
+                Some((_, what)) => InboundKind::Unreadable { what: (*what).to_string() },
                 None => InboundKind::Message,
             };
 
@@ -588,10 +473,7 @@ impl Channel for TelegramClient {
         let info = self.post("getFile", &json!({ "file_id": file_id })).await?;
         let path = info.get("file_path").and_then(Value::as_str).unwrap_or("");
         if path.is_empty() || path.contains("..") {
-            return Err(ChannelError::Api {
-                code: None,
-                message: "telegram gave no file path".to_string(),
-            });
+            return Err(ChannelError::Api { code: None, message: "telegram gave no file path".to_string() });
         }
         let url = format!("{}/file/bot{}/{path}", self.api_base, self.token);
         let failed = |e: reqwest::Error| ChannelError::Transport {
@@ -609,10 +491,7 @@ impl Channel for TelegramClient {
         let mut out = Vec::new();
         while let Some(chunk) = resp.chunk().await.map_err(failed)? {
             if out.len() + chunk.len() > max_bytes {
-                return Err(ChannelError::Api {
-                    code: None,
-                    message: "the file is too large".to_string(),
-                });
+                return Err(ChannelError::Api { code: None, message: "the file is too large".to_string() });
             }
             out.extend_from_slice(&chunk);
         }
@@ -626,14 +505,9 @@ impl Channel for TelegramClient {
         reply_to: Option<i64>,
         thread_id: Option<i64>,
     ) -> Result<SendReceipt, ChannelError> {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "file".to_string());
-        let bytes = std::fs::read(path).map_err(|e| ChannelError::Api {
-            code: None,
-            message: format!("could not read {name}: {e}"),
-        })?;
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".to_string());
+        let bytes = std::fs::read(path)
+            .map_err(|e| ChannelError::Api { code: None, message: format!("could not read {name}: {e}") })?;
         let (method, field) = if name.starts_with("voice-") && name.ends_with(".ogg") {
             ("sendVoice", "voice")
         } else {
@@ -643,9 +517,7 @@ impl Channel for TelegramClient {
         let caption = (method == "sendDocument").then(|| name.clone());
         let quiet = name.starts_with("stick-backup-");
         let part = reqwest::multipart::Part::bytes(bytes).file_name(name);
-        let mut form = reqwest::multipart::Form::new()
-            .text("chat_id", chat_id.to_string())
-            .part(field, part);
+        let mut form = reqwest::multipart::Form::new().text("chat_id", chat_id.to_string()).part(field, part);
         if let Some(caption) = caption {
             form = form.text("caption", redact_literals(&caption));
         }
@@ -677,24 +549,18 @@ impl Channel for TelegramClient {
         let mut form = reqwest::multipart::Form::new().text("chat_id", chat_id.to_string());
         let mut media = Vec::new();
         for (i, path) in paths.iter().enumerate() {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| format!("photo{i}"));
-            let bytes = std::fs::read(path).map_err(|e| ChannelError::Api {
-                code: None,
-                message: format!("could not read {name}: {e}"),
-            })?;
+            let name =
+                path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| format!("photo{i}"));
+            let bytes = std::fs::read(path)
+                .map_err(|e| ChannelError::Api { code: None, message: format!("could not read {name}: {e}") })?;
             let field = format!("f{i}");
             media.push(json!({"type": "photo", "media": format!("attach://{field}")}));
             form = form.part(field, reqwest::multipart::Part::bytes(bytes).file_name(name));
         }
         // The album carries its own text: the names he reads (VISION V60).
         if let Some(first) = media.first_mut() {
-            let names: Vec<String> = paths
-                .iter()
-                .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .collect();
+            let names: Vec<String> =
+                paths.iter().filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
             first["caption"] = Value::String(redact_literals(&names.join(", ")));
         }
         form = form.text("media", Value::Array(media).to_string());
@@ -724,19 +590,11 @@ impl Channel for TelegramClient {
             redact_literals(&outgoing_text(&msg.text))
         };
         if !has_buttons && !body.chars().any(|c| c.is_alphanumeric() || c == '?') {
-            return Ok(SendReceipt {
-                message_id: None,
-                ambiguous: false,
-                chunks_sent: 0,
-                queued_tail: false,
-            });
+            return Ok(SendReceipt { message_id: None, ambiguous: false, chunks_sent: 0, queued_tail: false });
         }
 
         let summary: String = body.lines().next().unwrap_or("").chars().take(120).collect();
-        let obligation = self
-            .store
-            .delivery_add("telegram", "text", &summary, self.clock.now_unix())
-            .ok();
+        let obligation = self.store.delivery_add("telegram", "text", &summary, self.clock.now_unix()).ok();
         let chunks = split_utf16(&body, TG_SAFE_CHUNK_UTF16);
         let mut last_mid = None;
         let mut sent_count = 0usize;
@@ -759,11 +617,8 @@ impl Channel for TelegramClient {
                 payload["reply_to_message_id"] = json!(rt);
             }
             if has_buttons && idx == chunks.len() - 1 {
-                let row: Vec<Value> = msg
-                    .buttons
-                    .iter()
-                    .map(|b| json!({"text": b.label, "callback_data": b.callback_data}))
-                    .collect();
+                let row: Vec<Value> =
+                    msg.buttons.iter().map(|b| json!({"text": b.label, "callback_data": b.callback_data})).collect();
                 payload["reply_markup"] = json!({"inline_keyboard": [row]});
             }
 
@@ -792,13 +647,7 @@ impl Channel for TelegramClient {
                     ambiguous = may_have_landed(&e);
                     let (kind, wait_s) = classify_send_error(&e.to_string());
                     if let Some(did) = obligation {
-                        let _ = self.store.delivery_attempt(
-                            did,
-                            &e.to_string(),
-                            kind,
-                            wait_s,
-                            self.clock.now_unix(),
-                        );
+                        let _ = self.store.delivery_attempt(did, &e.to_string(), kind, wait_s, self.clock.now_unix());
                     }
                     last_err = Some(e);
                     break;
@@ -830,12 +679,7 @@ impl Channel for TelegramClient {
         if let Some(did) = obligation {
             let _ = self.store.delivery_sent(did, self.clock.now_unix());
         }
-        Ok(SendReceipt {
-            message_id: last_mid,
-            ambiguous: false,
-            chunks_sent: sent_count,
-            queued_tail: false,
-        })
+        Ok(SendReceipt { message_id: last_mid, ambiguous: false, chunks_sent: sent_count, queued_tail: false })
     }
 
     async fn react(&self, chat_id: i64, message_id: i64, emoji: &str) -> Result<bool, ChannelError> {
@@ -848,12 +692,7 @@ impl Channel for TelegramClient {
     }
 
     async fn answer_callback(&self, callback_id: &str, text: &str) -> Result<(), ChannelError> {
-        let _ = self
-            .post(
-                "answerCallbackQuery",
-                &json!({"callback_query_id": callback_id, "text": text}),
-            )
-            .await?;
+        let _ = self.post("answerCallbackQuery", &json!({"callback_query_id": callback_id, "text": text})).await?;
         Ok(())
     }
 
@@ -864,11 +703,8 @@ impl Channel for TelegramClient {
         text: &str,
         verbatim: bool,
     ) -> Result<bool, ChannelError> {
-        let body = if verbatim {
-            redact_literals(&text.replace('\0', ""))
-        } else {
-            redact_literals(&outgoing_text(text))
-        };
+        let body =
+            if verbatim { redact_literals(&text.replace('\0', "")) } else { redact_literals(&outgoing_text(text)) };
         if body.is_empty() {
             return Ok(false);
         }
@@ -886,13 +722,8 @@ impl Channel for TelegramClient {
     }
 
     fn rollback_offset(&self) {
-        let saved = self
-            .store
-            .kv_get("tg_offset")
-            .ok()
-            .flatten()
-            .and_then(|s| s.trim().parse::<i64>().ok())
-            .unwrap_or(0);
+        let saved =
+            self.store.kv_get("tg_offset").ok().flatten().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0);
         self.state.lock().unwrap_or_else(|e| e.into_inner()).offset = saved;
     }
 
@@ -907,11 +738,7 @@ impl Channel for TelegramClient {
 
 fn sender_name(from: Option<&Value>) -> String {
     let Some(f) = from else { return String::new() };
-    f.get("first_name")
-        .or_else(|| f.get("username"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
+    f.get("first_name").or_else(|| f.get("username")).and_then(Value::as_str).unwrap_or("").to_string()
 }
 
 /// Detect forwarded messages (Bot API 7+ `forward_origin` and legacy fields),
@@ -927,17 +754,9 @@ pub fn forward_origin(m: &Value, owner_id: Option<i64>) -> Option<String> {
                 }
                 Some(sender_name(Some(u)))
             }
-            "hidden_user" => Some(
-                fo.get("sender_user_name")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
-            ),
+            "hidden_user" => Some(fo.get("sender_user_name").and_then(Value::as_str).unwrap_or("").to_string()),
             _ => {
-                let chat = fo
-                    .get("sender_chat")
-                    .or_else(|| fo.get("chat"))
-                    .unwrap_or(&Value::Null);
+                let chat = fo.get("sender_chat").or_else(|| fo.get("chat")).unwrap_or(&Value::Null);
                 Some(
                     chat.get("title")
                         .or_else(|| chat.get("username"))
@@ -955,22 +774,12 @@ pub fn forward_origin(m: &Value, owner_id: Option<i64>) -> Option<String> {
         return Some(sender_name(Some(u)));
     }
     if let Some(c) = m.get("forward_from_chat") {
-        return Some(
-            c.get("title")
-                .or_else(|| c.get("username"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string(),
-        );
+        return Some(c.get("title").or_else(|| c.get("username")).and_then(Value::as_str).unwrap_or("").to_string());
     }
     if let Some(name) = m.get("forward_sender_name").and_then(Value::as_str) {
         return Some(name.to_string());
     }
-    if m.get("forward_date").is_some()
-        || m.get("is_automatic_forward")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-    {
+    if m.get("forward_date").is_some() || m.get("is_automatic_forward").and_then(Value::as_bool).unwrap_or(false) {
         return Some(String::new());
     }
     None
@@ -980,10 +789,7 @@ pub fn forward_origin(m: &Value, owner_id: Option<i64>) -> Option<String> {
 pub fn may_have_landed(err: &ChannelError) -> bool {
     match err {
         ChannelError::Transport { never_left: true, .. } => false,
-        ChannelError::Api {
-            code: Some(400 | 403 | 404 | 429),
-            ..
-        } => false,
+        ChannelError::Api { code: Some(400 | 403 | 404 | 429), .. } => false,
         _ => true,
     }
 }
@@ -993,10 +799,7 @@ pub fn classify_send_error(error: &str) -> (&'static str, Option<f64>) {
     if low.contains("429") || low.contains("too many requests") || low.contains("flood") {
         return ("flood", None);
     }
-    if low.contains("connection reset")
-        || low.contains("broken pipe")
-        || low.contains("disconnected")
-    {
+    if low.contains("connection reset") || low.contains("broken pipe") || low.contains("disconnected") {
         return ("reconnect", None);
     }
     if low.contains("chat not found")
@@ -1049,10 +852,7 @@ fn inbound_attachment(m: &Value) -> Option<Attachment> {
     }
     let doc = m.get("document")?;
     // A picture sent "without compression" is still a picture.
-    let kind = if text(doc, "mime_type").starts_with("image/") {
-        AttachmentKind::Photo
-    } else {
-        AttachmentKind::Document
-    };
+    let kind =
+        if text(doc, "mime_type").starts_with("image/") { AttachmentKind::Photo } else { AttachmentKind::Document };
     make(kind, doc, "file")
 }

@@ -49,8 +49,7 @@ pub fn mem_total_mb() -> u64 {
     if let Ok(text) = std::fs::read_to_string("/proc/meminfo") {
         for line in text.lines() {
             if line.starts_with("MemTotal") {
-                if let Some(kb) = line.split_whitespace().nth(1).and_then(|s| s.parse::<u64>().ok())
-                {
+                if let Some(kb) = line.split_whitespace().nth(1).and_then(|s| s.parse::<u64>().ok()) {
                     return kb / 1024;
                 }
             }
@@ -98,9 +97,8 @@ const SUFFIX_LIST: &str = include_str!("../../data/public_suffix_list.dat");
 /// label under it.
 fn public_suffix_len(labels: &[&str]) -> usize {
     static RULES: std::sync::OnceLock<std::collections::HashSet<&'static str>> = std::sync::OnceLock::new();
-    let rules = RULES.get_or_init(|| {
-        SUFFIX_LIST.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).collect()
-    });
+    let rules = RULES
+        .get_or_init(|| SUFFIX_LIST.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with("//")).collect());
     let mut best = 0;
     for i in 0..labels.len() {
         let tail = labels[i..].join(".");
@@ -234,39 +232,22 @@ pub fn is_consent_page(raw_url: &str, base_url: &str) -> bool {
     while path.contains("//") {
         path = path.replace("//", "/");
     }
-    path.starts_with("/c/")
-        || path.starts_with("/s/")
-        || path.starts_with("/f/")
-        || path.starts_with("/r/")
+    path.starts_with("/c/") || path.starts_with("/s/") || path.starts_with("/f/") || path.starts_with("/r/")
 }
 
 /// Shared URL/SSRF guard used by navigation, back, tabs, and `Fetch.enable`.
-pub async fn check_url_with(
-    egress: &Egress,
-    raw_url: &str,
-    allowed_hosts: &[String],
-) -> Result<(), String> {
+pub async fn check_url_with(egress: &Egress, raw_url: &str, allowed_hosts: &[String]) -> Result<(), String> {
     let trimmed = raw_url.trim();
-    let parsed = url::Url::parse(trimmed)
-        .map_err(|_| "only http(s) URLs are allowed".to_string())?;
+    let parsed = url::Url::parse(trimmed).map_err(|_| "only http(s) URLs are allowed".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err("only http(s) URLs are allowed".to_string());
     }
-    let raw_host = parsed
-        .host_str()
-        .ok_or_else(|| "only http(s) URLs are allowed".to_string())?;
-    let host = raw_host
-        .trim_matches(|c| c == '[' || c == ']')
-        .trim_end_matches('.')
-        .to_ascii_lowercase();
+    let raw_host = parsed.host_str().ok_or_else(|| "only http(s) URLs are allowed".to_string())?;
+    let host = raw_host.trim_matches(|c| c == '[' || c == ']').trim_end_matches('.').to_ascii_lowercase();
     if host.is_empty() {
         return Err("only http(s) URLs are allowed".to_string());
     }
-    if host == "localhost"
-        || host.ends_with(".localhost")
-        || host.ends_with(".local")
-        || host.ends_with(".internal")
-    {
+    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") || host.ends_with(".internal") {
         return Err("local addresses are blocked".to_string());
     }
     if host.parse::<IpAddr>().is_ok() {
@@ -328,34 +309,21 @@ pub async fn cdp_version(endpoint: &str) -> Result<Value, String> {
     if !resp.status().is_success() {
         return Err(format!("Chromium version returned HTTP {}", resp.status()));
     }
-    resp.json::<Value>()
-        .await
-        .map_err(|e| format!("bad CDP version response: {e}"))
+    resp.json::<Value>().await.map_err(|e| format!("bad CDP version response: {e}"))
 }
 
 pub async fn cdp_list_pages(endpoint: &str) -> Result<Vec<Value>, String> {
     let (base, _) = parse_loopback_endpoint(endpoint)?;
     let client = cdp_http_client()?;
-    let resp = client
-        .get(format!("{base}/json/list"))
-        .send()
-        .await
-        .map_err(|e| format!("cannot list tabs on {base}: {e}"))?;
+    let resp =
+        client.get(format!("{base}/json/list")).send().await.map_err(|e| format!("cannot list tabs on {base}: {e}"))?;
     if !resp.status().is_success() {
         return Err(format!("CDP tab list returned HTTP {}", resp.status()));
     }
-    let val = resp
-        .json::<Value>()
-        .await
-        .map_err(|e| format!("bad CDP tab list: {e}"))?;
+    let val = resp.json::<Value>().await.map_err(|e| format!("bad CDP tab list: {e}"))?;
     let pages = val
         .as_array()
-        .map(|arr| {
-            arr.iter()
-                .filter(|t| t.get("type").and_then(Value::as_str) == Some("page"))
-                .cloned()
-                .collect()
-        })
+        .map(|arr| arr.iter().filter(|t| t.get("type").and_then(Value::as_str) == Some("page")).cloned().collect())
         .unwrap_or_default();
     Ok(pages)
 }
@@ -364,24 +332,14 @@ pub async fn cdp_new_page(endpoint: &str) -> Result<Value, String> {
     let (base, _) = parse_loopback_endpoint(endpoint)?;
     let client = cdp_http_client()?;
     let url = format!("{base}/json/new?about:blank");
-    let mut resp = client
-        .put(&url)
-        .send()
-        .await
-        .map_err(|e| format!("cannot open tab on {base}: {e}"))?;
+    let mut resp = client.put(&url).send().await.map_err(|e| format!("cannot open tab on {base}: {e}"))?;
     if resp.status().as_u16() >= 400 {
-        resp = client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|e| format!("cannot open tab on {base}: {e}"))?;
+        resp = client.get(&url).send().await.map_err(|e| format!("cannot open tab on {base}: {e}"))?;
     }
     if !resp.status().is_success() {
         return Err(format!("CDP new tab returned HTTP {}", resp.status()));
     }
-    resp.json::<Value>()
-        .await
-        .map_err(|e| format!("bad CDP new tab response: {e}"))
+    resp.json::<Value>().await.map_err(|e| format!("bad CDP new tab response: {e}"))
 }
 
 pub async fn cdp_close_page(endpoint: &str, target_id: &str) -> Result<(), String> {
@@ -465,19 +423,11 @@ pub fn launch_chromium(exe: &Path, port: u16, profile_dir: Option<&Path>) -> Res
         let _ = std::fs::create_dir_all(dir);
         cmd.arg(format!("--user-data-dir={}", dir.display()));
     }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    cmd.spawn()
-        .map_err(|e| format!("could not start Chromium: {e}"))
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
+    cmd.spawn().map_err(|e| format!("could not start Chromium: {e}"))
 }
 
-pub fn launch_chromium_proc(
-    exe: &Path,
-    port: u16,
-    profile_dir: Option<&Path>,
-) -> Result<LaunchedChromium, String> {
+pub fn launch_chromium_proc(exe: &Path, port: u16, profile_dir: Option<&Path>) -> Result<LaunchedChromium, String> {
     launch_chromium(exe, port, profile_dir).map(|child| LaunchedChromium { child })
 }
 
@@ -528,26 +478,17 @@ pub fn encode_frame(opcode: u8, payload: &[u8], mask: bool) -> Vec<u8> {
 
 pub async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> Result<WsFrame, String> {
     let mut hdr = [0u8; 2];
-    reader
-        .read_exact(&mut hdr)
-        .await
-        .map_err(|e| format!("ws read header failed: {e}"))?;
+    reader.read_exact(&mut hdr).await.map_err(|e| format!("ws read header failed: {e}"))?;
     let opcode = hdr[0] & 0x0f;
     let masked = (hdr[1] & 0x80) != 0;
     let mut len = (hdr[1] & 0x7f) as usize;
     if len == 126 {
         let mut ext = [0u8; 2];
-        reader
-            .read_exact(&mut ext)
-            .await
-            .map_err(|e| format!("ws read len16 failed: {e}"))?;
+        reader.read_exact(&mut ext).await.map_err(|e| format!("ws read len16 failed: {e}"))?;
         len = u16::from_be_bytes(ext) as usize;
     } else if len == 127 {
         let mut ext = [0u8; 8];
-        reader
-            .read_exact(&mut ext)
-            .await
-            .map_err(|e| format!("ws read len64 failed: {e}"))?;
+        reader.read_exact(&mut ext).await.map_err(|e| format!("ws read len64 failed: {e}"))?;
         let raw = u64::from_be_bytes(ext);
         if raw > MAX_WS_FRAME_BYTES as u64 {
             return Err("ws frame exceeds maximum size".to_string());
@@ -559,20 +500,14 @@ pub async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> Result<WsFrame,
     }
     let mask_key = if masked {
         let mut mk = [0u8; 4];
-        reader
-            .read_exact(&mut mk)
-            .await
-            .map_err(|e| format!("ws read mask failed: {e}"))?;
+        reader.read_exact(&mut mk).await.map_err(|e| format!("ws read mask failed: {e}"))?;
         Some(mk)
     } else {
         None
     };
     let mut data = vec![0u8; len];
     if len > 0 {
-        reader
-            .read_exact(&mut data)
-            .await
-            .map_err(|e| format!("ws read payload failed: {e}"))?;
+        reader.read_exact(&mut data).await.map_err(|e| format!("ws read payload failed: {e}"))?;
     }
     if let Some(mk) = mask_key {
         for (i, b) in data.iter_mut().enumerate() {
@@ -583,16 +518,8 @@ pub async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> Result<WsFrame,
         1 => Ok(WsFrame::Text(String::from_utf8_lossy(&data).into_owned())),
         2 => Ok(WsFrame::Binary(data)),
         8 => {
-            let code = if data.len() >= 2 {
-                u16::from_be_bytes([data[0], data[1]])
-            } else {
-                1000
-            };
-            let reason = if data.len() > 2 {
-                String::from_utf8_lossy(&data[2..]).into_owned()
-            } else {
-                String::new()
-            };
+            let code = if data.len() >= 2 { u16::from_be_bytes([data[0], data[1]]) } else { 1000 };
+            let reason = if data.len() > 2 { String::from_utf8_lossy(&data[2..]).into_owned() } else { String::new() };
             Ok(WsFrame::Close(code, reason))
         }
         9 => Ok(WsFrame::Ping(data)),
@@ -611,10 +538,7 @@ impl WebSocket {
     pub async fn connect(ws_url: &str) -> Result<Self, String> {
         let parsed = url::Url::parse(ws_url).map_err(|e| format!("bad ws url: {e}"))?;
         if parsed.scheme() != "ws" {
-            return Err(format!(
-                "only ws:// CDP endpoints are supported (got {}://)",
-                parsed.scheme()
-            ));
+            return Err(format!("only ws:// CDP endpoints are supported (got {}://)", parsed.scheme()));
         }
         let host = parsed
             .host_str()
@@ -631,9 +555,8 @@ impl WebSocket {
             path.push_str(q);
         }
         let connect_fut = async move {
-            let mut stream = TcpStream::connect((host.as_str(), port))
-                .await
-                .map_err(|e| format!("ws connect failed: {e}"))?;
+            let mut stream =
+                TcpStream::connect((host.as_str(), port)).await.map_err(|e| format!("ws connect failed: {e}"))?;
             let nonce = random_bytes(16).map_err(|e| format!("rng failed: {e}"))?;
             let key = base64::encode(&nonce);
             let expected_accept = compute_accept_key(&key);
@@ -645,18 +568,12 @@ impl WebSocket {
                  Sec-WebSocket-Key: {key}\r\n\
                  Sec-WebSocket-Version: 13\r\n\r\n"
             );
-            stream
-                .write_all(req.as_bytes())
-                .await
-                .map_err(|e| format!("ws handshake send failed: {e}"))?;
+            stream.write_all(req.as_bytes()).await.map_err(|e| format!("ws handshake send failed: {e}"))?;
 
             let mut resp = Vec::new();
             let mut byte = [0u8; 1];
             while resp.len() < 16 * 1024 {
-                let n = stream
-                    .read(&mut byte)
-                    .await
-                    .map_err(|e| format!("ws handshake read failed: {e}"))?;
+                let n = stream.read(&mut byte).await.map_err(|e| format!("ws handshake read failed: {e}"))?;
                 if n == 0 {
                     return Err("ws server closed during handshake".to_string());
                 }
@@ -667,10 +584,7 @@ impl WebSocket {
             }
             let hdr_text = String::from_utf8_lossy(&resp);
             if !hdr_text.starts_with("HTTP/1.1 101") && !hdr_text.starts_with("HTTP/1.0 101") {
-                return Err(format!(
-                    "ws handshake rejected: {}",
-                    hdr_text.lines().next().unwrap_or("")
-                ));
+                return Err(format!("ws handshake rejected: {}", hdr_text.lines().next().unwrap_or("")));
             }
             let accept = hdr_text
                 .lines()
@@ -689,8 +603,6 @@ impl WebSocket {
             .map_err(|_| "ws connect timed out".to_string())?
     }
 
-
-
     pub async fn recv(&mut self) -> Result<WsFrame, String> {
         read_frame(&mut self.reader).await
     }
@@ -701,12 +613,8 @@ impl WebSocket {
 }
 
 async fn write_all_flush<W: AsyncWrite + Unpin>(w: &mut W, data: &[u8]) -> Result<(), String> {
-    w.write_all(data)
-        .await
-        .map_err(|e| format!("ws write failed: {e}"))?;
-    w.flush()
-        .await
-        .map_err(|e| format!("ws flush failed: {e}"))
+    w.write_all(data).await.map_err(|e| format!("ws write failed: {e}"))?;
+    w.flush().await.map_err(|e| format!("ws flush failed: {e}"))
 }
 
 // ---------------------------------------------------------------- CDP Session
@@ -732,10 +640,8 @@ impl CdpClient {
         let closed = Arc::new(AtomicBool::new(false));
         let pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>> =
             Arc::new(Mutex::new(HashMap::new()));
-        let handlers: Arc<Mutex<HashMap<String, Vec<EventHandler>>>> =
-            Arc::new(Mutex::new(HashMap::new()));
-        let event_waiters: Arc<Mutex<Vec<(String, oneshot::Sender<Value>)>>> =
-            Arc::new(Mutex::new(Vec::new()));
+        let handlers: Arc<Mutex<HashMap<String, Vec<EventHandler>>>> = Arc::new(Mutex::new(HashMap::new()));
+        let event_waiters: Arc<Mutex<Vec<(String, oneshot::Sender<Value>)>>> = Arc::new(Mutex::new(Vec::new()));
 
         let w_clone = Arc::clone(&writer);
         let c_clone = Arc::clone(&closed);
@@ -760,20 +666,12 @@ impl CdpClient {
                                         .unwrap_or_else(|| err.to_string());
                                     let _ = tx.send(Err(msg));
                                 } else {
-                                    let _ = tx.send(Ok(val
-                                        .get("result")
-                                        .cloned()
-                                        .unwrap_or(Value::Null)));
+                                    let _ = tx.send(Ok(val.get("result").cloned().unwrap_or(Value::Null)));
                                 }
                             }
                         } else if let Some(method) = val.get("method").and_then(Value::as_str) {
                             let params = val.get("params").cloned().unwrap_or(Value::Null);
-                            let list = h_clone
-                                .lock()
-                                .await
-                                .get(method)
-                                .cloned()
-                                .unwrap_or_default();
+                            let list = h_clone.lock().await.get(method).cloned().unwrap_or_default();
                             for cb in list {
                                 cb(params.clone());
                             }
@@ -831,34 +729,20 @@ impl CdpClient {
     }
 
     pub async fn on_event(&self, method: &str, cb: EventHandler) {
-        self.handlers
-            .lock()
-            .await
-            .entry(method.to_string())
-            .or_default()
-            .push(cb);
+        self.handlers.lock().await.entry(method.to_string()).or_default().push(cb);
     }
 
     pub async fn expect_event(&self, method: &str) -> oneshot::Receiver<Value> {
         let (tx, rx) = oneshot::channel();
-        self.event_waiters
-            .lock()
-            .await
-            .push((method.to_string(), tx));
+        self.event_waiters.lock().await.push((method.to_string(), tx));
         rx
     }
 
     pub async fn call(&self, method: &str, params: Value) -> Result<Value, String> {
-        self.call_with_timeout(method, params, Duration::from_secs(20))
-            .await
+        self.call_with_timeout(method, params, Duration::from_secs(20)).await
     }
 
-    pub async fn call_with_timeout(
-        &self,
-        method: &str,
-        params: Value,
-        timeout: Duration,
-    ) -> Result<Value, String> {
+    pub async fn call_with_timeout(&self, method: &str, params: Value, timeout: Duration) -> Result<Value, String> {
         if self.is_closed() {
             return Err("cdp connection closed".to_string());
         }
@@ -924,18 +808,9 @@ pub struct Browser {
 }
 
 impl Browser {
-    pub async fn attach(
-        ws_url: &str,
-        egress: Egress,
-        allowed_hosts: Vec<String>,
-    ) -> Result<Self, String> {
+    pub async fn attach(ws_url: &str, egress: Egress, allowed_hosts: Vec<String>) -> Result<Self, String> {
         let cdp = CdpClient::connect(ws_url).await?;
-        let browser = Self {
-            cdp,
-            egress,
-            allowed_hosts,
-            dialogs: Arc::new(Mutex::new(Vec::new())),
-        };
+        let browser = Self { cdp, egress, allowed_hosts, dialogs: Arc::new(Mutex::new(Vec::new())) };
         browser.install_fetch_gate().await?;
         browser.install_dialog_handler().await;
         let _ = browser.cdp.call("Page.enable", json!({})).await;
@@ -962,10 +837,7 @@ impl Browser {
     }
 
     pub async fn close(&self) {
-        let _ = self
-            .cdp
-            .call_with_timeout("Page.close", json!({}), Duration::from_secs(2))
-            .await;
+        let _ = self.cdp.call_with_timeout("Page.close", json!({}), Duration::from_secs(2)).await;
         self.cdp.close().await;
     }
 
@@ -998,17 +870,10 @@ impl Browser {
                     let cdp_c = cdp.clone();
                     let dlg_c = Arc::clone(&dialogs);
                     tokio::spawn(async move {
-                        let msg: String = params
-                            .get("message")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .chars()
-                            .take(200)
-                            .collect();
+                        let msg: String =
+                            params.get("message").and_then(Value::as_str).unwrap_or("").chars().take(200).collect();
                         dlg_c.lock().await.push(msg);
-                        let _ = cdp_c
-                            .call("Page.handleJavaScriptDialog", json!({"accept": true}))
-                            .await;
+                        let _ = cdp_c.call("Page.handleJavaScriptDialog", json!({"accept": true})).await;
                     });
                 }),
             )
@@ -1029,22 +894,14 @@ impl Browser {
                     let allow_c = allowed.clone();
                     let dlg_c = Arc::clone(&dialogs);
                     tokio::spawn(async move {
-                        let req_id = params
-                            .get("requestId")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
+                        let req_id = params.get("requestId").and_then(Value::as_str).unwrap_or("").to_string();
                         if req_id.is_empty() {
                             return;
                         }
-                        let req_url = params
-                            .get("request")
-                            .and_then(|r| r.get("url"))
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
+                        let req_url =
+                            params.get("request").and_then(|r| r.get("url")).and_then(Value::as_str).unwrap_or("");
                         let lower = req_url.to_ascii_lowercase();
-                        let verdict = if lower.starts_with("http://") || lower.starts_with("https://")
-                        {
+                        let verdict = if lower.starts_with("http://") || lower.starts_with("https://") {
                             check_url_with(&eg_c, req_url, &allow_c).await
                         } else if lower.starts_with("about:") || lower.starts_with("data:image/") {
                             Ok(())
@@ -1053,16 +910,11 @@ impl Browser {
                         };
                         match verdict {
                             Ok(()) => {
-                                let _ = cdp_c
-                                    .call("Fetch.continueRequest", json!({"requestId": req_id}))
-                                    .await;
+                                let _ = cdp_c.call("Fetch.continueRequest", json!({"requestId": req_id})).await;
                             }
                             Err(why) => {
                                 let short: String = req_url.chars().take(160).collect();
-                                dlg_c
-                                    .lock()
-                                    .await
-                                    .push(format!("download blocked: {short} ({why})"));
+                                dlg_c.lock().await.push(format!("download blocked: {short} ({why})"));
                                 let _ = cdp_c
                                     .call(
                                         "Fetch.failRequest",
@@ -1075,12 +927,7 @@ impl Browser {
                 }),
             )
             .await;
-        self.cdp
-            .call(
-                "Fetch.enable",
-                json!({"patterns": [{"urlPattern": "*", "requestStage": "Request"}]}),
-            )
-            .await?;
+        self.cdp.call("Fetch.enable", json!({"patterns": [{"urlPattern": "*", "requestStage": "Request"}]})).await?;
         Ok(())
     }
 
@@ -1119,11 +966,7 @@ impl Browser {
             }
             return Err("page script failed".to_string());
         }
-        Ok(res
-            .get("result")
-            .and_then(|r| r.get("value"))
-            .cloned()
-            .unwrap_or(Value::Null))
+        Ok(res.get("result").and_then(|r| r.get("value")).cloned().unwrap_or(Value::Null))
     }
 
     pub async fn current_url(&self) -> Result<String, String> {
@@ -1133,35 +976,18 @@ impl Browser {
 
     pub async fn info(&self) -> Result<(String, String), String> {
         let url = self.current_url().await?;
-        let title = self
-            .eval_js("document.title")
-            .await?
-            .as_str()
-            .unwrap_or("")
-            .to_string();
+        let title = self.eval_js("document.title").await?.as_str().unwrap_or("").to_string();
         Ok((url, title))
     }
-
 
     pub async fn goto_with_wait(&self, url: &str, wait: Duration) -> Result<(String, String), String> {
         self.goto_inner(url, Some(wait)).await
     }
 
-    async fn goto_inner(
-        &self,
-        url: &str,
-        wait: Option<Duration>,
-    ) -> Result<(String, String), String> {
+    async fn goto_inner(&self, url: &str, wait: Option<Duration>) -> Result<(String, String), String> {
         self.check_url(url).await?;
-        let _ = self
-            .cdp
-            .call("Network.setUserAgentOverride", json!({"userAgent": USER_AGENT}))
-            .await;
-        let load_rx = if wait.is_some() {
-            Some(self.cdp.expect_event("Page.loadEventFired").await)
-        } else {
-            None
-        };
+        let _ = self.cdp.call("Network.setUserAgentOverride", json!({"userAgent": USER_AGENT})).await;
+        let load_rx = if wait.is_some() { Some(self.cdp.expect_event("Page.loadEventFired").await) } else { None };
         let res = self.cdp.call("Page.navigate", json!({"url": url})).await?;
         if let Some(err_text) = res.get("errorText").and_then(Value::as_str) {
             if !err_text.is_empty() {
@@ -1174,10 +1000,7 @@ impl Browser {
         let final_url = self.current_url().await?;
         if !final_url.is_empty() && final_url != "about:blank" {
             if self.check_url(&final_url).await.is_err() {
-                let _ = self
-                    .cdp
-                    .call("Page.navigate", json!({"url": "about:blank"}))
-                    .await;
+                let _ = self.cdp.call("Page.navigate", json!({"url": "about:blank"})).await;
                 return Err("redirected to a blocked address".to_string());
             }
         }
@@ -1194,27 +1017,13 @@ impl Browser {
     }
 
     pub async fn back(&self) -> Result<String, String> {
-        Ok(self
-            .back_entry(Duration::from_secs(0))
-            .await?
-            .map(|(u, _)| u)
-            .unwrap_or_default())
+        Ok(self.back_entry(Duration::from_secs(0)).await?.map(|(u, _)| u).unwrap_or_default())
     }
 
     pub async fn back_entry(&self, wait: Duration) -> Result<Option<(String, String)>, String> {
-        let hist = self
-            .cdp
-            .call("Page.getNavigationHistory", json!({}))
-            .await?;
-        let idx = hist
-            .get("currentIndex")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
-        let entries = hist
-            .get("entries")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        let hist = self.cdp.call("Page.getNavigationHistory", json!({})).await?;
+        let idx = hist.get("currentIndex").and_then(Value::as_i64).unwrap_or(0);
+        let entries = hist.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
         if idx <= 0 || (idx as usize) >= entries.len() {
             return Ok(None);
         }
@@ -1222,24 +1031,15 @@ impl Browser {
         let prev_url = prev.get("url").and_then(Value::as_str).unwrap_or("");
         self.check_url(prev_url).await?;
         let entry_id = prev.get("id").cloned().unwrap_or(Value::Null);
-        let load_rx = if !wait.is_zero() {
-            Some(self.cdp.expect_event("Page.loadEventFired").await)
-        } else {
-            None
-        };
-        self.cdp
-            .call("Page.navigateToHistoryEntry", json!({"entryId": entry_id}))
-            .await?;
+        let load_rx = if !wait.is_zero() { Some(self.cdp.expect_event("Page.loadEventFired").await) } else { None };
+        self.cdp.call("Page.navigateToHistoryEntry", json!({"entryId": entry_id})).await?;
         if let Some(rx) = load_rx {
             let _ = tokio::time::timeout(wait, rx).await;
         }
         let final_url = self.current_url().await?;
         if !final_url.is_empty() && final_url != "about:blank" {
             if self.check_url(&final_url).await.is_err() {
-                let _ = self
-                    .cdp
-                    .call("Page.navigate", json!({"url": "about:blank"}))
-                    .await;
+                let _ = self.cdp.call("Page.navigate", json!({"url": "about:blank"})).await;
                 return Err("redirected to a blocked address".to_string());
             }
         }
@@ -1259,22 +1059,13 @@ impl Browser {
 
     pub async fn text_limited(&self, limit: usize) -> Result<String, String> {
         let raw = self.text().await?;
-        let joined = raw
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
+        let joined = raw.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
         Ok(joined.chars().take(limit).collect())
     }
 
     pub async fn links(&self) -> Result<Vec<(String, String)>, String> {
         let v = self.eval_js(ops::links_js()).await?;
-        let parsed: Value = if let Some(s) = v.as_str() {
-            serde_json::from_str(s).unwrap_or(Value::Null)
-        } else {
-            v
-        };
+        let parsed: Value = if let Some(s) = v.as_str() { serde_json::from_str(s).unwrap_or(Value::Null) } else { v };
         let mut out = Vec::new();
         if let Some(arr) = parsed.as_array() {
             for item in arr {
@@ -1293,11 +1084,7 @@ impl Browser {
     }
 
     pub async fn has_form(&self) -> bool {
-        self.eval_js(ops::has_form_js())
-            .await
-            .ok()
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
+        self.eval_js(ops::has_form_js()).await.ok().and_then(|v| v.as_bool()).unwrap_or(false)
     }
 
     pub async fn click_label(&self, label: &str) -> Result<bool, String> {
@@ -1350,12 +1137,7 @@ impl Browser {
         if has_box {
             let x = arr.first().and_then(Value::as_f64).unwrap_or(0.0);
             let y = arr.get(1).and_then(Value::as_f64).unwrap_or(0.0);
-            self.cdp
-                .call(
-                    "Input.dispatchMouseEvent",
-                    json!({"type": "mouseMoved", "x": x, "y": y}),
-                )
-                .await?;
+            self.cdp.call("Input.dispatchMouseEvent", json!({"type": "mouseMoved", "x": x, "y": y})).await?;
             let (btn, clicks) = match button {
                 "right" => ("right", 1),
                 "double" => ("left", 2),
@@ -1388,34 +1170,19 @@ impl Browser {
     ) -> Result<Vec<Value>, String> {
         let js = ops::fill_fields_js(fields, submit, expected_origin);
         let raw = self.eval_js(&js).await?;
-        let parsed: Value = if let Some(s) = raw.as_str() {
-            serde_json::from_str(s).unwrap_or_else(|_| json!([]))
-        } else {
-            raw
-        };
+        let parsed: Value =
+            if let Some(s) = raw.as_str() { serde_json::from_str(s).unwrap_or_else(|_| json!([])) } else { raw };
         tokio::time::sleep(Duration::from_millis(500)).await;
         Ok(parsed.as_array().cloned().unwrap_or_default())
     }
 
-
-    pub async fn vault_fill(
-        &self,
-        origin: &str,
-        selector: &str,
-        value: &str,
-    ) -> Result<String, String> {
+    pub async fn vault_fill(&self, origin: &str, selector: &str, value: &str) -> Result<String, String> {
         let js = ops::vault_fill_js(origin, selector, value);
         let val = self.eval_js_timeout(&js, Duration::from_secs(10)).await?;
         Ok(val.as_str().unwrap_or("").to_string())
     }
 
-    pub async fn wait_for(
-        &self,
-        selector: &str,
-        text: &str,
-        gone: bool,
-        timeout_s: f64,
-    ) -> Result<bool, String> {
+    pub async fn wait_for(&self, selector: &str, text: &str, gone: bool, timeout_s: f64) -> Result<bool, String> {
         if selector.is_empty() && text.is_empty() {
             let secs = timeout_s.clamp(0.0, 10.0);
             tokio::time::sleep(Duration::from_secs_f64(secs)).await;
@@ -1489,17 +1256,10 @@ impl Browser {
         let mut done = Vec::new();
         for attempt in 0..3 {
             let raw = self.eval_js(&ops::dismiss_full_js()).await?;
-            let parsed: Value = if let Some(s) = raw.as_str() {
-                serde_json::from_str(s).unwrap_or_else(|_| json!([]))
-            } else {
-                raw
-            };
+            let parsed: Value =
+                if let Some(s) = raw.as_str() { serde_json::from_str(s).unwrap_or_else(|_| json!([])) } else { raw };
             if let Some(arr) = parsed.as_array() {
-                done = arr
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(ToString::to_string)
-                    .collect();
+                done = arr.iter().filter_map(Value::as_str).map(ToString::to_string).collect();
             }
             if !done.is_empty() {
                 break;
@@ -1517,66 +1277,34 @@ impl Browser {
     pub async fn scroll(&self, direction: &str) -> Result<i64, String> {
         let v = self.eval_js(&ops::scroll_dir_js(direction)).await?;
         tokio::time::sleep(Duration::from_millis(500)).await;
-        Ok(v.as_i64()
-            .or_else(|| v.as_f64().map(|f| f as i64))
-            .unwrap_or(0))
+        Ok(v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)).unwrap_or(0))
     }
 
     pub async fn state_rows(&self, limit: usize) -> Result<Vec<String>, String> {
         let raw = self.eval_js(&ops::state_list_js(limit)).await?;
-        let parsed: Value = if let Some(s) = raw.as_str() {
-            serde_json::from_str(s).unwrap_or_else(|_| json!([]))
-        } else {
-            raw
-        };
+        let parsed: Value =
+            if let Some(s) = raw.as_str() { serde_json::from_str(s).unwrap_or_else(|_| json!([])) } else { raw };
         Ok(parsed
             .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(ToString::to_string))
-                    .collect()
-            })
+            .map(|arr| arr.iter().filter_map(|v| v.as_str().map(ToString::to_string)).collect())
             .unwrap_or_default())
     }
 
-    pub async fn upload(
-        &self,
-        selector: &str,
-        path: &str,
-        upload_roots: &[PathBuf],
-    ) -> Result<bool, String> {
+    pub async fn upload(&self, selector: &str, path: &str, upload_roots: &[PathBuf]) -> Result<bool, String> {
         let real = allowed_upload_path(path, upload_roots)?;
-        let doc = self
-            .cdp
-            .call("DOM.getDocument", json!({"depth": 0}))
-            .await?;
+        let doc = self.cdp.call("DOM.getDocument", json!({"depth": 0})).await?;
         let root_id = doc
             .get("root")
             .and_then(|r| r.get("nodeId"))
             .and_then(Value::as_i64)
             .ok_or_else(|| "could not inspect page document".to_string())?;
-        let sel = if selector.trim().is_empty() {
-            "input[type=file]"
-        } else {
-            selector
-        };
-        let node = self
-            .cdp
-            .call(
-                "DOM.querySelector",
-                json!({"nodeId": root_id, "selector": sel}),
-            )
-            .await?;
+        let sel = if selector.trim().is_empty() { "input[type=file]" } else { selector };
+        let node = self.cdp.call("DOM.querySelector", json!({"nodeId": root_id, "selector": sel})).await?;
         let node_id = node.get("nodeId").and_then(Value::as_i64).unwrap_or(0);
         if node_id == 0 {
             return Ok(false);
         }
-        self.cdp
-            .call(
-                "DOM.setFileInputFiles",
-                json!({"files": [real.to_string_lossy()], "nodeId": node_id}),
-            )
-            .await?;
+        self.cdp.call("DOM.setFileInputFiles", json!({"files": [real.to_string_lossy()], "nodeId": node_id})).await?;
         Ok(true)
     }
 
@@ -1585,10 +1313,7 @@ impl Browser {
         if full {
             params["captureBeyondViewport"] = json!(true);
         }
-        let res = self
-            .cdp
-            .call_with_timeout("Page.captureScreenshot", params, Duration::from_secs(30))
-            .await?;
+        let res = self.cdp.call_with_timeout("Page.captureScreenshot", params, Duration::from_secs(30)).await?;
         let b64 = res.get("data").and_then(Value::as_str).unwrap_or("");
         let data = base64::decode(b64).map_err(|e| format!("bad screenshot data: {e}"))?;
         if data.is_empty() {
@@ -1638,7 +1363,9 @@ impl Browser {
         self.cdp.call("Input.dispatchMouseEvent", mouse("mousePressed", x0, y0)).await?;
         for i in 1..=12 {
             let t = f64::from(i) / 12.0;
-            self.cdp.call("Input.dispatchMouseEvent", mouse("mouseMoved", x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)).await?;
+            self.cdp
+                .call("Input.dispatchMouseEvent", mouse("mouseMoved", x0 + (x1 - x0) * t, y0 + (y1 - y0) * t))
+                .await?;
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         self.cdp.call("Input.dispatchMouseEvent", mouse("mouseReleased", x1, y1)).await?;
@@ -1649,7 +1376,11 @@ impl Browser {
     pub async fn frame_jpeg(&self) -> Result<Vec<u8>, String> {
         let res = self
             .cdp
-            .call_with_timeout("Page.captureScreenshot", json!({"format": "jpeg", "quality": 60}), Duration::from_secs(15))
+            .call_with_timeout(
+                "Page.captureScreenshot",
+                json!({"format": "jpeg", "quality": 60}),
+                Duration::from_secs(15),
+            )
             .await?;
         let b64 = res.get("data").and_then(Value::as_str).unwrap_or("");
         base64::decode(b64).map_err(|e| format!("bad screenshot data: {e}"))
@@ -1681,7 +1412,10 @@ impl Browser {
     pub async fn wheel(&self, down: bool) -> Result<(), String> {
         let dy = if down { 600 } else { -600 };
         self.cdp
-            .call("Input.dispatchMouseEvent", json!({"type": "mouseWheel", "x": 100, "y": 100, "deltaX": 0, "deltaY": dy}))
+            .call(
+                "Input.dispatchMouseEvent",
+                json!({"type": "mouseWheel", "x": 100, "y": 100, "deltaX": 0, "deltaY": dy}),
+            )
             .await
             .map(|_| ())
     }
@@ -1692,8 +1426,8 @@ pub fn allowed_upload_path(path: &str, upload_roots: &[PathBuf]) -> Result<PathB
     if path.trim().is_empty() {
         return Err("that file is outside the folders Stick may upload from".to_string());
     }
-    let real = std::fs::canonicalize(raw)
-        .map_err(|_| "that file is outside the folders Stick may upload from".to_string())?;
+    let real =
+        std::fs::canonicalize(raw).map_err(|_| "that file is outside the folders Stick may upload from".to_string())?;
     for root in upload_roots {
         let Ok(real_root) = std::fs::canonicalize(root) else {
             continue;

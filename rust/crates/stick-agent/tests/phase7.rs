@@ -22,9 +22,8 @@ use stick_core::labels;
 use stick_core::signals::new_soft_interrupt_queue;
 use stick_core::words;
 use stick_core::{
-    AppEventSink, Channel, ChannelError, ChatRequest, ChatResponse, Config, InboundEvent, InboundKind,
-    InterruptSignal, MemoryWriteRequest, OutboundMessage, Provider, ProviderError, SendReceipt,
-    Store, Tool, ToolContext,
+    AppEventSink, Channel, ChannelError, ChatRequest, ChatResponse, Config, InboundEvent, InboundKind, InterruptSignal,
+    MemoryWriteRequest, OutboundMessage, Provider, ProviderError, SendReceipt, Store, Tool, ToolContext,
 };
 use stick_integrations::appapi::{AppApi, AppApiConfig, AppHooks};
 use stick_integrations::base64;
@@ -40,10 +39,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(name: &str) -> Self {
         let id = CTR.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-p7-{name}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-p7-{name}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         Self(p)
@@ -68,20 +64,11 @@ struct FakeChannel {
 
 impl FakeChannel {
     fn new(owner: i64) -> Self {
-        Self {
-            owner,
-            next_mid: AtomicI64::new(1),
-            sent: Mutex::new(Vec::new()),
-        }
+        Self { owner, next_mid: AtomicI64::new(1), sent: Mutex::new(Vec::new()) }
     }
 
     fn sent_texts(&self) -> Vec<String> {
-        self.sent
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|m| m.text.clone())
-            .collect()
+        self.sent.lock().unwrap().iter().map(|m| m.text.clone()).collect()
     }
 }
 
@@ -97,12 +84,7 @@ impl Channel for FakeChannel {
     async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
         self.sent.lock().unwrap().push(msg.clone());
         let id = self.next_mid.fetch_add(1, Ordering::Relaxed);
-        Ok(SendReceipt {
-            message_id: Some(id),
-            ambiguous: false,
-            chunks_sent: 1,
-            queued_tail: false,
-        })
+        Ok(SendReceipt { message_id: Some(id), ambiguous: false, chunks_sent: 1, queued_tail: false })
     }
     async fn react(&self, _chat_id: i64, _message_id: i64, _emoji: &str) -> Result<bool, ChannelError> {
         Ok(true)
@@ -145,11 +127,7 @@ impl StreamProvider {
     }
 
     fn with_replies(replies: Vec<ChatResponse>) -> Self {
-        Self {
-            calls: AtomicUsize::new(0),
-            deltas: Vec::new(),
-            scripted: Mutex::new(VecDeque::from(replies)),
-        }
+        Self { calls: AtomicUsize::new(0), deltas: Vec::new(), scripted: Mutex::new(VecDeque::from(replies)) }
     }
 
     fn call_count(&self) -> usize {
@@ -170,11 +148,8 @@ impl Provider for StreamProvider {
         if let Some(r) = self.scripted.lock().unwrap().pop_front() {
             return Ok(r);
         }
-        let text = if self.deltas.is_empty() {
-            "All good, task finished cleanly.".to_string()
-        } else {
-            self.deltas.join("")
-        };
+        let text =
+            if self.deltas.is_empty() { "All good, task finished cleanly.".to_string() } else { self.deltas.join("") };
         Ok(ChatResponse {
             content: text,
             provider: "fake-stream".to_string(),
@@ -206,17 +181,10 @@ struct WeakSink(OnceLock<Weak<AppApi>>);
 
 impl AppEventSink for WeakSink {
     fn emit_event(&self, event_type: &str, payload: Value) -> i64 {
-        self.0
-            .get()
-            .and_then(Weak::upgrade)
-            .map(|api| api.emit_event(event_type, payload))
-            .unwrap_or(0)
+        self.0.get().and_then(Weak::upgrade).map(|api| api.emit_event(event_type, payload)).unwrap_or(0)
     }
     fn record_user_msg(&self, text: &str, ts: f64) -> Option<i64> {
-        self.0
-            .get()
-            .and_then(Weak::upgrade)
-            .and_then(|api| api.record_user_msg(text, ts))
+        self.0.get().and_then(Weak::upgrade).and_then(|api| api.record_user_msg(text, ts))
     }
 }
 
@@ -284,10 +252,8 @@ async fn http_req(
     body: &str,
 ) -> (u16, String, String) {
     let mut sock = TcpStream::connect(addr).await.unwrap();
-    let mut req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n",
-        body.len()
-    );
+    let mut req =
+        format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
     for (k, v) in headers {
         req.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -298,12 +264,8 @@ async fn http_req(
     sock.read_to_end(&mut raw).await.unwrap();
     let text = String::from_utf8_lossy(&raw).into_owned();
     let (head, resp_body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
-    let status: u16 = head
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1))
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
+    let status: u16 =
+        head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|s| s.parse().ok()).unwrap_or(0);
     (status, head.to_string(), resp_body.to_string())
 }
 
@@ -316,10 +278,7 @@ async fn http_json(
 ) -> (u16, Value) {
     let auth = format!("Bearer {token}");
     let body_str = body.map(|v| v.to_string()).unwrap_or_default();
-    let hdrs = [
-        ("Authorization", auth.as_str()),
-        ("Content-Type", "application/json"),
-    ];
+    let hdrs = [("Authorization", auth.as_str()), ("Content-Type", "application/json")];
     let (status, _, raw) = http_req(addr, method, path, &hdrs, &body_str).await;
     let parsed = serde_json::from_str(&raw).unwrap_or(Value::Null);
     (status, parsed)
@@ -364,11 +323,7 @@ async fn start_app_stack(
     api_cfg.port = 0;
     api_cfg.dashboard = true;
     api_cfg.timezone = "UTC".to_string();
-    let hooks = Arc::new(TestHooks {
-        agent: Arc::clone(&agent),
-        store: Arc::clone(&sqlite),
-        cfg,
-    });
+    let hooks = Arc::new(TestHooks { agent: Arc::clone(&agent), store: Arc::clone(&sqlite), cfg });
     let api = Arc::new(AppApi::new(api_cfg, store, hooks, Arc::clone(&clock) as Arc<dyn Clock>).unwrap());
     let _ = late.0.set(Arc::downgrade(&api));
     let tok = api.token().to_string();
@@ -396,11 +351,8 @@ async fn appapi_auth_lockout_origin_and_dashboard() {
         InterruptSignal::new(),
         new_soft_interrupt_queue(),
     ));
-    let bad_hooks = Arc::new(TestHooks {
-        agent: dummy_agent,
-        store: Arc::clone(&sqlite),
-        cfg: minimal_config(dir.path()),
-    });
+    let bad_hooks =
+        Arc::new(TestHooks { agent: dummy_agent, store: Arc::clone(&sqlite), cfg: minimal_config(dir.path()) });
     let err = match AppApi::new(
         bad_cfg,
         Arc::clone(&sqlite) as Arc<dyn Store>,
@@ -442,68 +394,28 @@ async fn appapi_auth_lockout_origin_and_dashboard() {
 
     // 5 bad non-empty tokens trigger 60s lockout (429 on 6th wrong guess).
     for _ in 0..5 {
-        let (st, _, _) = http_req(
-            addr,
-            "GET",
-            "/v1/health",
-            &[("Authorization", "Bearer wrong-guess")],
-            "",
-        )
-        .await;
+        let (st, _, _) = http_req(addr, "GET", "/v1/health", &[("Authorization", "Bearer wrong-guess")], "").await;
         assert_eq!(st, 401);
     }
-    let (st, _, _) = http_req(
-        addr,
-        "GET",
-        "/v1/health",
-        &[("Authorization", "Bearer still-wrong")],
-        "",
-    )
-    .await;
+    let (st, _, _) = http_req(addr, "GET", "/v1/health", &[("Authorization", "Bearer still-wrong")], "").await;
     assert_eq!(st, 429);
 
     // Valid token succeeds during lockout and clears the failure counter.
     let (st, body) = http_json(addr, "GET", "/v1/health", &tok, None).await;
     assert_eq!(st, 200);
     assert_eq!(body["ok"], true);
-    let (st, _, _) = http_req(
-        addr,
-        "GET",
-        "/v1/health",
-        &[("Authorization", "Bearer fresh-wrong")],
-        "",
-    )
-    .await;
+    let (st, _, _) = http_req(addr, "GET", "/v1/health", &[("Authorization", "Bearer fresh-wrong")], "").await;
     assert_eq!(st, 401);
 
     // Dashboard: refuses forwarded headers (403), refuses POST (405), serves CSP HTML with Basic auth.
     let basic = format!("Basic {}", base64::encode(format!("owner:{tok}").as_bytes()));
-    let (st, _, _) = http_req(
-        addr,
-        "GET",
-        "/dashboard",
-        &[("Authorization", basic.as_str()), ("X-Forwarded-For", "1.2.3.4")],
-        "",
-    )
-    .await;
+    let (st, _, _) =
+        http_req(addr, "GET", "/dashboard", &[("Authorization", basic.as_str()), ("X-Forwarded-For", "1.2.3.4")], "")
+            .await;
     assert_eq!(st, 403);
-    let (st, _, _) = http_req(
-        addr,
-        "POST",
-        "/dashboard",
-        &[("Authorization", basic.as_str())],
-        "",
-    )
-    .await;
+    let (st, _, _) = http_req(addr, "POST", "/dashboard", &[("Authorization", basic.as_str())], "").await;
     assert_eq!(st, 405);
-    let (st, head, html) = http_req(
-        addr,
-        "GET",
-        "/dashboard",
-        &[("Authorization", basic.as_str())],
-        "",
-    )
-    .await;
+    let (st, head, html) = http_req(addr, "GET", "/dashboard", &[("Authorization", basic.as_str())], "").await;
     assert_eq!(st, 200);
     assert!(head.contains("Content-Security-Policy:"));
     assert!(html.contains("Read-only"));
@@ -536,9 +448,7 @@ async fn appapi_message_probe_dedupe_sse_deltas_and_whole_telegram() {
 
     // 2. Open SSE stream before sending a real turn so we observe streaming deltas (VISION V67).
     let mut sse = TcpStream::connect(addr).await.unwrap();
-    let req = format!(
-        "GET /v1/events?since=0 HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {tok}\r\n\r\n"
-    );
+    let req = format!("GET /v1/events?since=0 HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {tok}\r\n\r\n");
     sse.write_all(req.as_bytes()).await.unwrap();
 
     // Send real message + duplicate client_id.
@@ -607,14 +517,7 @@ async fn appapi_message_probe_dedupe_sse_deltas_and_whole_telegram() {
     assert_eq!(st, 200);
     let removed = del["removed"].as_array().unwrap().clone();
     assert_eq!(removed.len(), 1);
-    let (st, rest) = http_json(
-        addr,
-        "POST",
-        "/v1/history/restore",
-        &tok,
-        Some(json!({ "messages": removed })),
-    )
-    .await;
+    let (st, rest) = http_json(addr, "POST", "/v1/history/restore", &tok, Some(json!({ "messages": removed }))).await;
     assert_eq!(st, 200);
     assert_eq!(rest["restored"], 1);
 
@@ -654,8 +557,7 @@ async fn appapi_files_settings_secrets_memory_board_and_consent() {
     secrets::configure(&dd).unwrap();
     let clock = Arc::new(FakeClock::new(1_766_700_000.0));
     let prov = Arc::new(StreamProvider::new(vec!["ok"]));
-    let (addr, tok, sqlite, _ch, _ag, api, handle) =
-        start_app_stack(dir.path(), prov, clock).await;
+    let (addr, tok, sqlite, _ch, _ag, api, handle) = start_app_stack(dir.path(), prov, clock).await;
     let base = format!("http://{addr}");
     consent::configure(&dd, &base, consent::DEFAULT_TTL);
 
@@ -663,14 +565,8 @@ async fn appapi_files_settings_secrets_memory_board_and_consent() {
     let (st, files) = http_json(addr, "GET", "/v1/files", &tok, None).await;
     assert_eq!(st, 200);
     assert_eq!(files["count"], 1);
-    let (st, _, body) = http_req(
-        addr,
-        "GET",
-        "/v1/file/report.txt",
-        &[("Authorization", &format!("Bearer {tok}"))],
-        "",
-    )
-    .await;
+    let (st, _, body) =
+        http_req(addr, "GET", "/v1/file/report.txt", &[("Authorization", &format!("Bearer {tok}"))], "").await;
     assert_eq!(st, 200);
     assert_eq!(body, "quarterly numbers");
     for bad in ["/v1/file/..", "/v1/file/..%2fsecret.txt", "/v1/file/.hidden"] {
@@ -735,14 +631,7 @@ async fn appapi_files_settings_secrets_memory_board_and_consent() {
     .await;
     assert_eq!(st, 200);
     assert!(ed["text"].as_str().unwrap().contains("twice daily"));
-    let (st, pn) = http_json(
-        addr,
-        "POST",
-        "/v1/memory/pin",
-        &tok,
-        Some(json!({ "id": mid, "pinned": true })),
-    )
-    .await;
+    let (st, pn) = http_json(addr, "POST", "/v1/memory/pin", &tok, Some(json!({ "id": mid, "pinned": true }))).await;
     assert_eq!(st, 200);
     assert_eq!(pn["pinned"], true);
     let (st, exp) = http_json(addr, "GET", "/v1/memory/export", &tok, None).await;
@@ -771,44 +660,25 @@ async fn appapi_files_settings_secrets_memory_board_and_consent() {
     assert_eq!(st, 200);
     assert!(board["total"].as_u64().unwrap() >= 1);
 
-    let cid = sqlite
-        .commitment_add("Pay electricity bill", Some(1_766_750_000.0), None, "owner", 1_766_700_000.0)
-        .unwrap();
+    let cid =
+        sqlite.commitment_add("Pay electricity bill", Some(1_766_750_000.0), None, "owner", 1_766_700_000.0).unwrap();
     let (st, comms) = http_json(addr, "GET", "/v1/commitments?status=open", &tok, None).await;
     assert_eq!(st, 200);
     assert_eq!(comms["commitments"].as_array().unwrap().len(), 1);
-    let (st, done_c) = http_json(
-        addr,
-        "POST",
-        "/v1/commitments/status",
-        &tok,
-        Some(json!({ "id": cid, "status": "done" })),
-    )
-    .await;
+    let (st, done_c) =
+        http_json(addr, "POST", "/v1/commitments/status", &tok, Some(json!({ "id": cid, "status": "done" }))).await;
     assert_eq!(st, 200);
     assert_eq!(done_c["commitment"]["status"], "done");
 
-    let (st, c_add) = http_json(
-        addr,
-        "POST",
-        "/v1/constraints",
-        &tok,
-        Some(json!({ "text": "Never schedule calls before 10am" })),
-    )
-    .await;
+    let (st, c_add) =
+        http_json(addr, "POST", "/v1/constraints", &tok, Some(json!({ "text": "Never schedule calls before 10am" })))
+            .await;
     assert_eq!(st, 200);
     let con_id = c_add["constraint"]["id"].as_i64().unwrap();
     let (st, cons) = http_json(addr, "GET", "/v1/constraints", &tok, None).await;
     assert_eq!(st, 200);
     assert_eq!(cons["constraints"].as_array().unwrap().len(), 1);
-    let (st, _) = http_json(
-        addr,
-        "POST",
-        "/v1/constraints/remove",
-        &tok,
-        Some(json!({ "id": con_id })),
-    )
-    .await;
+    let (st, _) = http_json(addr, "POST", "/v1/constraints/remove", &tok, Some(json!({ "id": con_id }))).await;
     assert_eq!(st, 200);
 
     // One-time consent links: /s/, /c/, and /r/ (GET must NOT burn reveal; cross-site POST 403).
@@ -841,24 +711,10 @@ async fn appapi_files_settings_secrets_memory_board_and_consent() {
     let (st, _, g_html) = http_req(addr, "GET", &format!("/r/{}", r_gate.token), &[], "").await;
     assert_eq!(st, 200);
     assert!(g_html.contains("Show the password"));
-    let (st, _, show1) = http_req(
-        addr,
-        "POST",
-        &format!("/r/{}", r_gate.token),
-        &[("Origin", &base)],
-        "show=1",
-    )
-    .await;
+    let (st, _, show1) = http_req(addr, "POST", &format!("/r/{}", r_gate.token), &[("Origin", &base)], "show=1").await;
     assert_eq!(st, 200);
     assert!(show1.contains("only time it is shown"));
-    let (st, _, show2) = http_req(
-        addr,
-        "POST",
-        &format!("/r/{}", r_gate.token),
-        &[("Origin", &base)],
-        "show=1",
-    )
-    .await;
+    let (st, _, show2) = http_req(addr, "POST", &format!("/r/{}", r_gate.token), &[("Origin", &base)], "show=1").await;
     assert_eq!(st, 200);
     assert!(show2.contains("Nothing to show"));
 
@@ -874,14 +730,8 @@ async fn appapi_files_settings_secrets_memory_board_and_consent() {
         false,
     )
     .unwrap();
-    let (st, _, ok_html) = http_req(
-        addr,
-        "POST",
-        &format!("/c/{}", c_gate.token),
-        &[("Origin", &base)],
-        "decision=approve",
-    )
-    .await;
+    let (st, _, ok_html) =
+        http_req(addr, "POST", &format!("/c/{}", c_gate.token), &[("Origin", &base)], "decision=approve").await;
     assert_eq!(st, 200);
     assert!(ok_html.contains("Approved"));
 
@@ -919,9 +769,8 @@ async fn goals_and_checkpoint_v63() {
     assert!(goals::parse_steps_budget(Some(&json!(1.5)), 10, 40).is_err());
     assert!(goals::parse_secs_budget(Some(&json!(0)), 10, 60).is_err());
 
-    let added = agent
-        .app_goal_action("add", Some(&json!({ "text": "Track solar bids", "steps": 2, "minutes": 30 })))
-        .unwrap();
+    let added =
+        agent.app_goal_action("add", Some(&json!({ "text": "Track solar bids", "steps": 2, "minutes": 30 }))).unwrap();
     let gid = added["goal"]["id"].as_i64().unwrap();
 
     // Quiet hours hold starting a new pass.
@@ -1081,12 +930,9 @@ async fn settings_firstrun_offline_and_access_v53_v76_v77_v78_v79() {
         new_soft_interrupt_queue(),
     );
 
-    let blocked_tid = sqlite
-        .task_create("Mail digest", "Read inbox and summarize all 10 invoices", Some(10), 0, None, now)
-        .unwrap();
-    let sibling_tid = sqlite
-        .task_create("Weather note", "Write weather summary", Some(11), 0, None, now)
-        .unwrap();
+    let blocked_tid =
+        sqlite.task_create("Mail digest", "Read inbox and summarize all 10 invoices", Some(10), 0, None, now).unwrap();
+    let sibling_tid = sqlite.task_create("Weather note", "Write weather summary", Some(11), 0, None, now).unwrap();
     let tool = NeedAccessTool::new(Arc::clone(&store), Arc::clone(&clock) as Arc<dyn Clock>);
     let ctx = ToolContext::worker(
         dir.path().to_path_buf(),
@@ -1128,7 +974,9 @@ async fn settings_firstrun_offline_and_access_v53_v76_v77_v78_v79() {
     let note_file = dir.path().join("atomic.txt");
     atomic_write_text(&note_file, "hello").unwrap();
     assert_eq!(fs::read_to_string(&note_file).unwrap(), "hello");
-    assert!(buildinfo::parse_start_ticks("9 (a (b)) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777").as_deref() == Some("777"));
+    assert!(
+        buildinfo::parse_start_ticks("9 (a (b)) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 777").as_deref() == Some("777")
+    );
     let cut = elide::elide(&"x".repeat(1000), 300, "trim");
     assert!(elide::contains_marker(&cut));
     assert!(labels::label_for(labels::PAST_CHAT).contains("authorship unverified"));
@@ -1154,10 +1002,7 @@ async fn a_background_command_lost_in_a_restart_is_mentioned() {
     let run = agent.run_until(InterruptSignal::new());
     let _ = tokio::time::timeout(Duration::from_millis(500), run).await;
     let said = channel.sent_texts();
-    assert!(
-        said.iter().any(|t| t.contains("did not survive") && t.contains("sleep 99")),
-        "{said:?}"
-    );
+    assert!(said.iter().any(|t| t.contains("did not survive") && t.contains("sleep 99")), "{said:?}");
 }
 
 #[test]
@@ -1199,10 +1044,7 @@ impl Provider for Recording {
     }
     async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
         self.0.lock().unwrap().push(req.clone());
-        Ok(ChatResponse {
-            content: "Hello.".to_string(),
-            ..Default::default()
-        })
+        Ok(ChatResponse { content: "Hello.".to_string(), ..Default::default() })
     }
 }
 
@@ -1237,11 +1079,7 @@ async fn the_front_prompt_carries_the_rules_the_date_and_his_notes() {
         .expect("a front request");
     // What every message pays on a free tier (VISION V94).
     let offered = seen.iter().map(|r| r.tools.len()).max().unwrap_or(0);
-    let schema = seen
-        .iter()
-        .map(|r| serde_json::to_string(&r.tools).map(|t| t.len()).unwrap_or(0))
-        .max()
-        .unwrap_or(0);
+    let schema = seen.iter().map(|r| serde_json::to_string(&r.tools).map(|t| t.len()).unwrap_or(0)).max().unwrap_or(0);
     assert!(offered < 40 && schema < 16_000, "{offered} tools, {schema} chars");
     for part in ["Hard rules:", "Now, for this turn:", "He likes his tea black.", "Current jobs:"] {
         assert!(system.contains(part), "missing {part:?} in {system}");
@@ -1254,9 +1092,8 @@ async fn the_front_prompt_carries_the_rules_the_date_and_his_notes() {
 async fn saying_the_access_is_in_place_resumes_the_blocked_job() {
     let tmp = TempDir::new("grantwords");
     let store = Arc::new(SqliteStore::open(tmp.path()).unwrap());
-    let task = store
-        .task_create("Download the bank statement", "fetch the March statement", None, 1, None, 1.0)
-        .unwrap();
+    let task =
+        store.task_create("Download the bank statement", "fetch the March statement", None, 1, None, 1.0).unwrap();
     store.task_set_status(task, "blocked", None).unwrap();
     stick_agent::access::record_block(
         store.as_ref(),
@@ -1282,10 +1119,7 @@ async fn saying_the_access_is_in_place_resumes_the_blocked_job() {
     );
     agent.handle_app_message("ok it's in place now", Some(7)).await;
     let said = channel.sent_texts();
-    assert!(
-        said.iter().any(|t| t.contains("is granted; resuming")),
-        "{said:?}"
-    );
+    assert!(said.iter().any(|t| t.contains("is granted; resuming")), "{said:?}");
     let row = store.task_get(task).unwrap().unwrap();
     assert_ne!(row.status, "blocked", "the job must have been started again");
 }
@@ -1308,14 +1142,9 @@ impl Provider for TooLongOnce {
         let mut seen = self.0.lock().unwrap();
         seen.push(chars);
         if seen.len() == 1 {
-            return Err(ProviderError::ContextTooLong {
-                provider: "toolong".to_string(),
-            });
+            return Err(ProviderError::ContextTooLong { provider: "toolong".to_string() });
         }
-        Ok(ChatResponse {
-            content: "Shorter now.".to_string(),
-            ..Default::default()
-        })
+        Ok(ChatResponse { content: "Shorter now.".to_string(), ..Default::default() })
     }
 }
 
@@ -1325,12 +1154,8 @@ async fn a_request_refused_as_too_long_is_folded_and_sent_again() {
     let tmp = TempDir::new("toolong");
     let store = Arc::new(SqliteStore::open(tmp.path()).unwrap());
     for i in 0..12 {
-        store
-            .add_message("chat", "user", &format!("note {i}: {}", "x".repeat(3000)), None, 1.0)
-            .unwrap();
-        store
-            .add_message("chat", "assistant", "noted", None, 1.0)
-            .unwrap();
+        store.add_message("chat", "user", &format!("note {i}: {}", "x".repeat(3000)), None, 1.0).unwrap();
+        store.add_message("chat", "assistant", "noted", None, 1.0).unwrap();
     }
     let provider = Arc::new(TooLongOnce(Mutex::new(Vec::new())));
     let channel = Arc::new(FakeChannel::new(42));
@@ -1442,10 +1267,7 @@ impl Provider for SlowThenQuick {
 async fn a_short_question_is_answered_while_a_long_turn_runs() {
     let dir = TempDir::new("quicklane");
     let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
-    let channel = Arc::new(Staggered {
-        polls: AtomicUsize::new(0),
-        inner: FakeChannel::new(42),
-    });
+    let channel = Arc::new(Staggered { polls: AtomicUsize::new(0), inner: FakeChannel::new(42) });
     let agent = Agent::new(
         10,
         store as Arc<dyn Store>,
@@ -1514,9 +1336,7 @@ async fn a_hung_model_call_does_not_hold_the_chat_for_ever() {
         ts: None,
         attachment: None,
     }]);
-    tokio::time::timeout(Duration::from_secs(20), turn)
-        .await
-        .expect("the turn must end by itself");
+    tokio::time::timeout(Duration::from_secs(20), turn).await.expect("the turn must end by itself");
     let said = channel.sent_texts();
     assert!(said.iter().any(|t| t.contains("without finishing")), "{said:?}");
 }
@@ -1554,14 +1374,9 @@ impl Channel for FileChannel {
         _reply_to: Option<i64>,
         _thread_id: Option<i64>,
     ) -> Result<SendReceipt, ChannelError> {
-        let names: Vec<String> = paths
-            .iter()
-            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
-            .collect();
+        let names: Vec<String> = paths.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
         self.files.lock().unwrap().push(format!("album:{}", names.join("+")));
-        self.inner
-            .send(&OutboundMessage::plain(42, "[album]", None))
-            .await
+        self.inner.send(&OutboundMessage::plain(42, "[album]", None)).await
     }
     async fn send_file(
         &self,
@@ -1575,9 +1390,7 @@ impl Channel for FileChannel {
             return Err(ChannelError::Other("network timed out".to_string()));
         }
         self.files.lock().unwrap().push(name);
-        self.inner
-            .send(&OutboundMessage::plain(42, "[file]", None))
-            .await
+        self.inner.send(&OutboundMessage::plain(42, "[file]", None)).await
     }
     fn commit_offset(&self) {}
     fn rollback_offset(&self) {}
@@ -1605,17 +1418,11 @@ impl Provider for MakesFiles {
                 id: format!("c{}", self.0.fetch_add(1, Ordering::SeqCst)),
                 kind: "function".to_string(),
                 extra_content: None,
-                function: stick_core::types::ToolCallFunction {
-                    name: name.to_string(),
-                    arguments: args.to_string(),
-                },
+                function: stick_core::types::ToolCallFunction { name: name.to_string(), arguments: args.to_string() },
             }],
             ..ChatResponse::default()
         };
-        let say = |text: &str| ChatResponse {
-            content: text.to_string(),
-            ..ChatResponse::default()
-        };
+        let say = |text: &str| ChatResponse { content: text.to_string(), ..ChatResponse::default() };
         let done = req.messages.iter().filter(|m| m.role == stick_core::Role::Tool).count();
         if req.background {
             return Ok(match done {
@@ -1638,10 +1445,7 @@ impl Provider for MakesFiles {
 async fn job_files_arrive_named_and_a_failed_one_is_said_v59_v60_v61_v62() {
     let dir = TempDir::new("jobfiles");
     let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
-    let channel = Arc::new(FileChannel {
-        inner: FakeChannel::new(42),
-        files: Mutex::default(),
-    });
+    let channel = Arc::new(FileChannel { inner: FakeChannel::new(42), files: Mutex::default() });
     let agent = Agent::new(
         10,
         Arc::clone(&store) as Arc<dyn Store>,
@@ -1799,10 +1603,7 @@ async fn keep_at_it_is_started_and_stopped_in_chat_v63() {
                     ..ChatResponse::default()
                 });
             }
-            Ok(ChatResponse {
-                content: "Right.".to_string(),
-                ..ChatResponse::default()
-            })
+            Ok(ChatResponse { content: "Right.".to_string(), ..ChatResponse::default() })
         }
     }
     let dir = TempDir::new("keepat");
@@ -1920,9 +1721,7 @@ async fn a_quiet_chat_is_folded_once_at_the_cache_edge() {
         new_soft_interrupt_queue(),
     );
     for n in 0..8 {
-        store
-            .add_message("chat", "user", &format!("thing number {n}"), Some(n), clock.now_unix())
-            .unwrap();
+        store.add_message("chat", "user", &format!("thing number {n}"), Some(n), clock.now_unix()).unwrap();
     }
     assert!(!agent.idle_fold().await, "not quiet yet");
     clock.set(clock.now_unix() + 280.0);
@@ -2173,14 +1972,7 @@ async fn a_home_device_changes_only_after_his_tap() {
     };
     agent.process_batch(vec![event(stick_core::InboundKind::Message, "switch off the hall light")]).await;
     assert!(posted.lock().unwrap().is_empty(), "nothing sent before the tap");
-    let card = channel
-        .sent
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|m| !m.buttons.is_empty())
-        .cloned()
-        .expect("an approval card");
+    let card = channel.sent.lock().unwrap().iter().find(|m| !m.buttons.is_empty()).cloned().expect("an approval card");
     assert!(card.text.contains("Hall light"), "{}", card.text);
 
     let tap = stick_core::InboundKind::Callback {
@@ -2267,9 +2059,11 @@ async fn a_file_link_serves_one_file_until_it_expires() {
         start_app_stack(dir.path(), Arc::new(StreamProvider::new(vec!["ok"])), Arc::clone(&clock)).await;
     let file = dir.path().join("big.bin");
     fs::write(&file, b"the whole file").unwrap();
-    let url = stick_integrations::filelinks::url(store.as_ref(), "https://box.example/", &file, "big.bin", 1_766_700_000.0)
-        .unwrap();
-    let line = format!("Could not send big.bin: open it here within the hour: {url} - that link is for this file only.");
+    let url =
+        stick_integrations::filelinks::url(store.as_ref(), "https://box.example/", &file, "big.bin", 1_766_700_000.0)
+            .unwrap();
+    let line =
+        format!("Could not send big.bin: open it here within the hour: {url} - that link is for this file only.");
     assert_eq!(stick_safety::redact::redact(&line), line, "the link survives redaction");
     let path = url.strip_prefix("https://box.example").unwrap();
 
@@ -2278,7 +2072,8 @@ async fn a_file_link_serves_one_file_until_it_expires() {
     assert_eq!(body, "the whole file");
     assert!(format!("{head:?}").contains("big.bin"), "{head:?}");
     assert_eq!(http_req(addr, "GET", "/d/nope", &[], "").await.0, 404);
-    assert!(stick_integrations::filelinks::resolve(store.as_ref(), path.trim_start_matches("/d/"), 1_766_703_601.0).is_none());
+    assert!(stick_integrations::filelinks::resolve(store.as_ref(), path.trim_start_matches("/d/"), 1_766_703_601.0)
+        .is_none());
 
     api.stop();
     handle.abort();
@@ -2433,9 +2228,7 @@ async fn a_message_cut_by_a_crash_is_answered_or_reported_and_chats_do_not_colli
         ts: Some(1_766_664_000.0),
         attachment: None,
     };
-    agent
-        .process_batch(vec![said(7, "what did I say"), said(8, "send the report")])
-        .await;
+    agent.process_batch(vec![said(7, "what did I say"), said(8, "send the report")]).await;
     let out = channel.sent_texts();
     assert_eq!(out.len(), 2, "{out:?}");
     assert!(out[0].contains("Here it is."), "{out:?}");
@@ -2455,17 +2248,11 @@ async fn a_todo_can_be_added_and_finished_from_the_chat() {
             id: "c1".to_string(),
             kind: "function".to_string(),
             extra_content: None,
-            function: stick_core::types::ToolCallFunction {
-                name: name.to_string(),
-                arguments: args.to_string(),
-            },
+            function: stick_core::types::ToolCallFunction { name: name.to_string(), arguments: args.to_string() },
         }],
         ..ChatResponse::default()
     };
-    let text = |t: &str| ChatResponse {
-        content: t.to_string(),
-        ..ChatResponse::default()
-    };
+    let text = |t: &str| ChatResponse { content: t.to_string(), ..ChatResponse::default() };
     let model = Arc::new(Scripted(std::sync::Mutex::new(std::collections::VecDeque::from(vec![
         call("todo", json!({"action": "add", "text": "buy milk", "project": "Home"})),
         text("Added."),
@@ -2501,10 +2288,12 @@ impl Provider for Scripted {
         "scripted"
     }
     async fn chat(&self, _req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-        Ok(self.0.lock().unwrap().pop_front().unwrap_or_else(|| ChatResponse {
-            content: "ok".to_string(),
-            ..ChatResponse::default()
-        }))
+        Ok(self
+            .0
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| ChatResponse { content: "ok".to_string(), ..ChatResponse::default() }))
     }
 }
 
@@ -2643,11 +2432,7 @@ impl Provider for SlowNotes {
 async fn run_second(tag: &str, text: &'static str) -> (Vec<String>, Vec<ChatRequest>) {
     let dir = TempDir::new(tag);
     let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
-    let channel = Arc::new(Second {
-        polls: AtomicUsize::new(0),
-        text,
-        inner: FakeChannel::new(42),
-    });
+    let channel = Arc::new(Second { polls: AtomicUsize::new(0), text, inner: FakeChannel::new(42) });
     let model = Arc::new(SlowNotes(Mutex::new(Vec::new())));
     let agent = Agent::new(
         10,
@@ -2677,9 +2462,7 @@ async fn a_second_request_that_needs_a_tool_does_not_wait_for_the_long_one() {
     assert!(!beside.is_empty());
     for req in beside {
         assert!(
-            !req.messages
-                .iter()
-                .any(|m| m.role == stick_core::types::Role::User && m.content.contains("notes")),
+            !req.messages.iter().any(|m| m.role == stick_core::types::Role::User && m.content.contains("notes")),
             "{:?}",
             req.messages
         );
@@ -2856,7 +2639,8 @@ async fn never_mind_drops_a_held_question() {
 fn a_secure_link_is_offered_only_where_its_page_is_served_v81() {
     let base = "public_base_url: https://stick.example\ntelegram:\n  enabled: true\n  allowed_users: [42]\n\
                 providers:\n  - name: local\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: \"\"\n    model: local\n    keyless: true\n";
-    let mut off = Config::parse_str(&format!("{base}services:\n  app_api: false\n"), false, &MapEnv::default()).unwrap();
+    let mut off =
+        Config::parse_str(&format!("{base}services:\n  app_api: false\n"), false, &MapEnv::default()).unwrap();
     assert!(off.drop_unserved_links());
     assert!(off.public_base_url.is_empty());
     let mut on = Config::parse_str(&format!("{base}services:\n  app_api: true\n"), false, &MapEnv::default()).unwrap();
@@ -2931,10 +2715,7 @@ impl Provider for LockedThenIn {
                 id: "c1".to_string(),
                 kind: "function".to_string(),
                 extra_content: None,
-                function: stick_core::types::ToolCallFunction {
-                    name: name.to_string(),
-                    arguments: args.to_string(),
-                },
+                function: stick_core::types::ToolCallFunction { name: name.to_string(), arguments: args.to_string() },
             }],
             ..ChatResponse::default()
         };
@@ -2943,10 +2724,9 @@ impl Provider for LockedThenIn {
             Some(t) if t.content.contains("access granted") => say("The March closing balance is 4500 rupees."),
             Some(_) if !tooled => call("need_access", r#"{"kind":"login","label":"HDFC netbanking"}"#),
             Some(_) => say("Waiting on the HDFC netbanking login."),
-            None if req.tools.iter().any(|t| t.name == "delegate_task") && !tooled => call(
-                "delegate_task",
-                r#"{"title":"Bank statement","brief":"fetch the March statement"}"#,
-            ),
+            None if req.tools.iter().any(|t| t.name == "delegate_task") && !tooled => {
+                call("delegate_task", r#"{"title":"Bank statement","brief":"fetch the March statement"}"#)
+            }
             None => say("Taking on: Bank statement."),
         })
     }
@@ -3015,10 +2795,7 @@ impl Provider for ChecksFare {
     async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
         let found = req.messages.iter().find(|m| m.role == stick_core::types::Role::Tool);
         Ok(match found {
-            Some(m) => ChatResponse {
-                content: format!("Checked the fare: {}.", m.content),
-                ..ChatResponse::default()
-            },
+            Some(m) => ChatResponse { content: format!("Checked the fare: {}.", m.content), ..ChatResponse::default() },
             None if req.tools.iter().any(|t| t.name == "fare_lookup") => ChatResponse {
                 tool_calls: vec![stick_core::types::ToolCall {
                     id: "f1".to_string(),
@@ -3031,10 +2808,7 @@ impl Provider for ChecksFare {
                 }],
                 ..ChatResponse::default()
             },
-            None => ChatResponse {
-                content: "The fare is 999 rupees.".to_string(),
-                ..ChatResponse::default()
-            },
+            None => ChatResponse { content: "The fare is 999 rupees.".to_string(), ..ChatResponse::default() },
         })
     }
 }
@@ -3046,9 +2820,7 @@ async fn a_scheduled_check_uses_its_tools_before_it_answers() {
     let store = Arc::new(SqliteStore::open(tmp.path()).unwrap());
     let channel = Arc::new(FakeChannel::new(42));
     let now = Clock::now_unix(&stick_core::clock::SystemClock);
-    store
-        .schedule_add(Some(86400), now - 5.0, "check the Goa fare", None, false, "owner", "owner", false)
-        .unwrap();
+    store.schedule_add(Some(86400), now - 5.0, "check the Goa fare", None, false, "owner", "owner", false).unwrap();
     let agent = Agent::new(
         10,
         Arc::clone(&store) as Arc<dyn Store>,
@@ -3076,9 +2848,8 @@ async fn a_bounced_answer_goes_through_the_same_checks() {
     let agent = Agent::new(
         10,
         Arc::clone(&store) as Arc<dyn Store>,
-        Arc::new(Scripted(std::sync::Mutex::new(
-            [say("on it"), say("I've emailed it to Ravi.")].into_iter().collect(),
-        ))) as Arc<dyn Provider>,
+        Arc::new(Scripted(std::sync::Mutex::new([say("on it"), say("I've emailed it to Ravi.")].into_iter().collect())))
+            as Arc<dyn Provider>,
         Arc::clone(&channel) as Arc<dyn Channel>,
         Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
         InterruptSignal::new(),
@@ -3299,10 +3070,7 @@ impl stick_media::asr::AsrTransport for HearsStop {
         _: bool,
     ) -> Result<stick_media::asr::AsrHttpResponse, String> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Ok(stick_media::asr::AsrHttpResponse {
-            status: 200,
-            body: r#"{"text":"Stop."}"#.to_string(),
-        })
+        Ok(stick_media::asr::AsrHttpResponse { status: 200, body: r#"{"text":"Stop."}"#.to_string() })
     }
 }
 
@@ -3310,12 +3078,7 @@ impl stick_media::asr::AsrTransport for HearsStop {
 async fn a_spoken_stop_does_not_wait_for_the_running_turn_v52() {
     let dir = TempDir::new("spokenstop");
     let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
-    let channel = Arc::new(Spoken {
-        inner: Staggered {
-            polls: AtomicUsize::new(0),
-            inner: FakeChannel::new(42),
-        },
-    });
+    let channel = Arc::new(Spoken { inner: Staggered { polls: AtomicUsize::new(0), inner: FakeChannel::new(42) } });
     let ears = Arc::new(HearsStop(AtomicUsize::new(0)));
     let agent = Agent::new(
         10,
@@ -3367,10 +3130,7 @@ async fn a_cut_turn_that_started_a_job_is_left_to_the_job() {
             store.task_finish(job, "done", "summed", "[]", "result", 2.0).unwrap();
             store.task_mark_delivered(job).unwrap();
         }
-        let channel = Arc::new(Staggered {
-            polls: AtomicUsize::new(0),
-            inner: FakeChannel::new(42),
-        });
+        let channel = Arc::new(Staggered { polls: AtomicUsize::new(0), inner: FakeChannel::new(42) });
         let agent = Agent::new(
             10,
             store as Arc<dyn Store>,
@@ -3399,10 +3159,7 @@ impl Provider for Claims {
         "claims-1"
     }
     async fn chat(&self, _: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-        Ok(ChatResponse {
-            content: self.0.to_string(),
-            ..ChatResponse::default()
-        })
+        Ok(ChatResponse { content: self.0.to_string(), ..ChatResponse::default() })
     }
 }
 
@@ -3545,22 +3302,18 @@ async fn a_chat_export_is_read_after_his_tap_and_kept_unconfirmed() {
     .with_timezone("UTC")
     .with_config(minimal_config(&dir.path().to_path_buf()));
 
-    agent
-        .handle_app_message(&format!("import this whatsapp chat {}", file.display()), Some(1))
-        .await;
+    agent.handle_app_message(&format!("import this whatsapp chat {}", file.display()), Some(1)).await;
     agent.handle_app_message("I am Asha", Some(2)).await;
     assert!(!agent.tick_import().await, "nothing runs before the tap");
     let all: Vec<String> = channel.sent.lock().unwrap().iter().map(|m| m.text.clone()).collect();
-    let tools: Vec<String> = store.messages_after("main", 0, 50).map(|v| v.iter().map(|m| format!("{m:?}")).collect()).unwrap_or_default();
-    fs::write(concat!(env!("CARGO_TARGET_TMPDIR"), "/probe.txt"), format!("{all:#?}\n{tools:#?}\n{:#?}", store.audit_list(20))).unwrap();
-    let card = channel
-        .sent
-        .lock()
-        .unwrap()
-        .iter()
-        .find(|m| !m.buttons.is_empty())
-        .cloned()
-        .expect("an approval card");
+    let tools: Vec<String> =
+        store.messages_after("main", 0, 50).map(|v| v.iter().map(|m| format!("{m:?}")).collect()).unwrap_or_default();
+    fs::write(
+        concat!(env!("CARGO_TARGET_TMPDIR"), "/probe.txt"),
+        format!("{all:#?}\n{tools:#?}\n{:#?}", store.audit_list(20)),
+    )
+    .unwrap();
+    let card = channel.sent.lock().unwrap().iter().find(|m| !m.buttons.is_empty()).cloned().expect("an approval card");
     assert!(card.text.contains("you are Asha"), "{}", card.text);
     agent
         .process_batch(vec![InboundEvent {
@@ -3733,7 +3486,10 @@ impl Channel for VoiceBox {
     async fn fetch_file(&self, id: &str, _: usize) -> Result<Vec<u8>, ChannelError> {
         // The smallest thing the picture reader takes as a JPEG.
         Ok(match id {
-            "p1" => vec![0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00, 0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9],
+            "p1" => vec![
+                0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00, 0xff, 0xda,
+                0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xff, 0xd9,
+            ],
             "p2" => page_off_the_bottom(),
             _ => b"OggS".to_vec(),
         })
@@ -3788,8 +3544,7 @@ impl stick_media::asr::AsrTransport for HearsHindi {
         _: bool,
     ) -> Result<stick_media::asr::AsrHttpResponse, String> {
         Ok(stick_media::asr::AsrHttpResponse {
-            status: 200,
-            body: r#"{"text":"आज रात क्या बनाऊँ"}"#.to_string(),
+            status: 200, body: r#"{"text":"आज रात क्या बनाऊँ"}"#.to_string()
         })
     }
 }
@@ -3803,9 +3558,7 @@ async fn a_voice_note_is_shown_back_read_in_latin_and_answered_by_voice() {
         let (mut sock, _) = listener.accept().await.unwrap();
         let mut buf = vec![0u8; 8192];
         let _ = sock.read(&mut buf).await;
-        let _ = sock
-            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 8\r\nconnection: close\r\n\r\nOggSaudi")
-            .await;
+        let _ = sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 8\r\nconnection: close\r\n\r\nOggSaudi").await;
     });
     let dir = TempDir::new("voicenote");
     let path = dir.path().join("config.yaml");
@@ -3886,9 +3639,7 @@ async fn a_photo_to_put_in_a_doc_comes_back_as_a_word_file() {
     let cfg = Config::load_with_env(&path, &MapEnv::default()).unwrap();
     let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
     let channel = Arc::new(VoiceBox { inner: FakeChannel::new(42), voices: Mutex::default() });
-    let model = Arc::new(StreamProvider::new(vec![
-        "# Water Bill\n| Month | Amount |\n|---|---|\n| May | 4[?0?]0 |",
-    ]));
+    let model = Arc::new(StreamProvider::new(vec!["# Water Bill\n| Month | Amount |\n|---|---|\n| May | 4[?0?]0 |"]));
     let agent = Agent::new(
         10,
         store as Arc<dyn Store>,
@@ -3931,7 +3682,10 @@ async fn a_photo_to_put_in_a_doc_comes_back_as_a_word_file() {
         }])
         .await;
     let said = channel.inner.sent_texts();
-    assert_eq!(said, ["Made water-bill.docx from your photo - 6 words read, 1 spot I couldn't read marked [?like this?]."]);
+    assert_eq!(
+        said,
+        ["Made water-bill.docx from your photo - 6 words read, 1 spot I couldn't read marked [?like this?]."]
+    );
     let sent = channel.voices.lock().unwrap();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, "water-bill.docx");
@@ -3952,9 +3706,7 @@ async fn a_page_that_runs_off_the_photo_is_said_so() {
     let cfg = Config::load_with_env(&path, &MapEnv::default()).unwrap();
     let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
     let channel = Arc::new(VoiceBox { inner: FakeChannel::new(42), voices: Mutex::default() });
-    let model = Arc::new(StreamProvider::new(vec![
-        "# Water Bill\n| Month | Amount |\n|---|---|\n| May | 4[?0?]0 |",
-    ]));
+    let model = Arc::new(StreamProvider::new(vec!["# Water Bill\n| Month | Amount |\n|---|---|\n| May | 4[?0?]0 |"]));
     let agent = Agent::new(
         10,
         store as Arc<dyn Store>,
@@ -4194,10 +3946,7 @@ impl Provider for Heard {
             let last = req.messages.iter().rev().find(|m| m.role == stick_core::Role::User);
             self.0.lock().unwrap().push(last.map(|m| m.content.clone()).unwrap_or_default());
         }
-        Ok(ChatResponse {
-            content: "Here you go.".to_string(),
-            ..ChatResponse::default()
-        })
+        Ok(ChatResponse { content: "Here you go.".to_string(), ..ChatResponse::default() })
     }
 }
 
@@ -4241,10 +3990,7 @@ async fn answered_as(
             ev
         })
         .collect();
-    let channel = Arc::new(Burst {
-        events: std::sync::Mutex::new(events),
-        inner: FakeChannel::new(42),
-    });
+    let channel = Arc::new(Burst { events: std::sync::Mutex::new(events), inner: FakeChannel::new(42) });
     let provider = Arc::new(Heard::default());
     let agent = Agent::new(
         10,
@@ -4263,11 +4009,9 @@ async fn answered_as(
 
 #[tokio::test]
 async fn a_thought_sent_in_pieces_gets_one_reply() {
-    let (heard, replies) = answered(
-        "pieces",
-        &[("plan my Saturday in Pune", 100.0, None), ("somewhere quiet for lunch", 106.0, None)],
-    )
-    .await;
+    let (heard, replies) =
+        answered("pieces", &[("plan my Saturday in Pune", 100.0, None), ("somewhere quiet for lunch", 106.0, None)])
+            .await;
     assert_eq!(replies, 1, "{heard:?}");
     assert!(heard[0].contains("plan my Saturday") && heard[0].contains("somewhere quiet"), "{heard:?}");
 }
@@ -4347,7 +4091,10 @@ async fn two_lines_typed_a_moment_apart_while_idle_get_one_reply() {
     let channel = Arc::new(Trickle {
         start: std::time::Instant::now(),
         // a whole sentence, then the second line 600 ms later
-        events: std::sync::Mutex::new(vec![(0, line(1, "plan my Saturday in Pune.")), (600, line(2, "somewhere quiet for lunch"))]),
+        events: std::sync::Mutex::new(vec![
+            (0, line(1, "plan my Saturday in Pune.")),
+            (600, line(2, "somewhere quiet for lunch")),
+        ]),
         inner: FakeChannel::new(42),
     });
     let provider = Arc::new(Heard::default());
@@ -4369,22 +4116,20 @@ async fn two_lines_typed_a_moment_apart_while_idle_get_one_reply() {
 
 #[tokio::test]
 async fn a_handful_of_forwards_gets_one_reply() {
-    let (heard, replies) = answered(
-        "forwards",
-        &[("come at five", 100.0, Some("Ravi")), ("no make it six", 101.0, Some("Meera"))],
-    )
-    .await;
+    let (heard, replies) =
+        answered("forwards", &[("come at five", 100.0, Some("Ravi")), ("no make it six", 101.0, Some("Meera"))]).await;
     assert_eq!(replies, 1, "{heard:?}");
-    assert!(heard[0].contains("From Ravi: come at five") && heard[0].contains("From Meera: no make it six"), "{heard:?}");
+    assert!(
+        heard[0].contains("From Ravi: come at five") && heard[0].contains("From Meera: no make it six"),
+        "{heard:?}"
+    );
 }
 
 #[tokio::test]
 async fn messages_sent_apart_are_still_answered_each() {
-    let (_, replies) = answered(
-        "apart",
-        &[("plan my Saturday in Pune", 100.0, None), ("draft a note to the landlord", 900.0, None)],
-    )
-    .await;
+    let (_, replies) =
+        answered("apart", &[("plan my Saturday in Pune", 100.0, None), ("draft a note to the landlord", 900.0, None)])
+            .await;
     assert_eq!(replies, 2);
 }
 
@@ -4433,7 +4178,13 @@ impl Channel for BackupBox {
     async fn edit_message(&self, c: i64, m: i64, t: &str, v: bool) -> Result<bool, ChannelError> {
         self.inner.edit_message(c, m, t, v).await
     }
-    async fn send_file(&self, _c: i64, path: &Path, _r: Option<i64>, _t: Option<i64>) -> Result<SendReceipt, ChannelError> {
+    async fn send_file(
+        &self,
+        _c: i64,
+        path: &Path,
+        _r: Option<i64>,
+        _t: Option<i64>,
+    ) -> Result<SendReceipt, ChannelError> {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if self.fail.load(Ordering::Relaxed) && name.starts_with("stick-backup-1") {
             return Err(ChannelError::Other("network timed out".to_string()));
@@ -4462,7 +4213,8 @@ async fn a_nightly_copy_of_his_memory_reaches_his_chat_and_opens_with_the_key() 
     fs::create_dir_all(dir.path().join("vault/people")).unwrap();
     fs::write(dir.path().join("vault/people/asha.md"), "Asha likes long walks.\n").unwrap();
     fs::write(dir.path().join("secrets.json"), "{\"never\":\"travels\"}").unwrap();
-    let channel = Arc::new(BackupBox { inner: FakeChannel::new(42), files: Mutex::default(), fail: Default::default() });
+    let channel =
+        Arc::new(BackupBox { inner: FakeChannel::new(42), files: Mutex::default(), fail: Default::default() });
     let clock = Arc::new(FakeClock::new(1_766_664_000.0));
     let agent = Agent::new(
         10,
@@ -4586,13 +4338,23 @@ async fn a_tool_not_offered_up_front_is_offered_once_a_search_finds_it() {
     assert!(seen.len() >= 2, "{}", seen.len());
     assert!(!has(&seen[0], "memory_export"), "not offered before it is found");
     assert!(
-        seen[0].messages.iter().any(|m| m.content.contains("More tools you can use") && m.content.contains("memory_export")),
+        seen[0]
+            .messages
+            .iter()
+            .any(|m| m.content.contains("More tools you can use") && m.content.contains("memory_export")),
         "the waiting tools are named"
     );
     assert!(has(&seen[1], "memory_export"), "offered in the step after the search");
 
     // it stays offered for the next few turns, then waits to be found again
-    let asks = ["what day is it", "how far is the station", "remind me what I said about tea", "is it cold out", "what is on my list", "who is Asha"];
+    let asks = [
+        "what day is it",
+        "how far is the station",
+        "remind me what I said about tea",
+        "is it cold out",
+        "what is on my list",
+        "who is Asha",
+    ];
     for (i, ask) in asks.iter().enumerate() {
         agent.handle_app_message(ask, Some(10 + i as i64)).await;
     }
@@ -4628,8 +4390,14 @@ async fn a_published_page_is_served_sandboxed_until_it_expires() {
         start_app_stack(dir.path(), Arc::new(StreamProvider::new(vec!["ok"])), Arc::clone(&clock)).await;
     let page = dir.path().join("plan.html");
     fs::write(&page, "<h1>Week plan</h1><script>1+1</script>").unwrap();
-    let url = stick_integrations::filelinks::page_url(store.as_ref(), "https://box.example/", &page, "Week plan", 1_766_700_000.0)
-        .unwrap();
+    let url = stick_integrations::filelinks::page_url(
+        store.as_ref(),
+        "https://box.example/",
+        &page,
+        "Week plan",
+        1_766_700_000.0,
+    )
+    .unwrap();
     let path = url.strip_prefix("https://box.example").unwrap();
     assert!(path.starts_with("/p/"), "{path}");
     let (status, head, body) = http_req(addr, "GET", path, &[], "").await;
@@ -4637,11 +4405,16 @@ async fn a_published_page_is_served_sandboxed_until_it_expires() {
     assert!(body.contains("Week plan"), "{body}");
     let head = format!("{head:?}").to_ascii_lowercase();
     assert!(head.contains("text/html"), "{head}");
-    assert!(head.contains("content-security-policy") && head.contains("sandbox") && head.contains("default-src 'none'"), "{head}");
+    assert!(
+        head.contains("content-security-policy") && head.contains("sandbox") && head.contains("default-src 'none'"),
+        "{head}"
+    );
     assert!(!head.contains("allow-same-origin"), "{head}");
     assert_eq!(http_req(addr, "GET", "/p/nope", &[], "").await.0, 404);
     let later = 1_766_700_000.0 + stick_integrations::filelinks::PAGE_TTL_S + 1.0;
-    assert!(stick_integrations::filelinks::resolve_page(store.as_ref(), path.trim_start_matches("/p/"), later).is_none());
+    assert!(
+        stick_integrations::filelinks::resolve_page(store.as_ref(), path.trim_start_matches("/p/"), later).is_none()
+    );
     api.stop();
     handle.abort();
 }
@@ -4658,7 +4431,8 @@ impl Channel for ScanBox {
         self.0.poll().await
     }
     async fn fetch_file(&self, _: &str, _: usize) -> Result<Vec<u8>, ChannelError> {
-        Ok(fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../stick-media/tests/fixtures/scanned-jpeg-two-pages.pdf")).unwrap())
+        Ok(fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../stick-media/tests/fixtures/scanned-jpeg-two-pages.pdf"))
+            .unwrap())
     }
     async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
         self.0.send(msg).await
@@ -4734,7 +4508,8 @@ async fn a_scanned_pdf_is_read_through_the_picture_model() {
     let all: String = first.messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
     assert!(all.contains("scanned PDF, so its pages are attached as a picture"), "{all}");
     let blind = send_scan(false).await;
-    let all: String = blind.iter().flat_map(|r| r.messages.iter().map(|m| m.content.clone())).collect::<Vec<_>>().join("\n");
+    let all: String =
+        blind.iter().flat_map(|r| r.messages.iter().map(|m| m.content.clone())).collect::<Vec<_>>().join("\n");
     assert!(blind.iter().all(|r| r.messages.iter().all(|m| m.images.is_empty())));
     assert!(all.contains("OCR is required") || all.contains("could not be read"), "{all}");
 }
@@ -4780,7 +4555,10 @@ async fn a_hand_over_link_works_the_browser_until_he_hands_it_back() {
     let (addr, _tok, _store, _chan, _agent, _api, _h) =
         start_app_stack(dir.path(), Arc::new(StreamProvider::new(vec!["ok"])), clock).await;
     let target = Arc::new(HandedBrowser::default());
-    let token = stick_integrations::handover::open(Arc::clone(&target) as Arc<dyn stick_integrations::handover::HandoverTarget>).unwrap();
+    let token = stick_integrations::handover::open(
+        Arc::clone(&target) as Arc<dyn stick_integrations::handover::HandoverTarget>
+    )
+    .unwrap();
     let base = format!("/h/{token}");
     let (status, head, page) = http_req(addr, "GET", &base, &[], "").await;
     assert_eq!(status, 200);
@@ -4824,7 +4602,8 @@ async fn another_agent_asks_stick_over_a2a_and_gets_its_reply() {
     let (addr, tok, sqlite, _ch, _agent, api, handle) =
         start_app_stack(dir.path(), Arc::clone(&model) as Arc<dyn Provider>, clock).await;
     let client = stick_integrations::a2a::A2aClient::new();
-    let peer = stick_integrations::a2a::AgentPeer { name: "stick".into(), url: format!("http://{addr}"), token: tok.clone() };
+    let peer =
+        stick_integrations::a2a::AgentPeer { name: "stick".into(), url: format!("http://{addr}"), token: tok.clone() };
     let card = client.card(&peer).await.unwrap();
     assert_eq!(card["name"], "Stick");
     let stranger = stick_integrations::a2a::AgentPeer { token: "wrong-token-000000000000".into(), ..peer.clone() };
@@ -4833,7 +4612,11 @@ async fn another_agent_asks_stick_over_a2a_and_gets_its_reply() {
     assert_eq!(got.state, "completed");
     assert_eq!(got.text, "Your dentist visit is on Friday at 4pm.");
     let (rows, _) = sqlite.app_history_page(None, 20).unwrap();
-    assert!(rows.iter().any(|r| r.text.as_deref().is_some_and(|t| t.contains("from another agent") && t.contains("dentist"))), "marked as from an agent");
+    assert!(
+        rows.iter()
+            .any(|r| r.text.as_deref().is_some_and(|t| t.contains("from another agent") && t.contains("dentist"))),
+        "marked as from an agent"
+    );
     api.stop();
     handle.abort();
 }
@@ -4864,10 +4647,26 @@ async fn advice_is_shaped_by_what_he_said_in_old_chats() {
     let dir = TempDir::new("advice");
     let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
     let day = 1_766_000_000.0;
-    store.add_message("chat", "user", "I finally bought a Sony A7 III camera and I mostly shoot landscapes at sunrise.", None, day).unwrap();
+    store
+        .add_message(
+            "chat",
+            "user",
+            "I finally bought a Sony A7 III camera and I mostly shoot landscapes at sunrise.",
+            None,
+            day,
+        )
+        .unwrap();
     store.add_message("chat", "assistant", "Congratulations on the new camera!", None, day + 5.0).unwrap();
     for i in 0..40 {
-        store.add_message("chat", "user", &format!("note {i} about the garden and the weather"), None, day + 100.0 + i as f64).unwrap();
+        store
+            .add_message(
+                "chat",
+                "user",
+                &format!("note {i} about the garden and the weather"),
+                None,
+                day + 100.0 + i as f64,
+            )
+            .unwrap();
     }
     let model = Arc::new(Seeing(std::sync::Mutex::new(Vec::new())));
     let channel = Arc::new(FakeChannel::new(42));
@@ -4882,7 +4681,10 @@ async fn advice_is_shaped_by_what_he_said_in_old_chats() {
     );
     agent.process_batch(vec![owner_says(1, "Can you suggest some accessories for my camera setup?")]).await;
     let seen = model.0.lock().unwrap().clone();
-    assert!(seen.iter().any(|r| r.contains("Sony A7 III") && r.contains("He asked for advice")), "the old chat line reached the model");
+    assert!(
+        seen.iter().any(|r| r.contains("Sony A7 III") && r.contains("He asked for advice")),
+        "the old chat line reached the model"
+    );
     model.0.lock().unwrap().clear();
     agent.process_batch(vec![owner_says(2, "What is the capital of France?")]).await;
     let seen = model.0.lock().unwrap().clone();
@@ -4912,7 +4714,10 @@ impl Provider for DeepScript {
                     id: "h1".into(),
                     kind: "function".into(),
                     extra_content: None,
-                    function: stick_core::types::ToolCallFunction { name: "history_search".into(), arguments: json!({"query": "moved Pune"}).to_string() },
+                    function: stick_core::types::ToolCallFunction {
+                        name: "history_search".into(),
+                        arguments: json!({"query": "moved Pune"}).to_string(),
+                    },
                 }],
                 ..ChatResponse::default()
             });
@@ -4934,7 +4739,9 @@ async fn a_question_about_his_past_gets_a_deeper_search_of_old_chats() {
     let day = 1_766_000_000.0;
     store.add_message("chat", "user", "Big news, I moved to Pune last weekend!", None, day).unwrap();
     for i in 0..40 {
-        store.add_message("chat", "user", &format!("note {i} about the garden"), None, day + 1000.0 + i as f64).unwrap();
+        store
+            .add_message("chat", "user", &format!("note {i} about the garden"), None, day + 1000.0 + i as f64)
+            .unwrap();
     }
     let model = Arc::new(DeepScript(std::sync::Mutex::new(Vec::new())));
     let channel = Arc::new(FakeChannel::new(42));
@@ -4949,11 +4756,17 @@ async fn a_question_about_his_past_gets_a_deeper_search_of_old_chats() {
     );
     agent.process_batch(vec![owner_says(1, "How long ago did I move to my new city?")]).await;
     let seen = model.0.lock().unwrap().clone();
-    let main = seen.iter().find(|r| !r.contains("HIS QUESTION:") && r.contains("found by a deeper search")).expect("the main model got the helper's findings");
+    let main = seen
+        .iter()
+        .find(|r| !r.contains("HIS QUESTION:") && r.contains("found by a deeper search"))
+        .expect("the main model got the helper's findings");
     assert!(main.contains("moved to Pune"), "{main}");
     model.0.lock().unwrap().clear();
     agent.process_batch(vec![owner_says(2, "What is the capital of France?")]).await;
-    assert!(!model.0.lock().unwrap().iter().any(|r| r.contains("HIS QUESTION:")), "no deeper search for a question not about his past");
+    assert!(
+        !model.0.lock().unwrap().iter().any(|r| r.contains("HIS QUESTION:")),
+        "no deeper search for a question not about his past"
+    );
 }
 
 /// An OpenAI-style server that reads each whole request and answers with a
@@ -4977,7 +4790,11 @@ async fn serve_a_cut_window() -> String {
                     if let Some(end) = text.find("\r\n\r\n") {
                         let len = text[..end]
                             .lines()
-                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                            })
                             .unwrap_or(0);
                         if buf.len() >= end + 4 + len {
                             break;

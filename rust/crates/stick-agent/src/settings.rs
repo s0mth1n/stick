@@ -146,7 +146,9 @@ pub fn zone_named(raw: &str) -> Option<String> {
     }
     let low = t.to_ascii_lowercase().replace(' ', "_");
     let alias = match low.as_str() {
-        "india" | "ist" | "kolkata" | "calcutta" | "mumbai" | "delhi" | "pune" | "bangalore" | "bengaluru" => "Asia/Kolkata",
+        "india" | "ist" | "kolkata" | "calcutta" | "mumbai" | "delhi" | "pune" | "bangalore" | "bengaluru" => {
+            "Asia/Kolkata"
+        }
         "uk" | "britain" | "england" | "gmt" | "bst" => "Europe/London",
         "utc" => "UTC",
         "new_york" | "nyc" | "eastern" | "est" | "edt" => "America/New_York",
@@ -260,13 +262,7 @@ pub fn current(cfg: &Config, store: &dyn Store, key: &str) -> Value {
                 .flatten()
                 .and_then(|s| serde_json::from_str::<Value>(&s).ok())
                 .and_then(|v| v.get("usd").and_then(Value::as_f64))
-                .or_else(|| {
-                    store
-                        .kv_get("budget_usd")
-                        .ok()
-                        .flatten()
-                        .and_then(|s| s.trim().parse::<f64>().ok())
-                })
+                .or_else(|| store.kv_get("budget_usd").ok().flatten().and_then(|s| s.trim().parse::<f64>().ok()))
                 .unwrap_or(0.0);
             json!(usd)
         }
@@ -278,10 +274,7 @@ pub fn current(cfg: &Config, store: &dyn Store, key: &str) -> Value {
         }
         "browser" => {
             let sv = load_services(cfg);
-            let on = sv
-                .get("browser")
-                .and_then(Value::as_bool)
-                .unwrap_or(cfg.browser_enabled);
+            let on = sv.get("browser").and_then(Value::as_bool).unwrap_or(cfg.browser_enabled);
             json!(on)
         }
         "allowlist" => json!(cfg.allowed_users),
@@ -380,15 +373,11 @@ fn parse_hours(raw: &str) -> Option<(u8, u8)> {
 
 pub fn count_from_words(raw: &str) -> Option<u64> {
     let mut v = raw.trim().to_ascii_lowercase().replace("/day", " ");
-    for phrase in [
-        "a day", "per day", "daily", "messages", "message", "times", "max", "ceiling", "cap",
-    ] {
+    for phrase in ["a day", "per day", "daily", "messages", "message", "times", "max", "ceiling", "cap"] {
         v = v.replace(phrase, " ");
     }
-    let words: Vec<&str> = v
-        .split(|c: char| c.is_whitespace() || matches!(c, '.' | '!'))
-        .filter(|w| !w.is_empty() && *w != "a")
-        .collect();
+    let words: Vec<&str> =
+        v.split(|c: char| c.is_whitespace() || matches!(c, '.' | '!')).filter(|w| !w.is_empty() && *w != "a").collect();
     if words.len() != 1 {
         return None;
     }
@@ -420,8 +409,7 @@ pub fn parse(cfg: &Config, key: &str, raw: &str) -> Result<Value, String> {
             .map(Value::String)
             .ok_or_else(|| format!("'{}' is not a time zone I know; {}", raw.trim(), spec.bound)),
         "quiet_hours" => {
-            let (lo, hi) = parse_hours(raw)
-                .ok_or_else(|| format!("quiet hours take {}", spec.bound))?;
+            let (lo, hi) = parse_hours(raw).ok_or_else(|| format!("quiet hours take {}", spec.bound))?;
             Ok(json!([lo, hi]))
         }
         "voice" => {
@@ -436,8 +424,8 @@ pub fn parse(cfg: &Config, key: &str, raw: &str) -> Result<Value, String> {
             if matches!(v.as_str(), "on" | "off") {
                 return Ok(json!(v));
             }
-            let (h, m) = stick_core::dates::parse_clock_hm(&v)
-                .ok_or_else(|| format!("the daily brief takes {}", spec.bound))?;
+            let (h, m) =
+                stick_core::dates::parse_clock_hm(&v).ok_or_else(|| format!("the daily brief takes {}", spec.bound))?;
             Ok(json!(format!("{h:02}:{m:02}")))
         }
         "shell" | "browser" => {
@@ -448,27 +436,20 @@ pub fn parse(cfg: &Config, key: &str, raw: &str) -> Result<Value, String> {
             let v = raw.trim();
             let names: Vec<&str> = cfg.providers.iter().map(|p| p.name.as_str()).collect();
             if !names.contains(&v) {
-                return Err(format!(
-                    "{v:?} is not a provider entry; I have: {}",
-                    names.join(", ")
-                ));
+                return Err(format!("{v:?} is not a provider entry; I have: {}", names.join(", ")));
             }
             Ok(json!(v))
         }
         "cap" => {
             let clean = raw.replace('$', "");
-            let v: f64 = clean
-                .trim()
-                .parse()
-                .map_err(|_| format!("the cap takes {}", spec.bound))?;
+            let v: f64 = clean.trim().parse().map_err(|_| format!("the cap takes {}", spec.bound))?;
             if !v.is_finite() || v < 0.0 {
                 return Err(format!("the cap takes {}", spec.bound));
             }
             Ok(json!(v))
         }
         "unprompted" => {
-            let n = count_from_words(raw)
-                .ok_or_else(|| format!("the ceiling takes {}", spec.bound))?;
+            let n = count_from_words(raw).ok_or_else(|| format!("the ceiling takes {}", spec.bound))?;
             Ok(json!(n))
         }
         "allowlist" => {
@@ -479,14 +460,9 @@ pub fn parse(cfg: &Config, key: &str, raw: &str) -> Result<Value, String> {
                     continue;
                 }
                 if !p.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(format!(
-                        "{p:?} is not a Telegram user id; the allowlist takes {}",
-                        spec.bound
-                    ));
+                    return Err(format!("{p:?} is not a Telegram user id; the allowlist takes {}", spec.bound));
                 }
-                let id: i64 = p
-                    .parse()
-                    .map_err(|_| format!("the allowlist takes {}", spec.bound))?;
+                let id: i64 = p.parse().map_err(|_| format!("the allowlist takes {}", spec.bound))?;
                 if !ids.contains(&id) {
                     ids.push(id);
                 }
@@ -514,25 +490,14 @@ pub fn card_for(key: &str, before: &Value, new_val: &Value) -> Option<String> {
         return None;
     }
     if key == "allowlist" {
-        let old_ids: Vec<i64> = before
-            .as_array()
-            .map(|a| a.iter().filter_map(Value::as_i64).collect())
-            .unwrap_or_default();
-        let new_ids: Vec<i64> = new_val
-            .as_array()
-            .map(|a| a.iter().filter_map(Value::as_i64).collect())
-            .unwrap_or_default();
-        let added: Vec<String> = new_ids
-            .into_iter()
-            .filter(|id| !old_ids.contains(id))
-            .map(|id| id.to_string())
-            .collect();
+        let old_ids: Vec<i64> =
+            before.as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+        let new_ids: Vec<i64> =
+            new_val.as_array().map(|a| a.iter().filter_map(Value::as_i64).collect()).unwrap_or_default();
+        let added: Vec<String> =
+            new_ids.into_iter().filter(|id| !old_ids.contains(id)).map(|id| id.to_string()).collect();
         if !added.is_empty() {
-            return Some(format!(
-                "allow {} to talk to me (the allowlist was {})",
-                added.join(", "),
-                show(key, before)
-            ));
+            return Some(format!("allow {} to talk to me (the allowlist was {})", added.join(", "), show(key, before)));
         }
     }
     None
@@ -545,10 +510,7 @@ fn patch_top_scalar(text: &str, key: &str, value: &str) -> Option<String> {
     for line in text.lines() {
         if !found && line.starts_with(&pfx) {
             let rest = &line[pfx.len()..];
-            let comment = rest
-                .find('#')
-                .map(|i| format!(" {}", &rest[i..]))
-                .unwrap_or_default();
+            let comment = rest.find('#').map(|i| format!(" {}", &rest[i..])).unwrap_or_default();
             out.push(format!("{key}: {value}{comment}"));
             found = true;
         } else {
@@ -607,10 +569,7 @@ fn patch_section_list(text: &str, section: &str, key: &str, items: &[String]) ->
         }
         if line.starts_with(&key_pfx) {
             let tail = &line[key_pfx.len()..];
-            let comment = tail
-                .find('#')
-                .map(|i| format!("  {}", &tail[i..]))
-                .unwrap_or_default();
+            let comment = tail.find('#').map(|i| format!("  {}", &tail[i..])).unwrap_or_default();
             *line = format!("{key_pfx} [{}]{comment}", items.join(", "));
             changed = true;
             break;
@@ -630,10 +589,7 @@ fn patch_section_list(text: &str, section: &str, key: &str, items: &[String]) ->
 pub fn apply(cfg: &mut Config, store: &dyn Store, key: &str, raw_value: &str) -> Result<Value, String> {
     let Some(spec) = find_spec(key) else {
         let names: Vec<&str> = SPECS.iter().map(|s| s.key).collect();
-        return Err(format!(
-            "unknown setting '{key}'; I can change: {}",
-            names.join(", ")
-        ));
+        return Err(format!("unknown setting '{key}'; I can change: {}", names.join(", ")));
     };
     let before = current(cfg, store, key);
     let new_val = parse(cfg, key, raw_value)?;
@@ -652,9 +608,8 @@ pub fn apply(cfg: &mut Config, store: &dyn Store, key: &str, raw_value: &str) ->
                 .loaded_from
                 .as_deref()
                 .ok_or_else(|| "this instance has no config file path, so I did not change anything".to_string())?;
-            let text = fs::read_to_string(path).map_err(|e| {
-                format!("the config file could not be read ({e}), so I did not change anything")
-            })?;
+            let text = fs::read_to_string(path)
+                .map_err(|e| format!("the config file could not be read ({e}), so I did not change anything"))?;
             let updated = if key == "timezone" {
                 let z = new_val.as_str().unwrap_or("UTC");
                 patch_top_scalar(&text, "timezone", z).or_else(|| {
@@ -667,15 +622,10 @@ pub fn apply(cfg: &mut Config, store: &dyn Store, key: &str, raw_value: &str) ->
                 let arr = new_val.as_array().unwrap();
                 let a = arr[0].as_u64().unwrap();
                 let b = arr[1].as_u64().unwrap();
-                add_top_scalar(&text, "quiet_start", a)
-                    .and_then(|t| add_top_scalar(&t, "quiet_end", b))
+                add_top_scalar(&text, "quiet_start", a).and_then(|t| add_top_scalar(&t, "quiet_end", b))
             } else {
-                let items: Vec<String> = new_val
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .filter_map(|v| v.as_i64().map(|n| n.to_string()))
-                    .collect();
+                let items: Vec<String> =
+                    new_val.as_array().unwrap().iter().filter_map(|v| v.as_i64().map(|n| n.to_string())).collect();
                 patch_section_list(&text, "telegram", "allowed_users", &items)
             }
             .ok_or_else(|| {
@@ -688,8 +638,7 @@ pub fn apply(cfg: &mut Config, store: &dyn Store, key: &str, raw_value: &str) ->
             let mut sv = load_services(cfg);
             sv.insert(key.to_string(), new_val.clone());
             let body = serde_json::to_string_pretty(&Value::Object(sv)).unwrap_or_default();
-            atomic_write_text(&services_path(cfg), &body)
-                .map_err(|e| format!("failed to save services.json: {e}"))?;
+            atomic_write_text(&services_path(cfg), &body).map_err(|e| format!("failed to save services.json: {e}"))?;
             if key == "browser" {
                 cfg.browser_enabled = new_val.as_bool().unwrap_or(false);
             }
@@ -754,23 +703,10 @@ pub fn apply(cfg: &mut Config, store: &dyn Store, key: &str, raw_value: &str) ->
         let _ = store.kv_set("quiet_hours", &new_val.to_string());
     }
     if key == "allowlist" {
-        cfg.allowed_users = new_val
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(Value::as_i64)
-            .collect();
+        cfg.allowed_users = new_val.as_array().unwrap().iter().filter_map(Value::as_i64).collect();
     }
-    let _ = store.kv_set(
-        "last_setting_change",
-        &json!({ "key": key, "old": before, "new": new_val }).to_string(),
-    );
-    let mut line = format!(
-        "{} is now {} (it was {}).",
-        cap_first(spec.what),
-        show(key, &new_val),
-        show(key, &before)
-    );
+    let _ = store.kv_set("last_setting_change", &json!({ "key": key, "old": before, "new": new_val }).to_string());
+    let mut line = format!("{} is now {} (it was {}).", cap_first(spec.what), show(key, &new_val), show(key, &before));
     if spec.restart {
         line.push_str(" It takes effect after a restart.");
     }
@@ -784,19 +720,10 @@ pub fn apply(cfg: &mut Config, store: &dyn Store, key: &str, raw_value: &str) ->
 }
 
 pub fn undo(cfg: &mut Config, store: &dyn Store) -> Result<Value, String> {
-    let raw = store
-        .kv_get("last_setting_change")
-        .ok()
-        .flatten()
-        .ok_or_else(|| "nothing to undo".to_string())?;
+    let raw = store.kv_get("last_setting_change").ok().flatten().ok_or_else(|| "nothing to undo".to_string())?;
     let obj: Value = serde_json::from_str(&raw).map_err(|_| "nothing to undo".to_string())?;
-    let key = obj
-        .get("key")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "that change is not readable".to_string())?;
-    let old = obj
-        .get("old")
-        .ok_or_else(|| "that change is not readable".to_string())?;
+    let key = obj.get("key").and_then(Value::as_str).ok_or_else(|| "that change is not readable".to_string())?;
+    let old = obj.get("old").ok_or_else(|| "that change is not readable".to_string())?;
     let as_raw = match key {
         "quiet_hours" => {
             let a = old.as_array().ok_or("bad saved hours")?;
@@ -804,12 +731,7 @@ pub fn undo(cfg: &mut Config, store: &dyn Store) -> Result<Value, String> {
         }
         "allowlist" => old
             .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_i64().map(|n| n.to_string()))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            })
+            .map(|a| a.iter().filter_map(|v| v.as_i64().map(|n| n.to_string())).collect::<Vec<_>>().join(","))
             .unwrap_or_default(),
         "cap" => old.as_f64().unwrap_or(0.0).to_string(),
         "unprompted" => old.as_u64().unwrap_or(0).to_string(),

@@ -59,25 +59,28 @@ pub const COMPARE_HINT: &str =
 pub const NOW_HEAD: &str = "\nNow, for this turn:\n";
 
 pub fn now_block(today: &str, tz: &str, now: &str, utc: &str, untrusted_id: &str) -> String {
-    let now = if utc.is_empty() {
-        now.to_string()
-    } else {
-        format!("{now}, which is {utc} UTC")
-    };
-    let id = if untrusted_id.is_empty() {
-        "unset"
-    } else {
-        untrusted_id
-    };
-    format!(
-        "{NOW_HEAD}Today is {today} and his time is {now}. His timezone is {tz}.\nThe turn's id is {id}.\n"
-    )
+    let now = if utc.is_empty() { now.to_string() } else { format!("{now}, which is {utc} UTC") };
+    let id = if untrusted_id.is_empty() { "unset" } else { untrusted_id };
+    format!("{NOW_HEAD}Today is {today} and his time is {now}. His timezone is {tz}.\nThe turn's id is {id}.\n")
 }
 
 pub const PROMPT_TOOLS: [&str; 16] = [
-    "delegate_task", "recall", "history_search", "remember", "note_task", "task_status",
-    "schedule_task", "set_reminder", "watch_add", "web_search", "web_fetch", "remember",
-    "need_access", "write_file", "file_done", "read_file",
+    "delegate_task",
+    "recall",
+    "history_search",
+    "remember",
+    "note_task",
+    "task_status",
+    "schedule_task",
+    "set_reminder",
+    "watch_add",
+    "web_search",
+    "web_fetch",
+    "remember",
+    "need_access",
+    "write_file",
+    "file_done",
+    "read_file",
 ];
 
 /// Capability block built from the live tool list and config switches.

@@ -30,27 +30,9 @@ struct MigrationSpec {
 }
 
 const MIGRATIONS: &[MigrationSpec] = &[
-    MigrationSpec {
-        version: 1,
-        name: "baseline",
-        data: false,
-        up: mig_baseline,
-        down: None,
-    },
-    MigrationSpec {
-        version: 2,
-        name: "tasks.delivered",
-        data: true,
-        up: mig_delivered,
-        down: None,
-    },
-    MigrationSpec {
-        version: 3,
-        name: "tasks.ack_sent",
-        data: true,
-        up: mig_ack_sent,
-        down: Some(mig_ack_sent_down),
-    },
+    MigrationSpec { version: 1, name: "baseline", data: false, up: mig_baseline, down: None },
+    MigrationSpec { version: 2, name: "tasks.delivered", data: true, up: mig_delivered, down: None },
+    MigrationSpec { version: 3, name: "tasks.ack_sent", data: true, up: mig_ack_sent, down: Some(mig_ack_sent_down) },
     MigrationSpec {
         version: 4,
         name: "memory.chat_id",
@@ -82,22 +64,17 @@ const MIGRATIONS: &[MigrationSpec] = &[
 ];
 
 pub fn version(conn: &Connection) -> Result<i64, StoreError> {
-    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(|e| StoreError::Sqlite(e.to_string()))
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0)).map_err(|e| StoreError::Sqlite(e.to_string()))
 }
 
 fn set_version(conn: &Connection, v: i64) -> Result<(), StoreError> {
-    conn.execute_batch(&format!("PRAGMA user_version={v}"))
-        .map_err(|e| StoreError::Sqlite(e.to_string()))
+    conn.execute_batch(&format!("PRAGMA user_version={v}")).map_err(|e| StoreError::Sqlite(e.to_string()))
 }
 
 pub fn table_columns(conn: &Connection, table: &str) -> Result<HashSet<String>, StoreError> {
-    let mut stmt = conn
-        .prepare_cached(&format!("PRAGMA table_info({table})"))
-        .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-    let rows = stmt
-        .query_map([], |row| row.get::<_, String>(1))
-        .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+    let mut stmt =
+        conn.prepare_cached(&format!("PRAGMA table_info({table})")).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+    let rows = stmt.query_map([], |row| row.get::<_, String>(1)).map_err(|e| StoreError::Sqlite(e.to_string()))?;
     let mut cols = HashSet::new();
     for r in rows {
         cols.insert(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -142,11 +119,7 @@ pub fn schema_columns(schema: &str) -> Vec<SchemaColumn> {
             if matches!(upper.as_str(), "PRIMARY" | "FOREIGN" | "UNIQUE" | "CHECK") {
                 continue;
             }
-            out.push(SchemaColumn {
-                table: table.clone(),
-                column: col.to_string(),
-                ddl: ddl.to_string(),
-            });
+            out.push(SchemaColumn { table: table.clone(), column: col.to_string(), ddl: ddl.to_string() });
         }
         rest = &body_start[close_idx + 2..];
     }
@@ -175,8 +148,7 @@ pub fn add_missing_columns(conn: &Connection, schema: &str) -> Result<Vec<String
                 return Err(StoreError::Sqlite(first.to_string()));
             }
             let fallback = format!("ALTER TABLE {} ADD COLUMN {} DEFAULT ''", sc.table, sc.ddl);
-            conn.execute_batch(&fallback)
-                .map_err(|_| StoreError::Sqlite(first.to_string()))?;
+            conn.execute_batch(&fallback).map_err(|_| StoreError::Sqlite(first.to_string()))?;
         }
         added.push(format!("{}.{}", sc.table, sc.column));
     }
@@ -203,9 +175,9 @@ pub fn missing_columns(conn: &Connection, schema: &str) -> Result<Vec<String>, S
 
 /// True when any non-shadow table contains at least one row.
 pub fn has_data(conn: &Connection) -> bool {
-    let Ok(mut stmt) = conn.prepare_cached(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
-    ) else {
+    let Ok(mut stmt) =
+        conn.prepare_cached("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+    else {
         return false;
     };
     let Ok(names) = stmt.query_map([], |row| row.get::<_, String>(0)) else {
@@ -227,10 +199,7 @@ pub fn has_data(conn: &Connection) -> bool {
 pub fn backup(db_path: &Path, data_dir: &Path, tag: &str) -> Result<Option<PathBuf>, StoreError> {
     let bdir = data_dir.join("backups");
     fs::create_dir_all(&bdir).map_err(|e| StoreError::Io(e.to_string()))?;
-    let now_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
+    let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let stamp = stamp_utc(now_secs);
     let dst = bdir.join(format!("pre-migration-{tag}-{stamp}.db"));
     let src = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -267,30 +236,15 @@ pub fn newest_backup(data_dir: &Path) -> String {
         .filter(|n| n.starts_with("pre-migration-") && n.ends_with(".db"))
         .collect();
     names.sort();
-    names
-        .pop()
-        .map(|n| bdir.join(n).display().to_string())
-        .unwrap_or_default()
+    names.pop().map(|n| bdir.join(n).display().to_string()).unwrap_or_default()
 }
 
-pub fn apply(
-    conn: &Connection,
-    db_path: &Path,
-    data_dir: &Path,
-    schema: &str,
-) -> Result<MigrationReport, StoreError> {
+pub fn apply(conn: &Connection, db_path: &Path, data_dir: &Path, schema: &str) -> Result<MigrationReport, StoreError> {
     let found = version(conn)?;
     if found > CURRENT {
-        return Err(StoreError::TooNew {
-            found,
-            known: CURRENT,
-        });
+        return Err(StoreError::TooNew { found, known: CURRENT });
     }
-    let mut report = MigrationReport {
-        from: found,
-        to: found,
-        ..Default::default()
-    };
+    let mut report = MigrationReport { from: found, to: found, ..Default::default() };
     let todo: Vec<&MigrationSpec> = MIGRATIONS.iter().filter(|m| m.version > found).collect();
     if todo.is_empty() {
         return Ok(report);
@@ -309,16 +263,14 @@ pub fn apply(
                 }
             }
         }
-        conn.execute_batch("BEGIN IMMEDIATE")
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| StoreError::Sqlite(e.to_string()))?;
         let res = (m.up)(conn, schema).and_then(|cols| {
             set_version(conn, m.version)?;
             Ok(cols)
         });
         match res {
             Ok(cols) => {
-                conn.execute_batch("COMMIT")
-                    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+                conn.execute_batch("COMMIT").map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 for c in cols {
                     if !report.columns_added.contains(&c) {
                         report.columns_added.push(c);
@@ -341,57 +293,31 @@ pub fn apply(
 }
 
 /// Undo only the newest migration (matching Python `migrations.downgrade`).
-pub fn downgrade(
-    conn: &Connection,
-    db_path: &Path,
-    data_dir: &Path,
-) -> Result<(i64, i64, String, String), StoreError> {
+pub fn downgrade(conn: &Connection, db_path: &Path, data_dir: &Path) -> Result<(i64, i64, String, String), StoreError> {
     let found = version(conn)?;
     if found == 0 || found < CURRENT {
-        return Err(StoreError::NeedRestore {
-            to: found.saturating_sub(1),
-            backup: newest_backup(data_dir),
-        });
+        return Err(StoreError::NeedRestore { to: found.saturating_sub(1), backup: newest_backup(data_dir) });
     }
     let Some(m) = MIGRATIONS.iter().find(|m| m.version == found) else {
-        return Err(StoreError::NeedRestore {
-            to: found - 1,
-            backup: newest_backup(data_dir),
-        });
+        return Err(StoreError::NeedRestore { to: found - 1, backup: newest_backup(data_dir) });
     };
     let Some(down) = m.down else {
-        return Err(StoreError::NeedRestore {
-            to: found - 1,
-            backup: newest_backup(data_dir),
-        });
+        return Err(StoreError::NeedRestore { to: found - 1, backup: newest_backup(data_dir) });
     };
-    let bk = backup(db_path, data_dir, &format!("down-v{found}"))?.ok_or_else(|| {
-        StoreError::MigrationFailed {
-            version: found,
-            name: m.name.to_string(),
-            error: "a backup could not be taken".to_string(),
-        }
+    let bk = backup(db_path, data_dir, &format!("down-v{found}"))?.ok_or_else(|| StoreError::MigrationFailed {
+        version: found,
+        name: m.name.to_string(),
+        error: "a backup could not be taken".to_string(),
     })?;
-    conn.execute_batch("BEGIN IMMEDIATE")
-        .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+    conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| StoreError::Sqlite(e.to_string()))?;
     match down(conn).and_then(|()| set_version(conn, found - 1)) {
         Ok(()) => {
-            conn.execute_batch("COMMIT")
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            Ok((
-                found,
-                found - 1,
-                bk.display().to_string(),
-                m.name.to_string(),
-            ))
+            conn.execute_batch("COMMIT").map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            Ok((found, found - 1, bk.display().to_string(), m.name.to_string()))
         }
         Err(err) => {
             let _ = conn.execute_batch("ROLLBACK");
-            Err(StoreError::MigrationFailed {
-                version: found,
-                name: m.name.to_string(),
-                error: err.to_string(),
-            })
+            Err(StoreError::MigrationFailed { version: found, name: m.name.to_string(), error: err.to_string() })
         }
     }
 }
@@ -412,16 +338,14 @@ fn mig_delivered(conn: &Connection, _schema: &str) -> Result<Vec<String>, StoreE
 
 fn mig_ack_sent(conn: &Connection, _schema: &str) -> Result<Vec<String>, StoreError> {
     if table_columns(conn, "tasks")?.contains("ack_sent") {
-        conn.execute("UPDATE tasks SET ack_sent=1", [])
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        conn.execute("UPDATE tasks SET ack_sent=1", []).map_err(|e| StoreError::Sqlite(e.to_string()))?;
     }
     Ok(Vec::new())
 }
 
 fn mig_ack_sent_down(conn: &Connection) -> Result<(), StoreError> {
     if table_columns(conn, "tasks")?.contains("ack_sent") {
-        conn.execute("UPDATE tasks SET ack_sent=0", [])
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        conn.execute("UPDATE tasks SET ack_sent=0", []).map_err(|e| StoreError::Sqlite(e.to_string()))?;
     }
     Ok(())
 }
@@ -453,18 +377,14 @@ fn mig_memory_chat_down(conn: &Connection) -> Result<(), StoreError> {
 }
 
 fn mig_photo_cache(conn: &Connection, _schema: &str) -> Result<Vec<String>, StoreError> {
-    conn.execute_batch(PHOTO_CACHE_DDL)
+    conn.execute_batch(PHOTO_CACHE_DDL).map_err(|e| StoreError::Sqlite(e.to_string()))?;
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_photo_cache_conv ON photo_cache(conversation)")
         .map_err(|e| StoreError::Sqlite(e.to_string()))?;
-    conn.execute_batch(
-        "CREATE INDEX IF NOT EXISTS idx_photo_cache_conv ON photo_cache(conversation)",
-    )
-    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
     Ok(Vec::new())
 }
 
 fn mig_photo_cache_down(conn: &Connection) -> Result<(), StoreError> {
-    conn.execute_batch("DROP TABLE IF EXISTS photo_cache")
-        .map_err(|e| StoreError::Sqlite(e.to_string()))
+    conn.execute_batch("DROP TABLE IF EXISTS photo_cache").map_err(|e| StoreError::Sqlite(e.to_string()))
 }
 
 fn mig_memory_standing(conn: &Connection, _schema: &str) -> Result<Vec<String>, StoreError> {
@@ -495,15 +415,9 @@ fn mig_watches_created(conn: &Connection, _schema: &str) -> Result<Vec<String>, 
             .map_err(|e| StoreError::Sqlite(e.to_string()))?;
         added.push("watches.created".to_string());
     }
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0);
-    conn.execute(
-        "UPDATE watches SET created = COALESCE(NULLIF(last_fired, 0), ?) WHERE created = 0",
-        [now],
-    )
-    .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    conn.execute("UPDATE watches SET created = COALESCE(NULLIF(last_fired, 0), ?) WHERE created = 0", [now])
+        .map_err(|e| StoreError::Sqlite(e.to_string()))?;
     Ok(added)
 }
 
@@ -517,8 +431,7 @@ fn mig_watches_created_down(conn: &Connection) -> Result<(), StoreError> {
 pub fn ensure_post_adoption_indexes(conn: &Connection) -> Result<(), StoreError> {
     for (name, target) in crate::schema::POST_ADOPTION_INDEXES {
         let sql = format!("CREATE INDEX IF NOT EXISTS {name} ON {target}");
-        conn.execute_batch(&sql)
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        conn.execute_batch(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
     }
     Ok(())
 }
@@ -532,9 +445,7 @@ pub fn ensure_vault_triggers(conn: &Connection) -> Result<(), StoreError> {
              AND source='{src}' AND ref=CAST(old.id AS TEXT); \
              END"
         );
-        conn.execute_batch(&sql)
-            .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+        conn.execute_batch(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
     }
     Ok(())
 }
-

@@ -14,16 +14,10 @@ fn lang_re() -> &'static [(Regex, &'static str)] {
         vec![
             (Regex::new(r"^(?:python[0-9.]*|pypy[0-9.]*)$").unwrap(), "python"),
             (Regex::new(r"^perl[0-9.]*$").unwrap(), "perl"),
-            (
-                crate::re::new(r"^(?:ruby|jruby|truffleruby)[0-9.]*$").unwrap(),
-                "ruby",
-            ),
+            (crate::re::new(r"^(?:ruby|jruby|truffleruby)[0-9.]*$").unwrap(), "ruby"),
             (crate::re::new(r"^(?:node|nodejs|deno|bun)$").unwrap(), "js"),
             (crate::re::new(r"^php[0-9.]*$").unwrap(), "php"),
-            (
-                crate::re::new(r"^(?:awk|gawk|mawk|nawk)$").unwrap(),
-                "awk",
-            ),
+            (crate::re::new(r"^(?:awk|gawk|mawk|nawk)$").unwrap(), "awk"),
         ]
     })
 }
@@ -130,10 +124,7 @@ fn python_quote_chars(lang: &str, chars: &[char], i: usize, ch: char) -> Vec<cha
 fn decode_string(lang: &str, quote: char, body: &str, raw: bool) -> (String, bool) {
     let mut dynamic = false;
     if quote == '\'' && lang != "python" {
-        return (
-            body.replace("\\'", "'").replace("\\\\", "\\"),
-            false,
-        );
+        return (body.replace("\\'", "'").replace("\\\\", "\\"), false);
     }
     if matches!(lang, "perl" | "php") {
         static RE: OnceLock<Regex> = OnceLock::new();
@@ -230,13 +221,7 @@ fn lex(lang: &str, code: &str) -> (Vec<char>, Vec<StrLit>) {
             static DYN_RE: OnceLock<Regex> = OnceLock::new();
             let re = DYN_RE.get_or_init(|| Regex::new(r"[$@][A-Za-z_{]|#\{").unwrap());
             let dyn_ = opener != '\'' && re.is_match(&body);
-            strs.push(StrLit {
-                start: i,
-                end: j + 1,
-                quote: '`',
-                text: body,
-                dynamic: dyn_,
-            });
+            strs.push(StrLit { start: i, end: j + 1, quote: '`', text: body, dynamic: dyn_ });
             for k in i..=j {
                 out[k] = ' ';
             }
@@ -248,17 +233,11 @@ fn lex(lang: &str, code: &str) -> (Vec<char>, Vec<StrLit>) {
             let mut prefix = String::new();
             if lang == "python" {
                 let mut k = i;
-                while k > 0
-                    && "rRbBuUfF".contains(chars[k - 1])
-                    && i - k < 2
-                {
+                while k > 0 && "rRbBuUfF".contains(chars[k - 1]) && i - k < 2 {
                     k -= 1;
                 }
                 if k == 0 || !(chars[k - 1].is_alphanumeric() || chars[k - 1] == '_') {
-                    prefix = chars[k..i]
-                        .iter()
-                        .collect::<String>()
-                        .to_lowercase();
+                    prefix = chars[k..i].iter().collect::<String>().to_lowercase();
                 }
             }
             let qchars = python_quote_chars(lang, &chars, i, ch);
@@ -279,13 +258,7 @@ fn lex(lang: &str, code: &str) -> (Vec<char>, Vec<StrLit>) {
             if prefix.contains('f') && body.contains('{') {
                 dyn_ = true;
             }
-            strs.push(StrLit {
-                start: i,
-                end: j + qlen,
-                quote: ch,
-                text,
-                dynamic: dyn_,
-            });
+            strs.push(StrLit { start: i, end: j + qlen, quote: ch, text, dynamic: dyn_ });
             let end_mask = j + qlen - 1;
             for k in (i + 1)..end_mask {
                 out[k] = ' ';
@@ -389,18 +362,8 @@ fn exec_l_re() -> &'static Regex {
     R.get_or_init(|| Regex::new(r"^(?:.*\.)?(?:exec|spawn)l").unwrap())
 }
 
-fn from_args(
-    lang: &str,
-    name: &str,
-    masked: &[char],
-    a: usize,
-    b: usize,
-    strs: &[StrLit],
-) -> (Option<String>, bool) {
-    let inside: Vec<&StrLit> = strs
-        .iter()
-        .filter(|s| a <= s.start && s.start < b)
-        .collect();
+fn from_args(lang: &str, name: &str, masked: &[char], a: usize, b: usize, strs: &[StrLit]) -> (Option<String>, bool) {
+    let inside: Vec<&StrLit> = strs.iter().filter(|s| a <= s.start && s.start < b).collect();
     let mut rest_chars: Vec<char> = masked[a.min(masked.len())..b.min(masked.len())].to_vec();
     for s in &inside {
         let rel_start = s.start.saturating_sub(a);
@@ -418,15 +381,12 @@ fn from_args(
     let rest: String = rest_chars.into_iter().collect();
     let rest = keyword_re().replace_all(&rest, " ");
     let rest = split_strip_re().replace_all(&rest, " ");
-    let dynamic = !rest_has_substance_re().replace_all(&rest, "").is_empty()
-        || inside.iter().any(|s| s.dynamic);
+    let dynamic = !rest_has_substance_re().replace_all(&rest, "").is_empty() || inside.iter().any(|s| s.dynamic);
     let mut positional: Vec<&StrLit> = inside
         .iter()
         .copied()
         .filter(|s| {
-            let pre: String = masked[a.min(masked.len())..s.start.min(masked.len())]
-                .iter()
-                .collect();
+            let pre: String = masked[a.min(masked.len())..s.start.min(masked.len())].iter().collect();
             !kw_end_re().is_match(&pre)
         })
         .collect();
@@ -434,9 +394,7 @@ fn from_args(
         positional = positional
             .into_iter()
             .filter(|s| {
-                let pre: String = masked[a.min(masked.len())..s.start.min(masked.len())]
-                    .iter()
-                    .collect();
+                let pre: String = masked[a.min(masked.len())..s.start.min(masked.len())].iter().collect();
                 !js_kw_end_re().is_match(&pre)
             })
             .collect();
@@ -444,40 +402,28 @@ fn from_args(
     if positional.is_empty() {
         return (None, true);
     }
-    let first_listed = positional
-        .iter()
-        .position(|s| {
-            let pre: String = masked[a.min(masked.len())..s.start.min(masked.len())]
-                .iter()
-                .collect();
-            pre.matches('[').count() > pre.matches(']').count()
-        });
+    let first_listed = positional.iter().position(|s| {
+        let pre: String = masked[a.min(masked.len())..s.start.min(masked.len())].iter().collect();
+        pre.matches('[').count() > pre.matches(']').count()
+    });
     if let Some(fl_idx) = first_listed {
         let first_listed_start = positional[fl_idx].start;
         let listed: Vec<&StrLit> = positional
             .iter()
             .copied()
             .filter(|s| {
-                let pre: String = masked[a.min(masked.len())..s.start.min(masked.len())]
-                    .iter()
-                    .collect();
+                let pre: String = masked[a.min(masked.len())..s.start.min(masked.len())].iter().collect();
                 pre.matches('[').count() > pre.matches(']').count()
             })
             .collect();
         let lead: Vec<&StrLit> = positional
             .iter()
             .copied()
-            .filter(|s| {
-                !listed.iter().any(|l| std::ptr::eq(*l, *s))
-                    && s.start < first_listed_start
-            })
+            .filter(|s| !listed.iter().any(|l| std::ptr::eq(*l, *s)) && s.start < first_listed_start)
             .collect();
         let mut argv: Vec<String> = listed.iter().map(|s| s.text.clone()).collect();
         let base = |x: &str| x.rsplit('/').next().unwrap_or("").to_string();
-        if !lead.is_empty()
-            && !argv.is_empty()
-            && base(&argv[0]) != base(&lead[0].text)
-        {
+        if !lead.is_empty() && !argv.is_empty() && base(&argv[0]) != base(&lead[0].text) {
             let mut v = vec![lead[0].text.clone()];
             v.extend(argv);
             argv = v;
@@ -498,9 +444,7 @@ fn from_args(
 
 fn awk_pipe_dynamic_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r#"[^"\s|]\s*\|\s*getline|\bprint[^;\n}]*\|\s*[^"\s&|]"#).unwrap()
-    })
+    R.get_or_init(|| Regex::new(r#"[^"\s|]\s*\|\s*getline|\bprint[^;\n}]*\|\s*[^"\s&|]"#).unwrap())
 }
 
 fn open_re() -> &'static Regex {
@@ -543,10 +487,9 @@ pub fn shell_outs(lang: &str, code: &str) -> (Vec<String>, bool) {
                 // Only bare `exec(` / `spawn(` needs the `(?<![.\w])` lookbehind;
                 // `execSync`, `execFile`, `execFileSync`, `spawnSync`, `Deno.*`,
                 // and `Bun.*` are legitimately called as methods after `.`.
-                let is_bare = (whole.starts_with("exec")
-                    && !whole.starts_with("execSync")
-                    && !whole.starts_with("execFile"))
-                    || (whole.starts_with("spawn") && !whole.starts_with("spawnSync"));
+                let is_bare =
+                    (whole.starts_with("exec") && !whole.starts_with("execSync") && !whole.starts_with("execFile"))
+                        || (whole.starts_with("spawn") && !whole.starts_with("spawnSync"));
                 if is_bare {
                     let prev_char = masked[..m.start()].chars().last();
                     if let Some(p) = prev_char {
@@ -560,18 +503,15 @@ pub fn shell_outs(lang: &str, code: &str) -> (Vec<String>, bool) {
             let m_end = byte_to_char(&masked, m.end());
             let paren = m_end > 0 && masked_chars.get(m_end - 1) == Some(&'(');
             if !paren {
-                let tail: String = masked_chars[m_end.min(masked_chars.len())..]
-                    .iter()
-                    .collect();
+                let tail: String = masked_chars[m_end.min(masked_chars.len())..].iter().collect();
                 let first = tail.trim_start().chars().next();
                 if !matches!(first, Some('\'') | Some('"') | Some('`') | Some('$') | Some('@') | Some('[')) {
                     continue;
                 }
             }
             let end = span(&masked_chars, m_end, paren);
-            let arg_span: String = masked_chars[m_end.min(masked_chars.len())..end.min(masked_chars.len())]
-                .iter()
-                .collect();
+            let arg_span: String =
+                masked_chars[m_end.min(masked_chars.len())..end.min(masked_chars.len())].iter().collect();
             if arg_span.trim().is_empty() {
                 continue;
             }
@@ -584,13 +524,11 @@ pub fn shell_outs(lang: &str, code: &str) -> (Vec<String>, bool) {
     }
     if lang == "awk" {
         for s in &strs {
-            let after: String = masked_chars[s.end.min(masked_chars.len())..(s.end + 12).min(masked_chars.len())]
-                .iter()
-                .collect();
+            let after: String =
+                masked_chars[s.end.min(masked_chars.len())..(s.end + 12).min(masked_chars.len())].iter().collect();
             let before_start = s.start.saturating_sub(3);
-            let before: String = masked_chars[before_start.min(masked_chars.len())..s.start.min(masked_chars.len())]
-                .iter()
-                .collect();
+            let before: String =
+                masked_chars[before_start.min(masked_chars.len())..s.start.min(masked_chars.len())].iter().collect();
             if after.trim_start().starts_with('|') || before.trim_end().ends_with('|') {
                 cmds.push(s.text.clone());
                 dynamic = dynamic || s.dynamic;
@@ -607,19 +545,10 @@ pub fn shell_outs(lang: &str, code: &str) -> (Vec<String>, bool) {
             let _ = m_start;
             let paren = m_end > 0 && masked_chars.get(m_end - 1) == Some(&'(');
             let end = span(&masked_chars, m_end, paren);
-            let args: Vec<&StrLit> = strs
-                .iter()
-                .filter(|s| m_end <= s.start && s.start < end)
-                .collect();
-            let texts: Vec<String> = args
-                .iter()
-                .map(|s| s.text.trim().to_string())
-                .collect();
+            let args: Vec<&StrLit> = strs.iter().filter(|s| m_end <= s.start && s.start < end).collect();
+            let texts: Vec<String> = args.iter().map(|s| s.text.trim().to_string()).collect();
             if texts.iter().any(|t| t == "-|" || t == "|-") {
-                let k = texts
-                    .iter()
-                    .position(|t| t == "-|" || t == "|-")
-                    .unwrap_or(0);
+                let k = texts.iter().position(|t| t == "-|" || t == "|-").unwrap_or(0);
                 if k + 1 < texts.len() {
                     if texts.len() > k + 2 {
                         cmds.push(shlexutil::join(&texts[k + 1..]));
@@ -654,19 +583,10 @@ mod tests {
 
     #[test]
     fn inline_operands() {
-        assert_eq!(
-            inline_code("python", &["-c".into(), "print(1)".into()]),
-            Some("print(1)".into())
-        );
-        assert_eq!(
-            inline_code("python", &["-cprint(1)".into()]),
-            Some("print(1)".into())
-        );
+        assert_eq!(inline_code("python", &["-c".into(), "print(1)".into()]), Some("print(1)".into()));
+        assert_eq!(inline_code("python", &["-cprint(1)".into()]), Some("print(1)".into()));
         assert_eq!(inline_code("awk", &["-f".into(), "x.awk".into()]), None);
-        assert_eq!(
-            inline_code("js", &["eval".into(), "1+1".into()]),
-            Some("1+1".into())
-        );
+        assert_eq!(inline_code("js", &["eval".into(), "1+1".into()]), Some("1+1".into()));
     }
 
     #[test]

@@ -81,13 +81,7 @@ impl Message {
     }
 
     pub fn assistant_with_tools(content: impl Into<String>, tool_calls: Vec<ToolCall>) -> Self {
-        Self {
-            role: Role::Assistant,
-            content: content.into(),
-            tool_call_id: None,
-            tool_calls,
-            images: Vec::new(),
-        }
+        Self { role: Role::Assistant, content: content.into(), tool_call_id: None, tool_calls, images: Vec::new() }
     }
 
     pub fn tool(tool_call_id: impl Into<String>, content: impl Into<String>) -> Self {
@@ -194,19 +188,11 @@ pub struct ToolOutput {
 
 impl ToolOutput {
     pub fn ok(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            ok: true,
-            images: Vec::new(),
-        }
+        Self { text: text.into(), ok: true, images: Vec::new() }
     }
 
     pub fn err(text: impl Into<String>) -> Self {
-        Self {
-            text: text.into(),
-            ok: false,
-            images: Vec::new(),
-        }
+        Self { text: text.into(), ok: false, images: Vec::new() }
     }
 
     /// The same result with a picture for the model to look at.
@@ -263,12 +249,7 @@ pub struct ChatResponse {
 #[derive(Debug, Error, Clone)]
 pub enum ProviderError {
     #[error("{provider}: rate limited ({retry_after_secs:.0}s){}", format_suffix(.message))]
-    RateLimited {
-        provider: String,
-        retry_after_secs: f64,
-        message: String,
-        daily: bool,
-    },
+    RateLimited { provider: String, retry_after_secs: f64, message: String, daily: bool },
     #[error("{provider}: quota or billing error: {message}")]
     Billing { provider: String, message: String },
     #[error("{provider}: bad API key")]
@@ -276,36 +257,17 @@ pub enum ProviderError {
     #[error("{provider}: context too long")]
     ContextTooLong { provider: String },
     #[error("{provider}: permanent request error (HTTP {status}): {body}")]
-    Request {
-        provider: String,
-        status: u16,
-        body: String,
-    },
+    Request { provider: String, status: u16, body: String },
     #[error("{provider}: server error (HTTP {status}): {message}")]
-    Server {
-        provider: String,
-        status: u16,
-        retry_after_secs: f64,
-        message: String,
-    },
+    Server { provider: String, status: u16, retry_after_secs: f64, message: String },
     #[error("{provider}: transport error: {message}")]
     Transport { provider: String, message: String },
     #[error("{provider}: empty completion{}", if *.reasoning_only { " (reasoning only)" } else { "" })]
-    Empty {
-        provider: String,
-        reasoning_only: bool,
-    },
+    Empty { provider: String, reasoning_only: bool },
     #[error("{provider}: bad response: {message}")]
     BadResponse { provider: String, message: String },
     #[error("all providers unavailable, retry in {retry_after_secs:.0}s{}", format_suffix(.reason))]
-    AllDown {
-        retry_after_secs: f64,
-        provider: String,
-        model: String,
-        reason: String,
-        permanent: bool,
-        kind: String,
-    },
+    AllDown { retry_after_secs: f64, provider: String, model: String, reason: String, permanent: bool, kind: String },
 }
 
 fn format_suffix(s: &str) -> String {
@@ -402,13 +364,7 @@ pub struct OutboundMessage {
 
 impl OutboundMessage {
     pub fn plain(chat_id: i64, text: impl Into<String>, reply_to: Option<i64>) -> Self {
-        Self {
-            chat_id,
-            text: text.into(),
-            reply_to,
-            thread_id: None,
-            buttons: Vec::new(),
-        }
+        Self { chat_id, text: text.into(), reply_to, thread_id: None, buttons: Vec::new() }
     }
 }
 
@@ -579,12 +535,7 @@ pub enum MemoryWriteOutcome {
     RefusedInstruction,
     RefusedTombstoned,
     RefusedLooseAgrees,
-    DateConflict {
-        old_id: i64,
-        new_id: i64,
-        old_text: String,
-        new_text: String,
-    },
+    DateConflict { old_id: i64, new_id: i64, old_text: String, new_text: String },
 }
 
 impl MemoryWriteOutcome {
@@ -634,15 +585,7 @@ pub struct RecallOptions {
 
 impl RecallOptions {
     pub fn new(now: f64) -> Self {
-        Self {
-            limit: 8,
-            now,
-            dated: true,
-            chat_id: None,
-            merge: true,
-            respell: true,
-            respell_min_stem: 5,
-        }
+        Self { limit: 8, now, dated: true, chat_id: None, merge: true, respell: true, respell_min_stem: 5 }
     }
 }
 
@@ -711,11 +654,7 @@ pub enum StoreError {
     #[error("this database is at schema version {found}, and this build knows {known}. Open it with the build that wrote it, or restore a backup; this build will not touch it.")]
     TooNew { found: i64, known: i64 },
     #[error("schema migration {version} ({name}) failed: {error}. The store is still at version {} and nothing in it was changed by that migration.", .version - 1)]
-    MigrationFailed {
-        version: i64,
-        name: String,
-        error: String,
-    },
+    MigrationFailed { version: i64, name: String, error: String },
     #[error("this store is missing {missing}, which this build needs and could not add on open.")]
     SchemaIncomplete { missing: String },
     #[error("there is no down path to schema version {to}: only the last migration can be undone. Restore the database instead{}.", format_backup_hint(.backup))]

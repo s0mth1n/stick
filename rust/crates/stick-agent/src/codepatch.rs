@@ -24,12 +24,7 @@ fn git_write_re() -> &'static Regex {
 }
 
 pub fn language_of(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_lowercase())
-        .as_deref()
-    {
+    match path.extension().and_then(|e| e.to_str()).map(|s| s.to_lowercase()).as_deref() {
         Some("py" | "pyi") => "python",
         Some("js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx") => "node",
         Some("sh" | "bash") => "bash",
@@ -96,10 +91,7 @@ pub fn diff(path: &Path, before: &str, after: &str) -> String {
     if before == after {
         return String::new();
     }
-    let name = path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let a: Vec<&str> = before.lines().collect();
     let b: Vec<&str> = after.lines().collect();
     let mut prefix = 0usize;
@@ -107,10 +99,7 @@ pub fn diff(path: &Path, before: &str, after: &str) -> String {
         prefix += 1;
     }
     let mut suffix = 0usize;
-    while suffix < a.len() - prefix
-        && suffix < b.len() - prefix
-        && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix]
-    {
+    while suffix < a.len() - prefix && suffix < b.len() - prefix && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix] {
         suffix += 1;
     }
     let ctx = 3usize;
@@ -167,13 +156,7 @@ pub fn plan(path: &Path, old: &str, new: &str) -> Result<EditPlan, String> {
     }
     let after = format!("{}{new}{}", &before[..start], &before[end..]);
     let d = diff(path, &before, &after);
-    Ok(EditPlan {
-        path: path.to_string_lossy().into_owned(),
-        before,
-        after,
-        diff: d,
-        start,
-    })
+    Ok(EditPlan { path: path.to_string_lossy().into_owned(), before, after, diff: d, start })
 }
 
 pub fn syntax_error(path: &Path) -> String {
@@ -218,7 +201,13 @@ pub(crate) fn atomic_write_text(path: &Path, text: &str) -> std::io::Result<()> 
     fs::rename(&tmp, path)
 }
 
-pub fn apply(path: &Path, old: &str, new: &str, keep_dir: Option<&Path>, root: Option<&Path>) -> Result<ApplyResult, String> {
+pub fn apply(
+    path: &Path,
+    old: &str,
+    new: &str,
+    keep_dir: Option<&Path>,
+    root: Option<&Path>,
+) -> Result<ApplyResult, String> {
     let p = plan(path, old, new)?;
     let kept = if let Some(kd) = keep_dir {
         checkpoints::snapshot(kd, path, root.unwrap_or(kd)).unwrap_or_default()
@@ -245,25 +234,12 @@ pub fn apply(path: &Path, old: &str, new: &str, keep_dir: Option<&Path>, root: O
             kept,
         });
     }
-    Ok(ApplyResult {
-        ok: true,
-        diff: p.diff,
-        reverted: false,
-        why: String::new(),
-        path: p.path,
-        kept,
-    })
+    Ok(ApplyResult { ok: true, diff: p.diff, reverted: false, why: String::new(), path: p.path, kept })
 }
 
 /// A result for a test command that was not run, and why.
 pub fn not_run(command: &str, why: impl Into<String>) -> TestResult {
-    TestResult {
-        ran: false,
-        ok: false,
-        why: why.into(),
-        output: String::new(),
-        command: command.to_string(),
-    }
+    TestResult { ran: false, ok: false, why: why.into(), output: String::new(), command: command.to_string() }
 }
 
 /// Why this command is never run as a test, whatever else allows it.
@@ -272,12 +248,9 @@ pub fn test_refusal(command: &str) -> Option<TestResult> {
     if trimmed.is_empty() {
         return Some(not_run("", "no test command was named or found near the file"));
     }
-    git_write_re().is_match(trimmed).then(|| {
-        not_run(
-            trimmed,
-            "that test command writes to git, and committing is your call, so I have not run it",
-        )
-    })
+    git_write_re()
+        .is_match(trimmed)
+        .then(|| not_run(trimmed, "that test command writes to git, and committing is your call, so I have not run it"))
 }
 
 /// Read what a test command printed. Running it is the caller's job: it goes
@@ -302,30 +275,18 @@ pub fn judge(command: &str, ok: bool, output: &str) -> TestResult {
     } else {
         "the tests failed".to_string()
     };
-    TestResult {
-        ran: !missing,
-        ok: ok && !missing,
-        why,
-        output: tail,
-        command: command.trim().to_string(),
-    }
+    TestResult { ran: !missing, ok: ok && !missing, why, output: tail, command: command.trim().to_string() }
 }
 
 pub fn render(res: &ApplyResult, tests: Option<&TestResult>, conv: Option<&repo::RepoConventions>) -> String {
-    let mut lines = vec![if res.diff.trim().is_empty() {
-        "(no change)".to_string()
-    } else {
-        res.diff.trim_end().to_string()
-    }];
+    let mut lines =
+        vec![if res.diff.trim().is_empty() { "(no change)".to_string() } else { res.diff.trim_end().to_string() }];
     lines.push(String::new());
     if res.reverted {
         lines.push(format!("{}. Nothing was changed.", res.why));
         return lines.join("\n");
     }
-    let name = Path::new(&res.path)
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = Path::new(&res.path).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     lines.push(format!("Changed {name}."));
     if let Some(t) = tests {
         if !t.ran && t.why.is_empty() {

@@ -85,7 +85,11 @@ pub(crate) async fn review(shared: &AgentShared, said: &str, reply: &str, msg_id
     let req = ChatRequest {
         messages: vec![
             Message::system(ASK),
-            Message::user(format!("HIS MESSAGE:\n{}\n\nTHE ASSISTANT'S REPLY:\n{}", clip(said, 1200), clip(reply, 800))),
+            Message::user(format!(
+                "HIS MESSAGE:\n{}\n\nTHE ASSISTANT'S REPLY:\n{}",
+                clip(said, 1200),
+                clip(reply, 800)
+            )),
         ],
         max_tokens: Some(120),
         light: true,

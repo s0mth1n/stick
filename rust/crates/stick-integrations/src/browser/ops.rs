@@ -48,7 +48,6 @@ pub fn press_js(key: &str) -> String {
     )
 }
 
-
 pub fn click_label_js(label: &str) -> String {
     let target = js_str(&label.trim().to_ascii_lowercase());
     format!(
@@ -65,10 +64,7 @@ pub fn click_label_js(label: &str) -> String {
 }
 
 pub fn click_any_js(labels: &[&str]) -> String {
-    let arr = json!(labels
-        .iter()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .collect::<Vec<_>>());
+    let arr = json!(labels.iter().map(|s| s.trim().to_ascii_lowercase()).collect::<Vec<_>>());
     format!(
         "(() => {{\n\
          const wants = {arr};\n\
@@ -81,8 +77,6 @@ pub fn click_any_js(labels: &[&str]) -> String {
          }})()"
     )
 }
-
-
 
 // ---------------- full browser_ops.py parity helpers ----------------
 
@@ -141,11 +135,7 @@ const SET=(e,v)=>{
 /// value so a race redirect can never capture a credential.
 pub fn fill_fields_js(fields: &Value, submit: bool, expected_origin: Option<&str>) -> String {
     let items = serde_json::to_string(fields).unwrap_or_else(|_| "[]".to_string());
-    let want_origin = js_str(
-        expected_origin
-            .map(|s| s.trim().trim_end_matches('/'))
-            .unwrap_or(""),
-    );
+    let want_origin = js_str(expected_origin.map(|s| s.trim().trim_end_matches('/')).unwrap_or(""));
     let submit_js = if submit {
         "if(last&&last.form){last.form.requestSubmit?last.form.requestSubmit():last.form.submit()}"
     } else {
@@ -277,7 +267,6 @@ return 'clicked:'+nm(hit).slice(0,40)})()"#
         .replace("__TXT__", &js_str(&text.trim().to_lowercase()))
 }
 
-
 /// Page helpers installed before every script Stick runs on a page, so its
 /// finding, listing and reading reach inside same-origin frames and open
 /// shadow roots, as browser agents like browser-use do. `__sq(sel)` finds the
@@ -305,7 +294,6 @@ window.__stext=function(){const parts=[];for(const r of __sroots()){
  return parts.filter(t=>t&&t.trim()).join('\n')};
 }
 "#;
-
 
 /// Pick an option in a dropdown by its words (exact first, then a match
 /// inside) or by its value; says which option it picked.
@@ -341,5 +329,8 @@ ev('dragstart',a);ev('dragenter',b);ev('dragover',b);ev('drop',b);ev('dragend',a
 
 /// Whether an element takes HTML drag and drop.
 pub fn is_html_draggable_js(selector: &str) -> String {
-    format!("(()=>{{const e=__sq({});return !!e&&(e.draggable===true||e.getAttribute('draggable')==='true')}})()", js_str(selector))
+    format!(
+        "(()=>{{const e=__sq({});return !!e&&(e.draggable===true||e.getAttribute('draggable')==='true')}})()",
+        js_str(selector)
+    )
 }

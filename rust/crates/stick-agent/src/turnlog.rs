@@ -41,12 +41,7 @@ pub enum Begin {
 }
 
 fn load(store: &dyn Store) -> Vec<Row> {
-    store
-        .kv_get(KEY)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+    store.kv_get(KEY).ok().flatten().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default()
 }
 
 fn save(store: &dyn Store, mut rows: Vec<Row>) {
@@ -65,12 +60,7 @@ fn find(rows: &mut [Row], chat: i64, msg: i64) -> Option<&mut Row> {
 pub fn begin(store: &dyn Store, chat: i64, msg: i64) -> Begin {
     let mut rows = load(store);
     let Some(row) = find(&mut rows, chat, msg) else {
-        rows.push(Row {
-            chat,
-            msg,
-            state: State::Open,
-            tries: 1,
-        });
+        rows.push(Row { chat, msg, state: State::Open, tries: 1 });
         save(store, rows);
         return Begin::Run;
     };

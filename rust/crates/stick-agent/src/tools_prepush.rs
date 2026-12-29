@@ -34,9 +34,7 @@ const HOOK_ARG: &str = "pre-push-hook";
 const BLOCKING: &[&str] = &["swallowed exception", "test cannot fail"];
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let out = stick_safety::safegit::command(root, args)
-        .output()
-        .map_err(|e| format!("git could not be run: {e}"))?;
+    let out = stick_safety::safegit::command(root, args).output().map_err(|e| format!("git could not be run: {e}"))?;
     if !out.status.success() {
         let why: String = String::from_utf8_lossy(&out.stderr).trim().chars().take(200).collect();
         return Err(format!("git {} failed: {why}", args.first().copied().unwrap_or("")));
@@ -47,8 +45,10 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
 fn secret_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"\b(gh[pousr]_[A-Za-z0-9_]{10,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b")
-            .unwrap()
+        Regex::new(
+            r"\b(gh[pousr]_[A-Za-z0-9_]{10,}|sk-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b",
+        )
+        .unwrap()
     })
 }
 
@@ -81,10 +81,7 @@ fn patch_lines(patch: &str) -> Vec<Line> {
             let p = line[4..].trim();
             path = p.strip_prefix("b/").unwrap_or(p).to_string();
         } else if line.starts_with("@@") {
-            number = plus
-                .captures(line)
-                .and_then(|c| c[1].parse::<usize>().ok())
-                .map_or(0, |n| n.saturating_sub(1));
+            number = plus.captures(line).and_then(|c| c[1].parse::<usize>().ok()).map_or(0, |n| n.saturating_sub(1));
             in_hunk = true;
         } else if in_hunk && !line.starts_with('-') && !line.starts_with('\\') {
             number += 1;
@@ -116,12 +113,7 @@ struct Pushed {
 /// Review the refs git handed the hook: `local_ref local_sha remote_ref
 /// remote_sha`, one per line.
 fn review(root: &Path, refs: &str) -> Result<Pushed, String> {
-    let mut got = Pushed {
-        commits: 0,
-        files: BTreeSet::new(),
-        blocking: Vec::new(),
-        notes: Vec::new(),
-    };
+    let mut got = Pushed { commits: 0, files: BTreeSet::new(), blocking: Vec::new(), notes: Vec::new() };
     let mut seen = BTreeSet::new();
     for row in refs.lines() {
         let parts: Vec<&str> = row.split_whitespace().collect();
@@ -137,8 +129,7 @@ fn review(root: &Path, refs: &str) -> Result<Pushed, String> {
             git(root, &unseen_by_remote)?
         } else {
             // a forced push may name a commit this clone never had
-            git(root, &["rev-list", &format!("{remote}..{local}")])
-                .or_else(|_| git(root, &unseen_by_remote))?
+            git(root, &["rev-list", &format!("{remote}..{local}")]).or_else(|_| git(root, &unseen_by_remote))?
         };
         let commits: Vec<&str> = listed.split_whitespace().collect();
         let Some(oldest) = commits.last() else {
@@ -179,8 +170,7 @@ fn review(root: &Path, refs: &str) -> Result<Pushed, String> {
             // each run of consecutive lines is reviewed where it stands
             for chunk in rows.chunk_by(|a, b| b.number == a.number + 1) {
                 let first = chunk[0].number;
-                let touched: BTreeSet<usize> =
-                    chunk.iter().filter(|l| l.added).map(|l| l.number).collect();
+                let touched: BTreeSet<usize> = chunk.iter().filter(|l| l.added).map(|l| l.number).collect();
                 let text: Vec<&str> = chunk.iter().map(|l| l.text.as_str()).collect();
                 for f in upkeep_review::review_text(&text.join("\n"), &path) {
                     let line = first + f.line.saturating_sub(1);
@@ -252,10 +242,9 @@ fn render(got: &Pushed, seconds: f64) -> String {
 fn verdict(root: &Path, refs: &str) -> (i32, String) {
     let started = Instant::now();
     match review(root, refs) {
-        Ok(got) => (
-            i32::from(!got.blocking.is_empty()),
-            redact::redact(&render(&got, started.elapsed().as_secs_f64())),
-        ),
+        Ok(got) => {
+            (i32::from(!got.blocking.is_empty()), redact::redact(&render(&got, started.elapsed().as_secs_f64())))
+        }
         Err(why) => (
             1,
             format!("Stick review: NOT RUN - {why}. This push was not reviewed; push with {BYPASS_ENV}=1 to override."),
@@ -281,9 +270,7 @@ pub fn hook_main(root: &Path, refs: &str, bypass: bool) -> (i32, String) {
                 return None;
             }
             let mut f = fs::OpenOptions::new().create(true).append(true).open(d.join(LOG)).ok()?;
-            let at = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs());
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
             writeln!(f, "{at} bypassed the pre-push review").ok()
         });
         let record = if logged.is_some() {
@@ -391,10 +378,8 @@ impl Tool for PrePushTool {
                     return Ok(ToolOutput::err("refused: this job may not change files"));
                 }
                 if approved.is_none() {
-                    let summary = format!(
-                        "put a pre-push review hook in {}; it runs on every push from there",
-                        root.display()
-                    );
+                    let summary =
+                        format!("put a pre-push review hook in {}; it runs on every push from there", root.display());
                     let command = format!("write {}/.git/hooks/pre-push", root.display());
                     return self
                         .nonces
@@ -430,9 +415,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         broker: Some(Arc::new(WeakAgentOps(Arc::downgrade(shared)))),
     });
     for set in [&shared.front_tools, &shared.worker_tools] {
-        set.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .register(Arc::clone(&tool));
+        set.lock().unwrap_or_else(|e| e.into_inner()).register(Arc::clone(&tool));
     }
 }
 

@@ -43,14 +43,8 @@ pub fn signals(s: &Settings, store: &dyn Store, router: &ProviderChain, now: f64
 
     if s.telegram {
         let stopped = store.kv_get("poll_stopped").ok().flatten().unwrap_or_default();
-        let since = |key: &str| {
-            store
-                .kv_get(key)
-                .ok()
-                .flatten()
-                .and_then(|v| v.trim().parse::<f64>().ok())
-                .map(|t| now - t)
-        };
+        let since =
+            |key: &str| store.kv_get(key).ok().flatten().and_then(|v| v.trim().parse::<f64>().ok()).map(|t| now - t);
         // Before the first round trip the wait is counted from the start.
         let age = since("tg_last_poll").or_else(|| since("poll_started"));
         let bad = if !stopped.is_empty() {
@@ -79,10 +73,9 @@ pub fn signals(s: &Settings, store: &dyn Store, router: &ProviderChain, now: f64
 
     let mem = ProcMemoryProbe.measure();
     let mem_bad = match mem.used_percent {
-        Some(p) if p >= f64::from(s.mem_pause_percent) => format!(
-            "memory is at {p:.0}% of the {} MB limit, so new work may be held back",
-            mem.limit_mb
-        ),
+        Some(p) if p >= f64::from(s.mem_pause_percent) => {
+            format!("memory is at {p:.0}% of the {} MB limit, so new work may be held back", mem.limit_mb)
+        }
         _ => String::new(),
     };
     push("memory", mem_bad, "memory is back to normal", false);
@@ -102,10 +95,8 @@ pub fn step(store: &dyn Store, signals: &[Signal], quiet: bool) -> Vec<String> {
     for sig in signals {
         let key = format!("selfmon:{}", sig.name);
         let saved = store.kv_get(&key).ok().flatten().unwrap_or_default();
-        let (told_bad, count) = saved
-            .split_once(' ')
-            .map(|(a, b)| (a == "bad", b.parse::<u32>().unwrap_or(0)))
-            .unwrap_or((false, 0));
+        let (told_bad, count) =
+            saved.split_once(' ').map(|(a, b)| (a == "bad", b.parse::<u32>().unwrap_or(0))).unwrap_or((false, 0));
         let bad = !sig.bad.is_empty();
         let mut told = told_bad;
         let mut count = if bad == told_bad { 0 } else { count.saturating_add(1) };
@@ -155,10 +146,7 @@ mod tests {
         assert_eq!(step(&store, &sig("full", false), false), ["stick: full"]);
         assert!(step(&store, &sig("full", false), false).is_empty(), "said once");
         assert!(step(&store, &sig("", false), false).is_empty());
-        assert_eq!(
-            step(&store, &sig("", false), false),
-            ["stick: the disk has room again. Nothing to do."]
-        );
+        assert_eq!(step(&store, &sig("", false), false), ["stick: the disk has room again. Nothing to do."]);
         // at night only the urgent ones speak; the rest wait
         for _ in 0..3 {
             assert!(step(&store, &sig("full", false), true).is_empty());

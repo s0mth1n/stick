@@ -28,13 +28,7 @@ struct Grant {
 
 impl Grant {
     fn new(origin: String, gate: String, at: Value) -> Self {
-        Self {
-            has_origin: !origin.is_empty(),
-            origin,
-            gate,
-            at,
-            extra: Map::new(),
-        }
+        Self { has_origin: !origin.is_empty(), origin, gate, at, extra: Map::new() }
     }
 }
 
@@ -221,10 +215,7 @@ fn parse_entry(v: &Value) -> Option<Entry> {
         }
     }
     for (k, val) in o {
-        if !matches!(
-            k.as_str(),
-            "value" | "hosts" | "origins" | "kind" | "rev" | "generated" | "granted"
-        ) {
+        if !matches!(k.as_str(), "value" | "hosts" | "origins" | "kind" | "rev" | "generated" | "granted") {
             e.extra.insert(k.clone(), val.clone());
         }
     }
@@ -236,15 +227,9 @@ fn entry_to_value(e: &Entry) -> Value {
     if e.has_value {
         o.insert("value".into(), Value::String(e.value.clone()));
     }
-    o.insert(
-        "hosts".into(),
-        Value::Array(e.hosts.iter().cloned().map(Value::String).collect()),
-    );
+    o.insert("hosts".into(), Value::Array(e.hosts.iter().cloned().map(Value::String).collect()));
     if !e.origins.is_empty() {
-        o.insert(
-            "origins".into(),
-            Value::Array(e.origins.iter().cloned().map(Value::String).collect()),
-        );
+        o.insert("origins".into(), Value::Array(e.origins.iter().cloned().map(Value::String).collect()));
     }
     if let Some(kind) = &e.kind {
         o.insert("kind".into(), kind.clone());
@@ -349,9 +334,7 @@ fn read_store_as(path: &Path, tidy: bool) -> Vec<(String, Entry)> {
         Some(m) => m,
         None => return Vec::new(),
     };
-    if map.get("v").and_then(Value::as_u64) == Some(ENVELOPE_V)
-        && map.get("data").and_then(Value::as_str).is_some()
-    {
+    if map.get("v").and_then(Value::as_u64) == Some(ENVELOPE_V) && map.get("data").and_then(Value::as_str).is_some() {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -373,8 +356,7 @@ fn write_store(path: &Path, entries: &[(String, Entry)]) -> Result<(), SecretErr
     for (name, ent) in entries {
         root.insert(name.clone(), entry_to_value(ent));
     }
-    let plain = serde_json::to_string(&Value::Object(root))
-        .map_err(|e| SecretError(e.to_string()))?;
+    let plain = serde_json::to_string(&Value::Object(root)).map_err(|e| SecretError(e.to_string()))?;
     // Never write over a store that could not be opened: keep it aside.
     if let Ok(old) = fs::read(path) {
         let unreadable = serde_json::from_slice::<Value>(&old)
@@ -412,8 +394,7 @@ fn write_private(path: &Path, body: &[u8]) -> Result<(), SecretError> {
             opts.mode(0o600);
         }
         let mut file = opts.open(&tmp).map_err(|e| SecretError(e.to_string()))?;
-        file.write_all(body)
-            .map_err(|e| SecretError(e.to_string()))?;
+        file.write_all(body).map_err(|e| SecretError(e.to_string()))?;
     }
     #[cfg(unix)]
     {
@@ -430,10 +411,7 @@ fn write_private(path: &Path, body: &[u8]) -> Result<(), SecretError> {
 }
 
 fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// Encryption is built in.
@@ -490,11 +468,7 @@ pub fn substitute(text: &str, values: &[(String, String)]) -> String {
     ph_re()
         .replace_all(text, |caps: &regex::Captures<'_>| {
             let name = &caps[1];
-            values
-                .iter()
-                .find(|(k, _)| k == name)
-                .map(|(_, v)| v.clone())
-                .unwrap_or_default()
+            values.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default()
         })
         .into_owned()
 }
@@ -547,9 +521,7 @@ pub fn resolve(text: &str, url: &str) -> Result<String, SecretError> {
                     !h.is_empty() && (host == h || host.ends_with(&format!(".{h}")))
                 });
             if !allowed {
-                err = Some(SecretError(format!(
-                    "secret {name} is not allowed on this site"
-                )));
+                err = Some(SecretError(format!("secret {name} is not allowed on this site")));
                 return caps[0].to_string();
             }
             ent.value.clone()
@@ -562,23 +534,14 @@ pub fn resolve(text: &str, url: &str) -> Result<String, SecretError> {
 }
 
 fn origins_of_entry(ent: &Entry) -> Vec<String> {
-    let want: Vec<String> = ent
-        .origins
-        .iter()
-        .map(|o| o.trim_end_matches('/').to_ascii_lowercase())
-        .collect();
+    let want: Vec<String> = ent.origins.iter().map(|o| o.trim_end_matches('/').to_ascii_lowercase()).collect();
     if !want.is_empty() {
         return want;
     }
     ent.hosts
         .iter()
         .filter(|h| !h.trim().is_empty())
-        .map(|h| {
-            format!(
-                "https://{}",
-                lstrip_star_dot(&h.trim().to_ascii_lowercase())
-            )
-        })
+        .map(|h| format!("https://{}", lstrip_star_dot(&h.trim().to_ascii_lowercase())))
         .collect()
 }
 
@@ -612,11 +575,7 @@ pub fn granted_of(name: &str) -> Vec<Value> {
 pub fn granted_origins(name: &str) -> Vec<String> {
     granted_of(name)
         .into_iter()
-        .filter_map(|g| {
-            g.get("origin")
-                .and_then(Value::as_str)
-                .map(ToOwned::to_owned)
-        })
+        .filter_map(|g| g.get("origin").and_then(Value::as_str).map(ToOwned::to_owned))
         .collect()
 }
 
@@ -640,16 +599,8 @@ pub fn resolve_origin(name: &str, origin: &str) -> Result<String, SecretError> {
     if !have.is_empty() && (want.contains(&have) || granted.contains(&have)) {
         return Ok(ent.value);
     }
-    let saved = if want.is_empty() {
-        "no origin".to_string()
-    } else {
-        want.join(", ")
-    };
-    let here = if have.is_empty() {
-        "not an http(s) page".to_string()
-    } else {
-        have
-    };
+    let saved = if want.is_empty() { "no origin".to_string() } else { want.join(", ") };
+    let here = if have.is_empty() { "not an http(s) page".to_string() } else { have };
     Err(SecretError(format!(
         "{name} was saved for {saved}, and this page is {here}. It only fills on the site it was saved for, so save it again for {here} to use it here."
     )))
@@ -662,8 +613,7 @@ pub fn resolve_for_origin(text: &str, origin: &str) -> Result<String, SecretErro
     let have = norm_origin(origin);
     if have.is_empty() {
         return Err(SecretError(
-            "this page has no http(s) origin, so a saved credential cannot be bound to it"
-                .to_string(),
+            "this page has no http(s) origin, so a saved credential cannot be bound to it".to_string(),
         ));
     }
     let mut err: Option<SecretError> = None;
@@ -721,25 +671,15 @@ pub fn scrub(text: &str) -> String {
 }
 
 fn require_path(st: &State) -> Result<PathBuf, SecretError> {
-    st.path
-        .clone()
-        .ok_or_else(|| SecretError("no data directory".to_string()))
+    st.path.clone().ok_or_else(|| SecretError("no data directory".to_string()))
 }
 
-pub fn save(
-    name: &str,
-    value: &str,
-    hosts: &[String],
-    origins: Option<&[String]>,
-) -> Result<(), SecretError> {
+pub fn save(name: &str, value: &str, hosts: &[String], origins: Option<&[String]>) -> Result<(), SecretError> {
     if !name_re().is_match(name) {
         return Err(SecretError("bad name".into()));
     }
-    let hosts: Vec<String> = hosts
-        .iter()
-        .map(|h| lstrip_star_dot(&h.trim().to_ascii_lowercase()))
-        .filter(|h| !h.is_empty())
-        .collect();
+    let hosts: Vec<String> =
+        hosts.iter().map(|h| lstrip_star_dot(&h.trim().to_ascii_lowercase())).filter(|h| !h.is_empty()).collect();
     if hosts.is_empty() {
         return Err(SecretError("list at least one host".into()));
     }
@@ -751,12 +691,8 @@ pub fn save(
             "a secret value must be at least {REDACT_MIN} characters: below that it is not registered for masking, so it is not covered where it appears in Telegram or WhatsApp output"
         )));
     }
-    let want: Vec<String> = origins
-        .unwrap_or(&[])
-        .iter()
-        .filter(|o| !o.trim().is_empty())
-        .map(|o| norm_origin(o))
-        .collect();
+    let want: Vec<String> =
+        origins.unwrap_or(&[]).iter().filter(|o| !o.trim().is_empty()).map(|o| norm_origin(o)).collect();
     let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
     let path = require_path(&st)?;
     let mut next = st.entries.clone();
@@ -789,12 +725,7 @@ pub fn delete(name: &str) -> Result<bool, SecretError> {
     if !st.entries.iter().any(|(n, _)| n == name) {
         return Ok(false);
     }
-    let mut next: Vec<(String, Entry)> = st
-        .entries
-        .iter()
-        .filter(|(n, _)| n != name)
-        .cloned()
-        .collect();
+    let mut next: Vec<(String, Entry)> = st.entries.iter().filter(|(n, _)| n != name).cloned().collect();
     write_store(&path, &next)?;
     st.entries = std::mem::take(&mut next);
     Ok(true)
@@ -829,16 +760,9 @@ pub fn listing() -> Vec<Value> {
     for (name, ent) in rows {
         let mut row = Map::new();
         row.insert("name".into(), Value::String(name.clone()));
-        row.insert(
-            "hosts".into(),
-            Value::Array(ent.hosts.iter().cloned().map(Value::String).collect()),
-        );
-        let tap: Vec<Value> = ent
-            .granted
-            .iter()
-            .filter(|g| g.has_origin)
-            .map(|g| Value::String(g.origin.clone()))
-            .collect();
+        row.insert("hosts".into(), Value::Array(ent.hosts.iter().cloned().map(Value::String).collect()));
+        let tap: Vec<Value> =
+            ent.granted.iter().filter(|g| g.has_origin).map(|g| Value::String(g.origin.clone())).collect();
         if !tap.is_empty() {
             row.insert("allowed_by_tap".into(), Value::Array(tap));
         }
@@ -867,11 +791,7 @@ pub fn reveal_value(name: &str, rev: i64) -> Option<String> {
     Some(ent.value.clone())
 }
 
-pub fn approve_origin(
-    name: &str,
-    origin: &str,
-    gate_id: &str,
-) -> Result<bool, SecretError> {
+pub fn approve_origin(name: &str, origin: &str, gate_id: &str) -> Result<bool, SecretError> {
     let have = norm_origin(origin);
     if !(have.starts_with("http://") || have.starts_with("https://")) {
         return Ok(false);
@@ -890,9 +810,7 @@ pub fn approve_origin(
         .map(|d| d.as_secs() as f64 + d.subsec_nanos() as f64 / 1_000_000_000.0)
         .unwrap_or(0.0);
     let at = (millis * 1000.0).round() / 1000.0;
-    let at_val = serde_json::Number::from_f64(at)
-        .map(Value::Number)
-        .unwrap_or(Value::Null);
+    let at_val = serde_json::Number::from_f64(at).map(Value::Number).unwrap_or(Value::Null);
     ent.granted.push(Grant::new(have, gate_id.to_string(), at_val));
     write_store(&path, &next)?;
     st.entries = next;
@@ -912,13 +830,7 @@ pub fn revoke_origin(name: &str, origin: &str) -> Result<bool, SecretError> {
         None => return Ok(false),
     };
     let old_len = st.entries[idx].1.granted.len();
-    let kept: Vec<Grant> = st.entries[idx]
-        .1
-        .granted
-        .iter()
-        .filter(|g| g.origin != have)
-        .cloned()
-        .collect();
+    let kept: Vec<Grant> = st.entries[idx].1.granted.iter().filter(|g| g.origin != have).cloned().collect();
     if kept.len() == old_len {
         return Ok(false);
     }
@@ -954,11 +866,9 @@ fn rand_below(n: usize) -> Result<usize, SecretError> {
     let n64 = n as u64;
     let zone = u64::MAX - (u64::MAX % n64);
     for _ in 0..64 {
-        let mut f = fs::File::open("/dev/urandom")
-            .map_err(|e| SecretError(format!("no random source: {e}")))?;
+        let mut f = fs::File::open("/dev/urandom").map_err(|e| SecretError(format!("no random source: {e}")))?;
         let mut buf = [0u8; 8];
-        f.read_exact(&mut buf)
-            .map_err(|e| SecretError(format!("no random source: {e}")))?;
+        f.read_exact(&mut buf).map_err(|e| SecretError(format!("no random source: {e}")))?;
         let x = u64::from_le_bytes(buf);
         if x < zone {
             return Ok((x % n64) as usize);
@@ -1001,9 +911,7 @@ pub fn generate(
     let length = if length == 0 { 24 } else { length };
     let min_len = GEN_MIN.max(REDACT_MIN);
     if length < min_len || length > GEN_MAX {
-        return Err(SecretError(format!(
-            "length must be between {min_len} and {GEN_MAX}"
-        )));
+        return Err(SecretError(format!("length must be between {min_len} and {GEN_MAX}")));
     }
     let new_hosts: Vec<String> = hosts
         .unwrap_or(&[])
@@ -1013,26 +921,14 @@ pub fn generate(
         .collect();
     let mut st = state().lock().unwrap_or_else(|e| e.into_inner());
     let path = require_path(&st)?;
-    let old = st
-        .entries
-        .iter()
-        .find(|(n, _)| n == name)
-        .map(|(_, e)| e.clone());
+    let old = st.entries.iter().find(|(n, _)| n == name).map(|(_, e)| e.clone());
     let changed = old.as_ref().map(|o| o.has_value).unwrap_or(false);
-    let mut ent = if changed {
-        old.clone().unwrap()
-    } else {
-        Entry::empty()
-    };
+    let mut ent = if changed { old.clone().unwrap() } else { Entry::empty() };
     if changed {
         if !new_hosts.is_empty() {
             ent.hosts = new_hosts;
-            let want: Vec<String> = origins
-                .unwrap_or(&[])
-                .iter()
-                .filter(|o| !o.trim().is_empty())
-                .map(|o| norm_origin(o))
-                .collect();
+            let want: Vec<String> =
+                origins.unwrap_or(&[]).iter().filter(|o| !o.trim().is_empty()).map(|o| norm_origin(o)).collect();
             ent.origins = want;
         }
     } else {
@@ -1041,12 +937,8 @@ pub fn generate(
         }
         ent = Entry::empty();
         ent.hosts = new_hosts;
-        let want: Vec<String> = origins
-            .unwrap_or(&[])
-            .iter()
-            .filter(|o| !o.trim().is_empty())
-            .map(|o| norm_origin(o))
-            .collect();
+        let want: Vec<String> =
+            origins.unwrap_or(&[]).iter().filter(|o| !o.trim().is_empty()).map(|o| norm_origin(o)).collect();
         ent.origins = want;
     }
     let mut value = new_password(length)?;
@@ -1054,11 +946,7 @@ pub fn generate(
         value = new_password(length)?;
     }
     let rev = if changed {
-        old.as_ref()
-            .and_then(|o| o.rev.as_ref())
-            .and_then(parse_rev)
-            .map(|r| r + 1)
-            .unwrap_or(1)
+        old.as_ref().and_then(|o| o.rev.as_ref()).and_then(parse_rev).map(|r| r + 1).unwrap_or(1)
     } else {
         1
     };
@@ -1069,10 +957,7 @@ pub fn generate(
     let response = {
         let mut out = Map::new();
         out.insert("name".into(), Value::String(name.to_string()));
-        out.insert(
-            "hosts".into(),
-            Value::Array(ent.hosts.iter().cloned().map(Value::String).collect()),
-        );
+        out.insert("hosts".into(), Value::Array(ent.hosts.iter().cloned().map(Value::String).collect()));
         out.insert("rev".into(), Value::Number(rev.into()));
         out.insert("changed".into(), Value::Bool(changed));
         Value::Object(out)
@@ -1111,10 +996,7 @@ mod tests {
         p.push(format!(
             "stick-safety-secrets-{tag}-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0)
+            SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
         ));
         let _ = fs::create_dir_all(&p);
         p
@@ -1139,15 +1021,9 @@ mod tests {
         let ph = "use {{secret:SHOP_PW}} now";
         assert!(has_placeholder(ph));
         assert_eq!(placeholder_names(ph), vec!["SHOP_PW".to_string()]);
-        assert_eq!(
-            resolve(ph, "https://shop.example.com/cart").unwrap(),
-            "use s3cr3t-value-123 now"
-        );
+        assert_eq!(resolve(ph, "https://shop.example.com/cart").unwrap(), "use s3cr3t-value-123 now");
         assert!(resolve(ph, "https://evil.example.org/").is_err());
-        assert_eq!(
-            resolve_for_origin(ph, "https://example.com/").unwrap(),
-            "use s3cr3t-value-123 now"
-        );
+        assert_eq!(resolve_for_origin(ph, "https://example.com/").unwrap(), "use s3cr3t-value-123 now");
         assert!(resolve_for_origin(ph, "").is_err());
         assert!(resolve_origin("SHOP_PW", "https://other.example.com/x").is_err());
         assert_eq!(origins_of("SHOP_PW")[0], "https://example.com");
@@ -1155,22 +1031,16 @@ mod tests {
 
         // A save over an existing name drops origins/granted and bumps rev.
         assert!(grant_origin("SHOP_PW", "https://always.example.net", "g1").unwrap());
-        assert_eq!(
-            granted_origins("SHOP_PW"),
-            vec!["https://always.example.net".to_string()]
-        );
-        assert_eq!(
-            resolve_origin("SHOP_PW", "https://always.example.net/").unwrap(),
-            "s3cr3t-value-123"
-        );
+        assert_eq!(granted_origins("SHOP_PW"), vec!["https://always.example.net".to_string()]);
+        assert_eq!(resolve_origin("SHOP_PW", "https://always.example.net/").unwrap(), "s3cr3t-value-123");
         assert!(revoke_origin("SHOP_PW", "https://always.example.net").unwrap());
         assert!(!revoke_origin("SHOP_PW", "https://always.example.net").unwrap());
         assert!(resolve_origin("SHOP_PW", "https://always.example.net/").is_err());
 
         let meta = generate(
             "GENERATED",
-            Some(&[ "gen.example.com".to_string() ]),
-            Some(&[ "https://gen.example.com".to_string() ]),
+            Some(&["gen.example.com".to_string()]),
+            Some(&["https://gen.example.com".to_string()]),
             24,
         )
         .unwrap();
@@ -1184,13 +1054,7 @@ mod tests {
         assert!(value.chars().any(|c| GEN_SYMBOL.contains(c)));
         assert_eq!(reveal_value("GENERATED", 1).as_deref(), Some(value.as_str()));
         assert_eq!(reveal_value("GENERATED", 2), None);
-        let meta2 = generate(
-            "GENERATED",
-            None,
-            None,
-            16,
-        )
-        .unwrap();
+        let meta2 = generate("GENERATED", None, None, 16).unwrap();
         assert_eq!(meta2["rev"], json!(2));
         assert_eq!(meta2["changed"], json!(true));
         assert_eq!(meta2["hosts"], json!(["gen.example.com"]));

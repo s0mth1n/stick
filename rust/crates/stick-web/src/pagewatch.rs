@@ -26,8 +26,7 @@ pub const FOCUS_MAX: usize = 120;
 pub const TEXT_MAX: usize = 20000;
 
 const DATE: &str = r"(?:\d{4}-\d{2}-\d{2}|\d{1,2}[/.]\d{1,2}[/.]\d{2,4}|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?,?\s+\d{4}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}|today|yesterday)";
-const TIME: &str =
-    r"(?:\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?(?:\s*(?-i:[A-Z]{2,4})\b)?)";
+const TIME: &str = r"(?:\d{1,2}:\d{2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?(?:\s*(?-i:[A-Z]{2,4})\b)?)";
 const AGO: &str = r"(?:just now|a (?:few )?(?:seconds?|minutes?|moments?) ago|an? (?:hour|day|week) ago|\d+\s*(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?)\s+ago)";
 
 fn noise() -> &'static Regex {
@@ -67,17 +66,12 @@ pub fn mask(text: &str) -> String {
 pub fn lines(body: &str) -> Vec<String> {
     static RAW: OnceLock<Regex> = OnceLock::new();
     static TAGS: OnceLock<Regex> = OnceLock::new();
-    let raw = RAW.get_or_init(|| {
-        Regex::new(r"(?s)<(?:script|style)[^>]*>.*?</(?:script|style)>").unwrap()
-    });
+    let raw = RAW.get_or_init(|| Regex::new(r"(?s)<(?:script|style)[^>]*>.*?</(?:script|style)>").unwrap());
     let tags = TAGS.get_or_init(|| Regex::new(r"<[^>]+>").unwrap());
     let text = raw.replace_all(body, " ").into_owned();
     let text = block_re().replace_all(&text, "\n").into_owned();
     let text = tags.replace_all(&text, " ").into_owned();
-    text.split('\n')
-        .map(|x| x.split_whitespace().collect::<Vec<_>>().join(" "))
-        .filter(|x| !x.is_empty())
-        .collect()
+    text.split('\n').map(|x| x.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|x| !x.is_empty()).collect()
 }
 
 /// 'Sponsored; Ad' or ["Sponsored", "Ad"] -> ["sponsored", "ad"], bounded so
@@ -87,11 +81,7 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
 {
-    let joined = raw
-        .into_iter()
-        .map(|s| s.as_ref().to_string())
-        .collect::<Vec<_>>()
-        .join(";");
+    let joined = raw.into_iter().map(|s| s.as_ref().to_string()).collect::<Vec<_>>().join(";");
     phrases_str(&joined, cap)
 }
 
@@ -122,12 +112,7 @@ pub fn view(body: &str, ignore: &[String], focus: &str) -> Vec<String> {
                 keep.insert(i + 1);
             }
         }
-        got = got
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| keep.contains(i))
-            .map(|(_, l)| l)
-            .collect();
+        got = got.into_iter().enumerate().filter(|(i, _)| keep.contains(i)).map(|(_, l)| l).collect();
     }
     let ign: Vec<&String> = ignore.iter().filter(|p| !p.is_empty()).collect();
     if !ign.is_empty() {
@@ -141,10 +126,7 @@ pub fn view(body: &str, ignore: &[String], focus: &str) -> Vec<String> {
 
 /// What the hash is taken over: the masked text, whitespace collapsed.
 pub fn fingerprint(text: &str) -> String {
-    mask(&text.split_whitespace().collect::<Vec<_>>().join(" "))
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    mask(&text.split_whitespace().collect::<Vec<_>>().join(" ")).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Split after a full stop, question mark or exclamation mark, and on line
@@ -176,19 +158,13 @@ fn units(text: &str) -> Vec<String> {
         }
     }
     out.push(cur);
-    out.into_iter()
-        .map(|x| x.trim().to_string())
-        .filter(|x| !x.is_empty())
-        .collect()
+    out.into_iter().map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
 }
 
 fn quote(x: &str) -> String {
     let x = x.split_whitespace().collect::<Vec<_>>().join(" ");
-    let short: String = if x.chars().count() > 90 {
-        format!("{}...", x.chars().take(90).collect::<String>())
-    } else {
-        x
-    };
+    let short: String =
+        if x.chars().count() > 90 { format!("{}...", x.chars().take(90).collect::<String>()) } else { x };
     format!("\"{short}\"")
 }
 
@@ -201,11 +177,7 @@ pub fn diff(old: &str, new: &str, limit: usize) -> String {
     let mut added: Vec<String> = b.iter().filter(|x| !ka.contains(&mask(x))).cloned().collect();
     let mut gone: Vec<String> = a.iter().filter(|x| !kb.contains(&mask(x))).cloned().collect();
     if added.is_empty() && gone.is_empty() {
-        return if fingerprint(old) == fingerprint(new) {
-            String::new()
-        } else {
-            "the text was rewritten".into()
-        };
+        return if fingerprint(old) == fingerprint(new) { String::new() } else { "the text was rewritten".into() };
     }
     static SKEL: OnceLock<Regex> = OnceLock::new();
     let skel = SKEL.get_or_init(|| Regex::new(r"\d[\d,.]*").unwrap());
@@ -230,10 +202,7 @@ pub fn diff(old: &str, new: &str, limit: usize) -> String {
     let rest = total as isize - shown as isize;
     let mut said = bits.join("; ");
     if rest > 0 {
-        said += &format!(
-            " (and {rest} more line{})",
-            if rest > 1 { "s" } else { "" }
-        );
+        said += &format!(" (and {rest} more line{})", if rest > 1 { "s" } else { "" });
     }
     said
 }
@@ -249,9 +218,34 @@ fn cur_re() -> &'static Regex {
 }
 
 const MEASURES: &[&str] = &[
-    "price", "cost", "rent", "fee", "fare", "temperature", "temp", "rating", "score", "rank",
-    "speed", "rate", "salary", "bid", "total", "humidity", "aqi", "count", "stock", "level",
-    "value", "mrp", "deposit", "emi", "premium", "odd", "yield", "weight",
+    "price",
+    "cost",
+    "rent",
+    "fee",
+    "fare",
+    "temperature",
+    "temp",
+    "rating",
+    "score",
+    "rank",
+    "speed",
+    "rate",
+    "salary",
+    "bid",
+    "total",
+    "humidity",
+    "aqi",
+    "count",
+    "stock",
+    "level",
+    "value",
+    "mrp",
+    "deposit",
+    "emi",
+    "premium",
+    "odd",
+    "yield",
+    "weight",
 ];
 
 const GONE: &str = r"(?:disappears?|goes away|is gone|is removed|gets removed|vanishes|is no longer (?:there|shown|listed|on the page))";
@@ -262,9 +256,7 @@ fn phrase(raw: &str) -> String {
     static LEAD: OnceLock<Regex> = OnceLock::new();
     static PREFIX: OnceLock<Regex> = OnceLock::new();
     let lead = LEAD.get_or_init(|| Regex::new(r"(?i)^(?:.*?\b(?:when|if|once)\s+)").unwrap());
-    let prefix = PREFIX.get_or_init(|| {
-        Regex::new(r"(?i)^(?:the\s+)?(?:text|words?|phrase|page\s+\w+)\s+").unwrap()
-    });
+    let prefix = PREFIX.get_or_init(|| Regex::new(r"(?i)^(?:the\s+)?(?:text|words?|phrase|page\s+\w+)\s+").unwrap());
     let raw = raw.trim();
     let raw = lead.replace(raw, "");
     let raw = prefix.replace(&raw, "");
@@ -317,34 +309,97 @@ const OPS: &[(&str, &[&str])] = &[
     (
         "<=",
         &[
-            "at most", "no more than", "or less", "or lower", "drop to", "drops to", "fall to",
-            "falls to", "go to", "goes to", "come down to", "comes down to", "<=",
+            "at most",
+            "no more than",
+            "or less",
+            "or lower",
+            "drop to",
+            "drops to",
+            "fall to",
+            "falls to",
+            "go to",
+            "goes to",
+            "come down to",
+            "comes down to",
+            "<=",
         ],
     ),
     (
         ">=",
         &[
-            "at least", "no less than", "or more", "or higher", "reach", "reaches", "hit",
-            "hits", "rise to", "rises to", "go to", "goes to", "climb to", "climbs to", ">=",
+            "at least",
+            "no less than",
+            "or more",
+            "or higher",
+            "reach",
+            "reaches",
+            "hit",
+            "hits",
+            "rise to",
+            "rises to",
+            "go to",
+            "goes to",
+            "climb to",
+            "climbs to",
+            ">=",
         ],
     ),
     (
         "<",
         &[
-            "drops below", "drop below", "falls below", "fall below", "goes below",
-            "go below", "dips below", "dip below", "comes down below", "come down below",
-            "below", "under", "less than", "lower than", "cheaper than", "<",
+            "drops below",
+            "drop below",
+            "falls below",
+            "fall below",
+            "goes below",
+            "go below",
+            "dips below",
+            "dip below",
+            "comes down below",
+            "come down below",
+            "below",
+            "under",
+            "less than",
+            "lower than",
+            "cheaper than",
+            "<",
         ],
     ),
     (
         ">",
         &[
-            "rises above", "rise above", "goes above", "go above", "climbs above",
-            "climb above", "jumps above", "jump above", "rises over", "rise over",
-            "goes over", "go over", "climbs over", "climb over", "jumps over",
-            "jump over", "rises past", "rise past", "goes past", "go past", "climbs past",
-            "climb past", "jumps past", "jump past", "above", "over", "more than",
-            "higher than", "greater than", "exceeds", "exceed", ">",
+            "rises above",
+            "rise above",
+            "goes above",
+            "go above",
+            "climbs above",
+            "climb above",
+            "jumps above",
+            "jump above",
+            "rises over",
+            "rise over",
+            "goes over",
+            "go over",
+            "climbs over",
+            "climb over",
+            "jumps over",
+            "jump over",
+            "rises past",
+            "rise past",
+            "goes past",
+            "go past",
+            "climbs past",
+            "climb past",
+            "jumps past",
+            "jump past",
+            "above",
+            "over",
+            "more than",
+            "higher than",
+            "greater than",
+            "exceeds",
+            "exceed",
+            ">",
         ],
     ),
 ];
@@ -420,38 +475,23 @@ pub fn rule(cond: &str) -> Option<Rule> {
     static GONE_RE: OnceLock<Regex> = OnceLock::new();
     static COME_RE: OnceLock<Regex> = OnceLock::new();
     static PAGE_SAYS: OnceLock<Regex> = OnceLock::new();
-    let no_longer = NO_LONGER.get_or_init(|| {
-        Regex::new(&format!(r"(?i)\bno longer {SAYS}\s+(.+)$")).unwrap()
-    });
+    let no_longer = NO_LONGER.get_or_init(|| Regex::new(&format!(r"(?i)\bno longer {SAYS}\s+(.+)$")).unwrap());
     let doesnt = DOESNT.get_or_init(|| {
-        Regex::new(&format!(
-            r"(?i)\b(?:does not|doesn'?t|stops?) (?:{SAYS}|saying|showing)\s+(.+)$"
-        ))
-        .unwrap()
+        Regex::new(&format!(r"(?i)\b(?:does not|doesn'?t|stops?) (?:{SAYS}|saying|showing)\s+(.+)$")).unwrap()
     });
-    let gone_re =
-        GONE_RE.get_or_init(|| Regex::new(&format!(r"(?i)^(.+?)\s+{GONE}\s*[.!]?$")).unwrap());
-    let come_re =
-        COME_RE.get_or_init(|| Regex::new(&format!(r"(?i)^(.+?)\s+{COME}\s*[.!]?$")).unwrap());
-    let page_says = PAGE_SAYS.get_or_init(|| {
-        Regex::new(&format!(r"(?i)\b(?:page|site|it)\s+{SAYS}\s+(.+)$")).unwrap()
-    });
+    let gone_re = GONE_RE.get_or_init(|| Regex::new(&format!(r"(?i)^(.+?)\s+{GONE}\s*[.!]?$")).unwrap());
+    let come_re = COME_RE.get_or_init(|| Regex::new(&format!(r"(?i)^(.+?)\s+{COME}\s*[.!]?$")).unwrap());
+    let page_says = PAGE_SAYS.get_or_init(|| Regex::new(&format!(r"(?i)\b(?:page|site|it)\s+{SAYS}\s+(.+)$")).unwrap());
     if let Some(m) = no_longer.captures(&c).or_else(|| doesnt.captures(&c)) {
         let p = phrase(&m[1]);
         if !p.is_empty() {
-            return Some(Rule::Text {
-                want: false,
-                text: p,
-            });
+            return Some(Rule::Text { want: false, text: p });
         }
     }
     if let Some(m) = gone_re.captures(&c) {
         let p = phrase(&m[1]);
         if !p.is_empty() {
-            return Some(Rule::Text {
-                want: false,
-                text: p,
-            });
+            return Some(Rule::Text { want: false, text: p });
         }
     }
     if let Some(m) = come_re.captures(&c) {
@@ -485,11 +525,7 @@ pub fn rule(cond: &str) -> Option<Rule> {
                 .find(|w| MEASURES.contains(&w.trim_end_matches('s')))
                 .map(|w| w.to_string())
                 .unwrap_or_default();
-            return Some(Rule::Num {
-                op,
-                limit,
-                subject,
-            });
+            return Some(Rule::Num { op, limit, subject });
         }
     }
     None
@@ -498,20 +534,9 @@ pub fn rule(cond: &str) -> Option<Rule> {
 /// The rule in plain words.
 pub fn describe(r: &Rule) -> String {
     match r {
-        Rule::Text { want, text } => format!(
-            "\"{text}\" {}",
-            if *want { "appears" } else { "disappears" }
-        ),
-        Rule::Num {
-            op,
-            limit,
-            subject,
-        } => {
-            let lim = if *limit == limit.trunc() {
-                format!("{}", *limit as i64)
-            } else {
-                format!("{limit}")
-            };
+        Rule::Text { want, text } => format!("\"{text}\" {}", if *want { "appears" } else { "disappears" }),
+        Rule::Num { op, limit, subject } => {
+            let lim = if *limit == limit.trunc() { format!("{}", *limit as i64) } else { format!("{limit}") };
             format!("{} {op} {lim}", if subject.is_empty() { "the price" } else { subject })
         }
     }
@@ -531,17 +556,10 @@ fn numbers(text: &str, subject: &str) -> Vec<String> {
         }
         return out;
     }
-    let pat = format!(
-        r"(?i){CUR}\s*({NUM})|({NUM})\s*(?:rupees|rs\b|inr\b|usd\b|dollars|eur\b|euros|pounds)"
-    );
+    let pat = format!(r"(?i){CUR}\s*({NUM})|({NUM})\s*(?:rupees|rs\b|inr\b|usd\b|dollars|eur\b|euros|pounds)");
     let re = stick_safety::re::new(&pat).unwrap();
     re.captures_iter(text)
-        .map(|c| {
-            c.get(1)
-                .or_else(|| c.get(2))
-                .map(|m| m.as_str().to_string())
-                .unwrap_or_default()
-        })
+        .map(|c| c.get(1).or_else(|| c.get(2)).map(|m| m.as_str().to_string()).unwrap_or_default())
         .filter(|s| !s.is_empty())
         .collect()
 }
@@ -588,11 +606,7 @@ pub fn judge(r: &Rule, text: &str) -> Option<Judged> {
                 ">=" => *num >= *limit,
                 _ => false,
             };
-            Some(Judged {
-                met,
-                value: raw.clone(),
-                evidence: String::new(),
-            })
+            Some(Judged { met, value: raw.clone(), evidence: String::new() })
         }
     }
 }

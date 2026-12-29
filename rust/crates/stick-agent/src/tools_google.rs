@@ -29,9 +29,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use stick_core::clock::Clock;
 use stick_core::dates::days_from_civil;
-use stick_core::{
-    tz, AccessMode, Config, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec,
-};
+use stick_core::{tz, AccessMode, Config, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_integrations::google::auth::{strip_code, GoogleAuth, GoogleConfig, TokenRecord};
 use stick_integrations::google::{gcal, gdocs, gdrive, gmail, gsheets};
 use stick_integrations::imap::{
@@ -66,11 +64,7 @@ pub(crate) fn detect_google(data_dir: &Path, cfg: Option<&Config>) -> GoogleStat
         .unwrap_or(false);
     let auth = GoogleAuth::new(gcfg);
     let has_client = auth.missing().is_empty();
-    GoogleStatus {
-        auth,
-        has_client,
-        is_connected: has_token,
-    }
+    GoogleStatus { auth, has_client, is_connected: has_token }
 }
 
 /// Load a generic IMAP/SMTP mailbox configuration from `data_dir/mailbox.json`
@@ -81,37 +75,35 @@ pub(crate) fn detect_mailbox(data_dir: &Path, cfg: Option<&Config>) -> Option<Ma
     let env = env_map_with_cfg(cfg);
     let get = |k: &str| env.get(k).cloned().unwrap_or_default().trim().to_string();
 
-    let from_file: Option<Value> = fs::read_to_string(data_dir.join("mailbox.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok());
-    let fstr = |k: &str| {
-        from_file
-            .as_ref()
-            .and_then(|v| v.get(k))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string()
-    };
-    let fu16 = |k: &str| {
-        from_file
-            .as_ref()
-            .and_then(|v| v.get(k))
-            .and_then(Value::as_u64)
-            .map(|n| n as u16)
-    };
+    let from_file: Option<Value> =
+        fs::read_to_string(data_dir.join("mailbox.json")).ok().and_then(|s| serde_json::from_str(&s).ok());
+    let fstr =
+        |k: &str| from_file.as_ref().and_then(|v| v.get(k)).and_then(Value::as_str).unwrap_or("").trim().to_string();
+    let fu16 = |k: &str| from_file.as_ref().and_then(|v| v.get(k)).and_then(Value::as_u64).map(|n| n as u16);
 
     let imap_host = {
         let e = get("STICK_MAILBOX_IMAP_HOST");
-        if !e.is_empty() { e } else { fstr("imap_host") }
+        if !e.is_empty() {
+            e
+        } else {
+            fstr("imap_host")
+        }
     };
     let smtp_host = {
         let e = get("STICK_MAILBOX_SMTP_HOST");
-        if !e.is_empty() { e } else { fstr("smtp_host") }
+        if !e.is_empty() {
+            e
+        } else {
+            fstr("smtp_host")
+        }
     };
     let user = {
         let e = get("STICK_MAILBOX_USER");
-        if !e.is_empty() { e } else { fstr("user") }
+        if !e.is_empty() {
+            e
+        } else {
+            fstr("user")
+        }
     };
     if imap_host.is_empty() || smtp_host.is_empty() || user.is_empty() {
         return None;
@@ -119,23 +111,19 @@ pub(crate) fn detect_mailbox(data_dir: &Path, cfg: Option<&Config>) -> Option<Ma
     if !is_loopback_host(&imap_host) || !is_loopback_host(&smtp_host) {
         return None;
     }
-    let imap_port = get("STICK_MAILBOX_IMAP_PORT")
-        .parse::<u16>()
-        .ok()
-        .or_else(|| fu16("imap_port"))
-        .unwrap_or(1143);
-    let smtp_port = get("STICK_MAILBOX_SMTP_PORT")
-        .parse::<u16>()
-        .ok()
-        .or_else(|| fu16("smtp_port"))
-        .unwrap_or(1025);
+    let imap_port = get("STICK_MAILBOX_IMAP_PORT").parse::<u16>().ok().or_else(|| fu16("imap_port")).unwrap_or(1143);
+    let smtp_port = get("STICK_MAILBOX_SMTP_PORT").parse::<u16>().ok().or_else(|| fu16("smtp_port")).unwrap_or(1025);
     let folder = {
         let e = get("STICK_MAILBOX_FOLDER");
         if !e.is_empty() {
             e
         } else {
             let f = fstr("folder");
-            if !f.is_empty() { f } else { "INBOX".to_string() }
+            if !f.is_empty() {
+                f
+            } else {
+                "INBOX".to_string()
+            }
         }
     };
     let secret_name = {
@@ -144,18 +132,14 @@ pub(crate) fn detect_mailbox(data_dir: &Path, cfg: Option<&Config>) -> Option<Ma
             e
         } else {
             let f = fstr("secret_name");
-            if !f.is_empty() { f } else { "mailbox".to_string() }
+            if !f.is_empty() {
+                f
+            } else {
+                "mailbox".to_string()
+            }
         }
     };
-    Some(MailAccount {
-        imap_host,
-        imap_port,
-        smtp_host,
-        smtp_port,
-        user,
-        folder,
-        secret_name,
-    })
+    Some(MailAccount { imap_host, imap_port, smtp_host, smtp_port, user, folder, secret_name })
 }
 
 fn sheet_id_from_input(raw: &str) -> String {
@@ -173,12 +157,8 @@ fn header_of(msg: &Value, name: &str) -> String {
         .and_then(|p| p.get("headers"))
         .and_then(Value::as_array)
         .and_then(|arr| {
-            arr.iter().find(|h| {
-                h.get("name")
-                    .and_then(Value::as_str)
-                    .map(|n| n.eq_ignore_ascii_case(name))
-                    .unwrap_or(false)
-            })
+            arr.iter()
+                .find(|h| h.get("name").and_then(Value::as_str).map(|n| n.eq_ignore_ascii_case(name)).unwrap_or(false))
         })
         .and_then(|h| h.get("value"))
         .and_then(Value::as_str)
@@ -197,11 +177,7 @@ fn format_send_card(
     reply_to: &str,
     attach_names: &[String],
 ) -> String {
-    let to_s = if to.trim().is_empty() {
-        "the original sender"
-    } else {
-        to.trim()
-    };
+    let to_s = if to.trim().is_empty() { "the original sender" } else { to.trim() };
     let mut what = format!("Send an email to {to_s}");
     if !cc.trim().is_empty() {
         what.push_str(&format!(", copying {}", cc.trim()));
@@ -232,36 +208,19 @@ fn format_send_card(
         let shown: Vec<String> = attach_names
             .iter()
             .take(5)
-            .map(|p| {
-                Path::new(p)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or(p.as_str())
-                    .to_string()
-            })
+            .map(|p| Path::new(p).file_name().and_then(|s| s.to_str()).unwrap_or(p.as_str()).to_string())
             .collect();
-        let more = if attach_names.len() > 5 {
-            format!(" and {} more", attach_names.len() - 5)
-        } else {
-            String::new()
-        };
-        what.push_str(&format!(
-            "\nwith {} file(s): {}{more}",
-            attach_names.len(),
-            shown.join(", ")
-        ));
+        let more = if attach_names.len() > 5 { format!(" and {} more", attach_names.len() - 5) } else { String::new() };
+        what.push_str(&format!("\nwith {} file(s): {}{more}", attach_names.len(), shown.join(", ")));
     }
     what
 }
 
 fn attach_paths_arg(args: &Value) -> Vec<String> {
     match args.get("attach") {
-        Some(Value::Array(arr)) => arr
-            .iter()
-            .filter_map(Value::as_str)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect(),
+        Some(Value::Array(arr)) => {
+            arr.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+        }
         Some(Value::String(s)) if !s.trim().is_empty() => vec![s.trim().to_string()],
         _ => Vec::new(),
     }
@@ -284,27 +243,15 @@ fn read_attach_files(
     for raw in paths {
         let target = resolve_tool_path(raw, ctx, deny_cfg, true)?;
         let f = fs::File::open(&target).map_err(|e| {
-            ToolError::Failed(format!(
-                "I could not read {raw} ({e}), so nothing was attached and nothing was sent."
-            ))
+            ToolError::Failed(format!("I could not read {raw} ({e}), so nothing was attached and nothing was sent."))
         })?;
         let mut data = Vec::new();
-        f.take((gmail::ATTACH_CAP + 1) as u64)
-            .read_to_end(&mut data)
-            .map_err(|e| {
-                ToolError::Failed(format!(
-                    "I could not read {raw} ({e}), so nothing was attached and nothing was sent."
-                ))
-            })?;
-        let name = target
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("attachment")
-            .to_string();
+        f.take((gmail::ATTACH_CAP + 1) as u64).read_to_end(&mut data).map_err(|e| {
+            ToolError::Failed(format!("I could not read {raw} ({e}), so nothing was attached and nothing was sent."))
+        })?;
+        let name = target.file_name().and_then(|s| s.to_str()).unwrap_or("attachment").to_string();
         if data.is_empty() {
-            return Err(ToolError::Failed(format!(
-                "{name} is empty, so there is nothing to attach."
-            )));
+            return Err(ToolError::Failed(format!("{name} is empty, so there is nothing to attach.")));
         }
         if data.len() > gmail::ATTACH_CAP {
             return Err(ToolError::Failed(format!(
@@ -437,8 +384,7 @@ fn to_gcal_boundary(raw: &str, tz_name: &str) -> String {
 fn rfc3339_to_unix(raw: &str) -> Option<f64> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
-        Regex::new(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|z|[+-]\d{2}:\d{2})$")
-            .unwrap()
+        Regex::new(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|z|[+-]\d{2}:\d{2})$").unwrap()
     });
     let c = re.captures(raw.trim())?;
     let y: i64 = c[1].parse().ok()?;
@@ -473,12 +419,7 @@ fn slice_chars_offset(text: &str, offset: usize, max_chars: usize) -> (String, b
 }
 
 fn guess_mime(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .as_deref()
-    {
+    match path.extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).as_deref() {
         Some("pdf") => "application/pdf",
         Some("txt" | "log" | "md") => "text/plain",
         Some("csv") => "text/csv",
@@ -501,9 +442,7 @@ fn parse_rows_arg(args: &Value) -> Result<Vec<Vec<Value>>, ToolError> {
         .ok_or_else(|| ToolError::InvalidArgs("rows must be an array of row arrays".to_string()))?;
     let mut rows = Vec::with_capacity(arr.len());
     for (i, r) in arr.iter().enumerate() {
-        let cells = r
-            .as_array()
-            .ok_or_else(|| ToolError::InvalidArgs(format!("row {} must be an array", i + 1)))?;
+        let cells = r.as_array().ok_or_else(|| ToolError::InvalidArgs(format!("row {} must be an array", i + 1)))?;
         rows.push(cells.clone());
     }
     gsheets::clean_rows(&rows).map_err(ToolError::InvalidArgs)
@@ -536,7 +475,11 @@ async fn resolve_reply_headers(
     }
     let to = {
         let rt = header_of(&orig, "Reply-To");
-        if !rt.trim().is_empty() { rt } else { header_of(&orig, "From") }
+        if !rt.trim().is_empty() {
+            rt
+        } else {
+            header_of(&orig, "From")
+        }
     };
     let subj = gmail::reply_subject(&header_of(&orig, "Subject"));
     let mid = header_of(&orig, "Message-ID");
@@ -587,10 +530,7 @@ impl Tool for GoogleConnectTool {
                 "Google account connected ({} scope(s) granted). Do not repeat the authorization code.",
                 tok.scopes.len()
             ))),
-            Err(e) => Ok(ToolOutput::err(format!(
-                "Google connection failed: {}",
-                strip_code(&e)
-            ))),
+            Err(e) => Ok(ToolOutput::err(format!("Google connection failed: {}", strip_code(&e)))),
         }
     }
 }
@@ -642,11 +582,8 @@ impl Tool for MailSearchTool {
                 percent_encode(query),
                 percent_encode(page_token)
             );
-            let (status, body) = self
-                .auth
-                .call("GET", &url, None, Duration::from_secs(12))
-                .await
-                .map_err(ToolError::Failed)?;
+            let (status, body) =
+                self.auth.call("GET", &url, None, Duration::from_secs(12)).await.map_err(ToolError::Failed)?;
             if !(200..300).contains(&status) {
                 return Ok(ToolOutput::err(format!("Gmail search failed (HTTP {status})")));
             }
@@ -760,11 +697,8 @@ impl Tool for MailAttachmentTool {
             return Err(ToolError::InvalidArgs("message_id is required".to_string()));
         }
         let url = format!("{}/messages/{}?format=full", gmail::DEFAULT_BASE_URL, percent_encode(mid));
-        let (status, msg) = self
-            .auth
-            .call("GET", &url, None, Duration::from_secs(15))
-            .await
-            .map_err(ToolError::Failed)?;
+        let (status, msg) =
+            self.auth.call("GET", &url, None, Duration::from_secs(15)).await.map_err(ToolError::Failed)?;
         if !(200..300).contains(&status) {
             return Ok(ToolOutput::err(format!("Gmail read failed (HTTP {status})")));
         }
@@ -777,10 +711,7 @@ impl Tool for MailAttachmentTool {
         let chosen = if let Some(idx) = idx_arg {
             let pos = (idx - 1) as isize;
             if pos < 0 || (pos as usize) >= parts.len() {
-                return Ok(ToolOutput::err(format!(
-                    "there is no attachment {idx}: the message has {}.",
-                    parts.len()
-                )));
+                return Ok(ToolOutput::err(format!("there is no attachment {idx}: the message has {}.", parts.len())));
             }
             pos as usize
         } else if !name_arg.is_empty() {
@@ -794,9 +725,7 @@ impl Tool for MailAttachmentTool {
             match matches.as_slice() {
                 [one] => *one,
                 [] => {
-                    return Ok(ToolOutput::err(format!(
-                        "message {mid} has no attachment named \"{name_arg}\"."
-                    )));
+                    return Ok(ToolOutput::err(format!("message {mid} has no attachment named \"{name_arg}\".")));
                 }
                 _ => {
                     return Ok(ToolOutput::err(format!(
@@ -835,10 +764,7 @@ impl Tool for MailAttachmentTool {
             }
         }
         fs::write(&target, &data).map_err(|e| ToolError::Failed(e.to_string()))?;
-        let saved_name = target
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or(&base);
+        let saved_name = target.file_name().and_then(|s| s.to_str()).unwrap_or(&base);
         Ok(ToolOutput::ok(format!(
             "saved \"{saved_name}\" ({}) from message {mid} to downloads/{saved_name}. read_document reads its words if he wants them.",
             gmail::human_size(data.len())
@@ -897,11 +823,14 @@ impl Tool for MailDraftTool {
         let reply_to = str_arg(&args, "reply_to");
         let (mut tid, mut irt, mut refs) = (String::new(), String::new(), String::new());
         if !reply_to.is_empty() {
-            let (r_to, r_sub, r_tid, r_mid, r_refs) = resolve_reply_headers(&self.auth, reply_to)
-                .await
-                .map_err(ToolError::Failed)?;
-            if to.is_empty() { to = r_to; }
-            if subject.is_empty() { subject = r_sub; }
+            let (r_to, r_sub, r_tid, r_mid, r_refs) =
+                resolve_reply_headers(&self.auth, reply_to).await.map_err(ToolError::Failed)?;
+            if to.is_empty() {
+                to = r_to;
+            }
+            if subject.is_empty() {
+                subject = r_sub;
+            }
             tid = r_tid;
             irt = r_mid;
             refs = r_refs;
@@ -923,12 +852,7 @@ impl Tool for MailDraftTool {
         let payload = json!({ "message": msg });
         let (status, created) = self
             .auth
-            .call(
-                "POST",
-                &format!("{}/drafts", gmail::DEFAULT_BASE_URL),
-                Some(&payload),
-                Duration::from_secs(12),
-            )
+            .call("POST", &format!("{}/drafts", gmail::DEFAULT_BASE_URL), Some(&payload), Duration::from_secs(12))
             .await
             .map_err(ToolError::Failed)?;
         if !(200..300).contains(&status) {
@@ -940,12 +864,7 @@ impl Tool for MailDraftTool {
             .ok_or_else(|| ToolError::Failed("Gmail draft response missing id".to_string()))?;
         let (vs, _) = self
             .auth
-            .call(
-                "GET",
-                &format!("{}/drafts/{draft_id}", gmail::DEFAULT_BASE_URL),
-                None,
-                Duration::from_secs(12),
-            )
+            .call("GET", &format!("{}/drafts/{draft_id}", gmail::DEFAULT_BASE_URL), None, Duration::from_secs(12))
             .await
             .map_err(ToolError::Failed)?;
         if !(200..300).contains(&vs) {
@@ -1091,20 +1010,21 @@ impl Tool for MailSendTool {
                 &format!("channel=gmail gmail={msg_id}"),
                 self.clock.now_unix(),
             );
-            return Ok(ToolOutput::ok(format!(
-                "Draft {draft_id} sent (message id: {msg_id})."
-            )));
+            return Ok(ToolOutput::ok(format!("Draft {draft_id} sent (message id: {msg_id}).")));
         }
 
         let mut to = to_arg.to_string();
         let mut subject = subj_arg.to_string();
         let (mut tid, mut irt, mut refs) = (String::new(), String::new(), String::new());
         if !reply_to.is_empty() {
-            let (r_to, r_sub, r_tid, r_mid, r_refs) = resolve_reply_headers(&self.auth, reply_to)
-                .await
-                .map_err(ToolError::Failed)?;
-            if to.is_empty() { to = r_to; }
-            if subject.is_empty() { subject = r_sub; }
+            let (r_to, r_sub, r_tid, r_mid, r_refs) =
+                resolve_reply_headers(&self.auth, reply_to).await.map_err(ToolError::Failed)?;
+            if to.is_empty() {
+                to = r_to;
+            }
+            if subject.is_empty() {
+                subject = r_sub;
+            }
             tid = r_tid;
             irt = r_mid;
             refs = r_refs;
@@ -1128,12 +1048,7 @@ impl Tool for MailSendTool {
         }
         let (status, sent) = self
             .auth
-            .call(
-                "POST",
-                &format!("{}/messages/send", gmail::DEFAULT_BASE_URL),
-                Some(&msg),
-                Duration::from_secs(15),
-            )
+            .call("POST", &format!("{}/messages/send", gmail::DEFAULT_BASE_URL), Some(&msg), Duration::from_secs(15))
             .await
             .map_err(ToolError::Failed)?;
         if !(200..300).contains(&status) {
@@ -1155,9 +1070,7 @@ impl Tool for MailSendTool {
             &format!("channel=gmail gmail={msg_id}"),
             self.clock.now_unix(),
         );
-        Ok(ToolOutput::ok(format!(
-            "Email sent to {to} — \"{subject}\" (id: {msg_id})."
-        )))
+        Ok(ToolOutput::ok(format!("Email sent to {to} — \"{subject}\" (id: {msg_id}).")))
     }
 }
 
@@ -1197,23 +1110,23 @@ impl Tool for MailboxSearchTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let query = {
             let q = str_arg(&args, "query").replace(['\r', '\n'], " ");
-            if q.is_empty() { "ALL".to_string() } else { q }
+            if q.is_empty() {
+                "ALL".to_string()
+            } else {
+                q
+            }
         };
         let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(10).clamp(1, 30) as usize;
         let pass = resolve_password(&self.acct, false).map_err(ToolError::Failed)?;
-        let mut imap = PlainImapTransport::connect(&self.acct.imap_host, self.acct.imap_port)
-            .await
-            .map_err(ToolError::Failed)?;
+        let mut imap =
+            PlainImapTransport::connect(&self.acct.imap_host, self.acct.imap_port).await.map_err(ToolError::Failed)?;
         imap.run_command("A1", &format!("LOGIN \"{}\" \"{}\"", self.acct.user.replace('"', ""), pass.replace('"', "")))
             .await
             .map_err(ToolError::Failed)?;
         imap.run_command("A2", &format!("EXAMINE \"{}\"", self.acct.folder.replace('"', "")))
             .await
             .map_err(ToolError::Failed)?;
-        let search_lines = imap
-            .run_command("A3", &format!("SEARCH {query}"))
-            .await
-            .map_err(ToolError::Failed)?;
+        let search_lines = imap.run_command("A3", &format!("SEARCH {query}")).await.map_err(ToolError::Failed)?;
         let mut uids = Vec::new();
         for ln in &search_lines {
             if let Some(rest) = ln.strip_prefix("* SEARCH") {
@@ -1283,19 +1196,15 @@ impl Tool for MailboxReadTool {
             return Err(ToolError::InvalidArgs("uid must be numeric".to_string()));
         }
         let pass = resolve_password(&self.acct, false).map_err(ToolError::Failed)?;
-        let mut imap = PlainImapTransport::connect(&self.acct.imap_host, self.acct.imap_port)
-            .await
-            .map_err(ToolError::Failed)?;
+        let mut imap =
+            PlainImapTransport::connect(&self.acct.imap_host, self.acct.imap_port).await.map_err(ToolError::Failed)?;
         imap.run_command("A1", &format!("LOGIN \"{}\" \"{}\"", self.acct.user.replace('"', ""), pass.replace('"', "")))
             .await
             .map_err(ToolError::Failed)?;
         imap.run_command("A2", &format!("EXAMINE \"{}\"", self.acct.folder.replace('"', "")))
             .await
             .map_err(ToolError::Failed)?;
-        let resp = imap
-            .run_command("F1", &format!("FETCH {uid} (BODY.PEEK[])"))
-            .await
-            .map_err(ToolError::Failed)?;
+        let resp = imap.run_command("F1", &format!("FETCH {uid} (BODY.PEEK[])")).await.map_err(ToolError::Failed)?;
         let _ = imap.run_command("A9", "LOGOUT").await;
         let raw = resp
             .iter()
@@ -1304,10 +1213,8 @@ impl Tool for MailboxReadTool {
             .collect::<Vec<_>>()
             .join("\r\n");
         let msg = decode_message(&raw);
-        let text = format!(
-            "From: {}\nTo: {}\nDate: {}\nSubject: {}\n\n{}",
-            msg.from, msg.to, msg.date, msg.subject, msg.body
-        );
+        let text =
+            format!("From: {}\nTo: {}\nDate: {}\nSubject: {}\n\n{}", msg.from, msg.to, msg.date, msg.subject, msg.body);
         Ok(ToolOutput::ok(wrap_untrusted("MAILBOX MESSAGE", &text)))
     }
 }
@@ -1376,19 +1283,11 @@ impl Tool for MailboxSendTool {
             let summary = format_send_card(to, cc, bcc, subject, body, "", &[]);
             return self
                 .nonces
-                .ask_card(
-                    self.broker.as_deref(),
-                    ctx,
-                    "mailbox_send",
-                    clean_args,
-                    summary,
-                    String::new(),
-                )
+                .ask_card(self.broker.as_deref(), ctx, "mailbox_send", clean_args, summary, String::new())
                 .await;
         }
-        let mut smtp = PlainSmtpTransport::connect(&self.acct.smtp_host, self.acct.smtp_port)
-            .await
-            .map_err(ToolError::Failed)?;
+        let mut smtp =
+            PlainSmtpTransport::connect(&self.acct.smtp_host, self.acct.smtp_port).await.map_err(ToolError::Failed)?;
         match send_gated_code(&mut smtp, &self.acct.user, to, subject, body, || true).await {
             Ok((msg, code)) => {
                 let ev = if code > 0 {
@@ -1396,13 +1295,7 @@ impl Tool for MailboxSendTool {
                 } else {
                     "channel=mailbox smtp accepted rcpt=1 no-id".to_string()
                 };
-                record_send_audit(
-                    self.store.as_ref(),
-                    ctx,
-                    "send_accepted",
-                    &ev,
-                    self.clock.now_unix(),
-                );
+                record_send_audit(self.store.as_ref(), ctx, "send_accepted", &ev, self.clock.now_unix());
                 Ok(ToolOutput::ok(msg))
             }
             Err(e) => Ok(ToolOutput::err(e)),
@@ -1455,7 +1348,11 @@ impl Tool for CalendarListTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let cal = {
             let c = str_arg(&args, "calendar_id");
-            if c.is_empty() { "primary" } else { c }
+            if c.is_empty() {
+                "primary"
+            } else {
+                c
+            }
         };
         let event_id = str_arg(&args, "event_id");
         if !event_id.is_empty() {
@@ -1465,11 +1362,8 @@ impl Tool for CalendarListTool {
                 percent_encode(cal),
                 percent_encode(event_id)
             );
-            let (status, ev) = self
-                .auth
-                .call("GET", &url, None, Duration::from_secs(12))
-                .await
-                .map_err(ToolError::Failed)?;
+            let (status, ev) =
+                self.auth.call("GET", &url, None, Duration::from_secs(12)).await.map_err(ToolError::Failed)?;
             if !(200..300).contains(&status) {
                 return Ok(ToolOutput::err(format!("Calendar read failed (HTTP {status})")));
             }
@@ -1485,16 +1379,28 @@ impl Tool for CalendarListTool {
 
         let zone = {
             let z = str_arg(&args, "timezone");
-            if z.is_empty() { self.tz.as_str() } else { z }
+            if z.is_empty() {
+                self.tz.as_str()
+            } else {
+                z
+            }
         };
         let now = self.clock.now_unix();
         let tmin = {
             let raw = str_arg(&args, "time_min");
-            if raw.is_empty() { unix_to_rfc3339_utc(now) } else { to_rfc3339(raw, zone) }
+            if raw.is_empty() {
+                unix_to_rfc3339_utc(now)
+            } else {
+                to_rfc3339(raw, zone)
+            }
         };
         let tmax = {
             let raw = str_arg(&args, "time_max");
-            if raw.is_empty() { unix_to_rfc3339_utc(now + 7.0 * 86_400.0) } else { to_rfc3339(raw, zone) }
+            if raw.is_empty() {
+                unix_to_rfc3339_utc(now + 7.0 * 86_400.0)
+            } else {
+                to_rfc3339(raw, zone)
+            }
         };
         let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(25).clamp(1, 50) as usize;
         let query = str_arg(&args, "query");
@@ -1519,11 +1425,8 @@ impl Tool for CalendarListTool {
         if !page_token.is_empty() {
             url.push_str(&format!("&pageToken={}", percent_encode(page_token)));
         }
-        let (status, body) = self
-            .auth
-            .call("GET", &url, None, Duration::from_secs(12))
-            .await
-            .map_err(ToolError::Failed)?;
+        let (status, body) =
+            self.auth.call("GET", &url, None, Duration::from_secs(12)).await.map_err(ToolError::Failed)?;
         if !(200..300).contains(&status) {
             return Ok(ToolOutput::err(format!("Calendar list failed (HTTP {status})")));
         }
@@ -1582,14 +1485,16 @@ impl Tool for CalendarFreebusyTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let zone = {
             let z = str_arg(&args, "timezone");
-            if z.is_empty() { self.tz.as_str() } else { z }
+            if z.is_empty() {
+                self.tz.as_str()
+            } else {
+                z
+            }
         };
         let tmin = to_rfc3339(str_arg(&args, "time_min"), zone);
         let tmax = to_rfc3339(str_arg(&args, "time_max"), zone);
         if tmin.is_empty() || tmax.is_empty() {
-            return Err(ToolError::InvalidArgs(
-                "free/busy needs time_min and time_max".to_string(),
-            ));
+            return Err(ToolError::InvalidArgs("free/busy needs time_min and time_max".to_string()));
         }
         let duration = args.get("duration").and_then(Value::as_i64);
         if let Some(d) = duration {
@@ -1706,11 +1611,19 @@ impl Tool for CalendarManageTool {
         let notify = gcal::normalize_notify(if notify_raw.is_empty() { "none" } else { notify_raw });
         let zone = {
             let z = str_arg(&clean_args, "timezone");
-            if z.is_empty() { self.tz.as_str() } else { z }
+            if z.is_empty() {
+                self.tz.as_str()
+            } else {
+                z
+            }
         };
         let cal = {
             let c = str_arg(&clean_args, "calendar_id");
-            if c.is_empty() { "primary" } else { c }
+            if c.is_empty() {
+                "primary"
+            } else {
+                c
+            }
         };
         let scope = str_arg(&clean_args, "scope").to_ascii_lowercase();
 
@@ -1718,24 +1631,15 @@ impl Tool for CalendarManageTool {
             let title = str_arg(&clean_args, "summary");
             let eid = str_arg(&clean_args, "event_id");
             let when = str_arg(&clean_args, "start");
-            let sc_note = if scope.is_empty() {
-                String::new()
-            } else {
-                format!(", scope: {}", gcal::scope_words(&scope))
-            };
+            let sc_note =
+                if scope.is_empty() { String::new() } else { format!(", scope: {}", gcal::scope_words(&scope)) };
             let summary = match action.as_str() {
                 "create" => format!(
                     "create calendar event \"{title}\" at {when}{sc_note} (notify: {})",
                     gcal::notify_words(notify)
                 ),
-                "update" => format!(
-                    "update calendar event {eid}{sc_note} (notify: {})",
-                    gcal::notify_words(notify)
-                ),
-                "delete" => format!(
-                    "delete calendar event {eid}{sc_note} (notify: {})",
-                    gcal::notify_words(notify)
-                ),
+                "update" => format!("update calendar event {eid}{sc_note} (notify: {})", gcal::notify_words(notify)),
+                "delete" => format!("delete calendar event {eid}{sc_note} (notify: {})", gcal::notify_words(notify)),
                 "respond" => format!(
                     "answer calendar invitation {eid} as {}{sc_note} (notify: {})",
                     str_arg(&clean_args, "response"),
@@ -1749,8 +1653,16 @@ impl Tool for CalendarManageTool {
                 .await;
         }
 
-        let start_opt = clean_args.get("start").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(|s| to_gcal_boundary(s, zone));
-        let end_opt = clean_args.get("end").and_then(Value::as_str).filter(|s| !s.trim().is_empty()).map(|s| to_gcal_boundary(s, zone));
+        let start_opt = clean_args
+            .get("start")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| to_gcal_boundary(s, zone));
+        let end_opt = clean_args
+            .get("end")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| to_gcal_boundary(s, zone));
         let eid = str_arg(&clean_args, "event_id");
 
         match action.as_str() {
@@ -1762,17 +1674,28 @@ impl Tool for CalendarManageTool {
                 if !matches!(response.as_str(), "accepted" | "declined" | "tentative") {
                     return Err(ToolError::InvalidArgs("response must be accepted, declined or tentative".to_string()));
                 }
-                let ev_url = format!("{}/calendars/{}/events/{}", gcal::DEFAULT_BASE_URL, percent_encode(cal), percent_encode(eid));
-                let (gs, ev) = self.auth.call("GET", &ev_url, None, Duration::from_secs(12)).await.map_err(ToolError::Failed)?;
+                let ev_url = format!(
+                    "{}/calendars/{}/events/{}",
+                    gcal::DEFAULT_BASE_URL,
+                    percent_encode(cal),
+                    percent_encode(eid)
+                );
+                let (gs, ev) =
+                    self.auth.call("GET", &ev_url, None, Duration::from_secs(12)).await.map_err(ToolError::Failed)?;
                 if !(200..300).contains(&gs) {
                     return Ok(ToolOutput::err(format!("Could not fetch event {eid} (HTTP {gs})")));
                 }
                 if ev.get("organizer").and_then(|o| o.get("self")).and_then(Value::as_bool).unwrap_or(false) {
-                    return Ok(ToolOutput::err("you are the organizer of this event, so there is no invitation to answer."));
+                    return Ok(ToolOutput::err(
+                        "you are the organizer of this event, so there is no invitation to answer.",
+                    ));
                 }
                 let mut attendees = ev.get("attendees").and_then(Value::as_array).cloned().unwrap_or_default();
-                let Some(idx) = attendees.iter().position(|a| a.get("self").and_then(Value::as_bool).unwrap_or(false)) else {
-                    return Ok(ToolOutput::err("your address is not on the guest list, so there is no invitation to answer."));
+                let Some(idx) = attendees.iter().position(|a| a.get("self").and_then(Value::as_bool).unwrap_or(false))
+                else {
+                    return Ok(ToolOutput::err(
+                        "your address is not on the guest list, so there is no invitation to answer.",
+                    ));
                 };
                 if let Some(obj) = attendees[idx].as_object_mut() {
                     obj.insert("responseStatus".to_string(), json!(response));
@@ -1781,25 +1704,39 @@ impl Tool for CalendarManageTool {
                         obj.insert("comment".to_string(), json!(comment));
                     }
                 }
-                let (ps, got) = self.auth.call(
-                    "PATCH",
-                    &format!("{ev_url}?sendUpdates={notify}"),
-                    Some(&json!({ "attendees": attendees })),
-                    Duration::from_secs(12),
-                ).await.map_err(ToolError::Failed)?;
+                let (ps, got) = self
+                    .auth
+                    .call(
+                        "PATCH",
+                        &format!("{ev_url}?sendUpdates={notify}"),
+                        Some(&json!({ "attendees": attendees })),
+                        Duration::from_secs(12),
+                    )
+                    .await
+                    .map_err(ToolError::Failed)?;
                 if !(200..300).contains(&ps) {
                     return Ok(ToolOutput::err(format!("Calendar respond failed (HTTP {ps})")));
                 }
                 let t = got.get("summary").and_then(Value::as_str).unwrap_or("");
-                let note = if t.is_empty() { String::new() } else { format!("\n{}", wrap_untrusted("INVITATION TITLE", t)) };
-                Ok(ToolOutput::ok(format!("Answered invitation: {response} (event {eid}, notified: {}).{note}", gcal::notify_words(notify))))
+                let note =
+                    if t.is_empty() { String::new() } else { format!("\n{}", wrap_untrusted("INVITATION TITLE", t)) };
+                Ok(ToolOutput::ok(format!(
+                    "Answered invitation: {response} (event {eid}, notified: {}).{note}",
+                    gcal::notify_words(notify)
+                )))
             }
             "delete" if scope == "following" => {
                 if eid.is_empty() {
                     return Err(ToolError::InvalidArgs("event_id is required for delete".to_string()));
                 }
-                let ev_url = format!("{}/calendars/{}/events/{}", gcal::DEFAULT_BASE_URL, percent_encode(cal), percent_encode(eid));
-                let (gs, ev) = self.auth.call("GET", &ev_url, None, Duration::from_secs(12)).await.map_err(ToolError::Failed)?;
+                let ev_url = format!(
+                    "{}/calendars/{}/events/{}",
+                    gcal::DEFAULT_BASE_URL,
+                    percent_encode(cal),
+                    percent_encode(eid)
+                );
+                let (gs, ev) =
+                    self.auth.call("GET", &ev_url, None, Duration::from_secs(12)).await.map_err(ToolError::Failed)?;
                 if !(200..300).contains(&gs) {
                     return Ok(ToolOutput::err(format!("Could not fetch event {eid} (HTTP {gs})")));
                 }
@@ -1807,7 +1744,12 @@ impl Tool for CalendarManageTool {
                 let master = if master_id == eid {
                     ev.clone()
                 } else {
-                    let m_url = format!("{}/calendars/{}/events/{}", gcal::DEFAULT_BASE_URL, percent_encode(cal), percent_encode(&master_id));
+                    let m_url = format!(
+                        "{}/calendars/{}/events/{}",
+                        gcal::DEFAULT_BASE_URL,
+                        percent_encode(cal),
+                        percent_encode(&master_id)
+                    );
                     self.auth.call("GET", &m_url, None, Duration::from_secs(12)).await.map_err(ToolError::Failed)?.1
                 };
                 let occ_start = ev
@@ -1818,7 +1760,9 @@ impl Tool for CalendarManageTool {
                     .or(start_opt)
                     .unwrap_or_default();
                 let Some(until) = gcal::until_before(&occ_start) else {
-                    return Ok(ToolOutput::err("deleting this and every later occurrence needs start (the first one to remove)."));
+                    return Ok(ToolOutput::err(
+                        "deleting this and every later occurrence needs start (the first one to remove).",
+                    ));
                 };
                 let cut: Vec<String> = master
                     .get("recurrence")
@@ -1828,12 +1772,24 @@ impl Tool for CalendarManageTool {
                 if cut.is_empty() {
                     return Ok(ToolOutput::err("this event has no recurrence rule to cut."));
                 }
-                let m_url = format!("{}/calendars/{}/events/{}?sendUpdates={notify}", gcal::DEFAULT_BASE_URL, percent_encode(cal), percent_encode(&master_id));
-                let (ps, _) = self.auth.call("PATCH", &m_url, Some(&json!({ "recurrence": cut })), Duration::from_secs(12)).await.map_err(ToolError::Failed)?;
+                let m_url = format!(
+                    "{}/calendars/{}/events/{}?sendUpdates={notify}",
+                    gcal::DEFAULT_BASE_URL,
+                    percent_encode(cal),
+                    percent_encode(&master_id)
+                );
+                let (ps, _) = self
+                    .auth
+                    .call("PATCH", &m_url, Some(&json!({ "recurrence": cut })), Duration::from_secs(12))
+                    .await
+                    .map_err(ToolError::Failed)?;
                 if !(200..300).contains(&ps) {
                     return Ok(ToolOutput::err(format!("Calendar series cut failed (HTTP {ps})")));
                 }
-                Ok(ToolOutput::ok(format!("Series {master_id} now ends before {occ_start} (UNTIL={until}, notified: {}).", gcal::notify_words(notify))))
+                Ok(ToolOutput::ok(format!(
+                    "Series {master_id} now ends before {occ_start} (UNTIL={until}, notified: {}).",
+                    gcal::notify_words(notify)
+                )))
             }
             _ => {
                 // Delegate create / update / delete (non-following) to gcal::calendar_manage
@@ -1863,7 +1819,8 @@ impl Tool for CalendarManageTool {
                     };
                 }
                 if action == "create" {
-                    let s = start_opt.as_deref().ok_or_else(|| ToolError::InvalidArgs("start is required".to_string()))?;
+                    let s =
+                        start_opt.as_deref().ok_or_else(|| ToolError::InvalidArgs("start is required".to_string()))?;
                     let e = end_opt.as_deref().ok_or_else(|| ToolError::InvalidArgs("end is required".to_string()))?;
                     let mut payload = json!({
                         "summary": str_arg(&clean_args, "summary"),
@@ -1877,25 +1834,38 @@ impl Tool for CalendarManageTool {
                         payload["location"] = json!(l);
                     }
                     if let Some(att) = clean_args.get("attendees").and_then(Value::as_array) {
-                        let list: Vec<Value> = att.iter().filter_map(Value::as_str).map(|em| json!({ "email": em.trim() })).collect();
+                        let list: Vec<Value> =
+                            att.iter().filter_map(Value::as_str).map(|em| json!({ "email": em.trim() })).collect();
                         payload["attendees"] = json!(list);
                     }
                     if let Some(rec) = clean_args.get("recurrence").and_then(Value::as_array) {
                         payload["recurrence"] = json!(rec);
                     }
-                    let mut url = format!("{}/calendars/{}/events?sendUpdates={notify}", gcal::DEFAULT_BASE_URL, percent_encode(cal));
+                    let mut url = format!(
+                        "{}/calendars/{}/events?sendUpdates={notify}",
+                        gcal::DEFAULT_BASE_URL,
+                        percent_encode(cal)
+                    );
                     if clean_args.get("add_meet").and_then(Value::as_bool).unwrap_or(false) {
                         url.push_str("&conferenceDataVersion=1");
                         payload["conferenceData"] = json!({
                             "createRequest": { "requestId": crypto::random_hex(8).unwrap_or_else(|_| "stick".to_string()) }
                         });
                     }
-                    let (st, created) = self.auth.call("POST", &url, Some(&payload), Duration::from_secs(12)).await.map_err(ToolError::Failed)?;
+                    let (st, created) = self
+                        .auth
+                        .call("POST", &url, Some(&payload), Duration::from_secs(12))
+                        .await
+                        .map_err(ToolError::Failed)?;
                     if !(200..300).contains(&st) {
                         return Ok(ToolOutput::err(format!("Calendar create failed (HTTP {st})")));
                     }
                     let id = created.get("id").and_then(Value::as_str).unwrap_or("?");
-                    Ok(ToolOutput::ok(format!("Created event \"{}\" (id: {id}, notified: {}).", str_arg(&clean_args, "summary"), gcal::notify_words(notify))))
+                    Ok(ToolOutput::ok(format!(
+                        "Created event \"{}\" (id: {id}, notified: {}).",
+                        str_arg(&clean_args, "summary"),
+                        gcal::notify_words(notify)
+                    )))
                 } else {
                     let res = gcal::calendar_manage(
                         &self.auth,
@@ -1966,8 +1936,7 @@ impl Tool for DriveSearchTool {
                 format!("({query}) and mimeType = '{mime}'")
             };
         }
-        if args.get("include_trashed").and_then(Value::as_bool).unwrap_or(false)
-            && !gdrive::has_trashed_clause(&query)
+        if args.get("include_trashed").and_then(Value::as_bool).unwrap_or(false) && !gdrive::has_trashed_clause(&query)
         {
             query = if query.is_empty() {
                 "trashed = true or trashed = false".to_string()
@@ -2143,10 +2112,7 @@ impl Tool for DriveUploadTool {
             if !n.is_empty() {
                 n.to_string()
             } else {
-                target
-                    .file_name()
-                    .map(|f| f.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "upload".to_string())
+                target.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_else(|| "upload".to_string())
             }
         };
         let folder = str_arg(&clean_args, "folder");
@@ -2156,28 +2122,14 @@ impl Tool for DriveUploadTool {
             let summary = format!("upload \"{desired_name}\" ({size} bytes) to Drive folder {dest}");
             return self
                 .nonces
-                .ask_card(
-                    self.broker.as_deref(),
-                    ctx,
-                    "drive_upload",
-                    clean_args,
-                    summary,
-                    String::new(),
-                )
+                .ask_card(self.broker.as_deref(), ctx, "drive_upload", clean_args, summary, String::new())
                 .await;
         }
         let data = fs::read(&target).map_err(|e| ToolError::Failed(e.to_string()))?;
         let mime = guess_mime(&target);
         let res = if folder.is_empty() || folder == "root" {
-            gdrive::upload(
-                &self.auth,
-                gdrive::DEFAULT_BASE_URL,
-                gdrive::DEFAULT_UPLOAD_URL,
-                &desired_name,
-                mime,
-                data,
-            )
-            .await
+            gdrive::upload(&self.auth, gdrive::DEFAULT_BASE_URL, gdrive::DEFAULT_UPLOAD_URL, &desired_name, mime, data)
+                .await
         } else {
             upload_to_folder(&self.auth, &desired_name, mime, data, folder).await
         };
@@ -2214,9 +2166,7 @@ async fn upload_to_folder(
         .ok()
         .and_then(|(_, v)| {
             v.get("files").and_then(Value::as_array).map(|a| {
-                a.iter()
-                    .filter_map(|x| x.get("name").and_then(Value::as_str).map(ToString::to_string))
-                    .collect()
+                a.iter().filter_map(|x| x.get("name").and_then(Value::as_str).map(ToString::to_string)).collect()
             })
         })
         .unwrap_or_default();
@@ -2225,27 +2175,20 @@ async fn upload_to_folder(
     let meta = json!({ "name": final_name, "mimeType": mime_type, "parents": [folder_id] }).to_string();
     let mut body = Vec::with_capacity(meta.len() + data.len() + 256);
     body.extend_from_slice(
-        format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n")
-            .as_bytes(),
+        format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n").as_bytes(),
     );
-    body.extend_from_slice(
-        format!("--{boundary}\r\nContent-Type: {mime_type}\r\n\r\n").as_bytes(),
-    );
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Type: {mime_type}\r\n\r\n").as_bytes());
     body.extend_from_slice(&data);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let ct = format!("multipart/related; boundary={boundary}");
     let url = format!("{}?uploadType=multipart&supportsAllDrives=true", gdrive::DEFAULT_UPLOAD_URL);
-    let (status, resp_bytes) = auth
-        .fetch_bytes("POST", &url, Some((&ct, body)), Duration::from_secs(30))
-        .await?;
+    let (status, resp_bytes) = auth.fetch_bytes("POST", &url, Some((&ct, body)), Duration::from_secs(30)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Drive upload failed (HTTP {status})"));
     }
     let created: Value = serde_json::from_slice(&resp_bytes).unwrap_or(Value::Null);
-    let fid = created
-        .get("id")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "Drive upload response missing id".to_string())?;
+    let fid =
+        created.get("id").and_then(Value::as_str).ok_or_else(|| "Drive upload response missing id".to_string())?;
     let (vs, verified) = auth
         .call(
             "GET",
@@ -2255,9 +2198,7 @@ async fn upload_to_folder(
         )
         .await?;
     if !(200..300).contains(&vs) {
-        return Err(format!(
-            "uploaded {final_name} ({fid}), but read-back verification failed (HTTP {vs})"
-        ));
+        return Err(format!("uploaded {final_name} ({fid}), but read-back verification failed (HTTP {vs})"));
     }
     let rname = verified.get("name").and_then(Value::as_str).unwrap_or(&final_name);
     let rsize = verified.get("size").and_then(Value::as_str).unwrap_or("0");
@@ -2369,11 +2310,7 @@ pub struct DocsCreateTool {
 }
 
 impl DocsCreateTool {
-    pub(crate) fn new(
-        auth: GoogleAuth,
-        nonces: Arc<ApprovalNonces>,
-        broker: Option<Arc<dyn ApprovalBroker>>,
-    ) -> Self {
+    pub(crate) fn new(auth: GoogleAuth, nonces: Arc<ApprovalNonces>, broker: Option<Arc<dyn ApprovalBroker>>) -> Self {
         Self { auth, nonces, broker }
     }
 }
@@ -2407,21 +2344,18 @@ impl Tool for DocsCreateTool {
         }
         let title = {
             let t = str_arg(&clean_args, "title");
-            if t.is_empty() { "Untitled document" } else { t }
+            if t.is_empty() {
+                "Untitled document"
+            } else {
+                t
+            }
         };
         let body = clean_args.get("body").and_then(Value::as_str).unwrap_or("");
         if approved_clean.is_none() {
             let summary = format!("create Google Doc \"{title}\" ({} chars)", body.chars().count());
             return self
                 .nonces
-                .ask_card(
-                    self.broker.as_deref(),
-                    ctx,
-                    "docs_create",
-                    clean_args,
-                    summary,
-                    String::new(),
-                )
+                .ask_card(self.broker.as_deref(), ctx, "docs_create", clean_args, summary, String::new())
                 .await;
         }
         match gdocs::docs_create(&self.auth, gdocs::DEFAULT_BASE_URL, title, body).await {
@@ -2468,11 +2402,14 @@ impl Tool for SheetReadTool {
         let sid = sheet_id_from_input(str_arg(&args, "sheet_id"));
         let range = {
             let r = str_arg(&args, "range");
-            if r.is_empty() { "A1:Z200" } else { r }
+            if r.is_empty() {
+                "A1:Z200"
+            } else {
+                r
+            }
         };
-        let body = gsheets::sheet_read(&self.auth, gsheets::DEFAULT_BASE_URL, &sid, range)
-            .await
-            .map_err(ToolError::Failed)?;
+        let body =
+            gsheets::sheet_read(&self.auth, gsheets::DEFAULT_BASE_URL, &sid, range).await.map_err(ToolError::Failed)?;
         let Some(rows) = body.get("values").and_then(Value::as_array) else {
             return Ok(ToolOutput::ok("(empty range)"));
         };
@@ -2507,11 +2444,7 @@ pub struct SheetCreateTool {
 }
 
 impl SheetCreateTool {
-    pub(crate) fn new(
-        auth: GoogleAuth,
-        nonces: Arc<ApprovalNonces>,
-        broker: Option<Arc<dyn ApprovalBroker>>,
-    ) -> Self {
+    pub(crate) fn new(auth: GoogleAuth, nonces: Arc<ApprovalNonces>, broker: Option<Arc<dyn ApprovalBroker>>) -> Self {
         Self { auth, nonces, broker }
     }
 }
@@ -2545,30 +2478,22 @@ impl Tool for SheetCreateTool {
         }
         let title = {
             let t = str_arg(&clean_args, "title");
-            if t.is_empty() { "Untitled sheet" } else { t }
+            if t.is_empty() {
+                "Untitled sheet"
+            } else {
+                t
+            }
         };
-        let rows = if clean_args.get("rows").is_some() {
-            parse_rows_arg(&clean_args)?
-        } else {
-            Vec::new()
-        };
+        let rows = if clean_args.get("rows").is_some() { parse_rows_arg(&clean_args)? } else { Vec::new() };
         if approved_clean.is_none() {
             let summary = format!("create Google Sheet \"{title}\" ({} row(s))", rows.len());
             return self
                 .nonces
-                .ask_card(
-                    self.broker.as_deref(),
-                    ctx,
-                    "sheet_create",
-                    clean_args,
-                    summary,
-                    String::new(),
-                )
+                .ask_card(self.broker.as_deref(), ctx, "sheet_create", clean_args, summary, String::new())
                 .await;
         }
-        let (id, created_msg) = gsheets::sheet_create(&self.auth, gsheets::DEFAULT_BASE_URL, title)
-            .await
-            .map_err(ToolError::Failed)?;
+        let (id, created_msg) =
+            gsheets::sheet_create(&self.auth, gsheets::DEFAULT_BASE_URL, title).await.map_err(ToolError::Failed)?;
         if !rows.is_empty() {
             let up = gsheets::sheet_update(&self.auth, gsheets::DEFAULT_BASE_URL, &id, "A1", &rows)
                 .await
@@ -2587,11 +2512,7 @@ pub struct SheetUpdateTool {
 }
 
 impl SheetUpdateTool {
-    pub(crate) fn new(
-        auth: GoogleAuth,
-        nonces: Arc<ApprovalNonces>,
-        broker: Option<Arc<dyn ApprovalBroker>>,
-    ) -> Self {
+    pub(crate) fn new(auth: GoogleAuth, nonces: Arc<ApprovalNonces>, broker: Option<Arc<dyn ApprovalBroker>>) -> Self {
         Self { auth, nonces, broker }
     }
 }
@@ -2627,21 +2548,18 @@ impl Tool for SheetUpdateTool {
         let sid = sheet_id_from_input(str_arg(&clean_args, "sheet_id"));
         let range = {
             let r = str_arg(&clean_args, "range");
-            if r.is_empty() { "A1" } else { r }
+            if r.is_empty() {
+                "A1"
+            } else {
+                r
+            }
         };
         let rows = parse_rows_arg(&clean_args)?;
         if approved_clean.is_none() {
             let summary = format!("update Google Sheet {sid} range {range} ({} row(s))", rows.len());
             return self
                 .nonces
-                .ask_card(
-                    self.broker.as_deref(),
-                    ctx,
-                    "sheet_update",
-                    clean_args,
-                    summary,
-                    String::new(),
-                )
+                .ask_card(self.broker.as_deref(), ctx, "sheet_update", clean_args, summary, String::new())
                 .await;
         }
         match gsheets::sheet_update(&self.auth, gsheets::DEFAULT_BASE_URL, &sid, range, &rows).await {
@@ -2731,10 +2649,7 @@ mod tests {
         assert_eq!(to_rfc3339("2026-12-17T15:00", "UTC"), "2026-12-17T15:00:00Z");
         let ts = rfc3339_to_unix("2026-12-17T15:00:00Z").unwrap();
         assert_eq!(unix_to_rfc3339_utc(ts), "2026-12-17T15:00:00Z");
-        assert_eq!(
-            sheet_id_from_input("https://docs.google.com/spreadsheets/d/AbC_123-xy/edit#gid=0"),
-            "AbC_123-xy"
-        );
+        assert_eq!(sheet_id_from_input("https://docs.google.com/spreadsheets/d/AbC_123-xy/edit#gid=0"), "AbC_123-xy");
     }
 
     #[test]
@@ -2816,15 +2731,15 @@ impl Tool for LearnWritingTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let current = stick_knowledge::memfiles::read(&ctx.data_dir, "user");
-        let kept = current
-            .split(WRITING_HEAD)
-            .nth(1)
-            .map(|rest| rest.split("\n## ").next().unwrap_or("").trim().to_string());
+        let kept =
+            current.split(WRITING_HEAD).nth(1).map(|rest| rest.split("\n## ").next().unwrap_or("").trim().to_string());
         let save = |text: String| {
             stick_knowledge::memfiles::write(&ctx.data_dir, "user", &text, None).map_err(|e| ToolError::Failed(e.0))
         };
         match str_arg(&args, "action") {
-            "show" => Ok(ToolOutput::ok(kept.unwrap_or_else(|| "Nothing is kept about how he writes yet.".to_string()))),
+            "show" => {
+                Ok(ToolOutput::ok(kept.unwrap_or_else(|| "Nothing is kept about how he writes yet.".to_string())))
+            }
             "forget" => {
                 save(with_writing_section(&current, ""))?;
                 Ok(ToolOutput::ok("Forgot how he writes; drafts go back to plain defaults."))
@@ -2861,6 +2776,9 @@ mod writing_tests {
         assert!(twice.contains("starts straight in") && !twice.contains("Opens with"), "{twice}");
         assert!(twice.contains("lives in Pune") && twice.contains("## Work"), "{twice}");
         let gone = super::with_writing_section(&twice, "");
-        assert!(!gone.contains(super::WRITING_HEAD) && gone.contains("lives in Pune") && gone.contains("student"), "{gone}");
+        assert!(
+            !gone.contains(super::WRITING_HEAD) && gone.contains("lives in Pune") && gone.contains("student"),
+            "{gone}"
+        );
     }
 }

@@ -8,10 +8,8 @@ use stick_core::SourceEntry;
 
 pub const MAX_LINES: usize = 8;
 
-const TRACKING_PARAMS: &[&str] = &[
-    "gclid", "fbclid", "msclkid", "ref", "ref_src", "spm", "igshid", "mc_cid", "mc_eid", "yclid",
-    "si",
-];
+const TRACKING_PARAMS: &[&str] =
+    &["gclid", "fbclid", "msclkid", "ref", "ref_src", "spm", "igshid", "mc_cid", "mc_eid", "yclid", "si"];
 
 /// Normalize URL so one page is one key: lower scheme/host, drop fragment,
 /// tracking query parameters, and trailing slash.
@@ -32,16 +30,18 @@ pub fn norm_url(url: &str) -> String {
     };
     let path = {
         let p = path_raw.trim_end_matches('/');
-        if p.is_empty() { "/" } else { p }
+        if p.is_empty() {
+            "/"
+        } else {
+            p
+        }
     };
     let kept_q: Vec<&str> = query_raw
         .map(|q| {
             q.split('&')
                 .filter(|kv| {
                     let k = kv.split('=').next().unwrap_or("").to_ascii_lowercase();
-                    !k.is_empty()
-                        && !k.starts_with("utm_")
-                        && !TRACKING_PARAMS.contains(&k.as_str())
+                    !k.is_empty() && !k.starts_with("utm_") && !TRACKING_PARAMS.contains(&k.as_str())
                 })
                 .collect()
         })
@@ -49,11 +49,7 @@ pub fn norm_url(url: &str) -> String {
     if kept_q.is_empty() {
         format!("{scheme}://{}{path}", host_part.to_ascii_lowercase())
     } else {
-        format!(
-            "{scheme}://{}{path}?{}",
-            host_part.to_ascii_lowercase(),
-            kept_q.join("&")
-        )
+        format!("{scheme}://{}{path}?{}", host_part.to_ascii_lowercase(), kept_q.join("&"))
     }
 }
 
@@ -94,11 +90,7 @@ impl SourceLedger {
 }
 
 fn is_sources_header(line: &str) -> bool {
-    let t = line
-        .trim()
-        .trim_matches(|c: char| matches!(c, '*' | '_' | '#'))
-        .trim()
-        .to_ascii_lowercase();
+    let t = line.trim().trim_matches(|c: char| matches!(c, '*' | '_' | '#')).trim().to_ascii_lowercase();
     t == "sources" || t.starts_with("sources:") || t.starts_with("sources :")
 }
 
@@ -129,11 +121,7 @@ pub fn extract_urls(text: &str) -> Vec<String> {
     let mut i = 0;
     while i < text.len() {
         let slice = &text[i..];
-        let found = slice
-            .find("https://")
-            .into_iter()
-            .chain(slice.find("http://"))
-            .min();
+        let found = slice.find("https://").into_iter().chain(slice.find("http://")).min();
         let Some(rel) = found else {
             break;
         };
@@ -146,9 +134,7 @@ pub fn extract_urls(text: &str) -> Vec<String> {
             }
             end += ch.len_utf8();
         }
-        let u = text[start..end]
-            .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | ')'))
-            .to_string();
+        let u = text[start..end].trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | ')')).to_string();
         if !u.is_empty() && !out.contains(&u) {
             out.push(u);
         }
@@ -217,23 +203,14 @@ pub fn apply(answer: &str, ledger: &SourceLedger) -> String {
     }
     let (body, named) = split_sources_block(answer);
     if ledger.pages.is_empty() {
-        return if body.trim().is_empty() {
-            answer.to_string()
-        } else {
-            body
-        };
+        return if body.trim().is_empty() { answer.to_string() } else { body };
     }
     let prior_tail = answer.get(body.len()..).unwrap_or("");
-    let was_truncated_footer =
-        prior_tail.contains("- and ") && prior_tail.contains(" more pages read");
+    let was_truncated_footer = prior_tail.contains("- and ") && prior_tail.contains(" more pages read");
     let keep: Vec<SourceEntry> = if !named.is_empty() && !was_truncated_footer {
         let want: HashSet<String> = named.iter().map(|u| norm_url(u)).collect();
-        let filtered: Vec<SourceEntry> = ledger
-            .pages
-            .iter()
-            .filter(|e| want.contains(&norm_url(&e.url)))
-            .cloned()
-            .collect();
+        let filtered: Vec<SourceEntry> =
+            ledger.pages.iter().filter(|e| want.contains(&norm_url(&e.url))).cloned().collect();
         if filtered.is_empty() {
             ledger.pages.clone()
         } else {
@@ -244,11 +221,7 @@ pub fn apply(answer: &str, ledger: &SourceLedger) -> String {
     };
     let block = footer(&keep);
     if block.is_empty() {
-        return if body.trim().is_empty() {
-            answer.to_string()
-        } else {
-            body
-        };
+        return if body.trim().is_empty() { answer.to_string() } else { body };
     }
     let head = body.trim_end();
     if head.is_empty() {

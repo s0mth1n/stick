@@ -39,11 +39,8 @@ fn recall_on_the_fixed_set() {
     let db = rusqlite::Connection::open(dir.join("stick.db")).unwrap();
     for f in facts.iter().filter(|f| f["restore"].as_bool() == Some(true)) {
         let text = f["text"].as_str().unwrap();
-        let id: i64 = db
-            .query_row("SELECT id FROM memory WHERE text=?1", [text], |r| r.get(0))
-            .unwrap();
-        db.execute("UPDATE memory SET superseded_by=NULL WHERE id=?1", [id])
-            .unwrap();
+        let id: i64 = db.query_row("SELECT id FROM memory WHERE text=?1", [text], |r| r.get(0)).unwrap();
+        db.execute("UPDATE memory SET superseded_by=NULL WHERE id=?1", [id]).unwrap();
         db.execute(
             "INSERT INTO vault_fts(source, ref, text) VALUES ('memory', ?1, ?2)",
             rusqlite::params![id.to_string(), text],
@@ -64,9 +61,7 @@ fn recall_on_the_fixed_set() {
     }
     for m in spec["messages"].as_array().into_iter().flatten() {
         let role = m["role"].as_str().unwrap_or("user");
-        store
-            .add_message("chat", role, m["text"].as_str().unwrap(), None, NOW)
-            .unwrap();
+        store.add_message("chat", role, m["text"].as_str().unwrap(), None, NOW).unwrap();
     }
 
     let empty = Vec::new();
@@ -94,9 +89,7 @@ fn recall_on_the_fixed_set() {
             continue;
         }
         asked += 1;
-        let pos = lines
-            .iter()
-            .position(|l| wants.iter().any(|w| norm(l).contains(w.as_str())));
+        let pos = lines.iter().position(|l| wants.iter().any(|w| norm(l).contains(w.as_str())));
         match pos {
             Some(p) => {
                 first += usize::from(p == 0);
@@ -126,9 +119,7 @@ fn a_fact_about_the_same_person_comes_with_the_one_asked_for() {
     for text in ["Meera handles the invoices", "Meera is on leave until the 20th", "my bike is red"] {
         store.remember(&MemoryWriteRequest::owner_fact(text, NOW)).unwrap();
     }
-    let (lines, _) = store
-        .memory_recall("who handles invoices", &RecallOptions::new(NOW))
-        .unwrap();
+    let (lines, _) = store.memory_recall("who handles invoices", &RecallOptions::new(NOW)).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(lines.len(), 2, "{lines:?}");
     assert!(lines[1].contains("on leave"), "{lines:?}");
@@ -141,14 +132,10 @@ fn a_fold_covers_only_what_it_folded() {
     std::fs::create_dir_all(&dir).unwrap();
     let store = SqliteStore::open(&dir).unwrap();
     for i in 0..5 {
-        store
-            .add_message("chat", "user", &format!("message {i}"), None, NOW)
-            .unwrap();
+        store.add_message("chat", "user", &format!("message {i}"), None, NOW).unwrap();
     }
     let all = store.unsummarized("chat").unwrap();
-    store
-        .summary_fold("chat", "the first two", all[1].0, NOW)
-        .unwrap();
+    store.summary_fold("chat", "the first two", all[1].0, NOW).unwrap();
     let left = store.unsummarized("chat").unwrap();
     let summary = store.summary_get("chat").unwrap();
     let _ = std::fs::remove_dir_all(&dir);

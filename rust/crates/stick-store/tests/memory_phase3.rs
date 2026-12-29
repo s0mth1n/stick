@@ -26,10 +26,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(label: &str) -> Self {
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-p3-store-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-p3-store-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         Self(p)
@@ -57,12 +54,7 @@ fn write_pair(label: &str, first: &str, second: &str) -> (TempDir, SqliteStore, 
     write_owner(&st, first, NOW - 10.0);
     write_owner(&st, second, NOW);
     let total = st.memory_all_raw(100).unwrap().len();
-    let live: Vec<String> = st
-        .memory_all_live(100)
-        .unwrap()
-        .into_iter()
-        .map(|r| r.text)
-        .collect();
+    let live: Vec<String> = st.memory_all_live(100).unwrap().into_iter().map(|r| r.text).collect();
     (dir, st, total, live)
 }
 
@@ -119,27 +111,14 @@ fn test_v33_v34_number_subject_lists_and_safe_default() {
     }
 
     // Gate code keeps two live rows AND recall pairs them as a conflict.
-    let (_dir, st, total, mut live) =
-        write_pair("gate", "the gate code is 4417", "the gate code is 4418");
+    let (_dir, st, total, mut live) = write_pair("gate", "the gate code is 4417", "the gate code is 4418");
     live.sort();
     assert_eq!(total, 2);
-    assert_eq!(
-        live,
-        vec![
-            "the gate code is 4417".to_string(),
-            "the gate code is 4418".to_string()
-        ]
-    );
-    let (recalled, explain) = st
-        .memory_recall("gate code", &RecallOptions::new(NOW))
-        .unwrap();
+    assert_eq!(live, vec!["the gate code is 4417".to_string(), "the gate code is 4418".to_string()]);
+    let (recalled, explain) = st.memory_recall("gate code", &RecallOptions::new(NOW)).unwrap();
     assert_eq!(recalled.len(), 1, "recalled={recalled:?}");
     assert!(recalled[0].contains("4418"), "{}", recalled[0]);
-    assert!(
-        recalled[0].contains("this replaced the other value"),
-        "{}",
-        recalled[0]
-    );
+    assert!(recalled[0].contains("this replaced the other value"), "{}", recalled[0]);
     assert_eq!(explain.conflicts.len(), 1);
 }
 
@@ -159,9 +138,7 @@ fn test_v35_standing_facts_keep_full_recency_and_are_not_pinned() {
     let st = SqliteStore::open(dir.path()).unwrap();
     let old = NOW - 730.0 * 86_400.0;
     let debt_id = write_owner(&st, "I owe sam 500 rupees", old).stored_id().unwrap();
-    let appt_id = write_owner(&st, "the dentist is on Sunday 20 Dec 2026", old)
-        .stored_id()
-        .unwrap();
+    let appt_id = write_owner(&st, "the dentist is on Sunday 20 Dec 2026", old).stored_id().unwrap();
     let qty_id = write_owner(&st, "my budget is 5000", old).stored_id().unwrap();
 
     let debt_row = st.memory_get(debt_id).unwrap().unwrap();
@@ -171,35 +148,22 @@ fn test_v35_standing_facts_keep_full_recency_and_are_not_pinned() {
     assert!(qty_row.standing);
     assert!(!qty_row.pinned);
 
-    let (_, explain) = st
-        .memory_recall("sam rupees dentist budget", &RecallOptions::new(NOW))
-        .unwrap();
-    let rec_by_id: std::collections::HashMap<i64, f64> =
-        explain.scored.into_iter().map(|s| (s.id, s.rec)).collect();
+    let (_, explain) = st.memory_recall("sam rupees dentist budget", &RecallOptions::new(NOW)).unwrap();
+    let rec_by_id: std::collections::HashMap<i64, f64> = explain.scored.into_iter().map(|s| (s.id, s.rec)).collect();
     assert_eq!(rec_by_id[&debt_id], 1.0);
     assert_eq!(rec_by_id[&qty_id], 1.0);
     assert!(rec_by_id[&appt_id] < 0.01);
 
     // Standing debt is still correctable.
     write_owner(&st, "I owe sam 700 rupees", NOW);
-    let live: Vec<String> = st
-        .memory_all_live(10)
-        .unwrap()
-        .into_iter()
-        .filter(|r| r.text.contains("sam"))
-        .map(|r| r.text)
-        .collect();
+    let live: Vec<String> =
+        st.memory_all_live(10).unwrap().into_iter().filter(|r| r.text.contains("sam")).map(|r| r.text).collect();
     assert_eq!(live, vec!["I owe sam 700 rupees".to_string()]);
 
     // And forgettable (leaves tombstone blocking non-owner re-add).
     assert_eq!(st.memory_forget("sam", NOW).unwrap(), 1);
-    let left: Vec<String> = st
-        .memory_all_live(10)
-        .unwrap()
-        .into_iter()
-        .filter(|r| r.text.contains("sam"))
-        .map(|r| r.text)
-        .collect();
+    let left: Vec<String> =
+        st.memory_all_live(10).unwrap().into_iter().filter(|r| r.text.contains("sam")).map(|r| r.text).collect();
     assert!(left.is_empty());
 
     let non_owner_readd = MemoryWriteRequest {
@@ -214,10 +178,7 @@ fn test_v35_standing_facts_keep_full_recency_and_are_not_pinned() {
         words: None,
         now: NOW,
     };
-    assert_eq!(
-        st.remember(&non_owner_readd).unwrap(),
-        MemoryWriteOutcome::RefusedTombstoned
-    );
+    assert_eq!(st.remember(&non_owner_readd).unwrap(), MemoryWriteOutcome::RefusedTombstoned);
 
     // Pinned rows stay protected from supersede.
     let p_id = write_owner(&st, "my salary is 100000", NOW).stored_id().unwrap();
@@ -322,20 +283,8 @@ fn test_v36_memory_floor_injection_instructions_questions_and_unicode_safety() {
     assert!(st.remember(&hindi_req).unwrap().stored_id().is_some());
 
     // Remember-in-question-clothing and comma statements DO write.
-    assert!(
-        write_owner(&st, "can you remember the boiler service is on Tuesday?", NOW)
-            .stored_id()
-            .is_some()
-    );
-    assert!(
-        write_owner(
-            &st,
-            "the boiler service is on Tuesday, the plumber said so",
-            NOW
-        )
-        .stored_id()
-        .is_some()
-    );
+    assert!(write_owner(&st, "can you remember the boiler service is on Tuesday?", NOW).stored_id().is_some());
+    assert!(write_owner(&st, "the boiler service is on Tuesday, the plumber said so", NOW).stored_id().is_some());
 }
 
 #[test]
@@ -354,9 +303,7 @@ fn test_v32_recall_fts_safety_respell_bridge_decay_history_and_archive() {
     write_owner(&st, "the safe code is 41-17-22", NOW - 10.0);
     write_owner(&st, "my apartment wifi password is bluebird", NOW - 10.0);
     write_owner(&st, "my sister birthday is in June", NOW - 700.0 * 86_400.0);
-    let r1 = write_owner(&st, "the rent is 40000", NOW - 200.0 * 86_400.0)
-        .stored_id()
-        .unwrap();
+    let r1 = write_owner(&st, "the rent is 40000", NOW - 200.0 * 86_400.0).stored_id().unwrap();
     let r2 = write_owner(&st, "the rent is 45000", NOW).stored_id().unwrap();
 
     // Numeric hyphenated code found via safe FTS5 quoting.
@@ -364,9 +311,7 @@ fn test_v32_recall_fts_safety_respell_bridge_decay_history_and_archive() {
     assert!(hits.iter().any(|h| h.contains("41-17-22")), "{hits:?}");
 
     // Split-word join ("wi fi" -> "wifi") and typo respell ("apartmnt" -> "apartment").
-    let (hits, explain) = st
-        .memory_recall("mera wi fi apartmnt kya hai", &RecallOptions::new(NOW))
-        .unwrap();
+    let (hits, explain) = st.memory_recall("mera wi fi apartmnt kya hai", &RecallOptions::new(NOW)).unwrap();
     assert!(hits.iter().any(|h| h.contains("bluebird")), "{hits:?}");
     assert!(explain.dropped.contains(&"kya".to_string()));
     assert!(explain.dropped.contains(&"hai".to_string()));
@@ -387,12 +332,9 @@ fn test_v32_recall_fts_safety_respell_bridge_decay_history_and_archive() {
     // Archive + history search preserves compacted messages.
     for i in 0..6 {
         let content = format!("archived message {i} about tangerine telescope");
-        st.add_message("chat", "user", &content, Some(i + 1), NOW + i as f64)
-            .unwrap();
+        st.add_message("chat", "user", &content, Some(i + 1), NOW + i as f64).unwrap();
     }
-    let archived = st
-        .replace_history("chat", "[earlier steps] summary text", 2, NOW + 100.0)
-        .unwrap();
+    let archived = st.replace_history("chat", "[earlier steps] summary text", 2, NOW + 100.0).unwrap();
     assert_eq!(archived, 4);
     assert!(st.summary_get("chat").unwrap().unwrap().contains("summary text"));
     let found = st.history_search("tangerine telescope", 5).unwrap();
@@ -453,15 +395,9 @@ fn a_relative_date_is_pinned_and_a_second_weekday_is_not_a_correction() {
     say("the plumber comes tomorrow", 1_798_286_400.0);
     say("the meeting with Ravi is on Monday", 1_798_286_401.0);
     say("the meeting with Ravi is on Wednesday", 1_798_286_402.0);
-    let texts: Vec<String> = stick_core::Store::memory_all_live(&store, 10)
-        .unwrap()
-        .into_iter()
-        .map(|r| r.text)
-        .collect();
-    assert!(
-        texts.iter().any(|t| t.contains("tomorrow = Sunday 2026-12-27")),
-        "{texts:?}"
-    );
+    let texts: Vec<String> =
+        stick_core::Store::memory_all_live(&store, 10).unwrap().into_iter().map(|r| r.text).collect();
+    assert!(texts.iter().any(|t| t.contains("tomorrow = Sunday 2026-12-27")), "{texts:?}");
     assert_eq!(texts.iter().filter(|t| t.contains("Ravi")).count(), 2, "{texts:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -532,10 +468,7 @@ fn a_changed_fact_replaces_the_old_one() {
         assert_eq!(after_saying(old, new), [new], "{old} -> {new}");
     }
     // Saying less than is already held adds nothing and loses nothing.
-    assert_eq!(
-        after_saying("I have two kids and a dog", "I have two kids"),
-        ["I have two kids and a dog"]
-    );
+    assert_eq!(after_saying("I have two kids and a dog", "I have two kids"), ["I have two kids and a dog"]);
 }
 
 #[test]
@@ -575,12 +508,7 @@ fn recall_checks_itself_and_puts_back_a_fact_the_index_lost() {
     assert_eq!(st.kv_get("recall_probe_next").unwrap().as_deref(), Some("3"));
 
     // a fact falls out of the search index
-    let lost = st
-        .memory_all_live(10)
-        .unwrap()
-        .into_iter()
-        .find(|m| m.text.contains("Asha"))
-        .unwrap();
+    let lost = st.memory_all_live(10).unwrap().into_iter().find(|m| m.text.contains("Asha")).unwrap();
     st.with_conn(|c| {
         c.execute(
             "INSERT INTO memory_fts(memory_fts, rowid, text) VALUES ('delete', ?1, ?2)",

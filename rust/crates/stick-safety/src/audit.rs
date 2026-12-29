@@ -61,16 +61,8 @@ fn kind_patterns() -> &'static Vec<(&'static str, Regex)> {
 }
 
 fn digit_boundary_ok(text: &str, start: usize, end: usize) -> bool {
-    let left_ok = text[..start]
-        .chars()
-        .next_back()
-        .map(|c| !c.is_ascii_digit())
-        .unwrap_or(true);
-    let right_ok = text[end..]
-        .chars()
-        .next()
-        .map(|c| !c.is_ascii_digit())
-        .unwrap_or(true);
+    let left_ok = text[..start].chars().next_back().map(|c| !c.is_ascii_digit()).unwrap_or(true);
+    let right_ok = text[end..].chars().next().map(|c| !c.is_ascii_digit()).unwrap_or(true);
     left_ok && right_ok
 }
 
@@ -193,9 +185,9 @@ fn quote_ident(name: &str) -> String {
 
 fn text_columns(conn: &Connection) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-    ) else {
+    let Ok(mut stmt) =
+        conn.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    else {
         return out;
     };
     let Ok(rows) = stmt.query_map([], |r| r.get::<_, String>(0)) else {
@@ -207,9 +199,7 @@ fn text_columns(conn: &Connection) -> Vec<(String, String)> {
         let Ok(mut p) = conn.prepare(&sql) else {
             continue;
         };
-        let Ok(cols) = p.query_map([], |r| {
-            Ok((r.get::<_, String>(1)?, r.get::<_, String>(2)?))
-        }) else {
+        let Ok(cols) = p.query_map([], |r| Ok((r.get::<_, String>(1)?, r.get::<_, String>(2)?))) else {
             continue;
         };
         for col in cols.filter_map(Result::ok) {
@@ -227,8 +217,7 @@ fn fts_repair(conn: &Connection, table: &str, col: &str, rowid: i64, old: &str, 
     let c = quote_ident(col);
     let del_sql = format!("INSERT INTO {t}({t}, rowid, {c}) VALUES('delete', ?1, ?2)");
     let ins_sql = format!("INSERT INTO {t}(rowid, {c}) VALUES(?1, ?2)");
-    conn.execute(&del_sql, params![rowid, old]).is_ok()
-        && conn.execute(&ins_sql, params![rowid, new]).is_ok()
+    conn.execute(&del_sql, params![rowid, old]).is_ok() && conn.execute(&ins_sql, params![rowid, new]).is_ok()
 }
 
 pub fn secret_audit(conn: &Connection, scrub: bool) -> AuditReport {
@@ -245,9 +234,7 @@ pub fn secret_audit(conn: &Connection, scrub: bool) -> AuditReport {
         let Ok(mut stmt) = conn.prepare(&sql) else {
             continue;
         };
-        let Ok(rows) = stmt.query_map([], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-        }) else {
+        let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) else {
             continue;
         };
         let items: Vec<(i64, String)> = rows.filter_map(Result::ok).collect();
@@ -267,11 +254,7 @@ pub fn secret_audit(conn: &Connection, scrub: bool) -> AuditReport {
                 if *tbl == "memory" {
                     let _ = fts_repair(conn, "memory_fts", "text", rid, &text, &red);
                 }
-                let upd = format!(
-                    "UPDATE {} SET {}=?1 WHERE rowid=?2",
-                    quote_ident(tbl),
-                    quote_ident(col)
-                );
+                let upd = format!("UPDATE {} SET {}=?1 WHERE rowid=?2", quote_ident(tbl), quote_ident(col));
                 if conn.execute(&upd, params![red, rid]).is_ok() {
                     fixed += 1;
                 }
@@ -283,13 +266,9 @@ pub fn secret_audit(conn: &Connection, scrub: bool) -> AuditReport {
     }
 
     // Check chat summary KV entries.
-    if let Ok(mut stmt) = conn.prepare(
-        "SELECT k, v FROM kv WHERE k='chat_summary' OR k LIKE 'chat_summary:%'",
-    ) {
+    if let Ok(mut stmt) = conn.prepare("SELECT k, v FROM kv WHERE k='chat_summary' OR k LIKE 'chat_summary:%'") {
         let entries: Vec<(String, String)> = stmt
-            .query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            })
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
             .map(|rows| rows.filter_map(Result::ok).collect())
             .unwrap_or_default();
         drop(stmt);
@@ -304,10 +283,7 @@ pub fn secret_audit(conn: &Connection, scrub: bool) -> AuditReport {
                     if scrub {
                         val["text"] = serde_json::Value::String(red);
                         if let Ok(enc) = serde_json::to_string(&val) {
-                            if conn
-                                .execute("UPDATE kv SET v=?1 WHERE k=?2", params![enc, k])
-                                .is_ok()
-                            {
+                            if conn.execute("UPDATE kv SET v=?1 WHERE k=?2", params![enc, k]).is_ok() {
                                 fixed += 1;
                             }
                         }
@@ -317,11 +293,7 @@ pub fn secret_audit(conn: &Connection, scrub: bool) -> AuditReport {
         }
     }
 
-    AuditReport {
-        clean: found.is_empty(),
-        found,
-        scrubbed: if scrub { fixed } else { 0 },
-    }
+    AuditReport { clean: found.is_empty(), found, scrubbed: if scrub { fixed } else { 0 } }
 }
 
 pub fn secret_inventory(conn: &Connection, scan_cap: usize) -> InventoryReport {
@@ -393,9 +365,7 @@ pub fn secret_purge(conn: &Connection, dry_run: bool, scan_cap: usize) -> PurgeR
         let Ok(mut stmt) = conn.prepare(&sql) else {
             continue;
         };
-        let Ok(rows) = stmt.query_map(params![limit], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-        }) else {
+        let Ok(rows) = stmt.query_map(params![limit], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) else {
             continue;
         };
         let items: Vec<(i64, String)> = rows.filter_map(Result::ok).collect();
@@ -419,11 +389,7 @@ pub fn secret_purge(conn: &Connection, dry_run: bool, scan_cap: usize) -> PurgeR
             if dry_run {
                 continue;
             }
-            let upd = format!(
-                "UPDATE {} SET {}=?1 WHERE rowid=?2",
-                quote_ident(&tbl),
-                quote_ident(&col)
-            );
+            let upd = format!("UPDATE {} SET {}=?1 WHERE rowid=?2", quote_ident(&tbl), quote_ident(&col));
             if conn.execute(&upd, params![new, rid]).is_ok() {
                 *changed.entry(place.clone()).or_insert(0) += 1;
                 if is_fts {
@@ -498,12 +464,20 @@ mod said_password_sweep_tests {
     #[test]
     fn a_password_said_before_the_fix_is_hidden_in_the_record() {
         let c = Connection::open_in_memory().unwrap();
-        c.execute_batch("CREATE TABLE messages(content TEXT); CREATE TABLE summary_versions(text TEXT);
+        c.execute_batch(
+            "CREATE TABLE messages(content TEXT); CREATE TABLE summary_versions(text TEXT);
             INSERT INTO messages VALUES ('the wifi password at home is BlueFalcon77'), ('dinner at seven');
-            INSERT INTO summary_versions VALUES ('He said the wifi password at home is BlueFalcon77.');").unwrap();
+            INSERT INTO summary_versions VALUES ('He said the wifi password at home is BlueFalcon77.');",
+        )
+        .unwrap();
         assert_eq!(hide_said_passwords_in(&c), 2);
-        let all: Vec<String> = c.prepare("SELECT content FROM messages UNION ALL SELECT text FROM summary_versions").unwrap()
-            .query_map([], |r| r.get(0)).unwrap().filter_map(Result::ok).collect();
+        let all: Vec<String> = c
+            .prepare("SELECT content FROM messages UNION ALL SELECT text FROM summary_versions")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .filter_map(Result::ok)
+            .collect();
         assert!(all.iter().all(|t| !t.contains("BlueFalcon77")), "{all:?}");
         assert!(all.contains(&"dinner at seven".to_string()));
         assert_eq!(hide_said_passwords_in(&c), 0, "a second night changes nothing");

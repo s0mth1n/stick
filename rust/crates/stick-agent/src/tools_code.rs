@@ -22,10 +22,7 @@ use stick_upkeep::review as upkeep_review;
 // ---------------- shared path helpers ----------------
 
 fn basename(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string())
+    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
 }
 
 fn read_capped(path: &Path, max_bytes: usize) -> String {
@@ -41,9 +38,7 @@ fn path_abs(path: &Path) -> PathBuf {
         if path.is_absolute() {
             path.to_path_buf()
         } else {
-            std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."))
-                .join(path)
+            std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(path)
         }
     })
 }
@@ -54,9 +49,7 @@ const REVIEW_MAX_FILES: usize = 200;
 const REVIEW_MAX_BYTES: usize = 400_000;
 const REVIEW_MAX_DEPTH: usize = 4;
 const REVIEW_MAX_FINDINGS: usize = 40;
-const CODE_EXT: &[&str] = &[
-    ".py", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".sh", ".bash", ".go", ".rb",
-];
+const CODE_EXT: &[&str] = &[".py", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".sh", ".bash", ".go", ".rb"];
 
 #[derive(Clone, Debug)]
 pub(crate) struct CodeFinding {
@@ -91,10 +84,7 @@ fn from_upkeep(f: upkeep_review::Finding) -> CodeFinding {
 pub(crate) fn review_file_findings(path: &Path) -> Vec<CodeFinding> {
     let text = read_capped(path, REVIEW_MAX_BYTES);
     let ps = path.to_string_lossy().into_owned();
-    upkeep_review::review_text(&text, &ps)
-        .into_iter()
-        .map(from_upkeep)
-        .collect()
+    upkeep_review::review_text(&text, &ps).into_iter().map(from_upkeep).collect()
 }
 
 pub(crate) struct ReviewReport {
@@ -106,16 +96,9 @@ pub(crate) struct ReviewReport {
 }
 
 fn review_render(res: &ReviewReport) -> String {
-    let mut head = format!(
-        "I reviewed {}",
-        if res.what.is_empty() { "nothing" } else { &res.what }
-    );
+    let mut head = format!("I reviewed {}", if res.what.is_empty() { "nothing" } else { &res.what });
     if !res.files.is_empty() {
-        head.push_str(&format!(
-            " ({} file{})",
-            res.files.len(),
-            if res.files.len() == 1 { "" } else { "s" }
-        ));
+        head.push_str(&format!(" ({} file{})", res.files.len(), if res.files.len() == 1 { "" } else { "s" }));
     }
     head.push_str(". I did not change anything.");
     let mut lines = vec![head];
@@ -143,13 +126,7 @@ fn review_render(res: &ReviewReport) -> String {
     ));
     for f in &res.findings {
         lines.push(String::new());
-        lines.push(format!(
-            "{} - {}:{} - {}",
-            f.severity.to_uppercase(),
-            basename(&f.path),
-            f.line,
-            f.class
-        ));
+        lines.push(format!("{} - {}:{} - {}", f.severity.to_uppercase(), basename(&f.path), f.line, f.class));
         lines.push(format!("  {}", f.cost));
     }
     lines.join("\n")
@@ -162,11 +139,7 @@ fn is_code_path(path: &Path) -> bool {
 
 fn walk_code(root: &Path, dir: &Path, depth: usize, files: &mut Vec<PathBuf>, skipped: &mut Vec<String>) {
     if depth >= REVIEW_MAX_DEPTH {
-        skipped.push(format!(
-            "deeper than {} folders under {}",
-            REVIEW_MAX_DEPTH,
-            root.to_string_lossy()
-        ));
+        skipped.push(format!("deeper than {} folders under {}", REVIEW_MAX_DEPTH, root.to_string_lossy()));
         return;
     }
     let Ok(rd) = fs::read_dir(dir) else {
@@ -175,10 +148,7 @@ fn walk_code(root: &Path, dir: &Path, depth: usize, files: &mut Vec<PathBuf>, sk
     let mut entries: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
     entries.sort();
     for p in entries {
-        let name = p
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let meta = match fs::symlink_metadata(&p) {
             Ok(m) => m,
             Err(_) => continue,
@@ -199,11 +169,7 @@ fn walk_code(root: &Path, dir: &Path, depth: usize, files: &mut Vec<PathBuf>, sk
             return;
         }
         if meta.len() > REVIEW_MAX_BYTES as u64 {
-            skipped.push(format!(
-                "{} (larger than {} bytes)",
-                p.to_string_lossy(),
-                REVIEW_MAX_BYTES
-            ));
+            skipped.push(format!("{} (larger than {} bytes)", p.to_string_lossy(), REVIEW_MAX_BYTES));
             continue;
         }
         files.push(p);
@@ -250,28 +216,16 @@ pub(crate) fn review_target(target: Option<&Path>, diff_text: &str) -> ReviewRep
         }
         let mut findings = Vec::new();
         for (path, rows) in &per_file {
-            let text = rows
-                .iter()
-                .map(|r| r.1.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
+            let text = rows.iter().map(|r| r.1.as_str()).collect::<Vec<_>>().join("\n");
             let first = rows.first().map(|r| r.0).unwrap_or(1);
-            for mut f in upkeep_review::review_text(&text, path)
-                .into_iter()
-                .map(from_upkeep)
-            {
+            for mut f in upkeep_review::review_text(&text, path).into_iter().map(from_upkeep) {
                 f.line = first + f.line.saturating_sub(1);
                 findings.push(f);
             }
         }
         let files: Vec<String> = per_file.keys().cloned().collect();
-        let mut res = ReviewReport {
-            what: "a diff".to_string(),
-            files,
-            skipped: Vec::new(),
-            findings,
-            text: String::new(),
-        };
+        let mut res =
+            ReviewReport { what: "a diff".to_string(), files, skipped: Vec::new(), findings, text: String::new() };
         res.text = review_render(&res);
         return res;
     }
@@ -294,10 +248,8 @@ pub(crate) fn review_target(target: Option<&Path>, diff_text: &str) -> ReviewRep
             findings: Vec::new(),
             text: String::new(),
         };
-        res.text = format!(
-            "There is nothing at {}, so there is nothing to review.",
-            basename(&target.to_string_lossy())
-        );
+        res.text =
+            format!("There is nothing at {}, so there is nothing to review.", basename(&target.to_string_lossy()));
         return res;
     }
     let mut files: Vec<PathBuf> = Vec::new();
@@ -323,11 +275,7 @@ pub(crate) fn review_target(target: Option<&Path>, diff_text: &str) -> ReviewRep
             continue;
         };
         if meta.len() > REVIEW_MAX_BYTES as u64 {
-            skipped.push(format!(
-                "{} (larger than {} bytes)",
-                p.to_string_lossy(),
-                REVIEW_MAX_BYTES
-            ));
+            skipped.push(format!("{} (larger than {} bytes)", p.to_string_lossy(), REVIEW_MAX_BYTES));
             continue;
         }
         let text = match fs::read(p) {
@@ -341,26 +289,13 @@ pub(crate) fn review_target(target: Option<&Path>, diff_text: &str) -> ReviewRep
             }
         };
         let ps = p.to_string_lossy().into_owned();
-        findings.extend(
-            upkeep_review::review_text(&text, &ps)
-                .into_iter()
-                .map(from_upkeep),
-        );
+        findings.extend(upkeep_review::review_text(&text, &ps).into_iter().map(from_upkeep));
     }
     findings.sort_by(|a, b| {
-        rank(&a.severity)
-            .cmp(&rank(&b.severity))
-            .then_with(|| a.path.cmp(&b.path))
-            .then_with(|| a.line.cmp(&b.line))
+        rank(&a.severity).cmp(&rank(&b.severity)).then_with(|| a.path.cmp(&b.path)).then_with(|| a.line.cmp(&b.line))
     });
     findings.truncate(REVIEW_MAX_FINDINGS);
-    let mut res = ReviewReport {
-        what,
-        files: names,
-        skipped,
-        findings,
-        text: String::new(),
-    };
+    let mut res = ReviewReport { what, files: names, skipped, findings, text: String::new() };
     res.text = review_render(&res);
     res
 }
@@ -403,9 +338,7 @@ impl Tool for ReviewCodeTool {
         } else {
             match resolve_tool_path(raw, ctx, self.deny_cfg.as_ref(), true) {
                 Ok(p) => Some(p),
-                Err(_) if !Path::new(raw).is_absolute() => {
-                    Some(ctx.data_dir.join(raw))
-                }
+                Err(_) if !Path::new(raw).is_absolute() => Some(ctx.data_dir.join(raw)),
                 Err(e) => return Err(e),
             }
         };
@@ -413,7 +346,6 @@ impl Tool for ReviewCodeTool {
         Ok(ToolOutput::ok(got.text))
     }
 }
-
 
 // ---------------- shared git helpers ----------------
 
@@ -439,21 +371,15 @@ fn git_root(start: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn tool_repo_root(ctx: &ToolContext) -> PathBuf {
-    git_root(&ctx.work_dir)
-        .or_else(|| git_root(&ctx.data_dir))
-        .unwrap_or_else(|| path_abs(&ctx.data_dir))
+    git_root(&ctx.work_dir).or_else(|| git_root(&ctx.data_dir)).unwrap_or_else(|| path_abs(&ctx.data_dir))
 }
 
 fn rel_display(path: &Path, root: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
+    path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
 }
 
 fn git_show(root: &Path, args: &[&str]) -> Result<String, String> {
-    let out = git_hardened(root, args)
-        .map_err(|e| format!("I could not read the change with git: {e}"))?;
+    let out = git_hardened(root, args).map_err(|e| format!("I could not read the change with git: {e}"))?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
         let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -508,12 +434,7 @@ fn parse_hunks(patch: &str) -> Vec<Hunk> {
             }
             let p = rest.trim();
             let path = p.strip_prefix("b/").unwrap_or(p).to_string();
-            cur = Some(Hunk {
-                path: path.clone(),
-                added: Vec::new(),
-                removed: Vec::new(),
-                touched: HashSet::new(),
-            });
+            cur = Some(Hunk { path: path.clone(), added: Vec::new(), removed: Vec::new(), touched: HashSet::new() });
             continue;
         }
         let Some(h) = cur.as_mut() else {
@@ -643,8 +564,24 @@ fn last_caller(root: &Path, file_abs: &Path, removed: &[(usize, String)]) -> Vec
     }
     let now = read_capped(file_abs, REVIEW_MAX_BYTES);
     let builtins: HashSet<&str> = [
-        "if", "for", "while", "return", "print", "len", "str", "int", "list", "dict", "set",
-        "open", "range", "sorted", "super", "isinstance", "Exception", "ValueError",
+        "if",
+        "for",
+        "while",
+        "return",
+        "print",
+        "len",
+        "str",
+        "int",
+        "list",
+        "dict",
+        "set",
+        "open",
+        "range",
+        "sorted",
+        "super",
+        "isinstance",
+        "Exception",
+        "ValueError",
     ]
     .into_iter()
     .collect();
@@ -656,9 +593,7 @@ fn last_caller(root: &Path, file_abs: &Path, removed: &[(usize, String)]) -> Vec
         let defn = stick_safety::re::new(&defn_pat).unwrap();
         let call_pat = format!(r"\b{}\s*\(", regex::escape(&name));
         let call = stick_safety::re::new(&call_pat).unwrap();
-        let still_called = now
-            .lines()
-            .any(|ln| call.is_match(ln) && !defn.is_match(ln));
+        let still_called = now.lines().any(|ln| call.is_match(ln) && !defn.is_match(ln));
         if still_called {
             continue;
         }
@@ -692,10 +627,8 @@ fn made_worse(h: &Hunk, file_text: &str) -> Vec<CodeFinding> {
         } else if h.touched.iter().any(|t| t.abs_diff(f.line) == 1) {
             let mut f = f;
             f.attribution = "made worse".to_string();
-            f.cost = format!(
-                "the change touches the line next to this one, so it now runs through new code: {}",
-                f.cost
-            );
+            f.cost =
+                format!("the change touches the line next to this one, so it now runs through new code: {}", f.cost);
             out.push(f);
         }
     }
@@ -703,10 +636,7 @@ fn made_worse(h: &Hunk, file_text: &str) -> Vec<CodeFinding> {
 }
 
 fn review_file_text(text: &str, path: &str) -> Vec<CodeFinding> {
-    upkeep_review::review_text(text, path)
-        .into_iter()
-        .map(from_upkeep)
-        .collect()
+    upkeep_review::review_text(text, path).into_iter().map(from_upkeep).collect()
 }
 
 pub(crate) struct ChangeReport {
@@ -761,9 +691,7 @@ pub(crate) fn review_change(root: &Path, staged: bool, base: &str) -> Result<Cha
             what: what.clone(),
             files: Vec::new(),
             findings: Vec::new(),
-            text: format!(
-                "I read {what} and it changes nothing, so there is nothing to review."
-            ),
+            text: format!("I read {what} and it changes nothing, so there is nothing to review."),
         });
     }
     let files: Vec<String> = hunks.iter().map(|h| h.path.clone()).collect();
@@ -773,11 +701,7 @@ pub(crate) fn review_change(root: &Path, staged: bool, base: &str) -> Result<Cha
         let file_text = if full.is_file() {
             read_capped(&full, REVIEW_MAX_BYTES)
         } else {
-            h.added
-                .iter()
-                .map(|a| a.1.as_str())
-                .collect::<Vec<_>>()
-                .join("\n")
+            h.added.iter().map(|a| a.1.as_str()).collect::<Vec<_>>().join("\n")
         };
         findings.extend(made_worse(h, &file_text));
         findings.extend(duplicate_helper(root, &h.path, &h.added));
@@ -792,22 +716,13 @@ pub(crate) fn review_change(root: &Path, staged: bool, base: &str) -> Result<Cha
         }
     }
     uniq.sort_by(|a, b| {
-        rank(&a.severity)
-            .cmp(&rank(&b.severity))
-            .then_with(|| a.path.cmp(&b.path))
-            .then_with(|| a.line.cmp(&b.line))
+        rank(&a.severity).cmp(&rank(&b.severity)).then_with(|| a.path.cmp(&b.path)).then_with(|| a.line.cmp(&b.line))
     });
     uniq.truncate(REVIEW_MAX_FINDINGS);
-    let mut res = ChangeReport {
-        what,
-        files,
-        findings: uniq,
-        text: String::new(),
-    };
+    let mut res = ChangeReport { what, files, findings: uniq, text: String::new() };
     res.text = render_change(&res);
     Ok(res)
 }
-
 
 // ---------------- export_patch ----------------
 
@@ -846,10 +761,7 @@ fn unified_diff_git(rel: &str, before: &str, after: &str) -> String {
         prefix += 1;
     }
     let mut suffix = 0usize;
-    while suffix < a.len() - prefix
-        && suffix < b.len() - prefix
-        && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix]
-    {
+    while suffix < a.len() - prefix && suffix < b.len() - prefix && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix] {
         suffix += 1;
     }
     let ctx = 3usize;
@@ -889,16 +801,10 @@ fn unified_diff_git(rel: &str, before: &str, after: &str) -> String {
 fn refuse_bad_content(patch: &str) -> Result<(), String> {
     static ABS_RE: OnceLock<Regex> = OnceLock::new();
     static TEMP_RE: OnceLock<Regex> = OnceLock::new();
-    let abs_re = ABS_RE.get_or_init(|| {
-        Regex::new(r#"(^|[\s"'(=])(/home/|/Users/|/tmp/|/var/folders/|[A-Za-z]:\\)"#).unwrap()
-    });
-    let temp_re = TEMP_RE.get_or_init(|| {
-        Regex::new(r"/\.stick-editset/|\.stick-edit\b|/tmp/tmp|pytest-of-").unwrap()
-    });
-    let added = patch
-        .lines()
-        .filter(|ln| ln.starts_with('+') && !ln.starts_with("+++"))
-        .map(|ln| &ln[1..]);
+    let abs_re =
+        ABS_RE.get_or_init(|| Regex::new(r#"(^|[\s"'(=])(/home/|/Users/|/tmp/|/var/folders/|[A-Za-z]:\\)"#).unwrap());
+    let temp_re = TEMP_RE.get_or_init(|| Regex::new(r"/\.stick-editset/|\.stick-edit\b|/tmp/tmp|pytest-of-").unwrap());
+    let added = patch.lines().filter(|ln| ln.starts_with('+') && !ln.starts_with("+++")).map(|ln| &ln[1..]);
     for line in added {
         if safe_redact::redact(line) != line || looks_secret(line) {
             return Err(
@@ -907,10 +813,7 @@ fn refuse_bad_content(patch: &str) -> Result<(), String> {
             );
         }
         if temp_re.is_match(line) {
-            return Err(
-                "that change carries a temporary path, which would not exist anywhere else"
-                    .to_string(),
-            );
+            return Err("that change carries a temporary path, which would not exist anywhere else".to_string());
         }
         if let Some(m) = abs_re.find(line) {
             return Err(format!(
@@ -921,20 +824,14 @@ fn refuse_bad_content(patch: &str) -> Result<(), String> {
     }
     for line in patch.lines() {
         if (line.starts_with("--- ") || line.starts_with("+++ ")) && abs_re.is_match(&line[4..]) {
-            return Err(
-                "the patch would carry an absolute path in its header, so I have not written it"
-                    .to_string(),
-            );
+            return Err("the patch would carry an absolute path in its header, so I have not written it".to_string());
         }
     }
     Ok(())
 }
 
 fn patch_temp_dir() -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     std::env::temp_dir().join(format!("stick-patch-{}-{nanos}", std::process::id()))
 }
 
@@ -952,11 +849,9 @@ fn verify_patch(patch: &str, parts: &[PatchPart]) -> Result<(), String> {
         for p in parts {
             let dest = tmp.join(&p.rel);
             if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|e| format!("could not make a temp copy: {e}"))?;
+                fs::create_dir_all(parent).map_err(|e| format!("could not make a temp copy: {e}"))?;
             }
-            fs::write(&dest, p.before.as_bytes())
-                .map_err(|e| format!("could not make a temp copy: {e}"))?;
+            fs::write(&dest, p.before.as_bytes()).map_err(|e| format!("could not make a temp copy: {e}"))?;
         }
         let pf = tmp.join(".stick-check.patch");
         fs::write(&pf, patch.as_bytes()).map_err(|e| format!("could not write the check patch: {e}"))?;
@@ -968,11 +863,7 @@ fn verify_patch(patch: &str, parts: &[PatchPart]) -> Result<(), String> {
             let stdout = String::from_utf8_lossy(&res.stdout).trim().to_string();
             let msg = if !stderr.is_empty() { stderr } else { stdout };
             let first = msg.lines().next().unwrap_or("").to_string();
-            let why = if first.is_empty() {
-                "git apply refused it".to_string()
-            } else {
-                first
-            };
+            let why = if first.is_empty() { "git apply refused it".to_string() } else { first };
             return Err(format!(
                 "the patch does not apply cleanly to a clean copy of those files ({why}), so I have not given it to you"
             ));
@@ -996,11 +887,7 @@ fn verify_patch(patch: &str, parts: &[PatchPart]) -> Result<(), String> {
     result
 }
 
-fn export_patch_impl(
-    edits: &[(PathBuf, String, String)],
-    root: &Path,
-    out_path: &Path,
-) -> Result<PatchExport, String> {
+fn export_patch_impl(edits: &[(PathBuf, String, String)], root: &Path, out_path: &Path) -> Result<PatchExport, String> {
     let mut parts = Vec::new();
     let mut chunks = Vec::new();
     for (path, old, new) in edits {
@@ -1013,15 +900,9 @@ fn export_patch_impl(
         }
         let body = unified_diff_git(&rel, &planned.before, &planned.after);
         if body.is_empty() {
-            return Err(format!(
-                "{rel} would not change, so there is no patch to export for it"
-            ));
+            return Err(format!("{rel} would not change, so there is no patch to export for it"));
         }
-        parts.push(PatchPart {
-            rel: rel.clone(),
-            before: planned.before,
-            after: planned.after,
-        });
+        parts.push(PatchPart { rel: rel.clone(), before: planned.before, after: planned.after });
         chunks.push(body);
     }
     let patch = chunks.concat();
@@ -1068,10 +949,8 @@ fn render_patch(got: &PatchExport, root: &Path) -> String {
 }
 
 fn patch_timestamp() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
+    let secs =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let (y, m, d) = stick_core::dates::civil_from_days(days);
@@ -1119,9 +998,7 @@ impl Tool for ExportPatchTool {
         let root = ctx.data_dir.clone();
         let raw = args.get("edits").and_then(Value::as_array);
         let Some(raw) = raw.filter(|a| !a.is_empty()) else {
-            return Ok(ToolOutput::err(
-                "error: give me at least one {path, old, new} to put in the patch",
-            ));
+            return Ok(ToolOutput::err("error: give me at least one {path, old, new} to put in the patch"));
         };
         let mut edits = Vec::new();
         for e in raw {
@@ -1133,11 +1010,7 @@ impl Tool for ExportPatchTool {
                 return Ok(ToolOutput::err("error: one of the edits has no path"));
             }
             let p = Path::new(path);
-            let full = if p.is_absolute() {
-                p.to_path_buf()
-            } else {
-                root.join(p)
-            };
+            let full = if p.is_absolute() { p.to_path_buf() } else { root.join(p) };
             let old = e.get("old").and_then(Value::as_str).unwrap_or("").to_string();
             let new = e.get("new").and_then(Value::as_str).unwrap_or("").to_string();
             edits.push((full, old, new));
@@ -1265,38 +1138,14 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     crate::tools_conventions::register(shared);
     crate::tools_verifycode::register(shared);
     let tool: Arc<dyn Tool> = Arc::new(ReviewCodeTool::new(shared.deny_cfg.clone()));
-    shared
-        .front_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(tool.clone());
-    shared
-        .worker_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(tool);
+    shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).register(tool.clone());
+    shared.worker_tools.lock().unwrap_or_else(|e| e.into_inner()).register(tool);
     let change: Arc<dyn Tool> = Arc::new(ReviewChangeTool);
-    shared
-        .front_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(change.clone());
-    shared
-        .worker_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(change);
+    shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).register(change.clone());
+    shared.worker_tools.lock().unwrap_or_else(|e| e.into_inner()).register(change);
     let export: Arc<dyn Tool> = Arc::new(ExportPatchTool);
-    shared
-        .front_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(export.clone());
-    shared
-        .worker_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(export);
+    shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).register(export.clone());
+    shared.worker_tools.lock().unwrap_or_else(|e| e.into_inner()).register(export);
 }
 
 #[cfg(test)]
@@ -1317,10 +1166,7 @@ mod tests {
     }
 
     fn temp_dir(label: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!(
-            "stick-tools-code-{label}-{}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-tools-code-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p
@@ -1334,10 +1180,7 @@ mod tests {
         fs::write(&file, text).unwrap();
         let tool = ReviewCodeTool::new(None);
         let ctx = ToolContext::front(root.clone(), 1, None, None);
-        let out = tool
-            .call(json!({"target": file.to_string_lossy()}), &ctx)
-            .await
-            .unwrap();
+        let out = tool.call(json!({"target": file.to_string_lossy()}), &ctx).await.unwrap();
         assert!(out.ok, "{}", out.text);
         assert!(out.text.contains("swallowed exception"), "{}", out.text);
         assert!(out.text.contains("I did not change anything"), "{}", out.text);
@@ -1418,7 +1261,6 @@ mod tests {
         assert!(!root.join("out/patches").exists());
         let _ = fs::remove_dir_all(&root);
     }
-
 
     #[test]
     fn a_base_that_is_an_option_is_refused() {

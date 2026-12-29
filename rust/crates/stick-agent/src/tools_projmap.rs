@@ -24,8 +24,18 @@ const SHOWN: usize = 40;
 const HEAD_BYTES: u64 = 4096;
 const HEAD_CHARS: usize = 120;
 const SKIP_DIRS: &[&str] = &[
-    ".git", "__pycache__", "node_modules", ".venv", "venv", ".mypy_cache", ".pytest_cache",
-    ".ruff_cache", "dist", "build", "target", ".worktrees",
+    ".git",
+    "__pycache__",
+    "node_modules",
+    ".venv",
+    "venv",
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "dist",
+    "build",
+    "target",
+    ".worktrees",
 ];
 
 fn language(name: &str) -> &'static str {
@@ -64,11 +74,7 @@ fn size(n: u64) -> String {
     let mut v = n as f64;
     for unit in ["B", "KB", "MB"] {
         if v < 1024.0 {
-            return if unit == "B" {
-                format!("{n} B")
-            } else {
-                format!("{v:.1} {unit}")
-            };
+            return if unit == "B" { format!("{n} B") } else { format!("{v:.1} {unit}") };
         }
         v /= 1024.0;
     }
@@ -142,12 +148,7 @@ fn summary(root: &Path, files: &[(String, u64)]) -> String {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| root.to_string_lossy().into_owned());
-    let mut lines = vec![format!(
-        "{} files, {}, in {} folders under {name}",
-        files.len(),
-        size(total),
-        folders.len()
-    )];
+    let mut lines = vec![format!("{} files, {}, in {} folders under {name}", files.len(), size(total), folders.len())];
     if !langs.is_empty() {
         let mut order: Vec<_> = langs.into_iter().collect();
         order.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
@@ -169,12 +170,7 @@ fn summary(root: &Path, files: &[(String, u64)]) -> String {
     lines.join("\n")
 }
 
-fn find(
-    root: &Path,
-    files: &[(String, u64)],
-    query: &str,
-    readable: impl Fn(&Path) -> bool,
-) -> String {
+fn find(root: &Path, files: &[(String, u64)], query: &str, readable: impl Fn(&Path) -> bool) -> String {
     let q = query.to_lowercase();
     let mut count = 0;
     let mut shown = Vec::new();
@@ -194,11 +190,7 @@ fn find(
     if count == 0 {
         return format!("nothing in the map matches '{query}'");
     }
-    let left = if count > shown.len() {
-        format!(", {} left out", count - shown.len())
-    } else {
-        String::new()
-    };
+    let left = if count > shown.len() { format!(", {} left out", count - shown.len()) } else { String::new() };
     let mut out = vec![format!("{count} files match '{query}'; showing {}{left}", shown.len())];
     out.extend(shown);
     out.join("\n")
@@ -243,22 +235,16 @@ impl Tool for ProjectMapTool {
             }),
         };
         if capped {
-            out.push_str(&format!(
-                "\nstopped at {MAX_FILES} files; ask for a folder to see the rest"
-            ));
+            out.push_str(&format!("\nstopped at {MAX_FILES} files; ask for a folder to see the rest"));
         }
         Ok(ToolOutput::ok(redact::redact(&carddisplay::escape_bidi(&out))))
     }
 }
 
 pub(crate) fn register(shared: &Arc<AgentShared>) {
-    let tool: Arc<dyn Tool> = Arc::new(ProjectMapTool {
-        deny_cfg: shared.deny_cfg.clone(),
-    });
+    let tool: Arc<dyn Tool> = Arc::new(ProjectMapTool { deny_cfg: shared.deny_cfg.clone() });
     for set in [&shared.front_tools, &shared.worker_tools] {
-        set.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .register(Arc::clone(&tool));
+        set.lock().unwrap_or_else(|e| e.into_inner()).register(Arc::clone(&tool));
     }
 }
 
@@ -281,17 +267,9 @@ mod tests {
         assert!(got.starts_with("2 files, "), "{got}");
         assert!(got.contains("src/ 1 files"), "{got}");
         assert!(got.contains("python 1"), "{got}");
-        let got = tool
-            .call(json!({"path": "out/proj", "find": "Invoices"}), &ctx)
-            .await
-            .unwrap()
-            .text;
+        let got = tool.call(json!({"path": "out/proj", "find": "Invoices"}), &ctx).await.unwrap().text;
         assert!(got.contains("src/pay.py - # invoices are paid here"), "{got}");
-        let got = tool
-            .call(json!({"path": "out/proj", "find": "absent"}), &ctx)
-            .await
-            .unwrap()
-            .text;
+        let got = tool.call(json!({"path": "out/proj", "find": "absent"}), &ctx).await.unwrap().text;
         assert!(got.contains("nothing in the map"), "{got}");
     }
 }

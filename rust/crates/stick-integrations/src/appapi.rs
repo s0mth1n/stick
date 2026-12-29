@@ -139,10 +139,7 @@ struct HttpErr {
 
 impl HttpErr {
     fn new(status: u16, msg: impl Into<String>) -> Self {
-        Self {
-            status,
-            msg: msg.into(),
-        }
+        Self { status, msg: msg.into() }
     }
 }
 
@@ -176,13 +173,7 @@ pub fn safe_name(name: &str) -> String {
     let base = normalized.rsplit('/').next().unwrap_or("");
     let cleaned: String = base
         .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '-') {
-                c
-            } else {
-                '_'
-            }
-        })
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ' ' | '-') { c } else { '_' })
         .collect();
     let trimmed = cleaned.trim_matches(|c| c == ' ' || c == '.');
     let capped: String = trimmed.chars().take(120).collect();
@@ -217,21 +208,13 @@ fn redact_deep(v: Value) -> Value {
             }
         }
         Value::Array(arr) => Value::Array(arr.into_iter().map(redact_deep).collect()),
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .map(|(k, val)| (k, redact_deep(val)))
-                .collect(),
-        ),
+        Value::Object(map) => Value::Object(map.into_iter().map(|(k, val)| (k, redact_deep(val))).collect()),
         other => other,
     }
 }
 
 fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
 fn consent_page(title: &str, body: &str) -> Vec<u8> {
@@ -255,10 +238,7 @@ fn consent_page(title: &str, body: &str) -> Vec<u8> {
 }
 
 fn is_consent_path(path: &str) -> bool {
-    (path.starts_with("/c/")
-        || path.starts_with("/s/")
-        || path.starts_with("/f/")
-        || path.starts_with("/r/"))
+    (path.starts_with("/c/") || path.starts_with("/s/") || path.starts_with("/f/") || path.starts_with("/r/"))
         && path.len() > 3
 }
 
@@ -332,11 +312,7 @@ fn parse_query(q: &str) -> HashMap<String, String> {
 }
 
 fn mime_for(name: &str) -> &'static str {
-    let ext = Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|s| s.to_ascii_lowercase())
-        .unwrap_or_default();
+    let ext = Path::new(name).extension().and_then(|e| e.to_str()).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
         "txt" | "md" | "log" => "text/plain; charset=utf-8",
         "json" => "application/json",
@@ -372,9 +348,7 @@ fn history_row_to_json(r: &AppHistoryRow) -> Value {
 }
 
 fn json_to_history_row(v: &Value) -> Result<AppHistoryRow, HttpErr> {
-    let obj = v
-        .as_object()
-        .ok_or_else(|| HttpErr::new(400, "bad message"))?;
+    let obj = v.as_object().ok_or_else(|| HttpErr::new(400, "bad message"))?;
     let id = obj
         .get("id")
         .and_then(|x| if x.is_boolean() { None } else { x.as_i64() })
@@ -403,19 +377,8 @@ fn json_to_history_row(v: &Value) -> Result<AppHistoryRow, HttpErr> {
             extra.insert(k.clone(), val.clone());
         }
     }
-    let extra_json = if extra.is_empty() {
-        None
-    } else {
-        Some(Value::Object(extra).to_string())
-    };
-    Ok(AppHistoryRow {
-        id,
-        role,
-        msg_type,
-        text,
-        extra_json,
-        ts,
-    })
+    let extra_json = if extra.is_empty() { None } else { Some(Value::Object(extra).to_string()) };
+    Ok(AppHistoryRow { id, role, msg_type, text, extra_json, ts })
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -509,9 +472,7 @@ impl AppApi {
 
     pub async fn bind(&self) -> Result<TcpListener, String> {
         let addr = format!("{}:{}", self.host, self.port());
-        let listener = TcpListener::bind(&addr)
-            .await
-            .map_err(|e| format!("app api bind {addr} failed: {e}"))?;
+        let listener = TcpListener::bind(&addr).await.map_err(|e| format!("app api bind {addr} failed: {e}"))?;
         if let Ok(local) = listener.local_addr() {
             self.port.store(local.port(), Ordering::SeqCst);
         }
@@ -540,9 +501,7 @@ impl AppApi {
 
     pub async fn start_spawned(self: Arc<Self>) -> Result<(SocketAddr, JoinHandle<()>), String> {
         let listener = self.bind().await?;
-        let addr = listener
-            .local_addr()
-            .map_err(|e| format!("local_addr failed: {e}"))?;
+        let addr = listener.local_addr().map_err(|e| format!("local_addr failed: {e}"))?;
         let handle = tokio::spawn(async move {
             self.serve(listener).await;
         });
@@ -568,16 +527,10 @@ impl AppApi {
     }
 
     fn auth_check(&self, peer: &str, header: &str) -> Result<(), HttpErr> {
-        let got = header
-            .strip_prefix("Bearer ")
-            .or_else(|| header.strip_prefix("bearer "))
-            .map(str::trim)
-            .unwrap_or("");
+        let got =
+            header.strip_prefix("Bearer ").or_else(|| header.strip_prefix("bearer ")).map(str::trim).unwrap_or("");
         if constant_time_eq(got.as_bytes(), self.token.as_bytes()) {
-            self.fails
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(peer);
+            self.fails.lock().unwrap_or_else(|e| e.into_inner()).remove(peer);
             return Ok(());
         }
         let now = self.clock.now_unix();
@@ -595,20 +548,13 @@ impl AppApi {
             n = 0;
         }
         n += 1;
-        let until = if n >= LOCK_TRIES {
-            now + LOCK_SECONDS
-        } else {
-            0.0
-        };
+        let until = if n >= LOCK_TRIES { now + LOCK_SECONDS } else { 0.0 };
         map.insert(peer.to_string(), (n, until));
         Err(HttpErr::new(401, "bad token"))
     }
 
     fn origin_ok(&self, headers: &HashMap<String, String>) -> bool {
-        let origin = headers
-            .get("origin")
-            .map(|s| s.trim_end_matches('/'))
-            .unwrap_or("");
+        let origin = headers.get("origin").map(|s| s.trim_end_matches('/')).unwrap_or("");
         if origin.is_empty() {
             return true;
         }
@@ -651,11 +597,8 @@ impl AppApi {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| HttpErr::new(400, "bad request line"))?
             .to_ascii_uppercase();
-        let target = parts
-            .next()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| HttpErr::new(400, "bad request line"))?
-            .to_string();
+        let target =
+            parts.next().filter(|s| !s.is_empty()).ok_or_else(|| HttpErr::new(400, "bad request line"))?.to_string();
         if parts.next().is_none() || parts.next().is_some() {
             return Err(HttpErr::new(400, "bad request line"));
         }
@@ -666,9 +609,7 @@ impl AppApi {
             }
         }
         let cl: usize = match headers.get("content-length") {
-            Some(s) if !s.is_empty() => s
-                .parse::<usize>()
-                .map_err(|_| HttpErr::new(400, "bad content-length"))?,
+            Some(s) if !s.is_empty() => s.parse::<usize>().map_err(|_| HttpErr::new(400, "bad content-length"))?,
             _ => 0,
         };
         if cl > MAX_BODY {
@@ -696,11 +637,7 @@ impl AppApi {
         }
     }
 
-    async fn dispatch(
-        self: &Arc<Self>,
-        sock: &mut TcpStream,
-        peer_ip: &str,
-    ) -> Result<(), HttpErr> {
+    async fn dispatch(self: &Arc<Self>, sock: &mut TcpStream, peer_ip: &str) -> Result<(), HttpErr> {
         let (method, target, headers, body) = self.read_request(sock).await?;
         let (path, query_raw) = split_target(&target);
 
@@ -721,15 +658,12 @@ impl AppApi {
             return Err(HttpErr::new(403, "browser origin refused"));
         }
         if self.dashboard && path == "/dashboard" {
-            return self
-                .handle_dashboard(sock, &method, &headers, peer_ip)
-                .await;
+            return self.handle_dashboard(sock, &method, &headers, peer_ip).await;
         }
         let auth = headers.get("authorization").map(String::as_str).unwrap_or("");
         self.auth_check(peer_ip, auth)?;
         let query = parse_query(query_raw);
-        self.route(sock, &method, path, &query, &headers, &body)
-            .await
+        self.route(sock, &method, path, &query, &headers, &body).await
     }
 
     async fn handle_dashboard(
@@ -746,11 +680,7 @@ impl AppApi {
         {
             return Err(HttpErr::new(403, "the dashboard is loopback only"));
         }
-        let mut auth = headers
-            .get("authorization")
-            .map(String::as_str)
-            .unwrap_or("")
-            .to_string();
+        let mut auth = headers.get("authorization").map(String::as_str).unwrap_or("").to_string();
         if auth.len() >= 6 && auth[..6].eq_ignore_ascii_case("basic ") {
             if let Ok(raw) = base64::decode(auth[6..].trim()) {
                 let s = String::from_utf8_lossy(&raw);
@@ -787,10 +717,7 @@ impl AppApi {
         }
         let health = self.build_health().await;
         let usage = self.hooks.on_usage(7);
-        let (msgs, _) = self
-            .store
-            .app_history_page(None, DASHBOARD_HISTORY)
-            .unwrap_or_default();
+        let (msgs, _) = self.store.app_history_page(None, DASHBOARD_HISTORY).unwrap_or_default();
         let last_seq = self.store.app_last_seq().unwrap_or(0);
         let since = (last_seq - DASHBOARD_EVENTS as i64).max(0);
         let tool_runs: Vec<Value> = self
@@ -834,7 +761,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             crate::filelinks::resolve(self.store.as_ref(), token, self.clock.now_unix()).ok_or_else(missing)?;
         let mut file = tokio::fs::File::open(&path).await.map_err(|_| missing())?;
         let size = file.metadata().await.map_err(|_| missing())?.len();
-        let name: String = name.chars().map(|c| if c.is_control() || c == '"' || c == '\\' { '_' } else { c }).collect();
+        let name: String =
+            name.chars().map(|c| if c.is_control() || c == '"' || c == '\\' { '_' } else { c }).collect();
         let head = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {size}\r\n\
              Content-Disposition: attachment; filename=\"{name}\"\r\nReferrer-Policy: no-referrer\r\n\
@@ -855,7 +783,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             return Err(HttpErr::new(405, "method not allowed"));
         }
         let missing = || HttpErr::new(404, "not found");
-        let path = crate::filelinks::resolve_page(self.store.as_ref(), token, self.clock.now_unix()).ok_or_else(missing)?;
+        let path =
+            crate::filelinks::resolve_page(self.store.as_ref(), token, self.clock.now_unix()).ok_or_else(missing)?;
         let body = tokio::fs::read(&path).await.map_err(|_| missing())?;
         let head = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\
@@ -897,9 +826,15 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             }
             ("GET", "frame") => {
                 let jpeg = target.frame().await.map_err(failed)?;
-                write_response(sock, 200, "image/jpeg", &jpeg, "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n")
-                    .await
-                    .map_err(|e| HttpErr::new(500, &e.to_string()))?;
+                write_response(
+                    sock,
+                    200,
+                    "image/jpeg",
+                    &jpeg,
+                    "Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n",
+                )
+                .await
+                .map_err(|e| HttpErr::new(500, &e.to_string()))?;
                 return Ok(());
             }
             ("POST", _) => {}
@@ -912,7 +847,9 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
         let num = |k: &str| args.get(k).and_then(Value::as_f64).filter(|v| (0.0..=1.0).contains(v));
         match action {
             "tap" => {
-                let (Some(x), Some(y)) = (num("x"), num("y")) else { return Err(HttpErr::new(400, "x and y are fractions")) };
+                let (Some(x), Some(y)) = (num("x"), num("y")) else {
+                    return Err(HttpErr::new(400, "x and y are fractions"));
+                };
                 target.tap(x, y).await.map_err(failed)?;
             }
             "type" => {
@@ -930,7 +867,9 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 }
                 target.key(key).await.map_err(failed)?;
             }
-            "scroll" => target.scroll(args.get("down").and_then(Value::as_bool).unwrap_or(true)).await.map_err(failed)?,
+            "scroll" => {
+                target.scroll(args.get("down").and_then(Value::as_bool).unwrap_or(true)).await.map_err(failed)?
+            }
             "done" => {
                 if let Some(t) = crate::handover::close(token) {
                     t.done().await;
@@ -960,20 +899,13 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             "secret"
         };
         let token = percent_decode(&path[3..]);
-        let gate = if token.is_empty() {
-            None
-        } else {
-            consent::by_token(&token).filter(|g| g.kind == kind)
-        };
+        let gate = if token.is_empty() { None } else { consent::by_token(&token).filter(|g| g.kind == kind) };
         if method == "GET" {
             let Some(g) = gate else {
                 let _ = write_html(
                     sock,
                     404,
-                    &consent_page(
-                        "This link is not valid",
-                        "<p>The link is wrong, or it has already been used.</p>",
-                    ),
+                    &consent_page("This link is not valid", "<p>The link is wrong, or it has already been used.</p>"),
                 )
                 .await;
                 return Ok(());
@@ -984,10 +916,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                     200,
                     &consent_page(
                         "Already answered",
-                        &format!(
-                            "<p>This request was <b>{}</b>. Nothing more to do here.</p>",
-                            html_escape(&g.state)
-                        ),
+                        &format!("<p>This request was <b>{}</b>. Nothing more to do here.</p>", html_escape(&g.state)),
                     ),
                 )
                 .await;
@@ -1007,8 +936,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
         match kind {
             "reveal" => {
                 // Never revealed on GET (link previews cannot burn it).
-                let res = consent::reveal(&token, Some(&consent::Principal::link()))
-                    .map_err(|e| HttpErr::new(500, e.0))?;
+                let res =
+                    consent::reveal(&token, Some(&consent::Principal::link())).map_err(|e| HttpErr::new(500, e.0))?;
                 let name = html_escape(&res.name);
                 let (status, page) = match res.outcome.as_str() {
                     "shown" => (
@@ -1065,15 +994,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 let choice = form.get("choice").map(String::as_str).unwrap_or("once");
                 let reason = form.get("reason").map(String::as_str).unwrap_or("");
                 let code = form.get("code").map(String::as_str).unwrap_or("");
-                let res = consent::resolve(
-                    &token,
-                    yes,
-                    &consent::Principal::link(),
-                    reason,
-                    choice,
-                    code,
-                )
-                .map_err(|e| HttpErr::new(500, e.0))?;
+                let res = consent::resolve(&token, yes, &consent::Principal::link(), reason, choice, code)
+                    .map_err(|e| HttpErr::new(500, e.0))?;
                 if matches!(res.outcome.as_str(), "code_refused" | "needs_factor") {
                     let _ = write_html(
                         sock,
@@ -1111,21 +1033,14 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             _ => {
                 let value = form.get("value").map(String::as_str).unwrap_or("");
                 if value.is_empty() {
-                    let _ = write_html(
-                        sock,
-                        400,
-                        &consent_page("Nothing entered", "<p>Go back and type the secret.</p>"),
-                    )
-                    .await;
+                    let _ =
+                        write_html(sock, 400, &consent_page("Nothing entered", "<p>Go back and type the secret.</p>"))
+                            .await;
                     return Ok(());
                 }
                 if value.len() > 8000 {
-                    let _ = write_html(
-                        sock,
-                        413,
-                        &consent_page("Too long", "<p>That value is too long to store.</p>"),
-                    )
-                    .await;
+                    let _ = write_html(sock, 413, &consent_page("Too long", "<p>That value is too long to store.</p>"))
+                        .await;
                     return Ok(());
                 }
                 let hosts: Vec<String> = form
@@ -1138,13 +1053,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                     })
                     .unwrap_or_default();
                 let hosts_arg = (!hosts.is_empty()).then_some(hosts.as_slice());
-                let res = consent::submit_secret(
-                    &token,
-                    value,
-                    hosts_arg,
-                    Some(&consent::Principal::link()),
-                )
-                .map_err(|e| HttpErr::new(500, e.0))?;
+                let res = consent::submit_secret(&token, value, hosts_arg, Some(&consent::Principal::link()))
+                    .map_err(|e| HttpErr::new(500, e.0))?;
                 let (status, page) = match res.outcome.as_str() {
                     "saved" => {
                         self.hooks.on_secret_saved(&res.name);
@@ -1200,10 +1110,9 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                         html_escape(&uri)
                     ),
                 ),
-                Err(e) => consent_page(
-                    "The authenticator could not be set up",
-                    &format!("<p>{}</p>", html_escape(&e.0)),
-                ),
+                Err(e) => {
+                    consent_page("The authenticator could not be set up", &format!("<p>{}</p>", html_escape(&e.0)))
+                }
             };
         }
         if g.kind == "reveal" {
@@ -1301,11 +1210,13 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
     }
 
     fn parse_json(body: &[u8]) -> Result<Map<String, Value>, HttpErr> {
-        let raw = if body.is_empty() { "{}" } else { std::str::from_utf8(body).map_err(|_| HttpErr::new(400, "bad json"))? };
+        let raw = if body.is_empty() {
+            "{}"
+        } else {
+            std::str::from_utf8(body).map_err(|_| HttpErr::new(400, "bad json"))?
+        };
         let val: Value = serde_json::from_str(raw).map_err(|_| HttpErr::new(400, "bad json"))?;
-        val.as_object()
-            .cloned()
-            .ok_or_else(|| HttpErr::new(400, "json object expected"))
+        val.as_object().cloned().ok_or_else(|| HttpErr::new(400, "json object expected"))
     }
 
     async fn route(
@@ -1346,15 +1257,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             if method != "GET" {
                 return Err(HttpErr::new(405, "method not allowed"));
             }
-            let raw = query
-                .get("since")
-                .or_else(|| headers.get("last-event-id"))
-                .map(String::as_str)
-                .unwrap_or("0");
-            let since: i64 = raw
-                .parse::<i64>()
-                .map_err(|_| HttpErr::new(400, "bad since"))?
-                .max(0);
+            let raw = query.get("since").or_else(|| headers.get("last-event-id")).map(String::as_str).unwrap_or("0");
+            let since: i64 = raw.parse::<i64>().map_err(|_| HttpErr::new(400, "bad since"))?.max(0);
             self.stream_events(sock, since).await;
             return Ok(());
         }
@@ -1362,12 +1266,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             if method != "GET" {
                 return Err(HttpErr::new(405, "method not allowed"));
             }
-            let _ = write_json(
-                sock,
-                200,
-                &json!({ "ok": true, "settings": self.hooks.on_settings() }),
-            )
-            .await;
+            let _ = write_json(sock, 200, &json!({ "ok": true, "settings": self.hooks.on_settings() })).await;
             return Ok(());
         }
         if path == "/v1/usage" {
@@ -1411,12 +1310,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             if method != "GET" {
                 return Err(HttpErr::new(405, "method not allowed"));
             }
-            let _ = write_json(
-                sock,
-                200,
-                &json!({ "ok": true, "approvals": self.hooks.on_approval_pending() }),
-            )
-            .await;
+            let _ = write_json(sock, 200, &json!({ "ok": true, "approvals": self.hooks.on_approval_pending() })).await;
             return Ok(());
         }
         if path == "/v1/approval" {
@@ -1429,10 +1323,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| HttpErr::new(400, "want id and decision yes|no|once|session|always|deny"))?;
-            let mut dec = obj
-                .get("decision")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let mut dec = obj.get("decision").and_then(Value::as_str).unwrap_or("");
             let mut choice = obj.get("choice").and_then(Value::as_str);
             if matches!(dec, "once" | "session" | "always" | "deny") {
                 if choice.is_none() {
@@ -1441,17 +1332,11 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 dec = if dec == "deny" { "no" } else { "yes" };
             }
             if !matches!(dec, "yes" | "no") {
-                return Err(HttpErr::new(
-                    400,
-                    "want id and decision yes|no|once|session|always|deny",
-                ));
+                return Err(HttpErr::new(400, "want id and decision yes|no|once|session|always|deny"));
             }
             let reason = obj.get("reason").and_then(Value::as_str);
-            let res = self
-                .hooks
-                .on_approval(aid, dec == "yes", choice, reason)
-                .await
-                .map_err(|e| HttpErr::new(404, e))?;
+            let res =
+                self.hooks.on_approval(aid, dec == "yes", choice, reason).await.map_err(|e| HttpErr::new(404, e))?;
             let _ = write_json(sock, 200, &res).await;
             return Ok(());
         }
@@ -1503,15 +1388,10 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 return Ok(());
             }
             if method == "DELETE" {
-                let day = query
-                    .get("day")
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| HttpErr::new(400, "missing day"))?;
+                let day = query.get("day").filter(|s| !s.is_empty()).ok_or_else(|| HttpErr::new(400, "missing day"))?;
                 let (lo, hi) = day_bounds_unix(day, &self.tz)?;
-                let removed = self
-                    .store
-                    .app_history_delete_range(lo, hi)
-                    .map_err(|e| HttpErr::new(500, e.to_string()))?;
+                let removed =
+                    self.store.app_history_delete_range(lo, hi).map_err(|e| HttpErr::new(500, e.to_string()))?;
                 let list: Vec<Value> = removed.iter().map(history_row_to_json).collect();
                 let _ = write_json(sock, 200, &json!({ "ok": true, "removed": list })).await;
                 return Ok(());
@@ -1532,10 +1412,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 for item in arr {
                     rows.push(json_to_history_row(item)?);
                 }
-                let restored = self
-                    .store
-                    .app_history_restore(&rows)
-                    .map_err(|e| HttpErr::new(500, e.to_string()))?;
+                let restored = self.store.app_history_restore(&rows).map_err(|e| HttpErr::new(500, e.to_string()))?;
                 let _ = write_json(sock, 200, &json!({ "ok": true, "restored": restored })).await;
                 return Ok(());
             }
@@ -1580,13 +1457,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 return Ok(());
             }
             if method == "DELETE" {
-                let id: i64 = raw_id
-                    .parse()
-                    .map_err(|_| HttpErr::new(400, "bad id"))?;
-                let removed = self
-                    .store
-                    .app_history_delete(id)
-                    .map_err(|e| HttpErr::new(500, e.to_string()))?;
+                let id: i64 = raw_id.parse().map_err(|_| HttpErr::new(400, "bad id"))?;
+                let removed = self.store.app_history_delete(id).map_err(|e| HttpErr::new(500, e.to_string()))?;
                 if removed.is_empty() {
                     return Err(HttpErr::new(404, "no such message"));
                 }
@@ -1620,10 +1492,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
         }
         if path == "/v1/commitments" && method == "GET" {
             let st = query.get("status").map(String::as_str).unwrap_or("open");
-            let rows = self
-                .store
-                .commitments_list(st)
-                .map_err(|e| HttpErr::new(400, e.to_string()))?;
+            let rows = self.store.commitments_list(st).map_err(|e| HttpErr::new(400, e.to_string()))?;
             let _ = write_json(sock, 200, &json!({ "ok": true, "commitments": rows })).await;
             return Ok(());
         }
@@ -1652,10 +1521,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
         }
         if path == "/v1/constraints" && method == "POST" {
             let obj = Self::parse_json(body)?;
-            let text = obj
-                .get("text")
-                .and_then(Value::as_str)
-                .ok_or_else(|| HttpErr::new(400, "missing text"))?;
+            let text = obj.get("text").and_then(Value::as_str).ok_or_else(|| HttpErr::new(400, "missing text"))?;
             let row = self
                 .store
                 .constraint_add(text, "owner", self.clock.now_unix())
@@ -1669,21 +1535,14 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 .get("id")
                 .and_then(|v| if v.is_boolean() { None } else { v.as_i64() })
                 .ok_or_else(|| HttpErr::new(400, "missing id"))?;
-            if !self
-                .store
-                .constraint_remove(id, true)
-                .map_err(|e| HttpErr::new(500, e.to_string()))?
-            {
+            if !self.store.constraint_remove(id, true).map_err(|e| HttpErr::new(500, e.to_string()))? {
                 return Err(HttpErr::new(404, "no such constraint"));
             }
             let _ = write_json(sock, 200, &json!({ "ok": true })).await;
             return Ok(());
         }
         if path == "/v1/summary/versions" && method == "GET" {
-            let rows = self
-                .store
-                .summary_versions_list("chat", 50)
-                .unwrap_or_default();
+            let rows = self.store.summary_versions_list("chat", 50).unwrap_or_default();
             let _ = write_json(sock, 200, &json!({ "ok": true, "versions": rows })).await;
             return Ok(());
         }
@@ -1712,31 +1571,18 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             } else {
                 return Err(HttpErr::new(405, "method not allowed"));
             };
-            let res = self
-                .hooks
-                .on_provider(act, name.as_deref())
-                .map_err(|e| HttpErr::new(404, e))?;
+            let res = self.hooks.on_provider(act, name.as_deref()).map_err(|e| HttpErr::new(404, e))?;
             let _ = write_json(sock, 200, &res).await;
             return Ok(());
         }
         if path == "/v1/session/new" && method == "POST" {
-            let res = self
-                .hooks
-                .on_control("new")
-                .await
-                .map_err(|e| HttpErr::new(500, e))?;
+            let res = self.hooks.on_control("new").await.map_err(|e| HttpErr::new(500, e))?;
             let _ = write_json(sock, 200, &merge_ok(res)).await;
             return Ok(());
         }
-        if path == "/v1/clear" && matches!(method, "POST" | "DELETE")
-            || path == "/v1/chat/clear" && method == "POST"
-        {
+        if path == "/v1/clear" && matches!(method, "POST" | "DELETE") || path == "/v1/chat/clear" && method == "POST" {
             let _ = self.store.app_history_clear();
-            let res = self
-                .hooks
-                .on_control("clear")
-                .await
-                .unwrap_or_else(|_| json!({}));
+            let res = self.hooks.on_control("clear").await.unwrap_or_else(|_| json!({}));
             let _ = write_json(sock, 200, &merge_ok(res)).await;
             return Ok(());
         }
@@ -1749,21 +1595,13 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                     }
                 }
             }
-            let res = self
-                .hooks
-                .on_control(action)
-                .await
-                .map_err(|e| HttpErr::new(500, e))?;
+            let res = self.hooks.on_control(action).await.map_err(|e| HttpErr::new(500, e))?;
             let _ = write_json(sock, 200, &merge_ok(res)).await;
             return Ok(());
         }
         if path == "/v1/cron" {
             if method == "GET" {
-                let res = self
-                    .hooks
-                    .on_control("cron")
-                    .await
-                    .map_err(|e| HttpErr::new(500, e))?;
+                let res = self.hooks.on_control("cron").await.map_err(|e| HttpErr::new(500, e))?;
                 let _ = write_json(sock, 200, &merge_ok(res)).await;
                 return Ok(());
             }
@@ -1775,29 +1613,21 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                     return Err(HttpErr::new(400, "missing when or text"));
                 }
                 let payload = json!({ "when": when, "text": text }).to_string();
-                let res = self
-                    .hooks
-                    .on_control(&format!("cron_create:{payload}"))
-                    .await
-                    .map_err(|e| HttpErr::new(400, e))?;
+                let res =
+                    self.hooks.on_control(&format!("cron_create:{payload}")).await.map_err(|e| HttpErr::new(400, e))?;
                 let _ = write_json(sock, 200, &merge_ok(res)).await;
                 return Ok(());
             }
             return Err(HttpErr::new(405, "method not allowed"));
         }
-        if matches!(path, "/v1/cron/pause" | "/v1/cron/resume" | "/v1/cron/delete") && method == "POST"
-        {
+        if matches!(path, "/v1/cron/pause" | "/v1/cron/resume" | "/v1/cron/delete") && method == "POST" {
             let obj = Self::parse_json(body)?;
             let id = obj
                 .get("id")
                 .and_then(|v| if v.is_boolean() { None } else { v.as_i64() })
                 .ok_or_else(|| HttpErr::new(400, "missing id"))?;
             let verb = path.rsplit('/').next().unwrap_or("");
-            let res = self
-                .hooks
-                .on_control(&format!("cron_{verb}:{id}"))
-                .await
-                .map_err(|e| HttpErr::new(400, e))?;
+            let res = self.hooks.on_control(&format!("cron_{verb}:{id}")).await.map_err(|e| HttpErr::new(400, e))?;
             let _ = write_json(sock, 200, &merge_ok(res)).await;
             return Ok(());
         }
@@ -1806,19 +1636,13 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             if !matches!(status, "all" | "running" | "finished") {
                 return Err(HttpErr::new(400, "status is all, running or finished"));
             }
-            let res = self
-                .hooks
-                .on_control(&format!("subagents:{status}"))
-                .await
-                .map_err(|e| HttpErr::new(500, e))?;
+            let res = self.hooks.on_control(&format!("subagents:{status}")).await.map_err(|e| HttpErr::new(500, e))?;
             let _ = write_json(sock, 200, &merge_ok(res)).await;
             return Ok(());
         }
         if let Some(rest) = path.strip_prefix("/v1/subagents/") {
             let parts: Vec<&str> = rest.split('/').collect();
-            let id: i64 = parts[0]
-                .parse()
-                .map_err(|_| HttpErr::new(400, "bad id"))?;
+            let id: i64 = parts[0].parse().map_err(|_| HttpErr::new(400, "bad id"))?;
             let action = if parts.len() == 1 && method == "GET" {
                 format!("subagent:{id}")
             } else if parts.len() == 2 && method == "POST" && matches!(parts[1], "cancel" | "retry") {
@@ -1826,22 +1650,10 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             } else {
                 return Err(HttpErr::new(404, "not found"));
             };
-            let res = self
-                .hooks
-                .on_control(&action)
-                .await
-                .map_err(|e| HttpErr::new(404, e))?;
+            let res = self.hooks.on_control(&action).await.map_err(|e| HttpErr::new(404, e))?;
             if res.get("ok").and_then(Value::as_bool) == Some(false) {
-                let code = if res
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .contains("no such")
-                {
-                    404
-                } else {
-                    409
-                };
+                let code =
+                    if res.get("error").and_then(Value::as_str).unwrap_or("").contains("no such") { 404 } else { 409 };
                 let _ = write_json(sock, code, &res).await;
                 return Ok(());
             }
@@ -1851,29 +1663,18 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
         Err(HttpErr::new(404, "not found"))
     }
 
-    async fn handle_message(
-        self: &Arc<Self>,
-        sock: &mut TcpStream,
-        obj: &Map<String, Value>,
-    ) -> Result<(), HttpErr> {
-        let text = obj
-            .get("text")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+    async fn handle_message(self: &Arc<Self>, sock: &mut TcpStream, obj: &Map<String, Value>) -> Result<(), HttpErr> {
+        let text = obj.get("text").and_then(Value::as_str).unwrap_or("");
         if text.chars().count() > MAX_TEXT {
             return Err(HttpErr::new(400, "text must be a string under 100k chars"));
         }
         let trimmed = text.trim();
         let mut saved_atts = Vec::new();
         if let Some(atts) = obj.get("attachments") {
-            let arr = atts
-                .as_array()
-                .ok_or_else(|| HttpErr::new(400, "attachments must be a list"))?;
+            let arr = atts.as_array().ok_or_else(|| HttpErr::new(400, "attachments must be a list"))?;
             let stamp = (self.clock.now_unix() * 1000.0) as i64;
             for (i, a) in arr.iter().enumerate() {
-                let aobj = a
-                    .as_object()
-                    .ok_or_else(|| HttpErr::new(400, "bad attachment"))?;
+                let aobj = a.as_object().ok_or_else(|| HttpErr::new(400, "bad attachment"))?;
                 let b64 = aobj.get("b64").and_then(Value::as_str).unwrap_or("");
                 let raw = base64::decode(b64).map_err(|_| HttpErr::new(400, "bad base64"))?;
                 if raw.len() > MAX_ATTACHMENT {
@@ -1890,18 +1691,10 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
         if trimmed.is_empty() && saved_atts.is_empty() {
             return Err(HttpErr::new(400, "empty message"));
         }
-        let cid = obj
-            .get("client_id")
-            .and_then(Value::as_str)
-            .map(|s| s.chars().take(80).collect::<String>());
+        let cid = obj.get("client_id").and_then(Value::as_str).map(|s| s.chars().take(80).collect::<String>());
         if let Some(ref c) = cid {
             if let Some(prior) = self.dedupe_get(c) {
-                let _ = write_json(
-                    sock,
-                    202,
-                    &json!({ "ok": true, "msg_id": prior, "deduped": true }),
-                )
-                .await;
+                let _ = write_json(sock, 202, &json!({ "ok": true, "msg_id": prior, "deduped": true })).await;
                 return Ok(());
             }
         }
@@ -1916,23 +1709,11 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             if let (Some(ref c), Some(id)) = (&cid, hid) {
                 self.dedupe_put(c, id);
             }
-            let _ = write_json(
-                sock,
-                202,
-                &json!({ "ok": true, "msg_id": hid, "answer_id": hid, "check": true }),
-            )
-            .await;
+            let _ = write_json(sock, 202, &json!({ "ok": true, "msg_id": hid, "answer_id": hid, "check": true })).await;
             return Ok(());
         }
-        let extra = if saved_atts.is_empty() {
-            None
-        } else {
-            Some(json!({ "attachments": saved_atts }).to_string())
-        };
-        let hid = self
-            .store
-            .app_history_add_user(trimmed, extra.as_deref(), self.clock.now_unix())
-            .ok();
+        let extra = if saved_atts.is_empty() { None } else { Some(json!({ "attachments": saved_atts }).to_string()) };
+        let hid = self.store.app_history_add_user(trimmed, extra.as_deref(), self.clock.now_unix()).ok();
         if let (Some(ref c), Some(id)) = (&cid, hid) {
             self.dedupe_put(c, id);
         }
@@ -1989,7 +1770,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 return Ok(());
             }
         };
-        let wait = if matches!(method, "tasks/get" | "GetTask") { Duration::from_secs(2) } else { Duration::from_secs(45) };
+        let wait =
+            if matches!(method, "tasks/get" | "GetTask") { Duration::from_secs(2) } else { Duration::from_secs(45) };
         let replies = self.replies_after(since, wait).await;
         let task = a2a::task_json(&format!("stick-{since}"), &replies, v1);
         let _ = write_json(sock, 200, &answer(task)).await;
@@ -2079,15 +1861,9 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             }
             "DELETE" => {
                 let raw = query.get("id").cloned().or_else(|| {
-                    Self::parse_json(body)
-                        .ok()
-                        .and_then(|m| m.get("id").and_then(|v| {
-                            if v.is_boolean() {
-                                None
-                            } else {
-                                v.as_i64().map(|n| n.to_string())
-                            }
-                        }))
+                    Self::parse_json(body).ok().and_then(|m| {
+                        m.get("id").and_then(|v| if v.is_boolean() { None } else { v.as_i64().map(|n| n.to_string()) })
+                    })
                 });
                 let Some(s) = raw.filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) else {
                     return Err(HttpErr::new(400, "bad id"));
@@ -2186,15 +1962,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                     .get("id")
                     .and_then(|v| if v.is_boolean() { None } else { v.as_i64() })
                     .ok_or_else(|| HttpErr::new(400, "missing id"))?;
-                let pinned = obj
-                    .get("pinned")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(true);
-                if !self
-                    .store
-                    .memory_pin(id, pinned)
-                    .map_err(|e| HttpErr::new(500, e.to_string()))?
-                {
+                let pinned = obj.get("pinned").and_then(Value::as_bool).unwrap_or(true);
+                if !self.store.memory_pin(id, pinned).map_err(|e| HttpErr::new(500, e.to_string()))? {
                     return Err(HttpErr::new(404, "no such memory"));
                 }
                 let _ = write_json(sock, 200, &json!({ "ok": true, "id": id, "pinned": pinned })).await;
@@ -2206,35 +1975,24 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                     .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
                     .ok_or_else(|| HttpErr::new(400, "missing id"))?;
                 let id: i64 = raw.parse().map_err(|_| HttpErr::new(400, "missing id"))?;
-                if !self
-                    .store
-                    .memory_delete_row(id)
-                    .map_err(|e| HttpErr::new(500, e.to_string()))?
-                {
+                if !self.store.memory_delete_row(id).map_err(|e| HttpErr::new(500, e.to_string()))? {
                     return Err(HttpErr::new(404, "no such memory"));
                 }
                 let _ = write_json(sock, 200, &json!({ "ok": true, "id": id })).await;
                 Ok(())
             }
             ("/v1/memory/export", "GET") => {
-                let md = self
-                    .store
-                    .memory_export_markdown()
-                    .map_err(|e| HttpErr::new(500, e.to_string()))?;
+                let md = self.store.memory_export_markdown().map_err(|e| HttpErr::new(500, e.to_string()))?;
                 let _ = write_json(sock, 200, &json!({ "ok": true, "markdown": md })).await;
                 Ok(())
             }
             ("/v1/memory/import", "POST") => {
                 let obj = Self::parse_json(body)?;
                 let text = if let Some(b64) = obj.get("data_b64").and_then(Value::as_str) {
-                    let bytes = base64::decode(b64)
-                        .map_err(|_| HttpErr::new(400, "data_b64 is not base64"))?;
+                    let bytes = base64::decode(b64).map_err(|_| HttpErr::new(400, "data_b64 is not base64"))?;
                     String::from_utf8_lossy(&bytes).into_owned()
                 } else {
-                    obj.get("text")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string()
+                    obj.get("text").and_then(Value::as_str).unwrap_or("").to_string()
                 };
                 if text.trim().is_empty() {
                     return Err(HttpErr::new(400, "send text or data_b64 (memory export markdown)"));
@@ -2299,10 +2057,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
-        map.insert(
-            cid.to_string(),
-            json!({ "msg_id": msg_id, "ts": self.clock.now_unix() }),
-        );
+        map.insert(cid.to_string(), json!({ "msg_id": msg_id, "ts": self.clock.now_unix() }));
         while map.len() > 500 {
             if let Some(k) = map.keys().next().cloned() {
                 map.remove(&k);
@@ -2310,9 +2065,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 break;
             }
         }
-        let _ = self
-            .store
-            .kv_set("app_client_ids", &Value::Object(map).to_string());
+        let _ = self.store.kv_set("app_client_ids", &Value::Object(map).to_string());
     }
 
     fn files_listing(&self) -> Value {
@@ -2358,9 +2111,7 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
         if name.is_empty()
             || name.starts_with('.')
             || name != safe_name(name)
-            || Path::new(name)
-                .components()
-                .any(|c| !matches!(c, Component::Normal(_)))
+            || Path::new(name).components().any(|c| !matches!(c, Component::Normal(_)))
         {
             return Err(HttpErr::new(404, "not found"));
         }
@@ -2388,11 +2139,8 @@ td,th{{border:1px solid #8884;padding:.25rem .5rem;text-align:left;font-size:.9r
                 for item in arr {
                     if let Some(p_str) = item.as_str() {
                         let p = Path::new(p_str);
-                        let candidate = if p.is_absolute() {
-                            p.to_path_buf()
-                        } else {
-                            base.join(format!("w{}", t.id)).join(p)
-                        };
+                        let candidate =
+                            if p.is_absolute() { p.to_path_buf() } else { base.join(format!("w{}", t.id)).join(p) };
                         if let Ok(real) = fs::canonicalize(&candidate) {
                             if real.starts_with(&base)
                                 && real.is_file()
@@ -2480,11 +2228,7 @@ impl AppEventSink for AppApi {
             _ => Map::new(),
         };
         if event_type == "reply" {
-            let text_empty = obj
-                .get("text")
-                .and_then(Value::as_str)
-                .map(|s| s.trim().is_empty())
-                .unwrap_or(true);
+            let text_empty = obj.get("text").and_then(Value::as_str).map(|s| s.trim().is_empty()).unwrap_or(true);
             let has_file = ["files", "attachments", "file", "path", "name"]
                 .iter()
                 .any(|k| obj.get(*k).map(|v| !v.is_null()).unwrap_or(false));
@@ -2546,15 +2290,9 @@ fn day_bounds_unix(day: &str, tz_name: &str) -> Result<(f64, f64), HttpErr> {
     if parts.len() != 3 {
         return Err(HttpErr::new(400, "bad day, use YYYY-MM-DD"));
     }
-    let y: i64 = parts[0]
-        .parse()
-        .map_err(|_| HttpErr::new(400, "bad day, use YYYY-MM-DD"))?;
-    let m: u32 = parts[1]
-        .parse()
-        .map_err(|_| HttpErr::new(400, "bad day, use YYYY-MM-DD"))?;
-    let d: u32 = parts[2]
-        .parse()
-        .map_err(|_| HttpErr::new(400, "bad day, use YYYY-MM-DD"))?;
+    let y: i64 = parts[0].parse().map_err(|_| HttpErr::new(400, "bad day, use YYYY-MM-DD"))?;
+    let m: u32 = parts[1].parse().map_err(|_| HttpErr::new(400, "bad day, use YYYY-MM-DD"))?;
+    let d: u32 = parts[2].parse().map_err(|_| HttpErr::new(400, "bad day, use YYYY-MM-DD"))?;
     if !(1..=12).contains(&m) || !(1..=stick_core::dates::days_in_month(y, m)).contains(&d) {
         return Err(HttpErr::new(400, "bad day, use YYYY-MM-DD"));
     }

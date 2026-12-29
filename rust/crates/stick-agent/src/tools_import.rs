@@ -3,14 +3,16 @@
 
 #![deny(unsafe_code)]
 
+use crate::tools::confine_to_work_dir;
 use crate::tools::ApprovalBroker;
 use crate::tools_approval::{looks_secret, str_arg, wrap_untrusted, ApprovalNonces};
-use crate::tools::confine_to_work_dir;
 use crate::{autonomous_say_inner, budget_spent, AgentShared};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
-use stick_core::{tz, AccessMode, ChatRequest, MemoryWriteRequest, Message, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
+use stick_core::{
+    tz, AccessMode, ChatRequest, MemoryWriteRequest, Message, Tool, ToolContext, ToolError, ToolOutput, ToolSpec,
+};
 use stick_knowledge::waimport;
 use stick_safety::{carddisplay, redact as safe_redact};
 
@@ -125,12 +127,8 @@ impl Tool for ChatImportTool {
                     Ok(s) => s,
                     Err(why) => return Ok(ToolOutput::err(format!("error: {why}"))),
                 };
-                let names: Vec<String> = staged
-                    .senders
-                    .iter()
-                    .take(30)
-                    .map(|(name, n)| format!("{name} ({n})"))
-                    .collect();
+                let names: Vec<String> =
+                    staged.senders.iter().take(30).map(|(name, n)| format!("{name} ({n})")).collect();
                 Ok(ToolOutput::ok(format!(
                     "Import {}: {} new messages, {} already imported. Nothing is saved to memory yet.{}\nAsk him which of these names is him, then call start.\n{}",
                     staged.id,

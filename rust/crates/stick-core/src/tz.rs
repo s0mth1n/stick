@@ -15,18 +15,8 @@ use std::sync::{Mutex, OnceLock};
 use thiserror::Error;
 
 const DAY_SHORT: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const DAY_LONG: [&str; 7] = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-];
-const MON_SHORT: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
+const DAY_LONG: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MON_SHORT: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MON_LONG: [&str; 12] = [
     "January",
     "February",
@@ -167,11 +157,7 @@ impl Zone {
         Self {
             name: abbr.to_string(),
             transitions: Vec::new(),
-            ttinfos: vec![TtInfo {
-                utoff: offset_secs,
-                is_dst: false,
-                abbr: abbr.to_string(),
-            }],
+            ttinfos: vec![TtInfo { utoff: offset_secs, is_dst: false, abbr: abbr.to_string() }],
             posix: None,
         }
     }
@@ -198,11 +184,7 @@ impl Zone {
                 let z = Self {
                     name: trimmed.to_string(),
                     transitions: Vec::new(),
-                    ttinfos: vec![TtInfo {
-                        utoff: rule.std_off,
-                        is_dst: false,
-                        abbr: rule.std_abbr.clone(),
-                    }],
+                    ttinfos: vec![TtInfo { utoff: rule.std_off, is_dst: false, abbr: rule.std_abbr.clone() }],
                     posix: Some(rule),
                 };
                 return Ok(z);
@@ -242,10 +224,7 @@ impl Zone {
         };
 
         let zone = parse_tzif(trimmed, &data)?;
-        cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(trimmed.to_string(), zone.clone());
+        cache.lock().unwrap_or_else(|e| e.into_inner()).insert(trimmed.to_string(), zone.clone());
         Ok(zone)
     }
 
@@ -295,10 +274,7 @@ impl Zone {
         let pos = self.transitions.partition_point(|(t, _)| *t <= unix_secs);
         let idx = if pos == 0 {
             // Before first transition: prefer first non-DST ttinfo per RFC 8536.
-            self.ttinfos
-                .iter()
-                .position(|t| !t.is_dst)
-                .unwrap_or(0)
+            self.ttinfos.iter().position(|t| !t.is_dst).unwrap_or(0)
         } else {
             self.transitions[pos - 1].1
         };
@@ -314,11 +290,7 @@ impl Zone {
     }
 
     pub fn local_datetime(&self, unix: f64) -> LocalDateTime {
-        let secs = if unix.is_finite() {
-            unix.floor() as i64
-        } else {
-            0
-        };
+        let secs = if unix.is_finite() { unix.floor() as i64 } else { 0 };
         let (offset_secs, is_dst, abbr) = self.info_at(secs);
         let local_secs = secs.saturating_add(offset_secs as i64);
         let days = local_secs.div_euclid(86_400);
@@ -328,26 +300,13 @@ impl Zone {
         let hour = (sod / 3600) as u32;
         let minute = ((sod % 3600) / 60) as u32;
         let second = (sod % 60) as u32;
-        LocalDateTime {
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-            weekday_sun0,
-            offset_secs,
-            is_dst,
-            abbr,
-        }
+        LocalDateTime { year, month, day, hour, minute, second, weekday_sun0, offset_secs, is_dst, abbr }
     }
 
     /// Convert a local wall time in this zone to Unix epoch seconds.
     pub fn to_unix(&self, year: i64, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> f64 {
-        let naive = days_from_civil(year, month, day) * 86_400
-            + (hour as i64) * 3600
-            + (minute as i64) * 60
-            + (second as i64);
+        let naive =
+            days_from_civil(year, month, day) * 86_400 + (hour as i64) * 3600 + (minute as i64) * 60 + (second as i64);
         // The offsets in force a day either side cover any change of the
         // clocks near this time. A wall time that happens twice (clocks going
         // back) takes its first moment; one that never happens (clocks
@@ -373,10 +332,7 @@ fn validate_zone_name(name: &str) -> Result<(), TzError> {
         if part.is_empty() || part == "." || part == ".." {
             return Err(TzError::InvalidName(name.to_string()));
         }
-        if !part
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+'))
-        {
+        if !part.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+')) {
             return Err(TzError::InvalidName(name.to_string()));
         }
     }
@@ -481,7 +437,6 @@ pub fn format_ldt(d: &LocalDateTime, fmt: &str) -> String {
     out
 }
 
-
 fn read_u32_be(data: &[u8], off: usize) -> Option<u32> {
     let slice: [u8; 4] = data.get(off..off + 4)?.try_into().ok()?;
     Some(u32::from_be_bytes(slice))
@@ -577,11 +532,7 @@ fn parse_tzif(name: &str, data: &[u8]) -> Result<Zone, TzError> {
                 String::from_utf8_lossy(&slice[..end]).to_string()
             })
             .unwrap_or_default();
-        ttinfos.push(TtInfo {
-            utoff,
-            is_dst,
-            abbr,
-        });
+        ttinfos.push(TtInfo { utoff, is_dst, abbr });
     }
 
     cur = cur
@@ -602,17 +553,9 @@ fn parse_tzif(name: &str, data: &[u8]) -> Result<Zone, TzError> {
         None
     };
 
-    let transitions: Vec<(i64, usize)> = times
-        .into_iter()
-        .zip(type_indices.iter().map(|&b| b as usize))
-        .collect();
+    let transitions: Vec<(i64, usize)> = times.into_iter().zip(type_indices.iter().map(|&b| b as usize)).collect();
 
-    Ok(Zone {
-        name: name.to_string(),
-        transitions,
-        ttinfos,
-        posix,
-    })
+    Ok(Zone { name: name.to_string(), transitions, ttinfos, posix })
 }
 
 fn parse_posix_tz(s: &str) -> Option<PosixRule> {
@@ -623,11 +566,7 @@ fn parse_posix_tz(s: &str) -> Option<PosixRule> {
     let std_off = -std_west;
     rest = r2;
     if rest.is_empty() {
-        return Some(PosixRule {
-            std_abbr,
-            std_off,
-            dst: None,
-        });
+        return Some(PosixRule { std_abbr, std_off, dst: None });
     }
     let (dst_abbr, r3) = parse_posix_abbr(rest)?;
     let (dst_off, r4) = if r3.starts_with(',') || r3.is_empty() {
@@ -640,11 +579,7 @@ fn parse_posix_tz(s: &str) -> Option<PosixRule> {
     let (start_s, end_s) = dst_rules.split_once(',')?;
     let start = parse_posix_transition(start_s)?;
     let end = parse_posix_transition(end_s)?;
-    Some(PosixRule {
-        std_abbr,
-        std_off,
-        dst: Some((dst_abbr, dst_off, start, end)),
-    })
+    Some(PosixRule { std_abbr, std_off, dst: Some((dst_abbr, dst_off, start, end)) })
 }
 
 fn parse_posix_abbr(s: &str) -> Option<(String, &str)> {
@@ -668,16 +603,8 @@ fn parse_posix_offset(s: &str) -> Option<(i32, &str)> {
         (1i32, s)
     };
     let (hh, r1) = take_uint(rest)?;
-    let (mm, r2) = if let Some(r) = r1.strip_prefix(':') {
-        take_uint(r)?
-    } else {
-        (0, r1)
-    };
-    let (ss, r3) = if let Some(r) = r2.strip_prefix(':') {
-        take_uint(r)?
-    } else {
-        (0, r2)
-    };
+    let (mm, r2) = if let Some(r) = r1.strip_prefix(':') { take_uint(r)? } else { (0, r1) };
+    let (ss, r3) = if let Some(r) = r2.strip_prefix(':') { take_uint(r)? } else { (0, r2) };
     if hh > 167 || mm > 59 || ss > 59 {
         return None;
     }
@@ -767,12 +694,7 @@ mod tests {
         // US Eastern DST in 2026: starts Sun 2026-03-08 02:00 EST (07:00 UTC),
         // ends Sun 2026-11-01 02:00 EDT (06:00 UTC).
         let est = parse_posix_tz("EST5EDT,M3.2.0,M11.1.0").unwrap();
-        let z = Zone {
-            name: "EST5EDT".to_string(),
-            transitions: Vec::new(),
-            ttinfos: vec![],
-            posix: Some(est),
-        };
+        let z = Zone { name: "EST5EDT".to_string(), transitions: Vec::new(), ttinfos: vec![], posix: Some(est) };
         let winter = z.to_unix(2026, 1, 15, 12, 0, 0) as i64;
         assert_eq!(z.offset_at(winter), -18_000);
         let summer = z.to_unix(2026, 7, 15, 12, 0, 0) as i64;

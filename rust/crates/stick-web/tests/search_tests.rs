@@ -6,11 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use stick_web::search::{
-    ask_cover, ask_weights, bing_target, chain_providers, ddgs_variants, lines, parse_bing,
-    parse_ddg, parse_ddg_lite, parse_searx_json, parse_wiki, rank_results, rescue_query,
-    search_engines, top_result_url, DdgProvider, Engine, EngineState, KeenableProvider,
-    RawResult, SearxngProvider, SearchCache, SearchChain, SearchConfig, SearchError,
-    SearchProvider,
+    ask_cover, ask_weights, bing_target, chain_providers, ddgs_variants, lines, parse_bing, parse_ddg, parse_ddg_lite,
+    parse_searx_json, parse_wiki, rank_results, rescue_query, search_engines, top_result_url, DdgProvider, Engine,
+    EngineState, KeenableProvider, RawResult, SearchCache, SearchChain, SearchConfig, SearchError, SearchProvider,
+    SearxngProvider,
 };
 
 struct Fake {
@@ -57,15 +56,9 @@ fn fake(name: &'static str, lines: &[&str], down: bool, available: bool) -> (Arc
 
 #[test]
 fn the_chain_order_is_config() {
-    let cfg = SearchConfig {
-        chain: vec!["keenable".into(), "ddgs".into(), "nonsense".into()],
-        ..Default::default()
-    };
+    let cfg = SearchConfig { chain: vec!["keenable".into(), "ddgs".into(), "nonsense".into()], ..Default::default() };
     assert_eq!(chain_providers(&cfg), vec!["keenable", "ddgs"]);
-    assert_eq!(
-        chain_providers(&SearchConfig::default()),
-        vec!["ddgs", "keenable"]
-    );
+    assert_eq!(chain_providers(&SearchConfig::default()), vec!["ddgs", "keenable"]);
 }
 
 #[tokio::test]
@@ -73,10 +66,7 @@ async fn the_configured_order_is_the_order_tried() {
     let (a, a_calls) = fake("ddgs", &["- from ddgs: http://a"], false, true);
     let (b, b_calls) = fake("keenable", &["- from keenable: http://b"], false, true);
     let chain = SearchChain::with_providers(
-        SearchConfig {
-            chain: vec!["keenable".into(), "ddgs".into()],
-            ..Default::default()
-        },
+        SearchConfig { chain: vec!["keenable".into(), "ddgs".into()], ..Default::default() },
         vec![a, b],
     );
     let (lines, who) = chain.search("q").await.unwrap();
@@ -90,10 +80,7 @@ async fn the_configured_order_is_the_order_tried() {
 async fn failover_order_and_cooldown() {
     let (a, a_calls) = fake("ddgs", &[], true, true);
     let (b, b_calls) = fake("keenable", &["- t: http://x - s"], false, true);
-    let chain = SearchChain::with_providers(
-        SearchConfig::default(),
-        vec![a.clone(), b.clone()],
-    );
+    let chain = SearchChain::with_providers(SearchConfig::default(), vec![a.clone(), b.clone()]);
     let (lines, who) = chain.search("q").await.unwrap();
     assert_eq!(who, "keenable");
     assert_eq!(lines, vec!["- t: http://x - s"]);
@@ -135,13 +122,7 @@ async fn an_empty_answer_never_cools_a_provider() {
 #[tokio::test]
 async fn unavailable_providers_are_skipped() {
     let (a, a_calls) = fake("ddgs", &["- x: http://x"], false, false);
-    let chain = SearchChain::with_providers(
-        SearchConfig {
-            chain: vec!["ddgs".into()],
-            ..Default::default()
-        },
-        vec![a],
-    );
+    let chain = SearchChain::with_providers(SearchConfig { chain: vec!["ddgs".into()], ..Default::default() }, vec![a]);
     assert!(chain.search("q").await.is_err());
     assert_eq!(a_calls.load(Ordering::SeqCst), 0);
 }
@@ -153,21 +134,9 @@ fn ddgs_variants_and_line_formatting() {
     assert_eq!(vs.len(), 3);
     assert!(vs[1].contains("\"budget\""), "{:?}", vs);
     let out = lines(&[
-        RawResult {
-            title: "T".repeat(200),
-            url: "http://a".into(),
-            snippet: "s".repeat(400),
-        },
-        RawResult {
-            title: String::new(),
-            url: "http://b".into(),
-            snippet: String::new(),
-        },
-        RawResult {
-            title: "x".into(),
-            url: String::new(),
-            snippet: String::new(),
-        },
+        RawResult { title: "T".repeat(200), url: "http://a".into(), snippet: "s".repeat(400) },
+        RawResult { title: String::new(), url: "http://b".into(), snippet: String::new() },
+        RawResult { title: "x".into(), url: String::new(), snippet: String::new() },
     ]);
     assert_eq!(out.len(), 1);
     assert!(out[0].starts_with("- "));
@@ -210,15 +179,9 @@ async fn keenable_deterministic_errors_hop_without_retry() {
     for status in [400u16, 402, 403] {
         let srv = Server::start("127.0.0.1").await;
         srv.set_reply(Reply::with_status(status, "no"));
-        let cfg = SearchConfig {
-            keenable_url: srv.url("/search"),
-            budget: Duration::from_secs(3),
-            ..Default::default()
-        };
-        let err = KeenableProvider::new(loopback_egress())
-            .search("q", &cfg)
-            .await
-            .unwrap_err();
+        let cfg =
+            SearchConfig { keenable_url: srv.url("/search"), budget: Duration::from_secs(3), ..Default::default() };
+        let err = KeenableProvider::new(loopback_egress()).search("q", &cfg).await.unwrap_err();
         assert!(matches!(err, SearchError::Down(_)), "{err:?}");
         assert!(err.to_string().contains("deterministic"), "{err}");
         assert_eq!(srv.hits(), 1);
@@ -229,15 +192,8 @@ async fn keenable_deterministic_errors_hop_without_retry() {
 async fn keenable_rate_limit_is_a_down_error() {
     let srv = Server::start("127.0.0.1").await;
     srv.set_reply(Reply::with_status(429, "slow down"));
-    let cfg = SearchConfig {
-        keenable_url: srv.url("/search"),
-        budget: Duration::from_secs(3),
-        ..Default::default()
-    };
-    let err = KeenableProvider::new(loopback_egress())
-        .search("q", &cfg)
-        .await
-        .unwrap_err();
+    let cfg = SearchConfig { keenable_url: srv.url("/search"), budget: Duration::from_secs(3), ..Default::default() };
+    let err = KeenableProvider::new(loopback_egress()).search("q", &cfg).await.unwrap_err();
     assert!(matches!(err, SearchError::Down(_)), "{err:?}");
 }
 
@@ -249,11 +205,7 @@ async fn searxng_parses_its_json_and_reports_empty() {
         headers: vec![("Content-Type".into(), "application/json".into())],
         body: r#"{"results":[{"title":"T","url":"https://t.test","content":"snip"}]}"#.into(),
     });
-    let cfg = SearchConfig {
-        searxng_url: srv.url("/"),
-        budget: Duration::from_secs(3),
-        ..Default::default()
-    };
+    let cfg = SearchConfig { searxng_url: srv.url("/"), budget: Duration::from_secs(3), ..Default::default() };
     let p = SearxngProvider::new(loopback_egress());
     assert!(p.available(&cfg));
     let got = p.search("hello world", &cfg).await.unwrap();
@@ -275,11 +227,7 @@ async fn the_ddg_provider_reads_the_html_endpoint() {
         r##"<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fp&amp;rut=x">Example &amp; Co</a>
            <a class="result__snippet" href="#">A short snippet</a>"##,
     ));
-    let cfg = SearchConfig {
-        ddgs_retry_variants: 0,
-        budget: Duration::from_secs(3),
-        ..Default::default()
-    };
+    let cfg = SearchConfig { ddgs_retry_variants: 0, budget: Duration::from_secs(3), ..Default::default() };
     let p = DdgProvider::new(loopback_egress()).with_endpoint(&srv.url("/html/"));
     assert!(p.available(&cfg));
     let got = p.search("pune weather", &cfg).await.unwrap();
@@ -291,11 +239,7 @@ async fn the_ddg_provider_reads_the_html_endpoint() {
 async fn a_ddg_rate_limit_is_a_down_error_not_an_empty_answer() {
     let srv = Server::start("127.0.0.1").await;
     srv.set_reply(Reply::with_status(429, "slow down"));
-    let cfg = SearchConfig {
-        ddgs_retry_variants: 0,
-        budget: Duration::from_secs(3),
-        ..Default::default()
-    };
+    let cfg = SearchConfig { ddgs_retry_variants: 0, budget: Duration::from_secs(3), ..Default::default() };
     let p = DdgProvider::new(loopback_egress()).with_endpoint(&srv.url("/html/"));
     let err = p.search("q", &cfg).await.unwrap_err();
     assert!(matches!(err, SearchError::Down(_)), "{err:?}");
@@ -318,8 +262,7 @@ async fn a_json_engine_that_refuses_json_is_held_for_an_hour() {
         },
     }];
     let state = EngineState::new();
-    let (lines, errors, empty) =
-        search_engines(&loopback_egress(), &engines, &state, "q", &["127.0.0.1".into()]).await;
+    let (lines, errors, empty) = search_engines(&loopback_egress(), &engines, &state, "q", &["127.0.0.1".into()]).await;
     assert!(lines.is_none());
     assert!(errors[0].contains("no-json"), "{errors:?}");
     assert!(!empty);
@@ -343,10 +286,7 @@ fn the_html_parsers_read_their_engines() {
     assert_eq!(parse_bing(bing), vec!["- C title: https://c.test/p"]);
 
     let wiki = r#"{"query":{"search":[{"title":"Pune","snippet":"<span>city</span> in India"}]}}"#;
-    assert_eq!(
-        parse_wiki(wiki),
-        vec!["- Pune: https://en.wikipedia.org/wiki/Pune - city in India"]
-    );
+    assert_eq!(parse_wiki(wiki), vec!["- Pune: https://en.wikipedia.org/wiki/Pune - city in India"]);
     assert!(parse_wiki("not json").is_empty());
 
     let searx = r#"{"results":[{"title":" S ","url":"https://s.test"},{"title":"no url"}]}"#;
@@ -385,10 +325,7 @@ fn ask_weights_and_coverage() {
 
 #[test]
 fn the_rescue_query_broadens_once_and_never_loops() {
-    assert_eq!(
-        rescue_query("site:example.com \"best phone\" under 20000 -refurbished"),
-        "best phone under 20000"
-    );
+    assert_eq!(rescue_query("site:example.com \"best phone\" under 20000 -refurbished"), "best phone under 20000");
     assert_eq!(
         rescue_query("what is the best budget phone under twenty thousand"),
         "budget phone under twenty thousand"
@@ -399,10 +336,7 @@ fn the_rescue_query_broadens_once_and_never_loops() {
 
 #[test]
 fn the_first_url_in_a_block_is_the_top_result() {
-    assert_eq!(
-        top_result_url("note\n- A: https://a.test/x. - snippet"),
-        "https://a.test/x"
-    );
+    assert_eq!(top_result_url("note\n- A: https://a.test/x. - snippet"), "https://a.test/x");
     assert_eq!(top_result_url("no url here"), "");
 }
 
@@ -417,15 +351,13 @@ async fn the_keyless_engine_layer_answers_and_cools_a_dead_engine() {
     }];
     let state = EngineState::new();
     let eg = loopback_egress();
-    let (lines, errors, empty) =
-        search_engines(&eg, &engines, &state, "q", &["127.0.0.1".into()]).await;
+    let (lines, errors, empty) = search_engines(&eg, &engines, &state, "q", &["127.0.0.1".into()]).await;
     assert_eq!(lines.unwrap(), vec!["- Local hit: https://local.test/x"]);
     assert!(errors.is_empty() && !empty);
 
     // A 403 puts the engine on a short hold.
     srv.set_reply(Reply::with_status(403, "no"));
-    let (lines, errors, _) =
-        search_engines(&eg, &engines, &state, "q", &["127.0.0.1".into()]).await;
+    let (lines, errors, _) = search_engines(&eg, &engines, &state, "q", &["127.0.0.1".into()]).await;
     assert!(lines.is_none());
     assert!(errors[0].contains("local:403"), "{errors:?}");
     let before = srv.hits();
@@ -443,8 +375,7 @@ async fn an_engine_that_answers_emptily_is_not_a_failure() {
         parser: |_| Some(Vec::new()),
     }];
     let state = EngineState::new();
-    let (lines, errors, empty) =
-        search_engines(&loopback_egress(), &engines, &state, "q", &["127.0.0.1".into()]).await;
+    let (lines, errors, empty) = search_engines(&loopback_egress(), &engines, &state, "q", &["127.0.0.1".into()]).await;
     assert!(lines.is_none());
     assert!(errors.is_empty());
     assert!(empty);

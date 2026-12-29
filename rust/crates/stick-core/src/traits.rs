@@ -2,14 +2,12 @@
 //! model endpoints, tools, storage, and wall-clock time.
 
 use crate::types::{
-    AccessMode, AppEventRow, AppHistoryRow, AuditRow, BoardTaskRow, ChannelError, ChatRequest,
-    ChatResponse, CommitmentRow, ConstraintRow, DecisionRow, DeliveryRow, DocumentChunk,
-    FactHistoryChain, GoalRow, HeldMessageRow, HistoryRow, InboundEvent, MemoryRow,
-    MemoryWriteOutcome, MemoryWriteRequest, OutboundMessage, PhotoCacheRow, ProjectRow,
-    ProviderError, RecallExplain, RecallOptions, ReminderRow, ScheduleIncidentRow, ScheduleRow,
-    ScheduleRunRow, SendReceipt, SentFileRow, StoreError, SummaryVersionRow, TaskEvent, TaskNote,
-    TaskRow, TodoRow, ToolContext, ToolError, ToolOutput, ToolSpec, UsageDayRow, UsageDayTotal,
-    Passage, UsageProviderRow, WatchRow,
+    AccessMode, AppEventRow, AppHistoryRow, AuditRow, BoardTaskRow, ChannelError, ChatRequest, ChatResponse,
+    CommitmentRow, ConstraintRow, DecisionRow, DeliveryRow, DocumentChunk, FactHistoryChain, GoalRow, HeldMessageRow,
+    HistoryRow, InboundEvent, MemoryRow, MemoryWriteOutcome, MemoryWriteRequest, OutboundMessage, Passage,
+    PhotoCacheRow, ProjectRow, ProviderError, RecallExplain, RecallOptions, ReminderRow, ScheduleIncidentRow,
+    ScheduleRow, ScheduleRunRow, SendReceipt, SentFileRow, StoreError, SummaryVersionRow, TaskEvent, TaskNote, TaskRow,
+    TodoRow, ToolContext, ToolError, ToolOutput, ToolSpec, UsageDayRow, UsageDayTotal, UsageProviderRow, WatchRow,
 };
 use async_trait::async_trait;
 use serde_json::Value;
@@ -96,10 +94,7 @@ pub trait Channel: Send + Sync {
     ) -> Result<bool, ChannelError>;
     /// Download a file the owner sent, at most `max_bytes` long.
     async fn fetch_file(&self, _file_id: &str, _max_bytes: usize) -> Result<Vec<u8>, ChannelError> {
-        Err(ChannelError::Api {
-            code: None,
-            message: "this channel cannot fetch files".to_string(),
-        })
+        Err(ChannelError::Api { code: None, message: "this channel cannot fetch files".to_string() })
     }
     /// Send 2 to 10 pictures as one album. Without album support each goes
     /// on its own.
@@ -110,10 +105,7 @@ pub trait Channel: Send + Sync {
         reply_to: Option<i64>,
         thread_id: Option<i64>,
     ) -> Result<SendReceipt, ChannelError> {
-        let mut last = Err(ChannelError::Api {
-            code: None,
-            message: "there is nothing to send".to_string(),
-        });
+        let mut last = Err(ChannelError::Api { code: None, message: "there is nothing to send".to_string() });
         for path in paths {
             last = Ok(self.send_file(chat_id, path, reply_to, thread_id).await?);
         }
@@ -127,10 +119,7 @@ pub trait Channel: Send + Sync {
         _reply_to: Option<i64>,
         _thread_id: Option<i64>,
     ) -> Result<SendReceipt, ChannelError> {
-        Err(ChannelError::Api {
-            code: None,
-            message: "this channel cannot send files".to_string(),
-        })
+        Err(ChannelError::Api { code: None, message: "this channel cannot send files".to_string() })
     }
     /// Show that an answer is being written.
     async fn typing(&self, _chat_id: i64, _thread_id: Option<i64>) {}
@@ -202,28 +191,12 @@ pub trait Store: Send + Sync {
     fn task_get(&self, task_id: i64) -> Result<Option<TaskRow>, StoreError>;
     fn recent_tasks(&self, limit: usize) -> Result<Vec<TaskRow>, StoreError>;
     fn tasks_by_status(&self, status: &str) -> Result<Vec<TaskRow>, StoreError>;
-    fn task_set_status(
-        &self,
-        task_id: i64,
-        status: &str,
-        result: Option<&str>,
-    ) -> Result<(), StoreError>;
+    fn task_set_status(&self, task_id: i64, status: &str, result: Option<&str>) -> Result<(), StoreError>;
     fn task_mark_delivered(&self, task_id: i64) -> Result<(), StoreError>;
     fn task_mark_ack_sent(&self, task_id: i64) -> Result<(), StoreError>;
     fn undelivered_finished_tasks(&self) -> Result<Vec<TaskRow>, StoreError>;
-    fn cancel_task(
-        &self,
-        task_id: i64,
-        reason: &str,
-        now: f64,
-    ) -> Result<Option<TaskRow>, StoreError>;
-    fn task_note_add(
-        &self,
-        task_id: i64,
-        text: &str,
-        kind: &str,
-        now: f64,
-    ) -> Result<i64, StoreError>;
+    fn cancel_task(&self, task_id: i64, reason: &str, now: f64) -> Result<Option<TaskRow>, StoreError>;
+    fn task_note_add(&self, task_id: i64, text: &str, kind: &str, now: f64) -> Result<i64, StoreError>;
     fn task_notes_take(&self, task_id: i64) -> Result<Vec<TaskNote>, StoreError>;
     fn task_notes_of(&self, task_id: i64, kind: &str) -> Result<Vec<TaskNote>, StoreError>;
     fn task_event_add(
@@ -257,19 +230,9 @@ pub trait Store: Send + Sync {
         now: f64,
     ) -> Result<i64, StoreError>;
     fn search_documents(&self, fts_query: &str, limit: usize) -> Result<Vec<DocumentChunk>, StoreError>;
-    fn recent_document_chunks(
-        &self,
-        document: &str,
-        limit: usize,
-    ) -> Result<Vec<DocumentChunk>, StoreError>;
+    fn recent_document_chunks(&self, document: &str, limit: usize) -> Result<Vec<DocumentChunk>, StoreError>;
 
-    fn turn_start(
-        &self,
-        msg_id: Option<i64>,
-        chat: &str,
-        text: &str,
-        now: f64,
-    ) -> Result<i64, StoreError>;
+    fn turn_start(&self, msg_id: Option<i64>, chat: &str, text: &str, now: f64) -> Result<i64, StoreError>;
     fn turn_finish(&self, turn_id: i64, stage: &str) -> Result<(), StoreError>;
 
     /// A line that went to him: `mid` is what a reply to it points at, `asked`
@@ -279,13 +242,7 @@ pub trait Store: Send + Sync {
     /// The line with that id (or the newest answer), and his message behind it.
     fn said_find(&self, mid: Option<i64>) -> Result<Option<(String, Option<i64>)>, StoreError>;
 
-    fn delivery_add(
-        &self,
-        transport: &str,
-        kind: &str,
-        summary: &str,
-        now: f64,
-    ) -> Result<i64, StoreError>;
+    fn delivery_add(&self, transport: &str, kind: &str, summary: &str, now: f64) -> Result<i64, StoreError>;
     fn delivery_sent(&self, id: i64, now: f64) -> Result<(), StoreError>;
     fn delivery_attempt(
         &self,
@@ -304,15 +261,14 @@ pub trait Store: Send + Sync {
     fn memory_all_live(&self, limit: usize) -> Result<Vec<MemoryRow>, StoreError>;
     fn memory_all_raw(&self, limit: usize) -> Result<Vec<MemoryRow>, StoreError>;
     fn memory_pin(&self, id: i64, pinned: bool) -> Result<bool, StoreError>;
-    fn memory_supersede(
-        &self,
-        old_id: i64,
-        new_id: i64,
-        valid_to: f64,
-    ) -> Result<bool, StoreError>;
+    fn memory_supersede(&self, old_id: i64, new_id: i64, valid_to: f64) -> Result<bool, StoreError>;
     fn memory_forget(&self, query: &str, now: f64) -> Result<usize, StoreError>;
     fn memory_recall(&self, query: &str, opts: &RecallOptions) -> Result<(Vec<String>, RecallExplain), StoreError>;
-    fn memory_recall_rows(&self, query: &str, opts: &RecallOptions) -> Result<(Vec<MemoryRow>, RecallExplain), StoreError>;
+    fn memory_recall_rows(
+        &self,
+        query: &str,
+        opts: &RecallOptions,
+    ) -> Result<(Vec<MemoryRow>, RecallExplain), StoreError>;
     fn memory_dump(&self, limit: usize, now: f64) -> Result<Vec<String>, StoreError>;
     fn fact_history(&self, id: i64) -> Result<Option<FactHistoryChain>, StoreError>;
 
@@ -326,20 +282,24 @@ pub trait Store: Send + Sync {
         task_id: Option<i64>,
         origin: Option<&str>,
     ) -> Result<i64, StoreError>;
-    fn decisions(&self, about: Option<&str>, include_superseded: bool, limit: usize) -> Result<Vec<DecisionRow>, StoreError>;
+    fn decisions(
+        &self,
+        about: Option<&str>,
+        include_superseded: bool,
+        limit: usize,
+    ) -> Result<Vec<DecisionRow>, StoreError>;
     fn decision_supersede(&self, old_id: i64, new_id: i64) -> Result<bool, StoreError>;
 
-    fn audit_add(
-        &self,
-        actor: &str,
-        action: &str,
-        detail: Option<&str>,
-        ok: bool,
-        now: f64,
-    ) -> Result<i64, StoreError>;
+    fn audit_add(&self, actor: &str, action: &str, detail: Option<&str>, ok: bool, now: f64)
+        -> Result<i64, StoreError>;
     fn audit_list(&self, limit: usize) -> Result<Vec<AuditRow>, StoreError>;
 
-    fn messages_after(&self, session: &str, after_id: i64, limit: usize) -> Result<Vec<(i64, String, String, f64)>, StoreError>;
+    fn messages_after(
+        &self,
+        session: &str,
+        after_id: i64,
+        limit: usize,
+    ) -> Result<Vec<(i64, String, String, f64)>, StoreError>;
     fn replace_history(
         &self,
         session: &str,
@@ -353,13 +313,7 @@ pub trait Store: Send + Sync {
     /// `(id, role, content)`.
     fn unsummarized(&self, session: &str) -> Result<Vec<(i64, String, String)>, StoreError>;
     /// Save a summary that covers messages up to and including `upto`.
-    fn summary_fold(
-        &self,
-        session: &str,
-        summary: &str,
-        upto: i64,
-        now: f64,
-    ) -> Result<(), StoreError>;
+    fn summary_fold(&self, session: &str, summary: &str, upto: i64, now: f64) -> Result<(), StoreError>;
     fn history_search(&self, query: &str, limit: usize) -> Result<Vec<HistoryRow>, StoreError>;
 
     /// Pieces of his earlier conversation that answer `query`, best first,
@@ -377,12 +331,7 @@ pub trait Store: Send + Sync {
 
     // ---- Phase 5: reminders, schedules, incidents, quiet queue, usage ----
 
-    fn reminder_add(
-        &self,
-        due: f64,
-        text: &str,
-        msg_id: Option<i64>,
-    ) -> Result<i64, StoreError> {
+    fn reminder_add(&self, due: f64, text: &str, msg_id: Option<i64>) -> Result<i64, StoreError> {
         let _ = (due, text, msg_id);
         Err(StoreError::Sqlite("reminders not supported".to_string()))
     }
@@ -434,16 +383,7 @@ pub trait Store: Send + Sync {
         time_from: &str,
         full_tools: bool,
     ) -> Result<i64, StoreError> {
-        let _ = (
-            every_seconds,
-            next_due,
-            text,
-            cron,
-            delete_after_run,
-            creator,
-            time_from,
-            full_tools,
-        );
+        let _ = (every_seconds, next_due, text, cron, delete_after_run, creator, time_from, full_tools);
         Err(StoreError::Sqlite("schedules not supported".to_string()))
     }
     fn schedule_get(&self, id: i64) -> Result<Option<ScheduleRow>, StoreError> {
@@ -457,12 +397,7 @@ pub trait Store: Send + Sync {
         let _ = now;
         Ok(Vec::new())
     }
-    fn schedule_set_options(
-        &self,
-        id: i64,
-        precheck: &str,
-        deliver: &str,
-    ) -> Result<bool, StoreError> {
+    fn schedule_set_options(&self, id: i64, precheck: &str, deliver: &str) -> Result<bool, StoreError> {
         let _ = (id, precheck, deliver);
         Ok(false)
     }
@@ -489,13 +424,7 @@ pub trait Store: Send + Sync {
         let _ = (schedule_id, ts);
         Err(StoreError::Sqlite("schedule_runs not supported".to_string()))
     }
-    fn schedule_run_finish(
-        &self,
-        run_id: i64,
-        status: &str,
-        note: &str,
-        ms: i64,
-    ) -> Result<(), StoreError> {
+    fn schedule_run_finish(&self, run_id: i64, status: &str, note: &str, ms: i64) -> Result<(), StoreError> {
         let _ = (run_id, status, note, ms);
         Ok(())
     }
@@ -541,13 +470,7 @@ pub trait Store: Send + Sync {
         Ok(false)
     }
 
-    fn held_add(
-        &self,
-        text: &str,
-        reply_to: Option<i64>,
-        kind: &str,
-        now: f64,
-    ) -> Result<i64, StoreError> {
+    fn held_add(&self, text: &str, reply_to: Option<i64>, kind: &str, now: f64) -> Result<i64, StoreError> {
         let _ = (text, reply_to, kind, now);
         Err(StoreError::Sqlite("held_messages not supported".to_string()))
     }
@@ -576,18 +499,7 @@ pub trait Store: Send + Sync {
         estimated: bool,
         prune_before_day: Option<&str>,
     ) -> Result<(), StoreError> {
-        let _ = (
-            day,
-            provider,
-            task_id,
-            owner,
-            prompt,
-            completion,
-            cost,
-            unpriced,
-            estimated,
-            prune_before_day,
-        );
+        let _ = (day, provider, task_id, owner, prompt, completion, cost, unpriced, estimated, prune_before_day);
         Ok(())
     }
     fn usage_day_total(&self, day: &str) -> Result<UsageDayTotal, StoreError> {
@@ -725,12 +637,7 @@ pub trait Store: Send + Sync {
         let _ = (qkey, body, now);
         Ok(())
     }
-    fn search_cache_prune(
-        &self,
-        max_age_s: f64,
-        max_rows: usize,
-        now: f64,
-    ) -> Result<usize, StoreError> {
+    fn search_cache_prune(&self, max_age_s: f64, max_rows: usize, now: f64) -> Result<usize, StoreError> {
         let _ = (max_age_s, max_rows, now);
         Ok(0)
     }
@@ -777,14 +684,7 @@ pub trait Store: Send + Sync {
         history_text: Option<&str>,
         history_extra_json: Option<&str>,
     ) -> Result<i64, StoreError> {
-        let _ = (
-            event_type,
-            payload_json,
-            ts,
-            record_history,
-            history_text,
-            history_extra_json,
-        );
+        let _ = (event_type, payload_json, ts, record_history, history_text, history_extra_json);
         Err(StoreError::Sqlite("app_outbox not supported".to_string()))
     }
     fn app_events_since(&self, since: i64, limit: usize) -> Result<Vec<AppEventRow>, StoreError> {
@@ -794,20 +694,11 @@ pub trait Store: Send + Sync {
     fn app_last_seq(&self) -> Result<i64, StoreError> {
         Ok(0)
     }
-    fn app_history_add_user(
-        &self,
-        text: &str,
-        extra_json: Option<&str>,
-        ts: f64,
-    ) -> Result<i64, StoreError> {
+    fn app_history_add_user(&self, text: &str, extra_json: Option<&str>, ts: f64) -> Result<i64, StoreError> {
         let _ = (text, extra_json, ts);
         Err(StoreError::Sqlite("app_history not supported".to_string()))
     }
-    fn app_history_page(
-        &self,
-        before: Option<i64>,
-        limit: usize,
-    ) -> Result<(Vec<AppHistoryRow>, bool), StoreError> {
+    fn app_history_page(&self, before: Option<i64>, limit: usize) -> Result<(Vec<AppHistoryRow>, bool), StoreError> {
         let _ = (before, limit);
         Ok((Vec::new(), false))
     }
@@ -824,11 +715,7 @@ pub trait Store: Send + Sync {
         let _ = id;
         Ok(Vec::new())
     }
-    fn app_history_delete_range(
-        &self,
-        lo_ts: f64,
-        hi_ts: f64,
-    ) -> Result<Vec<AppHistoryRow>, StoreError> {
+    fn app_history_delete_range(&self, lo_ts: f64, hi_ts: f64) -> Result<Vec<AppHistoryRow>, StoreError> {
         let _ = (lo_ts, hi_ts);
         Ok(Vec::new())
     }
@@ -893,11 +780,7 @@ pub trait Store: Send + Sync {
         let _ = status;
         Ok(Vec::new())
     }
-    fn commitment_set_status(
-        &self,
-        id: i64,
-        status: &str,
-    ) -> Result<Option<CommitmentRow>, StoreError> {
+    fn commitment_set_status(&self, id: i64, status: &str) -> Result<Option<CommitmentRow>, StoreError> {
         let _ = (id, status);
         Ok(None)
     }
@@ -905,12 +788,7 @@ pub trait Store: Send + Sync {
     fn constraints_list(&self) -> Result<Vec<ConstraintRow>, StoreError> {
         Ok(Vec::new())
     }
-    fn constraint_add(
-        &self,
-        text: &str,
-        origin: &str,
-        now: f64,
-    ) -> Result<ConstraintRow, StoreError> {
+    fn constraint_add(&self, text: &str, origin: &str, now: f64) -> Result<ConstraintRow, StoreError> {
         let _ = (text, origin, now);
         Err(StoreError::Sqlite("constraints not supported".to_string()))
     }
@@ -955,11 +833,7 @@ pub trait Store: Send + Sync {
         Ok(0)
     }
 
-    fn summary_versions_list(
-        &self,
-        session: &str,
-        limit: usize,
-    ) -> Result<Vec<SummaryVersionRow>, StoreError> {
+    fn summary_versions_list(&self, session: &str, limit: usize) -> Result<Vec<SummaryVersionRow>, StoreError> {
         let _ = (session, limit);
         Ok(Vec::new())
     }

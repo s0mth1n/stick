@@ -42,13 +42,7 @@ pub fn unreadable_reason(text: &str) -> String {
         return t.to_string();
     }
     let low = t.to_ascii_lowercase();
-    for pat in [
-        "(could not read",
-        "(unreadable",
-        "(no selectable text",
-        "(scanned pdf",
-        "error: could not",
-    ] {
+    for pat in ["(could not read", "(unreadable", "(no selectable text", "(scanned pdf", "error: could not"] {
         if low.starts_with(pat) {
             return t.to_string();
         }
@@ -61,13 +55,7 @@ pub fn read_document(path: &Path, start: usize, limit: usize) -> Result<DocReadR
     let full = pages
         .iter()
         .enumerate()
-        .map(|(i, p)| {
-            if pages.len() > 1 {
-                format!("[page {}]\n{}", i + 1, p.trim())
-            } else {
-                p.trim().to_string()
-            }
-        })
+        .map(|(i, p)| if pages.len() > 1 { format!("[page {}]\n{}", i + 1, p.trim()) } else { p.trim().to_string() })
         .collect::<Vec<_>>()
         .join("\n\n");
     let chars: Vec<char> = full.chars().collect();
@@ -76,11 +64,7 @@ pub fn read_document(path: &Path, start: usize, limit: usize) -> Result<DocReadR
     let cap = if limit == 0 { DEFAULT_LIMIT } else { limit };
     let to = from.saturating_add(cap).min(total);
     let slice: String = chars[from..to].iter().collect();
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let scanned = ext == "pdf"
         && !pages.is_empty()
         && pages.iter().map(|p| p.trim().chars().count()).sum::<usize>() < pages.len() * 10;
@@ -90,34 +74,19 @@ pub fn read_document(path: &Path, start: usize, limit: usize) -> Result<DocReadR
         } else {
             slice
         },
-        meta: DocMeta {
-            kind: ext,
-            from,
-            to,
-            total,
-            more: to < total,
-            pages: pages.len(),
-            scanned,
-        },
+        meta: DocMeta { kind: ext, from, to, total, more: to < total, pages: pages.len(), scanned },
     })
 }
 
 /// Read raw per-page / per-slide / per-sheet text chunks after safety screening.
 pub fn read_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
     if !path.exists() {
-        return Err(Unreadable::new(format!(
-            "file not found: {}",
-            path.display()
-        )));
+        return Err(Unreadable::new(format!("file not found: {}", path.display())));
     }
     if let Some(reason) = stick_safety::untrusted::refuse_reason(path) {
         return Err(Unreadable::new(format!("({reason})")));
     }
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
         "docx" => read_docx_pages(path),
         "pptx" => read_pptx_pages(path),
@@ -144,9 +113,29 @@ fn read_rtf_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
 /// The words of RTF bytes.
 pub fn rtf_to_text(raw: &[u8]) -> String {
     const SKIP: &[&str] = &[
-        "fonttbl", "colortbl", "stylesheet", "info", "pict", "header", "footer", "headerl", "headerr", "footerl",
-        "footerr", "listtable", "listoverridetable", "rsidtbl", "generator", "xmlnstbl", "themedata", "colorschememapping",
-        "datastore", "latentstyles", "pgdsctbl", "object", "fldinst",
+        "fonttbl",
+        "colortbl",
+        "stylesheet",
+        "info",
+        "pict",
+        "header",
+        "footer",
+        "headerl",
+        "headerr",
+        "footerl",
+        "footerr",
+        "listtable",
+        "listoverridetable",
+        "rsidtbl",
+        "generator",
+        "xmlnstbl",
+        "themedata",
+        "colorschememapping",
+        "datastore",
+        "latentstyles",
+        "pgdsctbl",
+        "object",
+        "fldinst",
     ];
     let mut out = String::new();
     // Per group: skipping it, and how many characters follow a \u letter.
@@ -176,7 +165,10 @@ pub fn rtf_to_text(raw: &[u8]) -> String {
                 i += 1;
                 let Some(&c) = raw.get(i) else { break };
                 if c == b'\'' {
-                    let hex = raw.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+                    let hex = raw
+                        .get(i + 1..i + 3)
+                        .and_then(|h| std::str::from_utf8(h).ok())
+                        .and_then(|h| u8::from_str_radix(h, 16).ok());
                     i += 3;
                     if let Some(h) = hex {
                         if skip_next > 0 {
@@ -265,10 +257,10 @@ pub fn rtf_to_text(raw: &[u8]) -> String {
 
 fn cp1252(b: u8) -> char {
     const HIGH: [char; 32] = [
-        '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2c6}', '\u{2030}',
-        '\u{160}', '\u{2039}', '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}', '\u{90}', '\u{2018}', '\u{2019}', '\u{201c}',
-        '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}', '\u{153}', '\u{9d}',
-        '\u{17e}', '\u{178}',
+        '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}', '\u{2c6}',
+        '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}', '\u{90}', '\u{2018}', '\u{2019}',
+        '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}',
+        '\u{153}', '\u{9d}', '\u{17e}', '\u{178}',
     ];
     if (0x80..0xa0).contains(&b) {
         HIGH[usize::from(b - 0x80)]
@@ -295,8 +287,11 @@ fn read_word97_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
     let bad = |why: &str| Unreadable::new(format!("(could not read the old Word file: {why})"));
     let mut file = cfb::open(path).map_err(|e| bad(&e.to_string()))?;
     let mut word = Vec::new();
-    std::io::Read::read_to_end(&mut file.open_stream("/WordDocument").map_err(|_| bad("no WordDocument part"))?, &mut word)
-        .map_err(|e| bad(&e.to_string()))?;
+    std::io::Read::read_to_end(
+        &mut file.open_stream("/WordDocument").map_err(|_| bad("no WordDocument part"))?,
+        &mut word,
+    )
+    .map_err(|e| bad(&e.to_string()))?;
     let u16_at = |b: &[u8], o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes([x[0], x[1]]));
     let u32_at = |b: &[u8], o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]));
     if u16_at(&word, 0) != Some(0xA5EC) {
@@ -338,7 +333,8 @@ fn read_word97_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
             }
         } else {
             let fc = fc_raw as usize;
-            let units: Vec<u16> = word.get(fc..fc + n * 2).unwrap_or(&[]).chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let units: Vec<u16> =
+                word.get(fc..fc + n * 2).unwrap_or(&[]).chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
             text.push_str(&String::from_utf16_lossy(&units));
         }
     }
@@ -373,7 +369,9 @@ fn read_odf_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
     let re = BLOCK.get_or_init(|| Regex::new(r"(?s)<text:(?:p|h)\b[^>]*>(.*?)</text:(?:p|h)>").unwrap());
     let lines: Vec<String> = re
         .captures_iter(&xml)
-        .map(|c| strip_xml_tags(&c[1].replace("<text:tab/>", "\t").replace("<text:line-break/>", "\n")).trim().to_string())
+        .map(|c| {
+            strip_xml_tags(&c[1].replace("<text:tab/>", "\t").replace("<text:line-break/>", "\n")).trim().to_string()
+        })
         .filter(|l| !l.is_empty())
         .collect();
     Ok(vec![lines.join("\n")])
@@ -410,10 +408,7 @@ fn looks_binary(bytes: &[u8]) -> bool {
 fn read_text_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
     let meta = fs::metadata(path).map_err(|e| Unreadable::new(e.to_string()))?;
     if meta.len() > MAX_TEXT_BYTES {
-        return Err(Unreadable::new(format!(
-            "(refused: text file exceeds {} MB)",
-            MAX_TEXT_BYTES / (1024 * 1024)
-        )));
+        return Err(Unreadable::new(format!("(refused: text file exceeds {} MB)", MAX_TEXT_BYTES / (1024 * 1024))));
     }
     let bytes = fs::read(path).map_err(|e| Unreadable::new(e.to_string()))?;
     if bytes.starts_with(b"\x7fELF") || bytes.starts_with(b"MZ") {
@@ -473,10 +468,8 @@ fn slide_number(name: &str) -> Option<usize> {
 
 fn read_pptx_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
     let entries = load_zip(path)?;
-    let mut slides: Vec<(usize, &Vec<u8>)> = entries
-        .iter()
-        .filter_map(|(k, v)| slide_number(k).map(|n| (n, v)))
-        .collect();
+    let mut slides: Vec<(usize, &Vec<u8>)> =
+        entries.iter().filter_map(|(k, v)| slide_number(k).map(|n| (n, v))).collect();
     slides.sort_by_key(|(n, _)| *n);
     if slides.is_empty() {
         return Err(Unreadable::new("(could not read pptx: no slides found)"));
@@ -547,11 +540,7 @@ fn read_xlsx_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
             let tag = m.as_str();
             if let (Some(id), Some(tgt)) = (id_re.captures(tag), tgt_re.captures(tag)) {
                 let norm = tgt[1].trim_start_matches('/').to_string();
-                let full = if norm.starts_with("xl/") {
-                    norm
-                } else {
-                    format!("xl/{norm}")
-                };
+                let full = if norm.starts_with("xl/") { norm } else { format!("xl/{norm}") };
                 rels.insert(id[1].to_string(), full);
             }
         }
@@ -568,10 +557,7 @@ fn read_xlsx_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
         let rid_re = RID_RE.get_or_init(|| Regex::new(r#"r:id="([^"]+)""#).unwrap());
         for m in sh_re.find_iter(&wbxml) {
             let tag = m.as_str();
-            let sname = name_re
-                .captures(tag)
-                .map(|c| xml_unescape(&c[1]))
-                .unwrap_or_else(|| "Sheet".to_string());
+            let sname = name_re.captures(tag).map(|c| xml_unescape(&c[1])).unwrap_or_else(|| "Sheet".to_string());
             if let Some(rid) = rid_re.captures(tag) {
                 if let Some(target) = rels.get(&rid[1]) {
                     sheets.push((sname, target.clone()));
@@ -580,11 +566,8 @@ fn read_xlsx_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
         }
     }
     if sheets.is_empty() {
-        let mut keys: Vec<String> = entries
-            .keys()
-            .filter(|k| k.starts_with("xl/worksheets/sheet") && k.ends_with(".xml"))
-            .cloned()
-            .collect();
+        let mut keys: Vec<String> =
+            entries.keys().filter(|k| k.starts_with("xl/worksheets/sheet") && k.ends_with(".xml")).cloned().collect();
         keys.sort();
         for (i, k) in keys.into_iter().enumerate() {
             sheets.push((format!("Sheet{}", i + 1), k));
@@ -619,10 +602,7 @@ fn read_xlsx_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
             for ccap in cell_re.captures_iter(&rcap[1]) {
                 let attrs = &ccap[1];
                 let body = &ccap[2];
-                let col_idx = ref_re
-                    .captures(attrs)
-                    .and_then(|c| col_index_from_ref(&c[1]))
-                    .unwrap_or(row_vals.len());
+                let col_idx = ref_re.captures(attrs).and_then(|c| col_index_from_ref(&c[1])).unwrap_or(row_vals.len());
                 while row_vals.len() <= col_idx {
                     row_vals.push(String::new());
                 }
@@ -646,10 +626,7 @@ fn read_xlsx_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
                         .map(|v| if v[1].trim() == "1" { "TRUE" } else { "FALSE" }.to_string())
                         .unwrap_or_default()
                 } else {
-                    val_re
-                        .captures(body)
-                        .map(|v| xml_unescape(&v[1]))
-                        .unwrap_or_default()
+                    val_re.captures(body).map(|v| xml_unescape(&v[1])).unwrap_or_default()
                 };
                 row_vals[col_idx] = val;
             }
@@ -665,10 +642,7 @@ fn read_xlsx_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
 // ---------------------------------------------------------------- PDF text reader
 
 fn find_subslice(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    hay.get(from..)?
-        .windows(needle.len())
-        .position(|w| w == needle)
-        .map(|i| from + i)
+    hay.get(from..)?.windows(needle.len()).position(|w| w == needle).map(|i| from + i)
 }
 
 fn decode_pdf_literal(bytes: &[u8], mut i: usize) -> (String, usize) {
@@ -871,12 +845,17 @@ pub fn pdf_scan_picture(path: &Path) -> Option<(Vec<u8>, usize, usize)> {
         if pages.len() >= 4 {
             continue;
         }
-        let filters: Vec<Vec<u8>> = stream.filters().map(|f| f.iter().map(|x| x.to_vec()).collect()).unwrap_or_default();
+        let filters: Vec<Vec<u8>> =
+            stream.filters().map(|f| f.iter().map(|x| x.to_vec()).collect()).unwrap_or_default();
         let img = if filters.iter().any(|f| f == b"DCTDecode") {
             let raw = if filters.len() > 1 {
                 // ASCII85 or Flate in front of the JPEG: undo those first.
                 let mut s = stream.clone();
-                let keep: Vec<lopdf::Object> = filters.iter().filter(|f| f.as_slice() != b"DCTDecode").map(|f| lopdf::Object::Name(f.clone())).collect();
+                let keep: Vec<lopdf::Object> = filters
+                    .iter()
+                    .filter(|f| f.as_slice() != b"DCTDecode")
+                    .map(|f| lopdf::Object::Name(f.clone()))
+                    .collect();
                 s.dict.set("Filter", lopdf::Object::Array(keep));
                 s.decompressed_content().ok()
             } else {
@@ -888,8 +867,12 @@ pub fn pdf_scan_picture(path: &Path) -> Option<(Vec<u8>, usize, usize)> {
             let space = stream.dict.get(b"ColorSpace").ok().and_then(|o| o.as_name().ok()).unwrap_or(b"DeviceRGB");
             let raw = stream.decompressed_content().ok();
             match (raw, bpc, space) {
-                (Some(r), 8, b"DeviceRGB") => image::RgbImage::from_raw(w as u32, h as u32, r).map(image::DynamicImage::ImageRgb8),
-                (Some(r), 8, b"DeviceGray") => image::GrayImage::from_raw(w as u32, h as u32, r).map(image::DynamicImage::ImageLuma8),
+                (Some(r), 8, b"DeviceRGB") => {
+                    image::RgbImage::from_raw(w as u32, h as u32, r).map(image::DynamicImage::ImageRgb8)
+                }
+                (Some(r), 8, b"DeviceGray") => {
+                    image::GrayImage::from_raw(w as u32, h as u32, r).map(image::DynamicImage::ImageLuma8)
+                }
                 _ => None,
             }
         };
@@ -920,7 +903,6 @@ pub fn pdf_scan_picture(path: &Path) -> Option<(Vec<u8>, usize, usize)> {
     Some((out, pages.len(), doc.get_pages().len().max(found)))
 }
 
-
 #[cfg(test)]
 mod scan_tests {
     use super::*;
@@ -941,7 +923,12 @@ mod scan_tests {
         assert_eq!((shown, all), (2, 2));
         let pic = image::load_from_memory(&jpeg).unwrap().to_luma8();
         assert_eq!(pic.height(), 800, "two 400-pixel pages stacked");
-        let dark = |y0: u32, y1: u32| (y0..y1).flat_map(|y| (0..pic.width()).map(move |x| (x, y))).filter(|&(x, y)| pic.get_pixel(x, y)[0] < 100).count();
+        let dark = |y0: u32, y1: u32| {
+            (y0..y1)
+                .flat_map(|y| (0..pic.width()).map(move |x| (x, y)))
+                .filter(|&(x, y)| pic.get_pixel(x, y)[0] < 100)
+                .count()
+        };
         assert!(dark(0, 400) > 500 && dark(400, 800) > 500, "each page's words show in its half");
         assert!(pdf_scan_picture(&fixture("reportlab-two-pages.pdf")).is_none());
     }

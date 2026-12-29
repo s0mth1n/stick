@@ -24,11 +24,7 @@ pub fn clean_rows(rows: &[Vec<Value>]) -> Result<Vec<Vec<Value>>, String> {
                 return Err(format!("too many cells (max {MAX_CELLS})"));
             }
             if v.is_object() || v.is_array() {
-                return Err(format!(
-                    "nested object/array not allowed at row {}, column {}",
-                    ri + 1,
-                    ci + 1
-                ));
+                return Err(format!("nested object/array not allowed at row {}, column {}", ri + 1, ci + 1));
             }
             clean.push(v.clone());
         }
@@ -37,23 +33,13 @@ pub fn clean_rows(rows: &[Vec<Value>]) -> Result<Vec<Vec<Value>>, String> {
     Ok(out)
 }
 
-pub async fn sheet_create(
-    auth: &GoogleAuth,
-    base_url: &str,
-    title: &str,
-) -> Result<(String, String), String> {
+pub async fn sheet_create(auth: &GoogleAuth, base_url: &str, title: &str) -> Result<(String, String), String> {
     if let Some(why) = auth.write_refusal("create a Google Sheet") {
         return Err(why);
     }
     let base = base_url.trim_end_matches('/');
-    let (status, created) = auth
-        .call(
-            "POST",
-            base,
-            Some(&json!({ "properties": { "title": title } })),
-            Duration::from_secs(12),
-        )
-        .await?;
+    let (status, created) =
+        auth.call("POST", base, Some(&json!({ "properties": { "title": title } })), Duration::from_secs(12)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Sheets create failed (HTTP {status})"));
     }
@@ -65,12 +51,7 @@ pub async fn sheet_create(
     Ok((id.clone(), format!("Created Google Sheet \"{title}\" (id: {id}).")))
 }
 
-pub async fn sheet_read(
-    auth: &GoogleAuth,
-    base_url: &str,
-    spreadsheet_id: &str,
-    range: &str,
-) -> Result<Value, String> {
+pub async fn sheet_read(auth: &GoogleAuth, base_url: &str, spreadsheet_id: &str, range: &str) -> Result<Value, String> {
     let base = base_url.trim_end_matches('/');
     let rng: String = url::form_urlencoded::byte_serialize(range.as_bytes()).collect();
     let url = format!("{base}/{spreadsheet_id}/values/{rng}?valueRenderOption=UNFORMATTED_VALUE");
@@ -96,19 +77,11 @@ pub async fn sheet_update(
     let rng: String = url::form_urlencoded::byte_serialize(range.as_bytes()).collect();
     let url = format!("{base}/{spreadsheet_id}/values/{rng}?valueInputOption=USER_ENTERED");
     let payload = json!({ "values": cleaned });
-    let (status, _) = auth
-        .call("PUT", &url, Some(&payload), Duration::from_secs(15))
-        .await?;
+    let (status, _) = auth.call("PUT", &url, Some(&payload), Duration::from_secs(15)).await?;
     if !(200..300).contains(&status) {
         return Err(format!("Sheets update failed (HTTP {status})"));
     }
     let read_back = sheet_read(auth, base, spreadsheet_id, range).await?;
-    let verified_rows = read_back
-        .get("values")
-        .and_then(Value::as_array)
-        .map(Vec::len)
-        .unwrap_or(0);
-    Ok(format!(
-        "Updated {range} on sheet {spreadsheet_id} ({verified_rows} row(s) verified on read-back)."
-    ))
+    let verified_rows = read_back.get("values").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+    Ok(format!("Updated {range} on sheet {spreadsheet_id} ({verified_rows} row(s) verified on read-back)."))
 }

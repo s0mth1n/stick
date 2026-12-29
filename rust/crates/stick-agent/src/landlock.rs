@@ -130,7 +130,11 @@ pub fn abi() -> i32 {
             sys_ll::LANDLOCK_CREATE_RULESET_VERSION,
         )
     };
-    if rc > 0 { rc as i32 } else { 0 }
+    if rc > 0 {
+        rc as i32
+    } else {
+        0
+    }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -147,7 +151,8 @@ pub fn probe() -> ProbeReport {
             ruleset: "not attempted".to_string(),
             allowed_inside: None,
             denied_outside: None,
-            why: "this kernel does not offer landlock to this process (absent, or not in the booted LSM stack)".to_string(),
+            why: "this kernel does not offer landlock to this process (absent, or not in the booted LSM stack)"
+                .to_string(),
         };
     }
     ProbeReport {
@@ -171,10 +176,7 @@ pub fn covers_store(data_dir: &str, folder: &str) -> String {
     if data_dir.is_empty() || !covers(folder, data_dir) {
         return String::new();
     }
-    let real = fs::canonicalize(data_dir)
-        .unwrap_or_else(|_| PathBuf::from(data_dir))
-        .to_string_lossy()
-        .into_owned();
+    let real = fs::canonicalize(data_dir).unwrap_or_else(|_| PathBuf::from(data_dir)).to_string_lossy().into_owned();
     format!(
         "The folder this command would work in covers the app's own data folder ({real}), so the command could read the store and the secrets store. Nothing was run and nothing was changed."
     )
@@ -202,10 +204,7 @@ pub fn sitecustomize_targets() -> Vec<(String, String)> {
                 if real != link && real.is_file() {
                     out.push((
                         real.to_string_lossy().into_owned(),
-                        format!(
-                            "python's startup hook: {} is a symlink to it",
-                            link.display()
-                        ),
+                        format!("python's startup hook: {} is a symlink to it", link.display()),
                     ));
                 }
             }
@@ -216,20 +215,12 @@ pub fn sitecustomize_targets() -> Vec<(String, String)> {
     out
 }
 
-pub fn allow_list(
-    data_dir: &str,
-    workspace: &str,
-    extra_rw: &[String],
-) -> Result<Vec<Rule>, UnsafeWorkspace> {
+pub fn allow_list(data_dir: &str, workspace: &str, extra_rw: &[String]) -> Result<Vec<Rule>, UnsafeWorkspace> {
     let unsafe_msg = covers_store(data_dir, workspace);
     if !unsafe_msg.is_empty() {
         return Err(UnsafeWorkspace(unsafe_msg));
     }
-    let mut out = vec![Rule {
-        path: workspace.to_string(),
-        access: "rw",
-        why: "the command's own folder".to_string(),
-    }];
+    let mut out = vec![Rule { path: workspace.to_string(), access: "rw", why: "the command's own folder".to_string() }];
     let mut seen = vec![fs::canonicalize(workspace).unwrap_or_else(|_| PathBuf::from(workspace))];
 
     for extra in extra_rw {
@@ -243,11 +234,7 @@ pub fn allow_list(
         let real = fs::canonicalize(extra).unwrap_or_else(|_| PathBuf::from(extra));
         if !seen.contains(&real) {
             seen.push(real);
-            out.push(Rule {
-                path: extra.clone(),
-                access: "rw",
-                why: "owner's folder".to_string(),
-            });
+            out.push(Rule { path: extra.clone(), access: "rw", why: "owner's folder".to_string() });
         }
     }
 
@@ -258,11 +245,7 @@ pub fn allow_list(
         let real = fs::canonicalize(&path).unwrap_or_else(|_| PathBuf::from(&path));
         if !seen.contains(&real) {
             seen.push(real);
-            out.push(Rule {
-                path,
-                access,
-                why: why.to_string(),
-            });
+            out.push(Rule { path, access, why: why.to_string() });
         }
     };
 
@@ -329,11 +312,7 @@ pub fn prepare(rules: &[Rule], deny_network: bool) -> Result<PreparedWall, Strin
         ));
     }
     let handled = handled_mask(version);
-    let attr_net = if deny_network && version >= NET_ABI {
-        NET_CONNECT_TCP
-    } else {
-        0
-    };
+    let attr_net = if deny_network && version >= NET_ABI { NET_CONNECT_TCP } else { 0 };
     let attr_size = if version >= NET_ABI { 16 } else { 8 };
     let mut entries = Vec::with_capacity(rules.len());
     for r in rules {
@@ -351,12 +330,7 @@ pub fn prepare(rules: &[Rule], deny_network: bool) -> Result<PreparedWall, Strin
     if entries.is_empty() {
         return Err("landlock: none of the allowed paths exist on this box".to_string());
     }
-    Ok(PreparedWall {
-        attr_fs: handled,
-        attr_net,
-        attr_size,
-        entries,
-    })
+    Ok(PreparedWall { attr_fs: handled, attr_net, attr_size, entries })
 }
 
 impl PreparedWall {
@@ -365,17 +339,9 @@ impl PreparedWall {
     #[cfg(target_os = "linux")]
     #[allow(unsafe_code)]
     pub fn restrict(&self) -> Result<(), i32> {
-        let attr = sys_ll::RulesetAttr {
-            handled_access_fs: self.attr_fs,
-            handled_access_net: self.attr_net,
-        };
+        let attr = sys_ll::RulesetAttr { handled_access_fs: self.attr_fs, handled_access_net: self.attr_net };
         let fd = unsafe {
-            sys_ll::syscall(
-                sys_ll::NR_CREATE_RULESET,
-                &attr as *const sys_ll::RulesetAttr,
-                self.attr_size,
-                0u32,
-            )
+            sys_ll::syscall(sys_ll::NR_CREATE_RULESET, &attr as *const sys_ll::RulesetAttr, self.attr_size, 0u32)
         };
         if fd < 0 {
             return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(1));
@@ -387,10 +353,7 @@ impl PreparedWall {
             if pfd < 0 {
                 continue;
             }
-            let rule = sys_ll::PathBeneathAttr {
-                allowed_access: *bits,
-                parent_fd: pfd,
-            };
+            let rule = sys_ll::PathBeneathAttr { allowed_access: *bits, parent_fd: pfd };
             let rc = unsafe {
                 sys_ll::syscall(
                     sys_ll::NR_ADD_RULE,
@@ -426,15 +389,15 @@ impl PreparedWall {
             return Err(err);
         }
         let rc = unsafe { sys_ll::syscall(sys_ll::NR_RESTRICT_SELF, fd, 0u32) };
-        let err = if rc < 0 {
-            std::io::Error::last_os_error().raw_os_error().unwrap_or(1)
-        } else {
-            0
-        };
+        let err = if rc < 0 { std::io::Error::last_os_error().raw_os_error().unwrap_or(1) } else { 0 };
         unsafe {
             sys_ll::close(fd);
         }
-        if err != 0 { Err(err) } else { Ok(()) }
+        if err != 0 {
+            Err(err)
+        } else {
+            Ok(())
+        }
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -456,10 +419,7 @@ pub fn probe_wall() -> ProbeReport {
     if !base.available {
         return base;
     }
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let root = std::env::temp_dir().join(format!("landlock-probe-{}-{nanos}", std::process::id()));
     let inside = root.join("inside");
     let mine = inside.join("mine.txt");
@@ -493,16 +453,9 @@ pub fn probe_wall() -> ProbeReport {
         stick_safety::shlexutil::quote(&outside.to_string_lossy())
     );
     let mut cmd = Command::new("/bin/sh");
-    cmd.arg("-c")
-        .arg(&script)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    cmd.arg("-c").arg(&script).stdout(Stdio::piped()).stderr(Stdio::null());
     unsafe {
-        cmd.pre_exec(move || {
-            prepared
-                .restrict()
-                .map_err(std::io::Error::from_raw_os_error)
-        });
+        cmd.pre_exec(move || prepared.restrict().map_err(std::io::Error::from_raw_os_error));
     }
     let out = cmd.output();
     let _ = fs::remove_dir_all(&root);

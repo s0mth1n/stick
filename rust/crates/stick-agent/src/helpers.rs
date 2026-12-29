@@ -27,7 +27,8 @@ const HELPER_STEPS: usize = 12;
 /// How much of one helper's report the job is shown.
 const REPORT_CHARS: usize = 4000;
 
-const HELPER_NOTE: &str = "You are a helper on one part of a larger job. Nobody can answer you and nothing you write reaches him: \
+const HELPER_NOTE: &str =
+    "You are a helper on one part of a larger job. Nobody can answer you and nothing you write reaches him: \
 do your part with your tools, then reply with what you found or made, plainly, with file names for anything you wrote. \
 Say what you could not do and why. Do not ask questions.";
 
@@ -94,8 +95,7 @@ The call returns when all have reported."
                     .collect()
             })
             .unwrap_or_default();
-        if !(MIN_HELPERS..=MAX_HELPERS).contains(&jobs.len())
-            || jobs.iter().any(|(t, b)| t.is_empty() || b.is_empty())
+        if !(MIN_HELPERS..=MAX_HELPERS).contains(&jobs.len()) || jobs.iter().any(|(t, b)| t.is_empty() || b.is_empty())
         {
             return Err(ToolError::InvalidArgs(format!(
                 "give {MIN_HELPERS} to {MAX_HELPERS} helpers, each with a title and a brief"
@@ -178,12 +178,8 @@ async fn one(
         if crate::shellrun::scope_stopped(&scope) {
             return "Stopped before finishing: the job was stopped.".to_string();
         }
-        let req = ChatRequest {
-            messages: messages.clone(),
-            tools: specs.clone(),
-            background: true,
-            ..Default::default()
-        };
+        let req =
+            ChatRequest { messages: messages.clone(), tools: specs.clone(), background: true, ..Default::default() };
         let resp = match shared.provider.chat(&req).await {
             Ok(r) => r,
             Err(e) => return format!("Could not finish: the model failed ({e})."),
@@ -220,7 +216,13 @@ async fn one(
             } else {
                 format!("error: '{name}' is not a helper's tool; do this part with the tools you have")
             };
-            crate::audit_call(&shared, &format!("helper#{lead}"), name, &call.function.arguments, !out.starts_with("error"));
+            crate::audit_call(
+                &shared,
+                &format!("helper#{lead}"),
+                name,
+                &call.function.arguments,
+                !out.starts_with("error"),
+            );
             last_tool = format!("{name}: {}", out.chars().take(120).collect::<String>());
             messages.push(Message::tool(call.id.clone(), out));
         }

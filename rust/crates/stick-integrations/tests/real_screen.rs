@@ -6,9 +6,7 @@ use std::time::{Duration, Instant};
 
 use stick_integrations::desktop::Desktop;
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{
-    AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, WindowClass,
-};
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, WindowClass};
 use x11rb::protocol::Event;
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -116,7 +114,11 @@ fn stick_sees_clicks_and_types_on_a_real_screen() {
     assert_eq!(click, Some((50, 60, 1)), "a left click 50,60 inside the window");
     assert_eq!(typed, "Hi milk");
     assert!(ctrl_s, "ctrl+s arrived as one combination");
-    assert_eq!(presses, 7 + 1 + 2 + 1, "seven letters, Shift for the H, Ctrl and s, and the Hindi letter on a lent key");
+    assert_eq!(
+        presses,
+        7 + 1 + 2 + 1,
+        "seven letters, Shift for the H, Ctrl and s, and the Hindi letter on a lent key"
+    );
 }
 
 /// On a computer with no screen, Stick starts one of its own and works it.

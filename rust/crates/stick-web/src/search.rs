@@ -116,22 +116,12 @@ pub fn ddgs_variants(query: &str, retry_variants: usize) -> Vec<String> {
             let quoted = words
                 .iter()
                 .take(6)
-                .map(|w| {
-                    if w.chars().count() > 5 {
-                        format!("\"{w}\"")
-                    } else {
-                        w.to_string()
-                    }
-                })
+                .map(|w| if w.chars().count() > 5 { format!("\"{w}\"") } else { w.to_string() })
                 .collect::<Vec<_>>()
                 .join(" ");
             variants.push(quoted);
         }
-        let content: Vec<&str> = words
-            .iter()
-            .copied()
-            .filter(|w| w.chars().count() > 4)
-            .collect();
+        let content: Vec<&str> = words.iter().copied().filter(|w| w.chars().count() > 4).collect();
         if content.len() > 1 && content.len() < words.len() {
             variants.push(content.iter().take(6).copied().collect::<Vec<_>>().join(" "));
         }
@@ -157,12 +147,7 @@ fn endpoint_host(url: &str) -> Vec<String> {
 }
 
 fn get_opts(allowed: Vec<String>, timeout: Duration) -> GetOptions {
-    GetOptions {
-        allowed,
-        timeout,
-        headers: vec![("User-Agent".into(), "Stick/1.0".into())],
-        ..Default::default()
-    }
+    GetOptions { allowed, timeout, headers: vec![("User-Agent".into(), "Stick/1.0".into())], ..Default::default() }
 }
 
 // ---------------------------------------------------------------- ddgs
@@ -182,11 +167,7 @@ struct Pacing {
 
 impl DdgProvider {
     pub fn new(egress: Egress) -> Self {
-        Self {
-            egress,
-            endpoint: DDG_HTML_URL.into(),
-            pacing: Mutex::new(Pacing::default()),
-        }
+        Self { egress, endpoint: DDG_HTML_URL.into(), pacing: Mutex::new(Pacing::default()) }
     }
 
     pub fn with_endpoint(mut self, endpoint: &str) -> Self {
@@ -281,10 +262,7 @@ impl SearchProvider for DdgProvider {
             last = Some(SearchError::Empty("ddgs: empty".into()));
         }
         if all_empty {
-            Err(SearchError::Empty(
-                last.map(|e| e.to_string())
-                    .unwrap_or_else(|| "ddgs: empty".into()),
-            ))
+            Err(SearchError::Empty(last.map(|e| e.to_string()).unwrap_or_else(|| "ddgs: empty".into())))
         } else {
             Err(last.unwrap_or_else(|| SearchError::Down("ddgs: down".into())))
         }
@@ -325,10 +303,7 @@ impl SearchProvider for KeenableProvider {
             .await
             .map_err(|e| SearchError::Down(format!("keenable: {}", e.why)))?;
         if matches!(resp.status, 400 | 402 | 403) {
-            return Err(SearchError::Down(format!(
-                "keenable: deterministic {}",
-                resp.status
-            )));
+            return Err(SearchError::Down(format!("keenable: deterministic {}", resp.status)));
         }
         if resp.status == 429 || resp.status >= 500 {
             return Err(SearchError::Down(format!("keenable: {}", resp.status)));
@@ -336,8 +311,8 @@ impl SearchProvider for KeenableProvider {
         if resp.status >= 400 {
             return Err(SearchError::Down(format!("keenable: {}", resp.status)));
         }
-        let data: Value = serde_json::from_str(&resp.text())
-            .map_err(|_| SearchError::Down("keenable: no-json".into()))?;
+        let data: Value =
+            serde_json::from_str(&resp.text()).map_err(|_| SearchError::Down("keenable: no-json".into()))?;
         // Python calls `.get` on the decoded answer, so JSON that is not an
         // object is a failure (a cooldown), not an empty answer.
         if !data.is_object() {
@@ -355,11 +330,7 @@ impl SearchProvider for KeenableProvider {
                     .map(|x| RawResult {
                         title: x.get("title").and_then(|v| v.as_str()).unwrap_or("").into(),
                         url: x.get("url").and_then(|v| v.as_str()).unwrap_or("").into(),
-                        snippet: x
-                            .get("snippet")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .into(),
+                        snippet: x.get("snippet").and_then(|v| v.as_str()).unwrap_or("").into(),
                     })
                     .collect()
             })
@@ -408,8 +379,8 @@ impl SearchProvider for SearxngProvider {
         if resp.status >= 400 {
             return Err(SearchError::Down(format!("searxng: {}", resp.status)));
         }
-        let data: Value = serde_json::from_str(&resp.text())
-            .map_err(|_| SearchError::Down("searxng: no-json".into()))?;
+        let data: Value =
+            serde_json::from_str(&resp.text()).map_err(|_| SearchError::Down("searxng: no-json".into()))?;
         if !data.is_object() || matches!(data.get("results"), Some(v) if !v.is_array()) {
             return Err(SearchError::Down("searxng: no-json".into()));
         }
@@ -443,16 +414,8 @@ pub fn chain_providers(cfg: &SearchConfig) -> Vec<String> {
     // An empty list is "unset", as an empty `web_search_chain` is in Python:
     // it falls back to the keyless pair rather than trying nobody.
     let default: Vec<String> = vec!["ddgs".to_string(), "keenable".to_string()];
-    let order: &[String] = if cfg.chain.is_empty() {
-        &default
-    } else {
-        &cfg.chain
-    };
-    order
-        .iter()
-        .filter(|n| known.contains(&n.as_str()))
-        .cloned()
-        .collect()
+    let order: &[String] = if cfg.chain.is_empty() { &default } else { &cfg.chain };
+    order.iter().filter(|n| known.contains(&n.as_str())).cloned().collect()
 }
 
 /// Walks the configured chain. Returns (lines, provider). `Empty` when every
@@ -471,21 +434,13 @@ impl SearchChain {
             Arc::new(KeenableProvider::new(egress.clone())),
             Arc::new(SearxngProvider::new(egress)),
         ];
-        Self {
-            cfg,
-            providers,
-            cooldown: Mutex::new(HashMap::new()),
-        }
+        Self { cfg, providers, cooldown: Mutex::new(HashMap::new()) }
     }
 
     /// A chain of injected providers, for tests and for a caller that owns
     /// its own search backends.
     pub fn with_providers(cfg: SearchConfig, providers: Vec<Arc<dyn SearchProvider>>) -> Self {
-        Self {
-            cfg,
-            providers,
-            cooldown: Mutex::new(HashMap::new()),
-        }
+        Self { cfg, providers, cooldown: Mutex::new(HashMap::new()) }
     }
 
     pub fn config(&self) -> &SearchConfig {
@@ -499,19 +454,11 @@ impl SearchChain {
     }
 
     fn cooling(&self, name: &str, now: Instant) -> bool {
-        self.cooldown
-            .lock()
-            .unwrap()
-            .get(name)
-            .map(|until| *until > now)
-            .unwrap_or(false)
+        self.cooldown.lock().unwrap().get(name).map(|until| *until > now).unwrap_or(false)
     }
 
     fn trip(&self, name: &str) {
-        self.cooldown
-            .lock()
-            .unwrap()
-            .insert(name.into(), Instant::now() + self.cfg.cooldown);
+        self.cooldown.lock().unwrap().insert(name.into(), Instant::now() + self.cfg.cooldown);
     }
 
     /// Forget every cooldown. A test hook and a boot hook.
@@ -545,13 +492,7 @@ impl SearchChain {
             }
         }
         if !empty.is_empty() && errors.is_empty() {
-            Err(SearchError::Empty(
-                empty
-                    .iter()
-                    .map(|n| format!("{n}: empty"))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            ))
+            Err(SearchError::Empty(empty.iter().map(|n| format!("{n}: empty")).collect::<Vec<_>>().join(", ")))
         } else {
             let mut parts: Vec<String> = errors.iter().map(|n| format!("{n}: down")).collect();
             parts.extend(empty.iter().map(|n| format!("{n}: empty")));
@@ -565,24 +506,146 @@ impl SearchChain {
 
 // ---------------------------------------------------------------- ranking
 const STOP: &[&str] = &[
-    "the", "and", "for", "with", "how", "what", "who", "why", "that", "this", "from", "are",
-    "you", "can", "best", "new", "use", "get", "about", "into", "your", "was", "has", "have",
-    "does", "its", "duckduckgo", "ddg", "google", "bing", "brave", "yahoo", "search", "web",
-    "result", "results", "top", "using", "online", "internet", "please", "find", "show", "look",
-    "lookup", "tell", "give",
+    "the",
+    "and",
+    "for",
+    "with",
+    "how",
+    "what",
+    "who",
+    "why",
+    "that",
+    "this",
+    "from",
+    "are",
+    "you",
+    "can",
+    "best",
+    "new",
+    "use",
+    "get",
+    "about",
+    "into",
+    "your",
+    "was",
+    "has",
+    "have",
+    "does",
+    "its",
+    "duckduckgo",
+    "ddg",
+    "google",
+    "bing",
+    "brave",
+    "yahoo",
+    "search",
+    "web",
+    "result",
+    "results",
+    "top",
+    "using",
+    "online",
+    "internet",
+    "please",
+    "find",
+    "show",
+    "look",
+    "lookup",
+    "tell",
+    "give",
 ];
 
 const SOFT_ASK: &[&str] = &[
-    "january", "february", "march", "april", "may", "june", "july", "august", "september",
-    "october", "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep",
-    "sept", "oct", "nov", "dec", "monday", "tuesday", "wednesday", "thursday", "friday",
-    "saturday", "sunday", "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat",
-    "sun", "today", "tomorrow", "tonight", "morning", "afternoon", "evening", "night",
-    "midnight", "noon", "ist", "gmt", "utc", "am", "pm", "time", "times", "timing", "timings",
-    "schedule", "schedules", "price", "prices", "fare", "fares", "cost", "costs", "cheap",
-    "cheapest", "flight", "flights", "train", "trains", "bus", "buses", "hotel", "hotels",
-    "ticket", "tickets", "book", "booking", "bookings", "available", "availability", "please",
-    "need", "want", "any", "some", "many",
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "sept",
+    "oct",
+    "nov",
+    "dec",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "mon",
+    "tue",
+    "tues",
+    "wed",
+    "thu",
+    "thur",
+    "thurs",
+    "fri",
+    "sat",
+    "sun",
+    "today",
+    "tomorrow",
+    "tonight",
+    "morning",
+    "afternoon",
+    "evening",
+    "night",
+    "midnight",
+    "noon",
+    "ist",
+    "gmt",
+    "utc",
+    "am",
+    "pm",
+    "time",
+    "times",
+    "timing",
+    "timings",
+    "schedule",
+    "schedules",
+    "price",
+    "prices",
+    "fare",
+    "fares",
+    "cost",
+    "costs",
+    "cheap",
+    "cheapest",
+    "flight",
+    "flights",
+    "train",
+    "trains",
+    "bus",
+    "buses",
+    "hotel",
+    "hotels",
+    "ticket",
+    "tickets",
+    "book",
+    "booking",
+    "bookings",
+    "available",
+    "availability",
+    "please",
+    "need",
+    "want",
+    "any",
+    "some",
+    "many",
 ];
 
 fn term_list(text: &str) -> Vec<String> {
@@ -615,11 +678,7 @@ pub fn ask_cover(text: &str, ask: &str) -> f64 {
         return 0.0;
     }
     let low = text.to_lowercase();
-    let got: f64 = weights
-        .iter()
-        .filter(|(w, _)| low.contains(w.as_str()))
-        .map(|(_, v)| v)
-        .sum();
+    let got: f64 = weights.iter().filter(|(w, _)| low.contains(w.as_str())).map(|(_, v)| v).sum();
     let total: f64 = weights.iter().map(|(_, v)| v).sum();
     let cover = got / total;
     // `sum()` of an empty f64 iterator is -0.0 in Rust, and "-0" is not a
@@ -654,22 +713,14 @@ pub fn rank_results(query: &str, results: Vec<String>) -> (Vec<String>, String) 
     let mut scored: Vec<(f64, usize, String, f64)> = Vec::new();
     for (i, line) in results.iter().enumerate() {
         let low = line.to_lowercase();
-        let hit: f64 = weights
-            .iter()
-            .filter(|(w, _)| low.contains(w.as_str()))
-            .map(|(_, v)| v)
-            .sum();
+        let hit: f64 = weights.iter().filter(|(w, _)| low.contains(w.as_str())).map(|(_, v)| v).sum();
         if hit == 0.0 && is_generic_title(line) {
             continue;
         }
         scored.push((hit, i, line.clone(), hit));
     }
     // Descending hit, then original order.
-    scored.sort_by(|a, b| {
-        b.0.partial_cmp(&a.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.1.cmp(&b.1))
-    });
+    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
     let kept: Vec<String> = scored.iter().map(|s| s.2.clone()).collect();
     if kept.is_empty() {
         return (
@@ -688,12 +739,7 @@ pub fn rank_results(query: &str, results: Vec<String>) -> (Vec<String>, String) 
         )
     } else if best < (2.0 / 3.0) * total {
         let low = kept[0].to_lowercase();
-        let missing: Vec<&str> = weights
-            .iter()
-            .map(|(w, _)| w.as_str())
-            .filter(|w| !low.contains(w))
-            .take(4)
-            .collect();
+        let missing: Vec<&str> = weights.iter().map(|(w, _)| w.as_str()).filter(|w| !low.contains(w)).take(4).collect();
         format!(
             "WEAK MATCH: the best result lacks: {}. IT IS PROBABLY OFF-TOPIC. Do not state it as the answer; say you could not find it.",
             missing.join(", ")
@@ -705,8 +751,8 @@ pub fn rank_results(query: &str, results: Vec<String>) -> (Vec<String>, String) 
 }
 
 const QWORDS: &[&str] = &[
-    "what", "when", "where", "which", "whose", "whom", "is", "are", "was", "were", "a", "an",
-    "of", "in", "on", "at", "to", "do", "did", "there", "any",
+    "what", "when", "where", "which", "whose", "whom", "is", "are", "was", "were", "a", "an", "of", "in", "on", "at",
+    "to", "do", "did", "there", "any",
 ];
 
 /// The broader query to try once when every engine came back empty, or "" when
@@ -715,9 +761,7 @@ pub fn rescue_query(query: &str) -> String {
     static OP: OnceLock<Regex> = OnceLock::new();
     static QUOTES: OnceLock<Regex> = OnceLock::new();
     static EXCLUDED: OnceLock<Regex> = OnceLock::new();
-    let op = OP.get_or_init(|| {
-        Regex::new(r"(?i)(?:^|\s)-?(?:site|filetype|intitle|inurl|before|after):\S+").unwrap()
-    });
+    let op = OP.get_or_init(|| Regex::new(r"(?i)(?:^|\s)-?(?:site|filetype|intitle|inurl|before|after):\S+").unwrap());
     let quotes = QUOTES.get_or_init(|| Regex::new(r#"["\u{201c}\u{201d}]"#).unwrap());
     let excluded = EXCLUDED.get_or_init(|| Regex::new(r"(?:^|\s)-\w+").unwrap());
     let mut q = op.replace_all(query, " ").into_owned();
@@ -765,13 +809,7 @@ pub fn keyless_engines() -> Vec<Engine> {
         url_template: "https://www.bing.com/search?q={q}".into(),
         parser: |t| Some(parse_bing(t)),
     }];
-    for host in [
-        "searx.be",
-        "search.inetol.net",
-        "priv.au",
-        "paulgo.io",
-        "searx.tiekoetter.com",
-    ] {
+    for host in ["searx.be", "search.inetol.net", "priv.au", "paulgo.io", "searx.tiekoetter.com"] {
         engines.push(Engine {
             name: format!("searx:{host}"),
             url_template: format!("https://{host}/search?format=json&q={{q}}"),
@@ -780,9 +818,8 @@ pub fn keyless_engines() -> Vec<Engine> {
     }
     engines.push(Engine {
         name: "wikipedia".into(),
-        url_template:
-            "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=6&format=json&srsearch={q}"
-                .into(),
+        url_template: "https://en.wikipedia.org/w/api.php?action=query&list=search&srlimit=6&format=json&srsearch={q}"
+            .into(),
         parser: |t| try_parse_wiki(t),
     });
     engines.push(Engine {
@@ -814,19 +851,11 @@ impl EngineState {
     }
 
     fn is_down(&self, name: &str) -> bool {
-        self.down
-            .lock()
-            .unwrap()
-            .get(name)
-            .map(|until| *until > Instant::now())
-            .unwrap_or(false)
+        self.down.lock().unwrap().get(name).map(|until| *until > Instant::now()).unwrap_or(false)
     }
 
     fn hold(&self, name: &str, secs: u64) {
-        self.down
-            .lock()
-            .unwrap()
-            .insert(name.into(), Instant::now() + Duration::from_secs(secs));
+        self.down.lock().unwrap().insert(name.into(), Instant::now() + Duration::from_secs(secs));
     }
 }
 
@@ -853,11 +882,7 @@ pub async fn search_engines(
         }
         let url = engine.url_template.replace("{q}", &q);
         let opts = GetOptions {
-            allowed: if allowed.is_empty() {
-                endpoint_host(&url)
-            } else {
-                allowed.to_vec()
-            },
+            allowed: if allowed.is_empty() { endpoint_host(&url) } else { allowed.to_vec() },
             timeout: Duration::from_secs(10),
             headers: vec![("User-Agent".into(), crate::webread::UA.into())],
             ..Default::default()
@@ -897,13 +922,9 @@ pub async fn search_engines(
 pub fn parse_ddg_rows(text: &str) -> Vec<RawResult> {
     static RE: OnceLock<Regex> = OnceLock::new();
     static SNIP: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        Regex::new(r#"(?s)<a[^>]*class=['"]result__a['"][^>]*href="([^"]+)"[^>]*>(.*?)</a>"#)
-            .unwrap()
-    });
-    let snip = SNIP.get_or_init(|| {
-        Regex::new(r#"(?s)<a[^>]*class=['"]result__snippet['"][^>]*>(.*?)</a>"#).unwrap()
-    });
+    let re = RE
+        .get_or_init(|| Regex::new(r#"(?s)<a[^>]*class=['"]result__a['"][^>]*href="([^"]+)"[^>]*>(.*?)</a>"#).unwrap());
+    let snip = SNIP.get_or_init(|| Regex::new(r#"(?s)<a[^>]*class=['"]result__snippet['"][^>]*>(.*?)</a>"#).unwrap());
     let snippets: Vec<String> = snip
         .captures_iter(text)
         .map(|c| crate::webread::unescape_html(&strip_tags(&c[1])).trim().to_string())
@@ -925,10 +946,8 @@ pub fn parse_ddg_rows(text: &str) -> Vec<RawResult> {
 
 pub fn parse_ddg(text: &str) -> Vec<String> {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        Regex::new(r#"(?s)<a[^>]*class=['"]result__a['"][^>]*href="([^"]+)"[^>]*>(.*?)</a>"#)
-            .unwrap()
-    });
+    let re = RE
+        .get_or_init(|| Regex::new(r#"(?s)<a[^>]*class=['"]result__a['"][^>]*href="([^"]+)"[^>]*>(.*?)</a>"#).unwrap());
     let mut out = Vec::new();
     for c in re.captures_iter(text) {
         let mut link = crate::webread::unescape_html(&c[1]);
@@ -956,11 +975,7 @@ pub fn parse_ddg_lite(text: &str) -> Vec<String> {
             link = percent_decode(&m[1]);
         }
         let title = strip_tags(c.get(2).or_else(|| c.get(4)).map(|m| m.as_str()).unwrap_or(""));
-        out.push(format!(
-            "- {}: {}",
-            crate::webread::unescape_html(&title).trim(),
-            link
-        ));
+        out.push(format!("- {}: {}", crate::webread::unescape_html(&title).trim(), link));
     }
     out
 }
@@ -988,28 +1003,16 @@ pub fn parse_bing(text: &str) -> Vec<String> {
             continue;
         };
         let hstart = h.get(0).map(|m| m.start()).unwrap_or(0);
-        let mut links: Vec<String> = link_re
-            .captures_iter(&block[..hstart])
-            .map(|c| c[1].to_string())
-            .collect();
+        let mut links: Vec<String> = link_re.captures_iter(&block[..hstart]).map(|c| c[1].to_string()).collect();
         if links.is_empty() {
-            links = link_re
-                .captures_iter(block)
-                .map(|c| c[1].to_string())
-                .collect();
+            links = link_re.captures_iter(block).map(|c| c[1].to_string()).collect();
         }
         if links.is_empty() {
             continue;
         }
-        let title = crate::webread::unescape_html(&strip_tags(&h[1]))
-            .trim()
-            .to_string();
+        let title = crate::webread::unescape_html(&strip_tags(&h[1])).trim().to_string();
         let last = links.last().map(|s| s.as_str()).unwrap_or("");
-        out.push(format!(
-            "- {}: {}",
-            title,
-            bing_target(&crate::webread::unescape_html(last))
-        ));
+        out.push(format!("- {}: {}", title, bing_target(&crate::webread::unescape_html(last))));
     }
     out
 }
@@ -1041,11 +1044,7 @@ pub fn parse_wiki(text: &str) -> Vec<String> {
     let Ok(data) = serde_json::from_str::<Value>(text) else {
         return Vec::new();
     };
-    let Some(hits) = data
-        .get("query")
-        .and_then(|q| q.get("search"))
-        .and_then(|s| s.as_array())
-    else {
+    let Some(hits) = data.get("query").and_then(|q| q.get("search")).and_then(|s| s.as_array()) else {
         return Vec::new();
     };
     hits.iter()
@@ -1086,13 +1085,7 @@ pub fn parse_searx_json(text: &str) -> Vec<String> {
 pub fn top_result_url(text: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| Regex::new(r"https?://\S+").unwrap());
-    re.find(text)
-        .map(|m| {
-            m.as_str()
-                .trim_end_matches(|c: char| ".,;)'\"".contains(c))
-                .to_string()
-        })
-        .unwrap_or_default()
+    re.find(text).map(|m| m.as_str().trim_end_matches(|c: char| ".,;)'\"".contains(c)).to_string()).unwrap_or_default()
 }
 
 fn strip_tags(s: &str) -> String {
@@ -1179,12 +1172,7 @@ pub struct SearchCache {
 
 impl SearchCache {
     pub fn new(ttl: Duration, max: usize) -> Self {
-        Self {
-            ttl,
-            max,
-            map: Mutex::new(HashMap::new()),
-            gates: Mutex::new(HashMap::new()),
-        }
+        Self { ttl, max, map: Mutex::new(HashMap::new()), gates: Mutex::new(HashMap::new()) }
     }
 
     pub fn get(&self, key: &str) -> Option<String> {
@@ -1214,13 +1202,9 @@ impl SearchCache {
     /// request.
     pub fn gate(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
         let mut gates = self.gates.lock().unwrap();
-        gates
-            .entry(key.into())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
+        gates.entry(key.into()).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))).clone()
     }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -1243,15 +1227,9 @@ mod tests {
 
     #[test]
     fn an_empty_chain_falls_back_to_the_keyless_pair() {
-        let cfg = SearchConfig {
-            chain: Vec::new(),
-            ..Default::default()
-        };
+        let cfg = SearchConfig { chain: Vec::new(), ..Default::default() };
         assert_eq!(chain_providers(&cfg), vec!["ddgs", "keenable"]);
-        let cfg = SearchConfig {
-            chain: vec!["nope".into(), "searxng".into()],
-            ..Default::default()
-        };
+        let cfg = SearchConfig { chain: vec!["nope".into(), "searxng".into()], ..Default::default() };
         assert_eq!(chain_providers(&cfg), vec!["searxng"]);
     }
 

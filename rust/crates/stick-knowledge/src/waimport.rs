@@ -109,9 +109,7 @@ fn epoch(raw: &str, order: &str, zone: &Zone) -> Option<f64> {
 pub fn parse(text: &str, default_order: &str, zone: &Zone) -> Parsed {
     let mut raw: Vec<(String, String, Vec<String>)> = Vec::new();
     for line in text.lines() {
-        let line = line
-            .replace(['\u{202f}', '\u{a0}'], " ")
-            .replace(['\u{200e}', '\u{200f}', '\u{feff}'], "");
+        let line = line.replace(['\u{202f}', '\u{a0}'], " ").replace(['\u{200e}', '\u{200f}', '\u{feff}'], "");
         let line = line.trim_end_matches('\r');
         if let Some(c) = line_re().iter().find_map(|re| re.captures(line)) {
             let at = |i| c.get(i).map_or("", |m: regex::Match| m.as_str());
@@ -215,9 +213,8 @@ pub fn stage(store: &dyn Store, name: &str, parsed: &Parsed, now: f64) -> Result
     let mut seen = std::collections::HashSet::new();
     for m in &parsed.messages {
         let h = line_hash(m);
-        let known: Option<i64> = sql(tx
-            .query_row("SELECT 1 FROM import_seen WHERE h=?", [&h], |r| r.get(0))
-            .optional())?;
+        let known: Option<i64> =
+            sql(tx.query_row("SELECT 1 FROM import_seen WHERE h=?", [&h], |r| r.get(0)).optional())?;
         if known.is_some() || !seen.insert(h.clone()) {
             duplicates += 1;
             continue;
@@ -275,7 +272,14 @@ pub fn running(store: &dyn Store) -> Option<Import> {
 }
 
 /// His go-ahead: who he is in the chat, and how to read unclear dates.
-pub fn start(store: &dyn Store, id: i64, owner: &str, order: Option<&str>, zone: &Zone, now: f64) -> Result<(), String> {
+pub fn start(
+    store: &dyn Store,
+    id: i64,
+    owner: &str,
+    order: Option<&str>,
+    zone: &Zone,
+    now: f64,
+) -> Result<(), String> {
     let conn = open_db(store)?;
     let Some(imp) = row(&conn, &format!("WHERE id={id}"))? else {
         return Err("there is no such import".to_string());
@@ -328,14 +332,17 @@ pub fn set_status(store: &dyn Store, id: i64, status: &str, error: &str, now: f6
 }
 
 /// The next staged lines, oldest first, as (index, time, sender, text).
-pub fn next_lines(store: &dyn Store, id: i64, from: i64, limit: usize) -> Result<Vec<(i64, Option<f64>, String, String)>, String> {
+pub fn next_lines(
+    store: &dyn Store,
+    id: i64,
+    from: i64,
+    limit: usize,
+) -> Result<Vec<(i64, Option<f64>, String, String)>, String> {
     let conn = open_db(store)?;
-    let mut q = sql(conn.prepare(
-        "SELECT idx, ts, sender, text FROM import_msgs WHERE import_id=? AND idx>=? ORDER BY idx LIMIT ?",
-    ))?;
-    let got = sql(q.query_map(params![id, from, limit as i64], |r| {
-        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-    }))?;
+    let mut q = sql(
+        conn.prepare("SELECT idx, ts, sender, text FROM import_msgs WHERE import_id=? AND idx>=? ORDER BY idx LIMIT ?")
+    )?;
+    let got = sql(q.query_map(params![id, from, limit as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))))?;
     sql(got.collect())
 }
 
@@ -346,10 +353,9 @@ pub fn advance(store: &dyn Store, id: i64, next: i64, added: i64, now: f64) -> R
         "INSERT OR IGNORE INTO import_seen(h) SELECT h FROM import_msgs WHERE import_id=? AND idx<? AND h IS NOT NULL",
         params![id, next],
     ))?;
-    sql(conn.execute(
-        "UPDATE imports SET cursor=?, facts=facts+?, updated=? WHERE id=?",
-        params![next, added, now, id],
-    ))?;
+    sql(
+        conn.execute("UPDATE imports SET cursor=?, facts=facts+?, updated=? WHERE id=?", params![next, added, now, id])
+    )?;
     let Some(imp) = row(&conn, &format!("WHERE id={id}"))? else {
         return Ok(true);
     };

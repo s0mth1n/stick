@@ -61,20 +61,13 @@ fn tree_bytes(path: &Path) -> u64 {
 
 /// Measure filesystem usage via portable `df -Pk` (1 KiB POSIX blocks).
 fn df_usage(path: &Path) -> Result<(u64, u64, u64), String> {
-    let out = Command::new("df")
-        .args(["-Pk"])
-        .arg(path)
-        .output()
-        .map_err(|e| format!("df failed: {e}"))?;
+    let out = Command::new("df").args(["-Pk"]).arg(path).output().map_err(|e| format!("df failed: {e}"))?;
     if !out.status.success() {
         let msg = String::from_utf8_lossy(&out.stderr);
         return Err(msg.trim().to_string());
     }
     let text = String::from_utf8_lossy(&out.stdout);
-    let line = text
-        .lines()
-        .nth(1)
-        .ok_or_else(|| "df printed no data row".to_string())?;
+    let line = text.lines().nth(1).ok_or_else(|| "df printed no data row".to_string())?;
     let cols: Vec<&str> = line.split_whitespace().collect();
     if cols.len() < 4 {
         return Err("df row too short".to_string());
@@ -104,18 +97,14 @@ pub fn measure(data_dir: &Path) -> DiskMeasure {
             };
         }
     };
-    let used_percent = if total_kb > 0 {
-        Some(((100.0 * used_kb as f64 / total_kb as f64) * 10.0).round() / 10.0)
-    } else {
-        None
-    };
+    let used_percent =
+        if total_kb > 0 { Some(((100.0 * used_kb as f64 / total_kb as f64) * 10.0).round() / 10.0) } else { None };
     let db_bytes = file_size(&data_dir.join("stick.db"))
         + file_size(&data_dir.join("stick.db-wal"))
         + file_size(&data_dir.join("stick.db-shm"));
     let backups_bytes = tree_bytes(&data_dir.join("backups"));
     let out_bytes = tree_bytes(&data_dir.join("out"));
-    let logs_bytes =
-        file_size(&data_dir.join("log.jsonl")) + file_size(&data_dir.join("log.jsonl.1"));
+    let logs_bytes = file_size(&data_dir.join("log.jsonl")) + file_size(&data_dir.join("log.jsonl.1"));
     let archive_bytes = tree_bytes(&data_dir.join("archive"));
 
     parts.insert("database".to_string(), mb(db_bytes));
@@ -125,19 +114,12 @@ pub fn measure(data_dir: &Path) -> DiskMeasure {
     parts.insert("archive".to_string(), mb(archive_bytes));
 
     let everything = tree_bytes(data_dir);
-    let known_mb: u64 = PARTS
-        .iter()
-        .filter(|&&k| k != "other")
-        .map(|&k| parts.get(k).copied().unwrap_or(0))
-        .sum();
+    let known_mb: u64 = PARTS.iter().filter(|&&k| k != "other").map(|&k| parts.get(k).copied().unwrap_or(0)).sum();
     let known_bytes = known_mb.saturating_mul(1024 * 1024);
     parts.insert("other".to_string(), mb(everything.saturating_sub(known_bytes)));
 
-    let biggest = parts
-        .iter()
-        .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
-        .map(|(k, _)| k.clone())
-        .unwrap_or_default();
+    let biggest =
+        parts.iter().max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0))).map(|(k, _)| k.clone()).unwrap_or_default();
 
     DiskMeasure {
         ok: true,
@@ -205,14 +187,8 @@ pub fn reclaimable(m: &DiskMeasure) -> Vec<ReclaimItem> {
 
 pub fn line(m: &DiskMeasure, warn_percent: i64) -> String {
     if !m.ok {
-        let why = if m.error.is_empty() {
-            "no reading"
-        } else {
-            &m.error
-        };
-        return format!(
-            "disk: cannot measure the data dir ({why}), so this is not a healthy reading"
-        );
+        let why = if m.error.is_empty() { "no reading" } else { &m.error };
+        return format!("disk: cannot measure the data dir ({why}), so this is not a healthy reading");
     }
     let bits: Vec<String> = PARTS
         .iter()
@@ -226,25 +202,11 @@ pub fn line(m: &DiskMeasure, warn_percent: i64) -> String {
         })
         .collect();
     let rec = reclaimable(m);
-    let safe: Vec<String> = rec
-        .iter()
-        .filter(|r| r.safe)
-        .map(|r| format!("{} ({} MB)", r.what, r.mb))
-        .collect();
+    let safe: Vec<String> = rec.iter().filter(|r| r.safe).map(|r| format!("{} ({} MB)", r.what, r.mb)).collect();
     let keep: Vec<&str> = rec.iter().filter(|r| !r.safe).map(|r| r.what).collect();
-    let used_s = m
-        .used_percent
-        .map(|p| format!("{p:.1}"))
-        .unwrap_or_else(|| "?".to_string());
-    let free_s = m
-        .free_mb
-        .map(|f| f.to_string())
-        .unwrap_or_else(|| "?".to_string());
-    let mut text = format!(
-        "disk: {used_s}% used, {free_s} MB free, data dir {} MB ({})",
-        m.total_mb,
-        bits.join(", ")
-    );
+    let used_s = m.used_percent.map(|p| format!("{p:.1}")).unwrap_or_else(|| "?".to_string());
+    let free_s = m.free_mb.map(|f| f.to_string()).unwrap_or_else(|| "?".to_string());
+    let mut text = format!("disk: {used_s}% used, {free_s} MB free, data dir {} MB ({})", m.total_mb, bits.join(", "));
     if !safe.is_empty() {
         text.push_str(" - can go: ");
         text.push_str(&safe.join("; "));
@@ -261,11 +223,7 @@ pub fn line(m: &DiskMeasure, warn_percent: i64) -> String {
 /// until disk usage has dropped below the threshold in between.
 pub fn boot_line(store: &dyn Store, data_dir: &Path, warn_percent: i64) -> String {
     let m = measure(data_dir);
-    let state = if over(&m, warn_percent) {
-        "over"
-    } else {
-        "under"
-    };
+    let state = if over(&m, warn_percent) { "over" } else { "under" };
     let was = store.kv_get(KV_STATE).ok().flatten().unwrap_or_default();
     let said = store.kv_get(KV_BOOT_SAID).ok().flatten().unwrap_or_default();
     let _ = store.kv_set(KV_STATE, state);
@@ -288,10 +246,7 @@ mod tests {
 
     fn temp_dir(label: &str) -> std::path::PathBuf {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-diskguard-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-diskguard-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p

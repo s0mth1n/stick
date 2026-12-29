@@ -57,11 +57,7 @@ impl ImageFetch for EgressImageFetch {
             max_bytes: Some(IMAGE_MAX_BYTES),
         };
         let resp = self.0.guarded_get(url, &opts).await.map_err(|e| e.text)?;
-        Ok(ImageResponse {
-            status: resp.status,
-            content_type: resp.content_type(),
-            body: resp.body,
-        })
+        Ok(ImageResponse { status: resp.status, content_type: resp.content_type(), body: resp.body })
     }
 }
 
@@ -78,12 +74,7 @@ fn image_size(ratio: &str) -> (u32, u32) {
 fn image_refusal(body: &[u8]) -> String {
     let msg = serde_json::from_slice::<Value>(body)
         .ok()
-        .and_then(|v| {
-            v.get("error")
-                .and_then(|e| e.get("message"))
-                .and_then(Value::as_str)
-                .map(ToString::to_string)
-        })
+        .and_then(|v| v.get("error").and_then(|e| e.get("message")).and_then(Value::as_str).map(ToString::to_string))
         .unwrap_or_default()
         .to_ascii_lowercase();
     if msg.contains("free_limit") || msg.contains("free limit") || msg.contains("every 45") {
@@ -103,11 +94,7 @@ pub struct ImageGenerateTool {
 
 impl ImageGenerateTool {
     fn new(fetcher: Arc<dyn ImageFetch>, clock: Arc<dyn Clock>, slot_s: f64) -> Self {
-        Self {
-            fetcher,
-            clock,
-            slot_s,
-        }
+        Self { fetcher, clock, slot_s }
     }
 }
 
@@ -143,31 +130,25 @@ impl Tool for ImageGenerateTool {
     }
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let prompt = str_arg(&args, "prompt")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let prompt = str_arg(&args, "prompt").split_whitespace().collect::<Vec<_>>().join(" ");
         if prompt.is_empty() {
             return Ok(ToolOutput::err("error: image_generate needs a prompt."));
         }
         let ratio = {
             let r = str_arg(&args, "aspect_ratio");
-            if r.is_empty() { "1:1" } else { r }
+            if r.is_empty() {
+                "1:1"
+            } else {
+                r
+            }
         };
         let (w, h) = image_size(ratio);
-        let count = args
-            .get("count")
-            .and_then(Value::as_i64)
-            .unwrap_or(1)
-            .clamp(1, 3) as usize;
+        let count = args.get("count").and_then(Value::as_i64).unwrap_or(1).clamp(1, 3) as usize;
         let mut made = Vec::new();
         let mut wait_line = String::new();
 
         for i in 0..count {
-            let url = format!(
-                "{IMAGE_HOST}{}?width={w}&height={h}&nologo=true",
-                percent_encode(&prompt)
-            );
+            let url = format!("{IMAGE_HOST}{}?width={w}&height={h}&nologo=true", percent_encode(&prompt));
             let fetched = match tokio::time::timeout(IMAGE_DEADLINE, self.fetcher.get(&url)).await {
                 Ok(Ok(r)) => r,
                 Ok(Err(e)) => {
@@ -178,7 +159,9 @@ impl Tool for ImageGenerateTool {
                     break;
                 }
                 Err(_) => {
-                    wait_line = "The free image provider did not answer in time. Nothing was made; ask me again in a minute.".to_string();
+                    wait_line =
+                        "The free image provider did not answer in time. Nothing was made; ask me again in a minute."
+                            .to_string();
                     break;
                 }
             };
@@ -188,15 +171,12 @@ impl Tool for ImageGenerateTool {
                 break;
             }
             if fetched.body.len() > IMAGE_MAX_BYTES {
-                wait_line = "The free image provider returned something too large to keep. Nothing was made.".to_string();
+                wait_line =
+                    "The free image provider returned something too large to keep. Nothing was made.".to_string();
                 break;
             }
             let ts = self.clock.now_unix() as i64;
-            let name = if count == 1 {
-                format!("image-{ts}.jpg")
-            } else {
-                format!("image-{ts}-{}.jpg", i + 1)
-            };
+            let name = if count == 1 { format!("image-{ts}.jpg") } else { format!("image-{ts}-{}.jpg", i + 1) };
             let path = ctx.work_dir.join(&name);
             atomic_write_bytes(&path, &fetched.body).map_err(|e| ToolError::Failed(e.to_string()))?;
             record_produced_file(ctx, &path);
@@ -207,11 +187,7 @@ impl Tool for ImageGenerateTool {
             }
         }
         if made.is_empty() {
-            let msg = if wait_line.is_empty() {
-                "error: nothing was made.".to_string()
-            } else {
-                wait_line
-            };
+            let msg = if wait_line.is_empty() { "error: nothing was made.".to_string() } else { wait_line };
             // A refused free-tier slot is a wait, not an error.
             return Ok(ToolOutput::ok(msg));
         }
@@ -240,15 +216,8 @@ fn read_sysfs_battery() -> String {
         let Ok(pct) = raw.trim().parse::<i64>() else {
             continue;
         };
-        let st = fs::read_to_string(dir.join("status"))
-            .ok()
-            .map(|s| s.trim().to_ascii_lowercase())
-            .unwrap_or_default();
-        return if st.is_empty() {
-            format!("{pct}%")
-        } else {
-            format!("{pct}%, {st}")
-        };
+        let st = fs::read_to_string(dir.join("status")).ok().map(|s| s.trim().to_ascii_lowercase()).unwrap_or_default();
+        return if st.is_empty() { format!("{pct}%") } else { format!("{pct}%, {st}") };
     }
     String::new()
 }
@@ -327,20 +296,13 @@ impl Tool for DeviceStatusTool {
 
         let mut battery = read_sysfs_battery();
         if battery.is_empty() {
-            if let Some(pct) = dev_state.get("battery").and_then(|v| {
-                if v.is_null() {
-                    None
-                } else {
-                    Some(v.to_string())
-                }
-            }) {
+            if let Some(pct) =
+                dev_state.get("battery").and_then(|v| if v.is_null() { None } else { Some(v.to_string()) })
+            {
                 let ts = dev_state.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
                 let age = (now_unix - ts).max(0.0) as i64;
                 let ch = dev_state.get("charging").and_then(Value::as_bool).or_else(|| {
-                    dev_state
-                        .get("status")
-                        .and_then(Value::as_str)
-                        .map(|s| matches!(s, "charging" | "full"))
+                    dev_state.get("status").and_then(Value::as_str).map(|s| matches!(s, "charging" | "full"))
                 });
                 let ch_note = match ch {
                     Some(true) => ", charging",
@@ -362,15 +324,9 @@ impl Tool for DeviceStatusTool {
             Some(false) => "all-files access not granted (shared storage views are partial)",
             None => "all-files access unknown",
         };
-        let bat_line = if battery.is_empty() {
-            "battery: not known yet".to_string()
-        } else {
-            format!("battery {battery}")
-        };
-        Ok(ToolOutput::ok(format!(
-            "{here_str}; timezone {}; {bat_line}; {afa_line}",
-            self.tz
-        )))
+        let bat_line =
+            if battery.is_empty() { "battery: not known yet".to_string() } else { format!("battery {battery}") };
+        Ok(ToolOutput::ok(format!("{here_str}; timezone {}; {bat_line}; {afa_line}", self.tz)))
     }
 }
 
@@ -394,14 +350,7 @@ impl WatchTool {
         nonces: Arc<ApprovalNonces>,
         broker: Option<Arc<dyn ApprovalBroker>>,
     ) -> Self {
-        Self {
-            store,
-            clock,
-            egress,
-            allowed_hosts,
-            nonces,
-            broker,
-        }
+        Self { store, clock, egress, allowed_hosts, nonces, broker }
     }
 }
 
@@ -410,7 +359,9 @@ impl Tool for WatchTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "watch".to_string(),
-            description: "Watch a public page: changed, contains (pattern appears) or condition (plain words). Min 30 min.".to_string(),
+            description:
+                "Watch a public page: changed, contains (pattern appears) or condition (plain words). Min 30 min."
+                    .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -442,9 +393,7 @@ impl Tool for WatchTool {
         let (_, clean_args) = ApprovalNonces::strip_nonce(&args);
         let mode = str_arg(&clean_args, "mode").to_ascii_lowercase();
         if !matches!(mode.as_str(), "changed" | "contains" | "condition" | "topic") {
-            return Ok(ToolOutput::err(
-                "error: mode must be changed, contains, condition or topic",
-            ));
+            return Ok(ToolOutput::err("error: mode must be changed, contains, condition or topic"));
         }
         let pattern = str_arg(&clean_args, "pattern");
         if matches!(mode.as_str(), "contains" | "condition") && pattern.is_empty() {
@@ -452,22 +401,11 @@ impl Tool for WatchTool {
                 "error: mode '{mode}' needs a pattern (for condition: the condition in words)"
             )));
         }
-        let every_min = clean_args
-            .get("every_minutes")
-            .and_then(Value::as_i64)
-            .unwrap_or(60)
-            .max(30);
+        let every_min = clean_args.get("every_minutes").and_then(Value::as_i64).unwrap_or(60).max(30);
         let every_s = every_min.saturating_mul(60);
-        let cooldown_s = clean_args
-            .get("cooldown_minutes")
-            .and_then(Value::as_i64)
-            .unwrap_or(0)
-            .max(0)
-            .saturating_mul(60);
-        let fire_each = clean_args
-            .get("fire_each")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
+        let cooldown_s =
+            clean_args.get("cooldown_minutes").and_then(Value::as_i64).unwrap_or(0).max(0).saturating_mul(60);
+        let fire_each = clean_args.get("fire_each").and_then(Value::as_bool).unwrap_or(false);
         let topic = str_arg(&clean_args, "topic");
         let mut url = str_arg(&clean_args, "url").to_string();
 
@@ -478,9 +416,7 @@ impl Tool for WatchTool {
                 ));
             }
             if !url.is_empty() {
-                return Ok(ToolOutput::err(
-                    "error: a topic watch takes a topic, not a url - set one or the other",
-                ));
+                return Ok(ToolOutput::err("error: a topic watch takes a topic, not a url - set one or the other"));
             }
             url.clear();
         } else if url.is_empty() {
@@ -503,14 +439,7 @@ impl Tool for WatchTool {
                 let summary = format!("when {target} fires, run a task: {}", clip_str(act, 200));
                 return self
                     .nonces
-                    .ask_card(
-                        self.broker.as_deref(),
-                        ctx,
-                        "watch",
-                        clean_args,
-                        summary,
-                        String::new(),
-                    )
+                    .ask_card(self.broker.as_deref(), ctx, "watch", clean_args, summary, String::new())
                     .await;
             }
         }
@@ -553,9 +482,7 @@ impl Tool for WatchTool {
         } else {
             String::new()
         };
-        let action_note = action
-            .map(|a| format!("; on fire: {a}"))
-            .unwrap_or_default();
+        let action_note = action.map(|a| format!("; on fire: {a}")).unwrap_or_default();
 
         if mode == "topic" {
             return Ok(ToolOutput::ok(format!(
@@ -575,28 +502,14 @@ impl Tool for WatchTool {
             Err(refused) if matches!(refused.why.as_str(), "host" | "address" | "loop" | "hops") => {
                 let _ = self.store.watch_stop(wid);
                 let said = refused.text.trim().trim_end_matches('.');
-                let said = if said.is_empty() {
-                    refused.why.as_str()
-                } else {
-                    said
-                };
-                return Ok(ToolOutput::err(format!(
-                    "error: I will not fetch {url} - {said}. The watch was not set"
-                )));
+                let said = if said.is_empty() { refused.why.as_str() } else { said };
+                return Ok(ToolOutput::err(format!("error: I will not fetch {url} - {said}. The watch was not set")));
             }
             Ok(resp) if resp.status < 400 => {
                 let body = resp.text();
                 if mode == "contains" && !pattern.is_empty() {
                     if body.to_ascii_lowercase().contains(&pattern.to_ascii_lowercase()) {
-                        let _ = self.store.watch_update_state(
-                            wid,
-                            Some("1"),
-                            None,
-                            resp.status as i64,
-                            0,
-                            0.0,
-                            None,
-                        );
+                        let _ = self.store.watch_update_state(wid, Some("1"), None, resp.status as i64, 0, 0.0, None);
                         let _ = self.store.watch_stop(wid);
                         note = format!("; note: the page already contains \"{pattern}\" right now");
                     } else {
@@ -630,16 +543,8 @@ impl Tool for WatchTool {
             _ => {}
         }
 
-        let pat_note = if pattern.is_empty() {
-            String::new()
-        } else {
-            format!(" '{pattern}'")
-        };
-        let focus_note = if focus.is_empty() {
-            String::new()
-        } else {
-            format!("; watching only around '{focus}'")
-        };
+        let pat_note = if pattern.is_empty() { String::new() } else { format!(" '{pattern}'") };
+        let focus_note = if focus.is_empty() { String::new() } else { format!("; watching only around '{focus}'") };
         let ign_note = if ignore_vec.is_empty() {
             String::new()
         } else {
@@ -654,19 +559,12 @@ impl Tool for WatchTool {
 pub(crate) fn register(shared: &Arc<AgentShared>) {
     let broker: Arc<dyn ApprovalBroker> = Arc::new(WeakAgentOps(Arc::downgrade(shared)));
     let nonces = Arc::new(ApprovalNonces::new());
-    let image_fetch: Arc<dyn ImageFetch> =
-        Arc::new(EgressImageFetch(shared.web_runtime.egress.clone()));
+    let image_fetch: Arc<dyn ImageFetch> = Arc::new(EgressImageFetch(shared.web_runtime.egress.clone()));
 
-    let image_generate: Arc<dyn Tool> = Arc::new(ImageGenerateTool::new(
-        image_fetch,
-        Arc::clone(&shared.clock),
-        IMAGE_SLOT_S,
-    ));
-    let device_status: Arc<dyn Tool> = Arc::new(DeviceStatusTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-        shared.timezone.clone(),
-    ));
+    let image_generate: Arc<dyn Tool> =
+        Arc::new(ImageGenerateTool::new(image_fetch, Arc::clone(&shared.clock), IMAGE_SLOT_S));
+    let device_status: Arc<dyn Tool> =
+        Arc::new(DeviceStatusTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock), shared.timezone.clone()));
     let watch: Arc<dyn Tool> = Arc::new(WatchTool::new(
         Arc::clone(&shared.store),
         Arc::clone(&shared.clock),
@@ -715,11 +613,7 @@ mod tests {
             let idx = self.calls.fetch_add(1, Ordering::SeqCst);
             let pick = idx.min(self.responses.len() - 1);
             let (status, ctype, body) = &self.responses[pick];
-            Ok(ImageResponse {
-                status: *status,
-                content_type: (*ctype).to_string(),
-                body: body.clone(),
-            })
+            Ok(ImageResponse { status: *status, content_type: (*ctype).to_string(), body: body.clone() })
         }
     }
 
@@ -761,9 +655,10 @@ mod tests {
         assert_eq!(stub_empty.calls.load(Ordering::SeqCst), 0);
 
         // 402 FREE_LIMIT returns wait sentence without "error" and without retrying
-        let limit_body = json!({"error": {"code": "FREE_LIMIT", "message": "Free limit reached: 1 image every 45 seconds"}})
-            .to_string()
-            .into_bytes();
+        let limit_body =
+            json!({"error": {"code": "FREE_LIMIT", "message": "Free limit reached: 1 image every 45 seconds"}})
+                .to_string()
+                .into_bytes();
         let stub_limit = Arc::new(StubImageFetch {
             calls: AtomicUsize::new(0),
             responses: vec![(402, "application/json", limit_body)],
@@ -777,15 +672,11 @@ mod tests {
 
         // 200 image/jpeg writes two files with count=2 and slot spacing
         let jpeg = vec![0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0xd9];
-        let stub_ok = Arc::new(StubImageFetch {
-            calls: AtomicUsize::new(0),
-            responses: vec![(200, "image/jpeg", jpeg.clone())],
-        });
+        let stub_ok =
+            Arc::new(StubImageFetch { calls: AtomicUsize::new(0), responses: vec![(200, "image/jpeg", jpeg.clone())] });
         let tool_ok = ImageGenerateTool::new(stub_ok.clone(), Arc::clone(&clock), 0.0);
-        let made = tool_ok
-            .call(json!({"prompt": "a red fox", "aspect_ratio": "16:9", "count": 2}), &ctx)
-            .await
-            .unwrap();
+        let made =
+            tool_ok.call(json!({"prompt": "a red fox", "aspect_ratio": "16:9", "count": 2}), &ctx).await.unwrap();
         assert!(made.ok && made.text.contains("made ") && made.text.contains("1344x768"), "{}", made.text);
         assert_eq!(stub_ok.calls.load(Ordering::SeqCst), 2);
         assert_eq!(fs::read(out_dir.join("image-1766000000-1.jpg")).unwrap(), jpeg);
@@ -826,9 +717,7 @@ mod tests {
         let dir = tmp_dir("wch");
         let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
         let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(1_766_000_000.0));
-        let broker = Arc::new(CaptureBroker {
-            last: Mutex::new(None),
-        });
+        let broker = Arc::new(CaptureBroker { last: Mutex::new(None) });
         let nonces = Arc::new(ApprovalNonces::new());
         let hits = Arc::new(AtomicUsize::new(0));
         let hits_srv = Arc::clone(&hits);
@@ -854,10 +743,7 @@ mod tests {
         });
 
         let url = format!("http://127.0.0.1:{port}/page");
-        let resolver = Arc::new(StaticResolver::new([(
-            "127.0.0.1",
-            vec!["127.0.0.1".parse().unwrap()],
-        )]));
+        let resolver = Arc::new(StaticResolver::new([("127.0.0.1", vec!["127.0.0.1".parse().unwrap()])]));
         let egress_strict = Egress::new(Policy::default(), resolver.clone());
         let tool_strict = WatchTool::new(
             Arc::clone(&store),
@@ -871,10 +757,17 @@ mod tests {
 
         // Hostless URL and bad topic combos rejected
         assert!(!tool_strict.call(json!({"mode": "changed", "url": "https:/prices"}), &ctx).await.unwrap().ok);
-        assert!(!tool_strict.call(json!({"mode": "topic", "topic": "x", "url": "https://example.com"}), &ctx).await.unwrap().ok);
+        assert!(
+            !tool_strict
+                .call(json!({"mode": "topic", "topic": "x", "url": "https://example.com"}), &ctx)
+                .await
+                .unwrap()
+                .ok
+        );
 
         // Private loopback refused and never fetched when undeclared
-        let refused = tool_strict.call(json!({"mode": "changed", "url": url, "every_minutes": 30}), &ctx).await.unwrap();
+        let refused =
+            tool_strict.call(json!({"mode": "changed", "url": url, "every_minutes": 30}), &ctx).await.unwrap();
         assert!(!refused.ok && refused.text.contains("The watch was not set"), "{}", refused.text);
         assert!(store.watches_active().unwrap().is_empty());
         assert_eq!(hits.load(Ordering::SeqCst), 0);
@@ -900,19 +793,12 @@ mod tests {
             Arc::clone(&nonces),
             Some(broker),
         );
-        let armed = tool_ok
-            .call(json!({"mode": "changed", "url": url, "every_minutes": 5}), &ctx)
-            .await
-            .unwrap();
+        let armed = tool_ok.call(json!({"mode": "changed", "url": url, "every_minutes": 5}), &ctx).await.unwrap();
         assert!(armed.ok && armed.text.contains("every 30min") && armed.text.contains("baseline"), "{}", armed.text);
         let row = store.watches_active().unwrap().into_iter().find(|w| w.kind == "url").unwrap();
         assert_eq!(row.every_seconds, 1800);
-        let (alert, _, _, fired) = crate::watches::evaluate_watch(
-            &row,
-            200,
-            "<html><body>price 100 rupees</body></html>",
-            1_766_001_800.0,
-        );
+        let (alert, _, _, fired) =
+            crate::watches::evaluate_watch(&row, 200, "<html><body>price 100 rupees</body></html>", 1_766_001_800.0);
         assert!(alert.is_none() && !fired);
 
         srv.abort();

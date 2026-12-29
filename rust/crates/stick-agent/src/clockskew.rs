@@ -82,9 +82,7 @@ pub fn uptime_s() -> Option<f64> {
 }
 
 fn boot_id() -> String {
-    std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default()
+    std::fs::read_to_string("/proc/sys/kernel/random/boot_id").map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
 /// Did both clocks move by the same amount (2% over long gaps)?
@@ -116,14 +114,11 @@ pub fn observe(store: &dyn Store, wall: f64, mono: f64) -> ClockObservation {
 pub fn observe_boot(store: &dyn Store, wall: f64, mono: f64, boot: &str) -> ClockObservation {
     let prev = load_stamp(store, KV_LAST);
     let mut first = load_stamp(store, KV_FIRST);
-    let mut ep: Option<Episode> = store
-        .kv_get(KV_EPISODE)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str(&raw).ok());
-    let rebooted = prev.as_ref().is_some_and(|p| {
-        mono < p.mono - 1.0 || (!boot.is_empty() && !p.boot.is_empty() && p.boot != boot)
-    });
+    let mut ep: Option<Episode> =
+        store.kv_get(KV_EPISODE).ok().flatten().and_then(|raw| serde_json::from_str(&raw).ok());
+    let rebooted = prev
+        .as_ref()
+        .is_some_and(|p| mono < p.mono - 1.0 || (!boot.is_empty() && !p.boot.is_empty() && p.boot != boot));
     if rebooted {
         first = None;
         if let Some(e) = ep.as_mut() {
@@ -143,11 +138,7 @@ pub fn observe_boot(store: &dyn Store, wall: f64, mono: f64, boot: &str) -> Cloc
             state = "jumped";
         }
     }
-    let stamp = Stamp {
-        wall,
-        mono,
-        boot: boot.to_string(),
-    };
+    let stamp = Stamp { wall, mono, boot: boot.to_string() };
     let mut drift = None;
     match &first {
         Some(f) => {
@@ -163,8 +154,7 @@ pub fn observe_boot(store: &dyn Store, wall: f64, mono: f64, boot: &str) -> Cloc
         }
     }
     if let Some(mut e) = ep.take() {
-        let back = drift.is_some_and(|d| d.abs() <= 60.0)
-            && first.as_ref().is_some_and(|f| f.mono < e.from_mono);
+        let back = drift.is_some_and(|d| d.abs() <= 60.0) && first.as_ref().is_some_and(|f| f.mono < e.from_mono);
         let steady = agrees(wall - e.wall, mono - e.mono);
         if back || (steady && mono - e.mono >= SETTLE_S) {
             // It agrees again: this clock is the baseline now.
@@ -187,36 +177,17 @@ pub fn observe_boot(store: &dyn Store, wall: f64, mono: f64, boot: &str) -> Cloc
             ep = Some(e);
         }
     } else if state != "ok" {
-        ep = Some(Episode {
-            wall,
-            mono,
-            from_mono: mono,
-            at: wall,
-            state: state.to_string(),
-            jump,
-        });
+        ep = Some(Episode { wall, mono, from_mono: mono, at: wall, state: state.to_string(), jump });
     }
     let episode = ep.as_ref().map(|e| e.at);
     let saved = ep.and_then(|e| serde_json::to_string(&e).ok()).unwrap_or_default();
     let _ = store.kv_set(KV_EPISODE, &saved);
     save_stamp(store, KV_LAST, &stamp);
     let _ = store.kv_set(KV_STATE, state);
-    if let Ok(json) = serde_json::to_string(&SavedObs {
-        wall,
-        mono,
-        state: state.to_string(),
-        jump,
-        drift,
-        episode,
-    }) {
+    if let Ok(json) = serde_json::to_string(&SavedObs { wall, mono, state: state.to_string(), jump, drift, episode }) {
         let _ = store.kv_set(KV_OBS, &json);
     }
-    ClockObservation {
-        state,
-        jump,
-        drift,
-        episode,
-    }
+    ClockObservation { state, jump, drift, episode }
 }
 
 pub fn allows_run(store: &dyn Store, wall: f64, mono: f64) -> (bool, String) {
@@ -263,16 +234,14 @@ pub fn line(store: &dyn Store, wall: f64, mono: f64) -> String {
     }
     let _ = store.kv_set(KV_SAID, &episode);
     // Only the upkeep waits; the line must not claim more.
-    let held = "My backup and housekeeping wait until it settles; reminders and schedules still fire on the clock as it is.";
+    let held =
+        "My backup and housekeeping wait until it settles; reminders and schedules still fire on the clock as it is.";
     if o.state == "jumped" {
         format!(
             "clock: it moved {:+.0}s between two checks, which is not a clock drifting. {held}",
             o.jump.unwrap_or(0.0)
         )
     } else {
-        format!(
-            "clock: it is {:+.0}s off the monotonic clock, so it looks wrong. {held}",
-            o.drift.unwrap_or(0.0)
-        )
+        format!("clock: it is {:+.0}s off the monotonic clock, so it looks wrong. {held}", o.drift.unwrap_or(0.0))
     }
 }

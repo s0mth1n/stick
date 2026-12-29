@@ -21,10 +21,7 @@ pub struct SystemClock;
 #[async_trait]
 impl Clock for SystemClock {
     fn now_unix(&self) -> f64 {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs_f64())
-            .unwrap_or(0.0)
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
     }
 
     async fn sleep(&self, duration: Duration) {
@@ -44,10 +41,7 @@ pub struct FakeClock {
 
 impl FakeClock {
     pub fn new(initial_unix: f64) -> Self {
-        Self {
-            now: Arc::new(Mutex::new(initial_unix)),
-            sleeps: Arc::new(Mutex::new(Vec::new())),
-        }
+        Self { now: Arc::new(Mutex::new(initial_unix)), sleeps: Arc::new(Mutex::new(Vec::new())) }
     }
 
     pub fn advance(&self, duration: Duration) {
@@ -59,7 +53,6 @@ impl FakeClock {
         let mut g = self.now.lock().unwrap_or_else(|e| e.into_inner());
         *g = unix;
     }
-
 }
 
 #[async_trait]
@@ -69,10 +62,7 @@ impl Clock for FakeClock {
     }
 
     async fn sleep(&self, duration: Duration) {
-        self.sleeps
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(duration);
+        self.sleeps.lock().unwrap_or_else(|e| e.into_inner()).push(duration);
         self.advance(duration);
     }
 }

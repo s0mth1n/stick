@@ -60,27 +60,15 @@ pub fn format_research_answer(brief: &ResearchBrief) -> String {
     if read.is_empty() {
         let mut lines = vec!["Nothing was read: no page gave usable text.".to_string()];
         for f in brief.failed_sources() {
-            let reason = if f.reason.is_empty() {
-                "nothing usable"
-            } else {
-                &f.reason
-            };
+            let reason = if f.reason.is_empty() { "nothing usable" } else { &f.reason };
             lines.push(format!("Could not read {}: {reason}.", f.url));
         }
         return lines.join("\n");
     }
 
     let mut out = Vec::new();
-    let names: Vec<String> = read
-        .iter()
-        .map(|s| {
-            if s.title.is_empty() {
-                s.url.clone()
-            } else {
-                s.title.clone()
-            }
-        })
-        .collect();
+    let names: Vec<String> =
+        read.iter().map(|s| if s.title.is_empty() { s.url.clone() } else { s.title.clone() }).collect();
     out.push(format!("What I read ({}): {}.", read.len(), names.join("; ")));
 
     if let Some(ref pick) = brief.pick {
@@ -94,11 +82,7 @@ pub fn format_research_answer(brief: &ResearchBrief) -> String {
         let notes: Vec<String> = failed
             .iter()
             .map(|f| {
-                let r = if f.reason.is_empty() {
-                    "unusable"
-                } else {
-                    &f.reason
-                };
+                let r = if f.reason.is_empty() { "unusable" } else { &f.reason };
                 format!("{} ({r})", f.url)
             })
             .collect();
@@ -134,8 +118,8 @@ pub struct ClaimCheckResult {
 }
 
 const STOP: &[&str] = &[
-    "the", "a", "an", "and", "or", "of", "to", "in", "on", "at", "for", "with", "is", "are", "was",
-    "were", "be", "that", "this", "it", "its", "by", "from", "as",
+    "the", "a", "an", "and", "or", "of", "to", "in", "on", "at", "for", "with", "is", "are", "was", "were", "be",
+    "that", "this", "it", "its", "by", "from", "as",
 ];
 
 fn content_words(text: &str) -> HashSet<String> {
@@ -165,16 +149,8 @@ fn content_words(text: &str) -> HashSet<String> {
 /// `single = true`; mismatched figures are refused with both figures named.
 pub fn check_research_claims(brief: &ResearchBrief, claims: &[&str]) -> ClaimCheckResult {
     let unit_words = figures::unit_word_set();
-    let ex_figs: Vec<Vec<figures::Figure>> = brief
-        .excerpts
-        .iter()
-        .map(|e| figures::figures(&e.text))
-        .collect();
-    let ex_words: Vec<HashSet<String>> = brief
-        .excerpts
-        .iter()
-        .map(|e| content_words(&e.text))
-        .collect();
+    let ex_figs: Vec<Vec<figures::Figure>> = brief.excerpts.iter().map(|e| figures::figures(&e.text)).collect();
+    let ex_words: Vec<HashSet<String>> = brief.excerpts.iter().map(|e| content_words(&e.text)).collect();
     let mut result = ClaimCheckResult::default();
 
     for raw_claim in claims {
@@ -192,10 +168,9 @@ pub fn check_research_claims(brief: &ResearchBrief, claims: &[&str]) -> ClaimChe
             }
         }
         if want.is_empty() && mine.is_empty() {
-            result.refused.push(RefusedClaim {
-                claim,
-                why: "no words or figures to check against the pages read".to_string(),
-            });
+            result
+                .refused
+                .push(RefusedClaim { claim, why: "no words or figures to check against the pages read".to_string() });
             continue;
         }
 
@@ -205,8 +180,7 @@ pub fn check_research_claims(brief: &ResearchBrief, claims: &[&str]) -> ClaimChe
             let matched = if !want.is_empty() {
                 want.is_subset(&ex_words[idx])
             } else {
-                mine.iter()
-                    .all(|f| ex_figs[idx].iter().any(|g| figures::same(f, g)))
+                mine.iter().all(|f| ex_figs[idx].iter().any(|g| figures::same(f, g)))
             };
             if matched {
                 hit_idxs.push(idx);
@@ -217,28 +191,19 @@ pub fn check_research_claims(brief: &ResearchBrief, claims: &[&str]) -> ClaimChe
         }
 
         if hit_sids.is_empty() {
-            result.refused.push(RefusedClaim {
-                claim,
-                why: "none of the pages read supports that claim".to_string(),
-            });
+            result.refused.push(RefusedClaim { claim, why: "none of the pages read supports that claim".to_string() });
             continue;
         }
 
-        let owned_pool: Vec<figures::Figure> = hit_idxs
-            .iter()
-            .flat_map(|&idx| ex_figs[idx].iter().cloned())
-            .collect();
-        let bad: Vec<&figures::Figure> = mine
-            .iter()
-            .filter(|f| !owned_pool.iter().any(|g| figures::same(f, g)))
-            .collect();
+        let owned_pool: Vec<figures::Figure> = hit_idxs.iter().flat_map(|&idx| ex_figs[idx].iter().cloned()).collect();
+        let bad: Vec<&figures::Figure> =
+            mine.iter().filter(|f| !owned_pool.iter().any(|g| figures::same(f, g))).collect();
         if !bad.is_empty() {
             let where_s = hit_sids.join(", ");
             let why = match figures::nearest(bad[0], &owned_pool) {
-                Some(near) => format!(
-                    "the claim states {}, but the page cited ({where_s}) says {}",
-                    bad[0].text, near.text
-                ),
+                Some(near) => {
+                    format!("the claim states {}, but the page cited ({where_s}) says {}", bad[0].text, near.text)
+                }
                 None => format!(
                     "the claim states {}, and the page cited ({where_s}) states no figure of that kind",
                     bad[0].text
@@ -248,11 +213,7 @@ pub fn check_research_claims(brief: &ResearchBrief, claims: &[&str]) -> ClaimChe
             continue;
         }
 
-        result.grounded.push(GroundedClaim {
-            claim,
-            single: hit_sids.len() == 1,
-            sids: hit_sids,
-        });
+        result.grounded.push(GroundedClaim { claim, single: hit_sids.len() == 1, sids: hit_sids });
     }
 
     result

@@ -2,9 +2,8 @@
 //! `backend/stick/sysprompt.py`.
 
 pub const CHARS_PER_TOKEN: usize = 4;
-pub const DROP_ORDER: [&str; 9] = [
-    "weekdays", "notes", "memory", "ruled_out", "profile", "summary", "tasks", "pinned", "rules",
-];
+pub const DROP_ORDER: [&str; 9] =
+    ["weekdays", "notes", "memory", "ruled_out", "profile", "summary", "tasks", "pinned", "rules"];
 pub const NEVER_DROPPED: [&str; 1] = ["rules"];
 pub const RESERVE_FRAC: f64 = 0.30;
 pub const RESERVE_MIN_TOKENS: usize = 1000;
@@ -78,12 +77,7 @@ pub fn fit(
             }
         }
     }
-    let out = blocks
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| keep[*i])
-        .map(|(_, b)| b.clone())
-        .collect();
+    let out = blocks.iter().enumerate().filter(|(i, _)| keep[*i]).map(|(_, b)| b.clone()).collect();
     (out, dropped)
 }
 
@@ -111,11 +105,7 @@ impl Recorder {
     }
 }
 
-pub fn assemble(
-    segments: &[String],
-    window_tokens: Option<usize>,
-    tool_chars: usize,
-) -> (String, Vec<String>, bool) {
+pub fn assemble(segments: &[String], window_tokens: Option<usize>, tool_chars: usize) -> (String, Vec<String>, bool) {
     let names: Vec<&str> = segments.iter().map(|s| classify(s)).collect();
     let room = budget_chars(window_tokens, tool_chars);
     let mut total: usize = segments.iter().map(|s| s.chars().count()).sum();
@@ -142,12 +132,7 @@ pub fn assemble(
             dropped.push(name.to_string());
         }
     }
-    let kept: String = segments
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| keep[*i])
-        .map(|(_, s)| s.as_str())
-        .collect();
+    let kept: String = segments.iter().enumerate().filter(|(i, _)| keep[*i]).map(|(_, s)| s.as_str()).collect();
     let any = !dropped.is_empty();
     (kept, dropped, any)
 }
@@ -169,12 +154,7 @@ mod tests {
         ];
         let (_kept, dropped) = fit(300, &blocks, Some(1000));
         assert_eq!(dropped, vec!["memory".to_string(), "profile".to_string()]);
-        let segs = vec![
-            "base".to_string(),
-            blocks[0].1.clone(),
-            blocks[1].1.clone(),
-            blocks[2].1.clone(),
-        ];
+        let segs = vec!["base".to_string(), blocks[0].1.clone(), blocks[1].1.clone(), blocks[2].1.clone()];
         let (out, dropped, any) = assemble(&segs, Some(1000), 0);
         assert!(any);
         assert!(!out.contains("Memory you hold"));

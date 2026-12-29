@@ -5,8 +5,24 @@
 //! rewritten; if the second one still names it, a line says so.
 
 const MEAT: &[&str] = &[
-    "meat", "chicken", "mutton", "beef", "pork", "fish", "prawn", "shrimp", "lamb", "bacon", "ham", "tuna", "salmon",
-    "turkey", "crab", "sausage", "pepperoni", "keema",
+    "meat",
+    "chicken",
+    "mutton",
+    "beef",
+    "pork",
+    "fish",
+    "prawn",
+    "shrimp",
+    "lamb",
+    "bacon",
+    "ham",
+    "tuna",
+    "salmon",
+    "turkey",
+    "crab",
+    "sausage",
+    "pepperoni",
+    "keema",
 ];
 const DAIRY: &[&str] = &["milk", "cheese", "paneer", "butter", "ghee", "curd", "yogurt", "yoghurt", "cream", "egg"];
 
@@ -16,7 +32,9 @@ fn singular(w: &str) -> String {
         if w.len() > end.len() + 2 && w.ends_with(end) && !w.ends_with("ss") && !w.ends_with("us") {
             let base = format!("{}{keep}", &w[..w.len() - end.len()]);
             // "cheeses" -> "cheese", not "chees"
-            if end == "es" && !(base.ends_with('s') || base.ends_with("sh") || base.ends_with("ch") || base.ends_with('x')) {
+            if end == "es"
+                && !(base.ends_with('s') || base.ends_with("sh") || base.ends_with("ch") || base.ends_with('x'))
+            {
                 return w[..w.len() - 1].to_string();
             }
             return base;
@@ -37,7 +55,9 @@ fn named_after(low: &str, cue: &str) -> Vec<String> {
         .filter_map(|part| {
             let words: Vec<&str> = part
                 .split_whitespace()
-                .filter(|w| !matches!(*w, "a" | "an" | "any" | "the" | "anything" | "with" | "made" | "from" | "food" | "foods"))
+                .filter(|w| {
+                    !matches!(*w, "a" | "an" | "any" | "the" | "anything" | "with" | "made" | "from" | "food" | "foods")
+                })
                 .collect();
             // one or two words name a food; more is a sentence, not a list
             (!words.is_empty() && words.len() <= 2).then(|| singular(words[words.len() - 1]))
@@ -65,8 +85,18 @@ pub(crate) fn ruled_out(facts: &[String]) -> Vec<(String, String)> {
             MEAT.iter().for_each(|w| add(w, fact));
         }
         for cue in [
-            "allergic to ", "allergy to ", "intolerant to ", "don't eat ", "do not eat ", "doesn't eat ", "never eat ",
-            "can't eat ", "cannot eat ", "can't have ", "avoid ", "stay away from ",
+            "allergic to ",
+            "allergy to ",
+            "intolerant to ",
+            "don't eat ",
+            "do not eat ",
+            "doesn't eat ",
+            "never eat ",
+            "can't eat ",
+            "cannot eat ",
+            "can't have ",
+            "avoid ",
+            "stay away from ",
         ] {
             for w in named_after(&low, cue) {
                 add(&w, fact);
@@ -93,13 +123,27 @@ pub(crate) fn breaks_diet(reply: &str, ruled: &[(String, String)]) -> Option<(St
     }
     for sentence in reply.split(['.', '!', '?', '\n', ';']) {
         let low = sentence.to_lowercase();
-        let denies = [" no ", "without", "instead of", "-free", " free ", "skip", "avoid", " not ", "n't", "never", "replace", "swap"]
-            .iter()
-            .any(|p| format!(" {low} ").contains(p));
+        let denies = [
+            " no ",
+            "without",
+            "instead of",
+            "-free",
+            " free ",
+            "skip",
+            "avoid",
+            " not ",
+            "n't",
+            "never",
+            "replace",
+            "swap",
+        ]
+        .iter()
+        .any(|p| format!(" {low} ").contains(p));
         if denies {
             continue;
         }
-        let words: Vec<String> = low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(singular).collect();
+        let words: Vec<String> =
+            low.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(singular).collect();
         if let Some((w, f)) = ruled.iter().find(|(w, _)| words.iter().any(|x| x == w)) {
             return Some((w.clone(), f.clone()));
         }
@@ -131,7 +175,10 @@ mod tests {
     #[test]
     fn a_reply_that_offers_what_he_does_not_eat_is_caught_and_a_no_is_not() {
         let r = ruled_out(&facts(&["I am vegetarian and I don't eat eggs"]));
-        let hit = breaks_diet("How about a stir-fry with your usual veggies and a protein like tofu or chicken? It's quick.", &r);
+        let hit = breaks_diet(
+            "How about a stir-fry with your usual veggies and a protein like tofu or chicken? It's quick.",
+            &r,
+        );
         assert_eq!(hit.map(|(w, _)| w), Some("chicken".to_string()));
         assert!(breaks_diet("Try a quick egg bhurji with toast.", &r).is_some());
         assert!(breaks_diet("A paneer tikka wrap is quick and filling.", &r).is_none());

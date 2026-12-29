@@ -74,22 +74,9 @@ pub enum CorruptVerdict {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SnapshotOutcome {
-    Ok {
-        name: String,
-        path: PathBuf,
-        size_bytes: u64,
-        upload_allowed: bool,
-        kept: usize,
-    },
-    BadIntegrity {
-        name: String,
-        reason: String,
-    },
-    Unchecked {
-        name: String,
-        path: PathBuf,
-        reason: String,
-    },
+    Ok { name: String, path: PathBuf, size_bytes: u64, upload_allowed: bool, kept: usize },
+    BadIntegrity { name: String, reason: String },
+    Unchecked { name: String, path: PathBuf, reason: String },
 }
 
 fn classify_name(name: &str) -> Option<(&'static str, String, String)> {
@@ -143,30 +130,15 @@ pub fn restore_points(data_dir: &Path) -> Result<Vec<RestorePoint>, StoreError> 
         let name = entry.file_name().to_string_lossy().to_string();
         if let Some((kind, tag, stamp)) = classify_name(&name) {
             let at = stamp_to_epoch(&stamp);
-            out.push(RestorePoint {
-                name,
-                path: entry.path(),
-                kind,
-                tag,
-                stamp,
-                at,
-            });
+            out.push(RestorePoint { name, path: entry.path(), kind, tag, stamp, at });
         }
     }
-    out.sort_by(|a, b| {
-        b.at.partial_cmp(&a.at)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| b.name.cmp(&a.name))
-    });
+    out.sort_by(|a, b| b.at.partial_cmp(&a.at).unwrap_or(std::cmp::Ordering::Equal).then_with(|| b.name.cmp(&a.name)));
     Ok(out)
 }
 
 pub fn snapshots(data_dir: &Path) -> Result<Vec<PathBuf>, StoreError> {
-    Ok(restore_points(data_dir)?
-        .into_iter()
-        .filter(|r| r.kind == "snapshot")
-        .map(|r| r.path)
-        .collect())
+    Ok(restore_points(data_dir)?.into_iter().filter(|r| r.kind == "snapshot").map(|r| r.path).collect())
 }
 
 /// Three-state integrity check matching `test_backups.py::test_the_verdict_tells_a_bad_snapshot_from_one_it_could_not_open`.
@@ -276,9 +248,7 @@ pub fn verify(data_dir: &Path, explicit: Option<&Path>, now: f64) -> BackupVerif
         }
     };
     let count = points.len();
-    let target = explicit
-        .map(PathBuf::from)
-        .or_else(|| points.first().map(|p| p.path.clone()));
+    let target = explicit.map(PathBuf::from).or_else(|| points.first().map(|p| p.path.clone()));
     let Some(snap) = target else {
         return BackupVerify {
             ok: false,
@@ -293,10 +263,7 @@ pub fn verify(data_dir: &Path, explicit: Option<&Path>, now: f64) -> BackupVerif
             error: "no backup has been taken yet".to_string(),
         };
     };
-    let fname = snap
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let fname = snap.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let (kind, tag, stamp) = classify_name(&fname).unwrap_or(("snapshot", String::new(), String::new()));
     if !snap.exists() {
         return BackupVerify {
@@ -337,7 +304,11 @@ pub fn verify(data_dir: &Path, explicit: Option<&Path>, now: f64) -> BackupVerif
         .unwrap_or(now);
     let born = {
         let e = stamp_to_epoch(&stamp);
-        if e > 0.0 { e } else { mtime }
+        if e > 0.0 {
+            e
+        } else {
+            mtime
+        }
     };
     let age_days = Some((((now - born) / 86_400.0) * 10.0).round() / 10.0);
     let size_mb = Some((((meta.len() as f64) / (1024.0 * 1024.0)) * 100.0).round() / 100.0);
@@ -361,8 +332,7 @@ pub fn verify(data_dir: &Path, explicit: Option<&Path>, now: f64) -> BackupVerif
         IntegrityVerdict::Unchecked(msg) => {
             let low = msg.to_ascii_lowercase();
             let err_txt = if low.contains("busy") || low.contains("locked") {
-                "it is being written right now, so I cannot check it - ask again in a moment"
-                    .to_string()
+                "it is being written right now, so I cannot check it - ask again in a moment".to_string()
             } else {
                 format!("could not open to check: {msg}")
             };
@@ -383,33 +353,18 @@ pub fn verify(data_dir: &Path, explicit: Option<&Path>, now: f64) -> BackupVerif
 
     let mut rows = BackupCounts::default();
     if let Ok(con) = Connection::open_with_flags(&snap, OpenFlags::SQLITE_OPEN_READ_ONLY) {
-        rows.schema = con
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap_or(0);
-        rows.tables = con
-            .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type='table'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap_or(0);
-        rows.messages = con
-            .query_row("SELECT count(*) FROM messages", [], |r| r.get(0))
-            .unwrap_or(0);
-        rows.memory = con
-            .query_row("SELECT count(*) FROM memory", [], |r| r.get(0))
-            .unwrap_or(0);
+        rows.schema = con.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap_or(0);
+        rows.tables =
+            con.query_row("SELECT count(*) FROM sqlite_master WHERE type='table'", [], |r| r.get(0)).unwrap_or(0);
+        rows.messages = con.query_row("SELECT count(*) FROM messages", [], |r| r.get(0)).unwrap_or(0);
+        rows.memory = con.query_row("SELECT count(*) FROM memory", [], |r| r.get(0)).unwrap_or(0);
     }
 
     let memory_files = if kind == "snapshot" && !stamp.is_empty() {
         let pfx = format!("{stamp}-");
         snap.parent()
             .and_then(|d| fs::read_dir(d).ok())
-            .map(|rd| {
-                rd.flatten()
-                    .filter(|e| e.file_name().to_string_lossy().starts_with(&pfx))
-                    .count()
-            })
+            .map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&pfx)).count())
             .unwrap_or(0)
     } else {
         0
@@ -440,20 +395,13 @@ pub fn format_line(v: &BackupVerify) -> String {
     let age = v.age_days.unwrap_or(0.0);
     let size = v.size_mb.unwrap_or(0.0);
     let head = if v.kind == "pre-migration" {
-        let tag = if v.tag.is_empty() {
-            "a migration"
-        } else {
-            &v.tag
-        };
+        let tag = if v.tag.is_empty() { "a migration" } else { &v.tag };
         format!(
             "backup: newest is a pre-migration copy ({}), taken before {tag}, {age} days old, {size} MB",
             v.snapshot
         )
     } else {
-        format!(
-            "backup: newest {}, {age} days old, {size} MB",
-            v.snapshot
-        )
+        format!("backup: newest {}, {age} days old, {size} MB", v.snapshot)
     };
     if v.ok {
         format!(
@@ -461,11 +409,7 @@ pub fn format_line(v: &BackupVerify) -> String {
             v.rows.schema, v.rows.messages, v.rows.memory, v.memory_files, v.count
         )
     } else {
-        let why = if v.error.is_empty() {
-            "it did not verify"
-        } else {
-            &v.error
-        };
+        let why = if v.error.is_empty() { "it did not verify" } else { &v.error };
         format!("{head}, but it did not verify: {why}. {} kept.", v.count)
     }
 }
@@ -498,12 +442,7 @@ pub fn weekly_due(store: &dyn Store, data_dir: &Path, now: f64) -> bool {
     if newest > 0.0 && now - newest < WEEK_S {
         return false;
     }
-    let tried = store
-        .kv_get("backup_tried_ts")
-        .ok()
-        .flatten()
-        .and_then(|s| s.parse::<f64>().ok())
-        .unwrap_or(0.0);
+    let tried = store.kv_get("backup_tried_ts").ok().flatten().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
     if now - tried < RETRY_S {
         return false;
     }
@@ -550,10 +489,7 @@ pub fn take_snapshot(db_path: &Path, data_dir: &Path, now: f64) -> Result<Snapsh
         }
         IntegrityVerdict::Ok => {
             // Rotate weekly snapshots to KEEP_WEEKLY (keeping pre-migration copies intact).
-            let mut snaps = restore_points(data_dir)?
-                .into_iter()
-                .filter(|r| r.kind == "snapshot")
-                .collect::<Vec<_>>();
+            let mut snaps = restore_points(data_dir)?.into_iter().filter(|r| r.kind == "snapshot").collect::<Vec<_>>();
             if snaps.len() > KEEP_WEEKLY {
                 for old in snaps.drain(KEEP_WEEKLY..) {
                     let _ = fs::remove_file(&old.path);
@@ -575,13 +511,7 @@ pub fn take_snapshot(db_path: &Path, data_dir: &Path, now: f64) -> Result<Snapsh
                 fields.insert("size_mb".to_string(), serde_json::json!(size_bytes / (1024 * 1024)));
                 log_line(data_dir, "backup_offhost_skip", now, fields);
             }
-            Ok(SnapshotOutcome::Ok {
-                name,
-                path: dst,
-                size_bytes,
-                upload_allowed,
-                kept: snaps.len(),
-            })
+            Ok(SnapshotOutcome::Ok { name, path: dst, size_bytes, upload_allowed, kept: snaps.len() })
         }
     }
 }
@@ -617,11 +547,7 @@ pub fn restore_newest_good(data_dir: &Path, db_path: &Path) -> Option<String> {
 /// Undoable manual restore from a named restore point: takes a safety copy of
 /// the live DB first, verifies target integrity, copies files, and returns
 /// `(from_name, safety_name)`.
-pub fn restore_named_point(
-    data_dir: &Path,
-    db_path: &Path,
-    wanted: &str,
-) -> Result<(String, String), StoreError> {
+pub fn restore_named_point(data_dir: &Path, db_path: &Path, wanted: &str) -> Result<(String, String), StoreError> {
     let points = restore_points(data_dir)?;
     let target = points
         .into_iter()
@@ -630,9 +556,7 @@ pub fn restore_named_point(
     match integrity_verdict(&target.path) {
         IntegrityVerdict::Ok => {}
         IntegrityVerdict::Failed(msg) => {
-            return Err(StoreError::Sqlite(format!(
-                "its own integrity check fails: {msg}"
-            )));
+            return Err(StoreError::Sqlite(format!("its own integrity check fails: {msg}")));
         }
         IntegrityVerdict::Unchecked(msg) => {
             return Err(StoreError::Io(format!("it will not open: {msg}")));
@@ -640,10 +564,7 @@ pub fn restore_named_point(
     }
     let safety = migrations::backup(db_path, data_dir, "before-restore")?
         .ok_or_else(|| StoreError::Io("could not take safety copy before restore".to_string()))?;
-    let safety_name = safety
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
+    let safety_name = safety.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     for suf in ["-wal", "-shm"] {
         let p = PathBuf::from(format!("{}{suf}", db_path.display()));
         if p.exists() {

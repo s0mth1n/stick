@@ -74,10 +74,7 @@ fn ansi_escape(chars: &[char], i: usize) -> (String, usize) {
     }
     if g == 'c' && i + 2 < chars.len() {
         let c = ((chars[i + 2] as u32) & 0x1F) as u32;
-        return (
-            char::from_u32(c).unwrap_or('\u{0}').to_string(),
-            i + 3,
-        );
+        return (char::from_u32(c).unwrap_or('\u{0}').to_string(), i + 3);
     }
     if let Some(s) = ansi_named(g) {
         return (s.to_string(), i + 2);
@@ -210,16 +207,8 @@ pub fn is_shell_comment_start(command: &str, index: usize) -> bool {
     }
     // Find the byte start of the previous char so we can count backslashes
     // immediately before it.
-    let prev_start = command[..index]
-        .char_indices()
-        .last()
-        .map(|(i, _)| i)
-        .unwrap_or(0);
-    let slashes = command[..prev_start]
-        .chars()
-        .rev()
-        .take_while(|c| *c == '\\')
-        .count();
+    let prev_start = command[..index].char_indices().last().map(|(i, _)| i).unwrap_or(0);
+    let slashes = command[..prev_start].chars().rev().take_while(|c| *c == '\\').count();
     slashes % 2 == 0
 }
 
@@ -269,20 +258,14 @@ fn literal_word(text: &str) -> Option<String> {
         }
         return Some(body);
     }
-    if text
-        .chars()
-        .any(|c| matches!(c, '$' | '`' | '*' | '?' | '[' | '\\'))
-    {
+    if text.chars().any(|c| matches!(c, '$' | '`' | '*' | '?' | '[' | '\\')) {
         return None;
     }
     Some(text.to_string())
 }
 
 fn tokens(args: &str) -> Vec<String> {
-    token_re()
-        .find_iter(args)
-        .map(|m| m.as_str().to_string())
-        .collect()
+    token_re().find_iter(args).map(|m| m.as_str().to_string()).collect()
 }
 
 fn printf_output(args: &str) -> Option<String> {
@@ -353,11 +336,7 @@ pub fn resolve_literal_substitutions(text: &str) -> String {
         .replace_all(text, |caps: &regex::Captures<'_>| {
             let which = caps.get(1).map(|m| m.as_str()).unwrap_or("");
             let args = caps.get(2).map(|m| m.as_str()).unwrap_or("");
-            let out = if which == "echo" {
-                echo_output(args)
-            } else {
-                printf_output(args)
-            };
+            let out = if which == "echo" { echo_output(args) } else { printf_output(args) };
             match out {
                 Some(s) => s,
                 None => caps.get(0).map(|m| m.as_str()).unwrap_or("").to_string(),

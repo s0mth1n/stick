@@ -49,7 +49,9 @@ impl Tool for HomeTool {
         };
         let parameters = match self.act {
             Act::List => json!({"type": "object", "properties": {}}),
-            Act::Temperature => json!({"type": "object", "properties": {"device": {"type": "string"}, "temperature": {"type": "number"}}, "required": ["device", "temperature"]}),
+            Act::Temperature => {
+                json!({"type": "object", "properties": {"device": {"type": "string"}, "temperature": {"type": "number"}}, "required": ["device", "temperature"]})
+            }
             _ => json!({"type": "object", "properties": {"device": {"type": "string"}}, "required": ["device"]}),
         };
         ToolSpec { name: name.to_string(), description: description.to_string(), parameters }
@@ -86,7 +88,14 @@ impl Tool for HomeTool {
                 if approved.is_none() {
                     return self
                         .nonces
-                        .ask_card(Some(self.broker.as_ref()), ctx, &name, clean, format!("{}?", change.says), change.says.clone())
+                        .ask_card(
+                            Some(self.broker.as_ref()),
+                            ctx,
+                            &name,
+                            clean,
+                            format!("{}?", change.says),
+                            change.says.clone(),
+                        )
                         .await;
                 }
                 said(self.hub.send(&change).await)

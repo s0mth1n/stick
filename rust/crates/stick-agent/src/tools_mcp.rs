@@ -29,8 +29,7 @@ use stick_safety::{redact, risk};
 use stick_web::egress::Egress;
 use stick_web::netpolicy::Policy;
 
-const REDUCED_REFUSAL: &str =
-    "error: this scheduled job runs a reduced tool set; external MCP tools are not allowed.";
+const REDUCED_REFUSAL: &str = "error: this scheduled job runs a reduced tool set; external MCP tools are not allowed.";
 
 pub(crate) fn config_path(cfg: Option<&Config>, data_dir: &Path) -> PathBuf {
     let raw = cfg.map(|c| c.mcp_config_path.trim()).unwrap_or("");
@@ -57,24 +56,14 @@ impl McpTool {
         nonces: Arc<ApprovalNonces>,
         broker: Option<Arc<dyn ApprovalBroker>>,
     ) -> Self {
-        Self {
-            meta,
-            mcp,
-            store,
-            nonces,
-            broker,
-        }
+        Self { meta, mcp, store, nonces, broker }
     }
 
     fn has_standing_rule(&self) -> bool {
         if self.meta.action_key.is_empty() || self.meta.destructive_hint {
             return false;
         }
-        self.store
-            .rule_list()
-            .unwrap_or_default()
-            .iter()
-            .any(|(k, _)| k == &self.meta.action_key)
+        self.store.rule_list().unwrap_or_default().iter().any(|(k, _)| k == &self.meta.action_key)
     }
 }
 
@@ -97,21 +86,13 @@ impl Tool for McpTool {
         if ctx.role_restricted {
             return Ok(ToolOutput::err(REDUCED_REFUSAL));
         }
-        let approved = self
-            .nonces
-            .consume_if_valid(&self.meta.full_name, &args)
-            .is_some();
+        let approved = self.nonces.consume_if_valid(&self.meta.full_name, &args).is_some();
         let (_, raw_clean) = ApprovalNonces::strip_nonce(&args);
-        let obj_args = if raw_clean.is_object() {
-            raw_clean
-        } else {
-            json!({})
-        };
+        let obj_args = if raw_clean.is_object() { raw_clean } else { json!({}) };
         let (clean_args, _) = redact::scrub_obj(&obj_args);
 
         if !approved && !self.meta.safe && !self.has_standing_rule() {
-            let (summary, complete) =
-                describe_call(&self.meta.server, &self.meta.tool_name, &clean_args);
+            let (summary, complete) = describe_call(&self.meta.server, &self.meta.tool_name, &clean_args);
             if !complete {
                 return Ok(ToolOutput::err(format!(
                     "error: refused: the approval card cannot show all arguments in full for {} (limit 300 chars per value, {DESCRIBE_MAX} total), so the call was not sent.",
@@ -140,8 +121,7 @@ impl Tool for McpTool {
 
         let (text, ok) = {
             let mut mgr = self.mcp.lock().await;
-            mgr.call_tool(&self.meta.server, &self.meta.tool_name, clean_args)
-                .await
+            mgr.call_tool(&self.meta.server, &self.meta.tool_name, clean_args).await
         };
         Ok(ToolOutput { text, ok, images: Vec::new() })
     }
@@ -152,11 +132,7 @@ impl Tool for McpTool {
 /// dead/refused server is recorded and skipped.
 pub(crate) async fn start(shared: &Arc<AgentShared>) -> Vec<String> {
     let data_dir = shared.store.data_dir().to_path_buf();
-    let cfg_opt = shared
-        .cfg_snapshot
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let cfg_opt = shared.cfg_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let path = config_path(cfg_opt.as_ref(), &data_dir);
     let egress = match cfg_opt.as_ref() {
         Some(cfg) if !cfg.net_allow.is_empty() || !cfg.net_deny.is_empty() => {
@@ -165,13 +141,7 @@ pub(crate) async fn start(shared: &Arc<AgentShared>) -> Vec<String> {
         }
         _ => shared.web_runtime.egress.clone(),
     };
-    let pin = shared
-        .store
-        .kv_get("mcp_pin")
-        .ok()
-        .flatten()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+    let pin = shared.store.kv_get("mcp_pin").ok().flatten().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
 
     let (warnings, discovered) = {
         let mut mgr = shared.mcp.lock().await;
@@ -257,12 +227,14 @@ impl Tool for ConnectToolServer {
         let data_dir_s = ctx.data_dir.to_string_lossy().into_owned();
         let _ = stick_safety::secrets::configure(&data_dir_s);
         // token lifetimes are wall-clock time, as the sign-in server counts them
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let now =
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let (res, added) = {
             let mut mgr = shared.mcp.lock().await;
             let before: std::collections::HashSet<String> = mgr.tools.iter().map(|t| t.full_name.clone()).collect();
             let res = mgr.sign_in_finish(&server, &pasted, now).await;
-            let added: Vec<McpToolMeta> = mgr.tools.iter().filter(|t| !before.contains(&t.full_name)).cloned().collect();
+            let added: Vec<McpToolMeta> =
+                mgr.tools.iter().filter(|t| !before.contains(&t.full_name)).cloned().collect();
             (res, added)
         };
         match res {
@@ -273,10 +245,7 @@ impl Tool for ConnectToolServer {
                     "Signed in to {server}; {n} of its tools are ready to use now. Do not repeat what he pasted."
                 )))
             }
-            Err(e) => Ok(ToolOutput::err(format!(
-                "The sign-in to {server} did not finish: {}",
-                redact::redact(&e)
-            ))),
+            Err(e) => Ok(ToolOutput::err(format!("The sign-in to {server} did not finish: {}", redact::redact(&e)))),
         }
     }
 }
@@ -299,8 +268,8 @@ mod tests {
     use stick_core::env::MapEnv;
     use stick_core::signals::new_soft_interrupt_queue;
     use stick_core::{
-        Channel, ChannelError, ChatRequest, ChatResponse, InboundEvent, InterruptSignal,
-        OutboundMessage, Provider, ProviderError, SendReceipt,
+        Channel, ChannelError, ChatRequest, ChatResponse, InboundEvent, InterruptSignal, OutboundMessage, Provider,
+        ProviderError, SendReceipt,
     };
     use stick_integrations::mcp::config_hash;
     use stick_store::SqliteStore;
@@ -320,10 +289,7 @@ mod tests {
             "dummy-1"
         }
         async fn chat(&self, _req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-            Ok(ChatResponse {
-                content: "ok".to_string(),
-                ..Default::default()
-            })
+            Ok(ChatResponse { content: "ok".to_string(), ..Default::default() })
         }
     }
 
@@ -342,12 +308,7 @@ mod tests {
         }
         async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
             self.sent.lock().unwrap().push(msg.clone());
-            Ok(SendReceipt {
-                message_id: Some(1),
-                ambiguous: false,
-                chunks_sent: 1,
-                queued_tail: false,
-            })
+            Ok(SendReceipt { message_id: Some(1), ambiguous: false, chunks_sent: 1, queued_tail: false })
         }
         async fn react(&self, _chat_id: i64, _message_id: i64, _emoji: &str) -> Result<bool, ChannelError> {
             Ok(false)
@@ -395,9 +356,7 @@ mod tests {
     }
 
     fn test_egress() -> Egress {
-        let resolver = StaticResolver::new([
-            ("127.0.0.1", vec!["127.0.0.1".parse::<IpAddr>().unwrap()]),
-        ]);
+        let resolver = StaticResolver::new([("127.0.0.1", vec!["127.0.0.1".parse::<IpAddr>().unwrap()])]);
         Egress::new(Policy::default(), Arc::new(resolver))
     }
 
@@ -471,7 +430,9 @@ done
                     let mut tmp = [0u8; 4096];
                     let hdr_end = loop {
                         let Ok(n) = sock.read(&mut tmp).await else { return };
-                        if n == 0 { return; }
+                        if n == 0 {
+                            return;
+                        }
                         buf.extend_from_slice(&tmp[..n]);
                         if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
                             break p + 4;
@@ -484,13 +445,12 @@ done
                             headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
                         }
                     }
-                    let cl: usize = headers
-                        .get("content-length")
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(0);
+                    let cl: usize = headers.get("content-length").and_then(|s| s.parse().ok()).unwrap_or(0);
                     while buf.len() < hdr_end + cl {
                         let Ok(n) = sock.read(&mut tmp).await else { return };
-                        if n == 0 { return; }
+                        if n == 0 {
+                            return;
+                        }
                         buf.extend_from_slice(&tmp[..n]);
                     }
                     let body: Value = serde_json::from_slice(&buf[hdr_end..hdr_end + cl]).unwrap_or(json!({}));
@@ -536,7 +496,9 @@ done
                     let mut tmp = [0u8; 4096];
                     let hdr_end = loop {
                         let Ok(n) = sock.read(&mut tmp).await else { return };
-                        if n == 0 { return; }
+                        if n == 0 {
+                            return;
+                        }
                         buf.extend_from_slice(&tmp[..n]);
                         if let Some(p) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
                             break p + 4;
@@ -552,20 +514,30 @@ done
                         .unwrap_or(0);
                     while buf.len() < hdr_end + cl {
                         let Ok(n) = sock.read(&mut tmp).await else { return };
-                        if n == 0 { return; }
+                        if n == 0 {
+                            return;
+                        }
                         buf.extend_from_slice(&tmp[..n]);
                     }
                     let body = String::from_utf8_lossy(&buf[hdr_end..hdr_end + cl]).into_owned();
                     let signed = lower.contains("authorization: bearer hosted-access-token-01");
                     let (status, payload) = match path.as_str() {
-                        "/.well-known/oauth-protected-resource/mcp" => (200, json!({"authorization_servers": [base.clone()]}).to_string()),
-                        "/.well-known/oauth-authorization-server" => (200, json!({
-                            "authorization_endpoint": format!("{base}/authorize"),
-                            "token_endpoint": format!("{base}/token"),
-                            "registration_endpoint": format!("{base}/register")
-                        }).to_string()),
+                        "/.well-known/oauth-protected-resource/mcp" => {
+                            (200, json!({"authorization_servers": [base.clone()]}).to_string())
+                        }
+                        "/.well-known/oauth-authorization-server" => (
+                            200,
+                            json!({
+                                "authorization_endpoint": format!("{base}/authorize"),
+                                "token_endpoint": format!("{base}/token"),
+                                "registration_endpoint": format!("{base}/register")
+                            })
+                            .to_string(),
+                        ),
                         "/register" => (201, json!({"client_id": "stick-c"}).to_string()),
-                        "/token" if body.contains("code=good-code") => (200, json!({"access_token": "hosted-access-token-01", "expires_in": 3600}).to_string()),
+                        "/token" if body.contains("code=good-code") => {
+                            (200, json!({"access_token": "hosted-access-token-01", "expires_in": 3600}).to_string())
+                        }
                         "/token" => (400, json!({"error": "invalid_grant"}).to_string()),
                         "/mcp" if !signed => (401, String::new()),
                         "/mcp" => {
@@ -604,7 +576,8 @@ done
         assert!(warnings.iter().any(|w| w.contains("needs you to sign in")), "{warnings:?}");
 
         let ctx = ToolContext::front(dir.clone(), 1, None, None);
-        let connect = agent.shared.front_tools.lock().unwrap().get("connect_tool_server").expect("the sign-in tool is offered");
+        let connect =
+            agent.shared.front_tools.lock().unwrap().get("connect_tool_server").expect("the sign-in tool is offered");
         assert!(agent.shared.front_tools.lock().unwrap().get("mcp__tracker__open_issues").is_none());
 
         let first = connect.call(json!({"server": "tracker"}), &ctx).await.unwrap();
@@ -713,10 +686,7 @@ done
             assert_eq!(labels, vec!["Approve", "Always allow", "Deny"]);
             card.buttons[0].callback_data.strip_prefix("ap:").unwrap().to_string()
         };
-        agent
-            .app_approval_decide(&ap_id, true, Some("always"), None)
-            .await
-            .unwrap();
+        agent.app_approval_decide(&ap_id, true, Some("always"), None).await.unwrap();
         assert!(ch.sent.lock().unwrap().last().unwrap().text.contains("Approved and ran mcp__srv__lookup"));
         assert_eq!(store.rule_list().unwrap().len(), 1);
 
@@ -744,10 +714,7 @@ done
             card.buttons[0].callback_data.strip_prefix("ap:").unwrap().to_string()
         };
         // Even forcing "always" must not save a rule for a destructive tool.
-        agent
-            .app_approval_decide(&wipe_id, true, Some("always"), None)
-            .await
-            .unwrap();
+        agent.app_approval_decide(&wipe_id, true, Some("always"), None).await.unwrap();
         assert_eq!(store.rule_list().unwrap().len(), 1);
 
         // Changing server args changes its fingerprint, invalidating the old rule.

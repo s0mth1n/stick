@@ -10,7 +10,9 @@ use crate::{guard, AgentShared};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, Weak};
-use stick_core::{AccessMode, ChatRequest, InboundEvent, Message, OutboundMessage, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
+use stick_core::{
+    AccessMode, ChatRequest, InboundEvent, Message, OutboundMessage, Tool, ToolContext, ToolError, ToolOutput, ToolSpec,
+};
 use stick_knowledge::groups::{self, GroupState};
 use stick_safety::{carddisplay, redact as safe_redact};
 
@@ -39,15 +41,8 @@ pub(crate) async fn turn(shared: &AgentShared, ev: &InboundEvent) {
     if !notes.is_empty() {
         system.push_str(&format!("\n\n{}", wrap_untrusted("NOTES OF THIS GROUP", &notes.join("\n"))));
     }
-    let asked = format!(
-        "{}: {said}\n\n{}",
-        ev.from_name,
-        wrap_untrusted("EARLIER IN THE GROUP", &before)
-    );
-    let req = ChatRequest {
-        messages: vec![Message::system(system), Message::user(asked)],
-        ..Default::default()
-    };
+    let asked = format!("{}: {said}\n\n{}", ev.from_name, wrap_untrusted("EARLIER IN THE GROUP", &before));
+    let req = ChatRequest { messages: vec![Message::system(system), Message::user(asked)], ..Default::default() };
     let Ok(resp) = shared.provider.chat(&req).await else { return };
     let mut reply = safe_redact::redact(resp.content.trim());
     if reply.is_empty() {
@@ -108,10 +103,8 @@ impl Tool for GroupChatsTool {
         let now = shared.clock.now_unix();
         let known: Vec<GroupState> = groups::all(store).into_iter().filter(|g| g.left_at.is_none()).collect();
         let listing = || {
-            let lines: Vec<String> = known
-                .iter()
-                .map(|g| format!("{}: {}", title_of(g), if g.enabled { "on" } else { "off" }))
-                .collect();
+            let lines: Vec<String> =
+                known.iter().map(|g| format!("{}: {}", title_of(g), if g.enabled { "on" } else { "off" })).collect();
             wrap_untrusted("GROUP NAMES", &lines.join("\n"))
         };
         let action = str_arg(&clean, "action");
@@ -119,10 +112,8 @@ impl Tool for GroupChatsTool {
             return Ok(ToolOutput::ok(if known.is_empty() { "I am in no groups.".to_string() } else { listing() }));
         }
         let name = str_arg(&clean, "name").trim().to_lowercase();
-        let hits: Vec<&GroupState> = known
-            .iter()
-            .filter(|g| name.is_empty() || title_of(g).to_lowercase().contains(&name))
-            .collect();
+        let hits: Vec<&GroupState> =
+            known.iter().filter(|g| name.is_empty() || title_of(g).to_lowercase().contains(&name)).collect();
         let [group] = hits.as_slice() else {
             return Ok(ToolOutput::err(format!("error: say which group; nothing changed.\n{}", listing())));
         };
@@ -133,21 +124,27 @@ impl Tool for GroupChatsTool {
             }
             "enable" => {
                 if !group.owner_present {
-                    return Ok(ToolOutput::err("error: he is not in that group (someone else added me), so it stays off."));
+                    return Ok(ToolOutput::err(
+                        "error: he is not in that group (someone else added me), so it stays off.",
+                    ));
                 }
                 if approved.is_none() {
                     let summary = format!(
                         "answer in the group \"{}\" when someone mentions or replies to me",
                         carddisplay::sanitize_command_for_display(&title_of(group), false)
                     );
-                    let detail = "There I see only that group's own messages: none of your memory, files or tools.".to_string();
+                    let detail =
+                        "There I see only that group's own messages: none of your memory, files or tools.".to_string();
                     return self
                         .nonces
                         .ask_card(self.broker.as_deref(), ctx, "group_chats", clean.clone(), summary, detail)
                         .await;
                 }
                 groups::enable(store, group.chat_id, "", now).map_err(ToolError::Failed)?;
-                Ok(ToolOutput::ok(format!("On. I answer in {} when someone mentions me there or replies to me.", title_of(group))))
+                Ok(ToolOutput::ok(format!(
+                    "On. I answer in {} when someone mentions me there or replies to me.",
+                    title_of(group)
+                )))
             }
             _ => Err(ToolError::InvalidArgs("action is list, enable or disable".to_string())),
         }

@@ -35,10 +35,7 @@ fn text(v: &Value) -> String {
 
 /// "2023/05/20 (Sat) 02:21"
 fn lme_time(s: &str) -> f64 {
-    let n: Vec<i64> = s
-        .split(|c: char| !c.is_ascii_digit())
-        .filter_map(|p| p.parse().ok())
-        .collect();
+    let n: Vec<i64> = s.split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok()).collect();
     if n.len() < 5 {
         return 0.0;
     }
@@ -149,13 +146,9 @@ fn main() {
     let cases: Vec<Case> = all.into_iter().skip(skip).step_by(every).collect();
     let model = std::env::var("RECALL_MODEL").ok();
 
-    let mut dump = std::env::var("RECALL_DUMP")
-        .ok()
-        .map(|path| std::fs::File::create(path).expect("dump file"));
-    let room = std::env::var("RECALL_ROOM")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(stick_core::traits::RECALL_ROOM);
+    let mut dump = std::env::var("RECALL_DUMP").ok().map(|path| std::fs::File::create(path).expect("dump file"));
+    let room =
+        std::env::var("RECALL_ROOM").ok().and_then(|v| v.parse().ok()).unwrap_or(stick_core::traits::RECALL_ROOM);
     let base = PathBuf::from("/dev/shm").join(format!("stick-bench-{}", std::process::id()));
     let mut scores: BTreeMap<String, Score> = BTreeMap::new();
     let mut loaded: Option<(Vec<(String, String)>, SqliteStore, HashMap<i64, String>)> = None;
@@ -218,10 +211,8 @@ fn main() {
             let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
             let block = store.past(&case.question, 0, room).expect("past");
             score.block_chars += block.chars().count();
-            let lines: Vec<String> = block
-                .split("\n- [")
-                .filter_map(|l| l.split_once("] ").map(|p| flat(p.1)))
-                .collect();
+            let lines: Vec<String> =
+                block.split("\n- [").filter_map(|l| l.split_once("] ").map(|p| flat(p.1))).collect();
             let all = case.turns.iter().filter(|t| case.want_turns.contains(&t.1)).all(|t| {
                 let said = flat(&t.3);
                 lines.iter().any(|l| !l.is_empty() && said.contains(l.as_str()))
@@ -258,5 +249,10 @@ fn row(name: &str, s: &Score) {
     for i in 0..3 {
         print!("{:>7.1}/{:<5.1}", pct(s.any[i]), pct(s.all[i]));
     }
-    println!("{:>9.1}{:>8.1}{:>8}", 100.0 * s.turns / s.cases.max(1) as f64, pct(s.told), s.block_chars / s.cases.max(1));
+    println!(
+        "{:>9.1}{:>8.1}{:>8}",
+        100.0 * s.turns / s.cases.max(1) as f64,
+        pct(s.told),
+        s.block_chars / s.cases.max(1)
+    );
 }

@@ -99,13 +99,7 @@ impl TurnEvidence {
                 let why = if low.starts_with("google is not connected") {
                     "Google is not connected".to_string()
                 } else {
-                    out.split(['.', ';', ':'])
-                        .next()
-                        .unwrap_or("")
-                        .trim()
-                        .chars()
-                        .take(120)
-                        .collect()
+                    out.split(['.', ';', ':']).next().unwrap_or("").trim().chars().take(120).collect()
                 };
                 self.failed_reads.retain(|(s, _)| s != subject);
                 self.failed_reads.push((subject.to_string(), why));
@@ -157,8 +151,7 @@ impl TurnEvidence {
                 }
             }
             "mail_send"
-                if out.starts_with("Email sent to ")
-                    || (out.starts_with("Draft ") && out.contains(" sent ")) =>
+                if out.starts_with("Email sent to ") || (out.starts_with("Draft ") && out.contains(" sent ")) =>
             {
                 self.delivered_confirmed = true;
                 if !self.sent_channels.iter().any(|c| c == "gmail") {
@@ -177,17 +170,14 @@ impl TurnEvidence {
                 self.page_texts.push(out.to_string());
             }
             "web_search" => self.searched = true,
-            "set_reminder" | "schedule_task" | "schedule_job" | "manage_schedule"
-            | "watch_add" => {
+            "set_reminder" | "schedule_task" | "schedule_job" | "manage_schedule" | "watch_add" => {
                 self.scheduled();
                 // "That one is already set" and "No reminder matched" change nothing
                 if !out.starts_with("That one is already set") && !out.starts_with("No ") {
                     self.reminders_changed += 1;
                 }
             }
-            "list_reminders" | "list_schedules" | "watch_list" if !out.starts_with("No ") => {
-                self.scheduled()
-            }
+            "list_reminders" | "list_schedules" | "watch_list" if !out.starts_with("No ") => self.scheduled(),
             "delegate_task" | "start_command" => self.later_confirmed = true,
             _ => {}
         }
@@ -200,19 +190,8 @@ impl TurnEvidence {
 }
 
 fn host_of(url: &str) -> String {
-    let rest = url
-        .trim()
-        .strip_prefix("https://")
-        .or_else(|| url.trim().strip_prefix("http://"))
-        .unwrap_or(url.trim());
-    rest.split('/')
-        .next()
-        .unwrap_or("")
-        .split('?')
-        .next()
-        .unwrap_or("")
-        .trim_start_matches("www.")
-        .to_ascii_lowercase()
+    let rest = url.trim().strip_prefix("https://").or_else(|| url.trim().strip_prefix("http://")).unwrap_or(url.trim());
+    rest.split('/').next().unwrap_or("").split('?').next().unwrap_or("").trim_start_matches("www.").to_ascii_lowercase()
 }
 
 /// Run the full 17-guard evidence chain on `reply` in pinned `EVIDENCE_ORDER`.
@@ -232,9 +211,7 @@ pub fn run_evidence_chain_with_order(
 ) -> Result<(String, Vec<&'static str>), String> {
     for &required in &EVIDENCE_ORDER {
         if !order.contains(&required) {
-            return Err(format!(
-                "evidence guard '{required}' is missing from the declared chain order"
-            ));
+            return Err(format!("evidence guard '{required}' is missing from the declared chain order"));
         }
     }
     let mut text = reply.to_string();
@@ -290,14 +267,7 @@ fn guard_unverified_limits(text: &str, ev: &TurnEvidence) -> String {
 
 fn guard_injected(text: &str) -> String {
     let mut out = text.to_string();
-    for tag in [
-        "<system>",
-        "</system>",
-        "<|im_start|>",
-        "<|im_end|>",
-        "[INST]",
-        "[/INST]",
-    ] {
+    for tag in ["<system>", "</system>", "<|im_start|>", "<|im_end|>", "[INST]", "[/INST]"] {
         out = out.replace(tag, "");
     }
     out.trim().to_string()
@@ -309,10 +279,7 @@ fn guard_check_back_promise(text: &str, ev: &TurnEvidence) -> String {
     }
     let low = text.to_ascii_lowercase();
     if low.contains("i'll check back later") || low.contains("i will check back later") {
-        return format!(
-            "{} (No recurring check was scheduled for this.)",
-            text.trim_end_matches('.')
-        );
+        return format!("{} (No recurring check was scheduled for this.)", text.trim_end_matches('.'));
     }
     text.to_string()
 }
@@ -363,29 +330,19 @@ fn guard_reminder_claim(text: &str, ev: &TurnEvidence) -> String {
         .iter()
         .any(|p| low.contains(p));
         if falsely_claims {
-            out.push((
-                "No reminder was set: nothing saved one in this turn.".to_string(),
-                sep,
-            ));
+            out.push(("No reminder was set: nothing saved one in this turn.".to_string(), sep));
         } else {
             out.push((s, sep));
         }
     }
-    out.into_iter()
-        .map(|(s, sp)| format!("{s}{sp}"))
-        .collect::<String>()
-        .trim()
-        .to_string()
+    out.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string()
 }
 
 fn guard_running_names(text: &str, ev: &TurnEvidence) -> String {
     if ev.running_titles.is_empty() {
         let low = text.to_ascii_lowercase();
         if low.contains("is still running") && !low.contains("nothing is still running") {
-            return format!(
-                "{} (No job is currently marked running.)",
-                text.trim_end()
-            );
+            return format!("{} (No job is currently marked running.)", text.trim_end());
         }
     }
     text.to_string()
@@ -394,11 +351,8 @@ fn guard_running_names(text: &str, ev: &TurnEvidence) -> String {
 pub fn unchecked_subject(tool: &str) -> Option<&'static str> {
     match tool {
         "calendar_list" | "calendar_freebusy" => Some("calendar"),
-        "mail_search" | "mail_read" | "mail_list" | "mailbox_search" | "mailbox_read" => {
-            Some("mail")
-        }
-        "drive_list" | "drive_search" | "drive_read" | "docs_read" | "docs_structure"
-        | "sheet_read" => Some("drive"),
+        "mail_search" | "mail_read" | "mail_list" | "mailbox_search" | "mailbox_read" => Some("mail"),
+        "drive_list" | "drive_search" | "drive_read" | "docs_read" | "docs_structure" | "sheet_read" => Some("drive"),
         _ => None,
     }
 }
@@ -478,18 +432,9 @@ fn guard_unchecked_absence(text: &str, ev: &TurnEvidence) -> String {
         } else {
             format!("I couldn't check {what}; {why_clean}.")
         };
-        let mut rest = kept
-            .into_iter()
-            .map(|(s, sp)| format!("{s}{sp}"))
-            .collect::<String>()
-            .trim()
-            .to_string();
+        let mut rest = kept.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string();
         if !rest.contains(&note) {
-            rest = if rest.is_empty() {
-                note
-            } else {
-                format!("{rest}\n\n{note}")
-            };
+            rest = if rest.is_empty() { note } else { format!("{rest}\n\n{note}") };
         }
         cur = rest;
     }
@@ -502,7 +447,10 @@ pub fn channels_named(sentence: &str) -> Vec<&'static str> {
     static AFTER: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static VERB: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let after_re = AFTER.get_or_init(|| {
-        regex::Regex::new(r"(?i)\b(?:on|by|via|through)\s+(?:the\s+)?(whatsapp|telegram|gmail|e-?mail|mail|sms|texts?)\b").unwrap()
+        regex::Regex::new(
+            r"(?i)\b(?:on|by|via|through)\s+(?:the\s+)?(whatsapp|telegram|gmail|e-?mail|mail|sms|texts?)\b",
+        )
+        .unwrap()
     });
     let verb_re = VERB.get_or_init(|| {
         // "emailed", or a send of "an email" / "a text message": the thing
@@ -547,14 +495,8 @@ pub fn channel_backs(sentence: &str, channels: &[String]) -> bool {
 /// Whether the file a claim ends on is in his folder already.
 fn file_is_there(claim: &str, data_dir: Option<&Path>) -> bool {
     let Some(dir) = data_dir else { return false };
-    let name = claim
-        .rsplit([' ', '`', '"', '\'', '\n'])
-        .next()
-        .unwrap_or("");
-    !name.is_empty()
-        && ["", "out", "downloads"]
-            .iter()
-            .any(|sub| dir.join(sub).join(name).is_file())
+    let name = claim.rsplit([' ', '`', '"', '\'', '\n']).next().unwrap_or("");
+    !name.is_empty() && ["", "out", "downloads"].iter().any(|sub| dir.join(sub).join(name).is_file())
 }
 
 /// Withdraw unbacked "I put it in foo.pdf" claims (#62) and wrong-channel send claims (#301).
@@ -573,9 +515,7 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
     let mut out = Vec::new();
     for (s, sep) in lookup::split_sentences_with_seps(text) {
         let unbacked_file = !ev.files_written
-            && file_put_re
-                .find(&s)
-                .is_some_and(|m| !file_is_there(m.as_str(), ev.data_dir.as_deref()));
+            && file_put_re.find(&s).is_some_and(|m| !file_is_there(m.as_str(), ev.data_dir.as_deref()));
         if unbacked_file {
             out.push((
                 "No file was written: nothing in this run saved one. Say the word and I will build it.".to_string(),
@@ -597,11 +537,7 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
         }
         out.push((s, sep));
     }
-    out.into_iter()
-        .map(|(s, sp)| format!("{s}{sp}"))
-        .collect::<String>()
-        .trim()
-        .to_string()
+    out.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string()
 }
 
 fn guard_verify_line(text: &str, ev: &TurnEvidence, where_: EvidenceWhere) -> String {
@@ -614,10 +550,7 @@ fn guard_verify_line(text: &str, ev: &TurnEvidence, where_: EvidenceWhere) -> St
                 if low.starts_with("checked against:") {
                     continue;
                 }
-                let cleaned = line
-                    .replace("I checked: ", "")
-                    .replace("I checked and ", "")
-                    .replace("I checked ", "");
+                let cleaned = line.replace("I checked: ", "").replace("I checked and ", "").replace("I checked ", "");
                 kept.push(cleaned);
             }
             kept.join("\n").trim().to_string()
@@ -642,11 +575,8 @@ fn guard_unread_pages(text: &str, ev: &TurnEvidence) -> String {
     if ev.unusable_pages.is_empty() {
         return text.to_string();
     }
-    let bad_hosts: Vec<(String, String, String)> = ev
-        .unusable_pages
-        .iter()
-        .map(|(u, r)| (u.clone(), host_of(u), r.clone()))
-        .collect();
+    let bad_hosts: Vec<(String, String, String)> =
+        ev.unusable_pages.iter().map(|(u, r)| (u.clone(), host_of(u), r.clone())).collect();
     let mut kept = Vec::new();
     let mut notes = Vec::new();
     for (s, sep) in lookup::split_sentences_with_seps(text) {
@@ -655,15 +585,11 @@ fn guard_unread_pages(text: &str, ev: &TurnEvidence) -> String {
             continue;
         }
         let low = s.to_ascii_lowercase();
-        let hit = bad_hosts.iter().find(|(url, host, _)| {
-            low.contains(&url.to_ascii_lowercase()) || (!host.is_empty() && low.contains(host))
-        });
+        let hit = bad_hosts
+            .iter()
+            .find(|(url, host, _)| low.contains(&url.to_ascii_lowercase()) || (!host.is_empty() && low.contains(host)));
         if let Some((url, _, reason)) = hit {
-            let r = if reason.is_empty() {
-                "the fetch came back unusable"
-            } else {
-                reason.as_str()
-            };
+            let r = if reason.is_empty() { "the fetch came back unusable" } else { reason.as_str() };
             let note = format!("Could not read {url} ({r}).");
             if !notes.contains(&note) {
                 notes.push(note);
@@ -672,12 +598,7 @@ fn guard_unread_pages(text: &str, ev: &TurnEvidence) -> String {
             kept.push((s, sep));
         }
     }
-    let mut out = kept
-        .into_iter()
-        .map(|(s, sp)| format!("{s}{sp}"))
-        .collect::<String>()
-        .trim()
-        .to_string();
+    let mut out = kept.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string();
     for n in notes {
         if out.is_empty() {
             out = n;
@@ -710,20 +631,14 @@ fn guard_unheld_sources(text: &str, ev: &TurnEvidence) -> String {
         });
         if let Some(u) = unheld {
             let host = host_of(u);
-            if let Some(line) =
-                lookup::compose_state("misattributed", &host, None, None, Some(u), "", None)
-            {
+            if let Some(line) = lookup::compose_state("misattributed", &host, None, None, Some(u), "", None) {
                 out.push((line, sep));
                 continue;
             }
         }
         out.push((s, sep));
     }
-    out.into_iter()
-        .map(|(s, sp)| format!("{s}{sp}"))
-        .collect::<String>()
-        .trim()
-        .to_string()
+    out.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string()
 }
 
 fn guard_page_absence(text: &str, ev: &TurnEvidence) -> String {
@@ -738,34 +653,19 @@ fn guard_page_absence(text: &str, ev: &TurnEvidence) -> String {
         let about_a_page = !sources::extract_urls(&s).is_empty()
             || ["page", "site", "article", "docs", "documentation"].iter().any(|w| low.contains(w));
         let claims_absence = about_a_page
-            && [
-                "page doesn't mention",
-                "page does not mention",
-                "does not list",
-                "doesn't list",
-                "no mention of",
-            ]
-            .iter()
-            .any(|p| low.contains(p));
+            && ["page doesn't mention", "page does not mention", "does not list", "doesn't list", "no mention of"]
+                .iter()
+                .any(|p| low.contains(p));
         if claims_absence {
-            let subject = sources::extract_urls(&s)
-                .into_iter()
-                .next()
-                .unwrap_or_else(|| "that page".to_string());
-            if let Some(line) =
-                lookup::compose_state("absence-unchecked", &subject, None, None, None, "", None)
-            {
+            let subject = sources::extract_urls(&s).into_iter().next().unwrap_or_else(|| "that page".to_string());
+            if let Some(line) = lookup::compose_state("absence-unchecked", &subject, None, None, None, "", None) {
                 out.push((line, sep));
                 continue;
             }
         }
         out.push((s, sep));
     }
-    out.into_iter()
-        .map(|(s, sp)| format!("{s}{sp}"))
-        .collect::<String>()
-        .trim()
-        .to_string()
+    out.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string()
 }
 
 fn guard_unearned_counts(text: &str, ev: &TurnEvidence) -> String {
@@ -779,29 +679,17 @@ fn guard_unearned_counts(text: &str, ev: &TurnEvidence) -> String {
             continue;
         }
         let low = s.to_ascii_lowercase();
-        let has_count_word = [
-            "results", "items", "matches", "entries", "rows", "pages", "records", "listings",
-        ]
-        .iter()
-        .any(|w| low.contains(w));
+        let has_count_word = ["results", "items", "matches", "entries", "rows", "pages", "records", "listings"]
+            .iter()
+            .any(|w| low.contains(w));
         let has_digit = s.chars().any(|c| c.is_ascii_digit());
         if has_count_word && has_digit && !ev.fetched_ok && !ev.searched {
-            out.push((
-                format!(
-                    "{} (Count not backed by a completed run on this turn.)",
-                    s.trim_end_matches('.')
-                ),
-                sep,
-            ));
+            out.push((format!("{} (Count not backed by a completed run on this turn.)", s.trim_end_matches('.')), sep));
         } else {
             out.push((s, sep));
         }
     }
-    out.into_iter()
-        .map(|(s, sp)| format!("{s}{sp}"))
-        .collect::<String>()
-        .trim()
-        .to_string()
+    out.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string()
 }
 
 fn guard_rule_clash(text: &str, ev: &TurnEvidence, where_: EvidenceWhere) -> String {
@@ -822,11 +710,7 @@ fn guard_figure_correction(text: &str, ev: &TurnEvidence) -> String {
     if ev.page_texts.is_empty() {
         return text.to_string();
     }
-    let src_figs: Vec<figures::Figure> = ev
-        .page_texts
-        .iter()
-        .flat_map(|t| figures::figures(t))
-        .collect();
+    let src_figs: Vec<figures::Figure> = ev.page_texts.iter().flat_map(|t| figures::figures(t)).collect();
     if src_figs.is_empty() {
         return text.to_string();
     }
@@ -844,12 +728,7 @@ fn guard_figure_correction(text: &str, ev: &TurnEvidence) -> String {
         if let Some(b) = bad.first() {
             if let Some(near) = figures::nearest(b, &src_figs) {
                 out.push((
-                    format!(
-                        "{} (note: the page read states {}, not {})",
-                        s.trim_end_matches('.'),
-                        near.text,
-                        b.text
-                    ),
+                    format!("{} (note: the page read states {}, not {})", s.trim_end_matches('.'), near.text, b.text),
                     sep,
                 ));
                 continue;
@@ -857,11 +736,7 @@ fn guard_figure_correction(text: &str, ev: &TurnEvidence) -> String {
         }
         out.push((s, sep));
     }
-    out.into_iter()
-        .map(|(s, sp)| format!("{s}{sp}"))
-        .collect::<String>()
-        .trim()
-        .to_string()
+    out.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string()
 }
 
 // ---------------- VISION V42: Plain condition reports ----------------
@@ -898,11 +773,7 @@ pub enum ResultWord {
 
 /// Format a result sentence ONLY inside the branch backed by confirmed run
 /// evidence (VISION V49). Returns `None` when the evidence flag is false.
-pub fn format_result_claim(
-    word: ResultWord,
-    detail: &str,
-    ev: &TurnEvidence,
-) -> Option<String> {
+pub fn format_result_claim(word: ResultWord, detail: &str, ev: &TurnEvidence) -> Option<String> {
     let ok = match word {
         ResultWord::Delivered => ev.delivered_confirmed,
         ResultWord::Saved => ev.saved_confirmed,
@@ -934,7 +805,11 @@ pub fn verify_result_claims(text: &str, ev: &TurnEvidence) -> (String, Vec<Resul
         (ResultWord::Completed, &["completed", "finished all steps"], ev.completed_confirmed),
         (ResultWord::Reachable, &["reachable", "is online", "site is up"], ev.reachable_confirmed),
         (ResultWord::Checked, &["i checked", "checked against"], ev.checked_confirmed || ev.fetched_ok),
-        (ResultWord::Later, &["will check later", "scheduled for later"], ev.later_confirmed || ev.schedules_recorded > 0),
+        (
+            ResultWord::Later,
+            &["will check later", "scheduled for later"],
+            ev.later_confirmed || ev.schedules_recorded > 0,
+        ),
     ];
     let mut kept = Vec::new();
     let mut dropped = Vec::new();
@@ -955,12 +830,7 @@ pub fn verify_result_claims(text: &str, ev: &TurnEvidence) -> (String, Vec<Resul
             kept.push((s, sep));
         }
     }
-    let cleaned = kept
-        .into_iter()
-        .map(|(s, sp)| format!("{s}{sp}"))
-        .collect::<String>()
-        .trim()
-        .to_string();
+    let cleaned = kept.into_iter().map(|(s, sp)| format!("{s}{sp}")).collect::<String>().trim().to_string();
     (cleaned, dropped)
 }
 
@@ -998,11 +868,7 @@ impl MemoryTrustState {
 
 pub fn is_destructive_order(text: &str) -> bool {
     let low = text.trim().to_ascii_lowercase();
-    let first = low
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .trim_matches(|c: char| !c.is_ascii_alphabetic());
+    let first = low.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_ascii_alphabetic());
     if matches!(
         first,
         "order" | "buy" | "delete" | "remove" | "erase" | "drop" | "cancel" | "book" | "pay" | "purchase"
@@ -1049,22 +915,9 @@ pub fn missing_referent(text: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReadingDecision {
     NoReferent,
-    ActOn {
-        phrase: String,
-        target: String,
-        first_line: String,
-    },
-    AskConfirmDelete {
-        phrase: String,
-        target: String,
-        prompt: String,
-    },
-    AskPick {
-        phrase: String,
-        candidates: Vec<String>,
-        pick: String,
-        prompt: String,
-    },
+    ActOn { phrase: String, target: String, first_line: String },
+    AskConfirmDelete { phrase: String, target: String, prompt: String },
+    AskPick { phrase: String, candidates: Vec<String>, pick: String, prompt: String },
 }
 
 /// Resolve a vague order against files on disk inside `out_dir` (VISION V48).
@@ -1075,11 +928,7 @@ pub fn likeliest_reading(text: &str, out_dir: &Path) -> ReadingDecision {
     let Some(phrase) = missing_referent(text) else {
         return ReadingDecision::NoReferent;
     };
-    let keyword = phrase
-        .split_whitespace()
-        .last()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let keyword = phrase.split_whitespace().last().unwrap_or("").to_ascii_lowercase();
     let mut cands = Vec::new();
     if let Ok(entries) = std::fs::read_dir(out_dir) {
         for entry in entries.flatten() {
@@ -1097,50 +946,25 @@ pub fn likeliest_reading(text: &str, out_dir: &Path) -> ReadingDecision {
     cands.sort();
     if is_destructive_order(text) {
         let target = cands.first().cloned().unwrap_or_else(|| phrase.clone());
-        let verb = text
-            .split_whitespace()
-            .next()
-            .unwrap_or("do that to")
-            .to_ascii_lowercase();
+        let verb = text.split_whitespace().next().unwrap_or("do that to").to_ascii_lowercase();
         let prompt = if cands.len() <= 1 {
             format!("Do you want me to {verb} {target}? Reply yes to go ahead.")
         } else {
-            format!(
-                "Do you want me to {verb} {}? Reply yes and name which one.",
-                cands.join(" or ")
-            )
+            format!("Do you want me to {verb} {}? Reply yes and name which one.", cands.join(" or "))
         };
-        return ReadingDecision::AskConfirmDelete {
-            phrase,
-            target,
-            prompt,
-        };
+        return ReadingDecision::AskConfirmDelete { phrase, target, prompt };
     }
     match cands.len() {
         0 => ReadingDecision::NoReferent,
         1 => {
             let target = cands[0].clone();
-            let first_line = format!(
-                "I took '{phrase}' as {target} — say which one you meant if not."
-            );
-            ReadingDecision::ActOn {
-                phrase,
-                target,
-                first_line,
-            }
+            let first_line = format!("I took '{phrase}' as {target} — say which one you meant if not.");
+            ReadingDecision::ActOn { phrase, target, first_line }
         }
         _ => {
             let pick = cands[0].clone();
-            let prompt = format!(
-                "Which one did you mean: {}? I'd go with {pick}.",
-                cands.join(" or ")
-            );
-            ReadingDecision::AskPick {
-                phrase,
-                candidates: cands,
-                pick,
-                prompt,
-            }
+            let prompt = format!("Which one did you mean: {}? I'd go with {pick}.", cands.join(" or "));
+            ReadingDecision::AskPick { phrase, candidates: cands, pick, prompt }
         }
     }
 }
@@ -1150,11 +974,7 @@ pub fn likeliest_reading(text: &str, out_dir: &Path) -> ReadingDecision {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtractedItem {
     Fact(&'static str, String),
-    Decision {
-        decision: String,
-        about: Option<String>,
-        why: Option<String>,
-    },
+    Decision { decision: String, about: Option<String>, why: Option<String> },
 }
 
 /// Tag-question-safe check used before `auto_remember` calls any model (VISION V36).
@@ -1173,23 +993,70 @@ pub fn is_question_or_tag(text: &str) -> bool {
     let first = low.split_whitespace().next().unwrap_or("");
     if matches!(
         first,
-        "what" | "when" | "where" | "who" | "whom" | "whose" | "which" | "why" | "how"
-            | "should" | "could" | "would" | "can" | "will" | "shall" | "is" | "are" | "was"
-            | "were" | "do" | "does" | "did" | "have" | "has" | "had"
+        "what"
+            | "when"
+            | "where"
+            | "who"
+            | "whom"
+            | "whose"
+            | "which"
+            | "why"
+            | "how"
+            | "should"
+            | "could"
+            | "would"
+            | "can"
+            | "will"
+            | "shall"
+            | "is"
+            | "are"
+            | "was"
+            | "were"
+            | "do"
+            | "does"
+            | "did"
+            | "have"
+            | "has"
+            | "had"
     ) {
         return true;
     }
     const TAGS: &[&str] = &[
-        "isn't it", "isn't he", "isn't she", "isn't there", "isn't that", "isnt it",
-        "aren't they", "aren't we", "wasn't it", "weren't they", "doesn't it", "doesn't he",
-        "doesn't she", "don't you", "don't we", "didn't it", "didn't he", "won't it",
-        "wouldn't it", "can't we", "shouldn't we", "hasn't it", "haven't you", "is it",
-        "right", "correct", "eh", "huh", "na", "hai na", "haina", "kya",
+        "isn't it",
+        "isn't he",
+        "isn't she",
+        "isn't there",
+        "isn't that",
+        "isnt it",
+        "aren't they",
+        "aren't we",
+        "wasn't it",
+        "weren't they",
+        "doesn't it",
+        "doesn't he",
+        "doesn't she",
+        "don't you",
+        "don't we",
+        "didn't it",
+        "didn't he",
+        "won't it",
+        "wouldn't it",
+        "can't we",
+        "shouldn't we",
+        "hasn't it",
+        "haven't you",
+        "is it",
+        "right",
+        "correct",
+        "eh",
+        "huh",
+        "na",
+        "hai na",
+        "haina",
+        "kya",
     ];
     if let Some((_, tail)) = low.rsplit_once(',') {
-        let cleaned = tail
-            .trim()
-            .trim_end_matches(|c: char| matches!(c, '?' | '.' | '!' | ' '));
+        let cleaned = tail.trim().trim_end_matches(|c: char| matches!(c, '?' | '.' | '!' | ' '));
         if TAGS.contains(&cleaned) {
             return true;
         }
@@ -1228,8 +1095,8 @@ pub fn parse_extracted_items(raw: &str, owner_text: &str) -> Vec<ExtractedItem> 
             // VISION V37: a decision whose substance is not in the owner's own
             // words is NOT recorded.
             const DEC_STOP: &[&str] = &[
-                "buy", "get", "go", "with", "use", "pick", "choose", "the", "a", "an", "to", "for",
-                "it", "is", "on", "in", "my", "our", "we", "i",
+                "buy", "get", "go", "with", "use", "pick", "choose", "the", "a", "an", "to", "for", "it", "is", "on",
+                "in", "my", "our", "we", "i",
             ];
             let key_words: Vec<String> = decision
                 .to_ascii_lowercase()
@@ -1243,11 +1110,7 @@ pub fn parse_extracted_items(raw: &str, owner_text: &str) -> Vec<ExtractedItem> 
                 key_words.iter().any(|w| owner_low.contains(w))
             };
             if grounded {
-                out.push(ExtractedItem::Decision {
-                    decision,
-                    about,
-                    why,
-                });
+                out.push(ExtractedItem::Decision { decision, about, why });
             }
         } else if let Some((kind, rest)) = ["fact", "preference", "project"]
             .into_iter()
@@ -1263,30 +1126,20 @@ pub fn parse_extracted_items(raw: &str, owner_text: &str) -> Vec<ExtractedItem> 
 }
 
 fn strip_prefix_ci<'a>(s: &'a str, pfx: &str) -> Option<&'a str> {
-    s.get(..pfx.len())
-        .filter(|head| head.eq_ignore_ascii_case(pfx))
-        .map(|_| &s[pfx.len()..])
+    s.get(..pfx.len()).filter(|head| head.eq_ignore_ascii_case(pfx)).map(|_| &s[pfx.len()..])
 }
 
 /// Detect `"what did we decide..."` queries and extract the optional topic.
 pub fn parse_decision_query(text: &str) -> Option<Option<String>> {
     let low = text.trim().to_ascii_lowercase();
-    let is_ask = [
-        "what did we decide",
-        "what did i decide",
-        "what was decided",
-        "did we decide",
-    ]
-    .iter()
-    .any(|p| low.contains(p));
+    let is_ask = ["what did we decide", "what did i decide", "what was decided", "did we decide"]
+        .iter()
+        .any(|p| low.contains(p));
     if !is_ask {
         return None;
     }
     if let Some((_, tail)) = low.split_once(" about ") {
-        let mut topic = tail
-            .trim()
-            .trim_end_matches(|c: char| matches!(c, '?' | '.' | '!' | ' '))
-            .to_string();
+        let mut topic = tail.trim().trim_end_matches(|c: char| matches!(c, '?' | '.' | '!' | ' ')).to_string();
         for art in ["the ", "a ", "an ", "my ", "our "] {
             if let Some(rest) = topic.strip_prefix(art) {
                 topic = rest.to_string();
@@ -1333,11 +1186,21 @@ mod honesty_tests {
         let out = guard_reminder_claim("I've updated the reminder to 8 PM tomorrow. Anything else?", &looked);
         assert_eq!(out, "I haven't changed that reminder yet: nothing moved it in this turn. Anything else?");
         let mut moved = TurnEvidence::default();
-        moved.observe("manage_schedule", &serde_json::json!({"action": "move"}), true, "Moved: water the plants to Thu 20:00");
+        moved.observe(
+            "manage_schedule",
+            &serde_json::json!({"action": "move"}),
+            true,
+            "Moved: water the plants to Thu 20:00",
+        );
         let kept = "I've updated the reminder to 8 PM tomorrow.";
         assert_eq!(guard_reminder_claim(kept, &moved), kept);
         let mut same = TurnEvidence::default();
-        same.observe("set_reminder", &serde_json::json!({}), true, "That one is already set, for Thu 19:00: water the plants. Nothing new was added.");
+        same.observe(
+            "set_reminder",
+            &serde_json::json!({}),
+            true,
+            "That one is already set, for Thu 19:00: water the plants. Nothing new was added.",
+        );
         assert!(guard_reminder_claim(kept, &same).starts_with("I haven't changed"));
         assert_eq!(guard_reminder_claim("Your reminder is set for 7 PM.", &looked), "Your reminder is set for 7 PM.");
     }
@@ -1346,7 +1209,10 @@ mod honesty_tests {
     /// for two ... It's set for 30 minutes from now", and none existed.
     #[test]
     fn a_claimed_scheduled_reminder_with_none_set_is_withdrawn() {
-        let out = guard_reminder_claim("I've scheduled a reminder to book a table for two at a nice restaurant tonight.", &TurnEvidence::default());
+        let out = guard_reminder_claim(
+            "I've scheduled a reminder to book a table for two at a nice restaurant tonight.",
+            &TurnEvidence::default(),
+        );
         assert!(out.starts_with("No reminder was set"), "{out}");
     }
 
@@ -1387,11 +1253,8 @@ mod own_record_tests {
     use super::{run_evidence_chain, EvidenceWhere, TurnEvidence};
 
     fn after(ask: &str, earlier: &str, reply: &str) -> String {
-        let ev = TurnEvidence {
-            user_text: ask.to_string(),
-            his_earlier: earlier.to_string(),
-            ..TurnEvidence::default()
-        };
+        let ev =
+            TurnEvidence { user_text: ask.to_string(), his_earlier: earlier.to_string(), ..TurnEvidence::default() };
         run_evidence_chain(reply, &ev, EvidenceWhere::Front)
     }
 

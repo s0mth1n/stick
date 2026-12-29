@@ -24,7 +24,8 @@ use tokio::net::TcpListener;
 
 pub const ENV_NAME: &str = "STICK_KEYS";
 const MAX_BODY: usize = 4 * 1024 * 1024;
-const DROP_HEADERS: &[&str] = &["host", "connection", "content-length", "transfer-encoding", "keep-alive", "proxy-connection", "accept-encoding"];
+const DROP_HEADERS: &[&str] =
+    &["host", "connection", "content-length", "transfer-encoding", "keep-alive", "proxy-connection", "accept-encoding"];
 
 static GATE: OnceLock<String> = OnceLock::new();
 
@@ -183,7 +184,13 @@ async fn serve_one(mut sock: tokio::net::TcpStream, egress: &Egress, token: &str
             }
         }
     };
-    let opts = GetOptions { allowed: allowed.to_vec(), timeout: Duration::from_secs(60), headers, max_hops: 3, max_bytes: Some(MAX_BODY) };
+    let opts = GetOptions {
+        allowed: allowed.to_vec(),
+        timeout: Duration::from_secs(60),
+        headers,
+        max_hops: 3,
+        max_bytes: Some(MAX_BODY),
+    };
     let res = match (req.method.as_str(), body) {
         ("POST", b) => egress.guarded_post_json(&url, b.unwrap_or_default(), &opts).await,
         (_, _) => egress.guarded_get(&url, &opts).await,
@@ -229,9 +236,25 @@ mod tests {
                 let seen = Arc::clone(&s2);
                 tokio::spawn(async move {
                     let Some(req) = read_request(&mut sock).await else { return };
-                    let auth = req.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("authorization")).map(|(_, v)| v.clone()).unwrap_or_default();
-                    seen.lock().unwrap().push(format!("{} {} auth={auth} body={}", req.method, req.target, String::from_utf8_lossy(&req.body)));
-                    reply(&mut sock, 200, "application/json", format!("{{\"you_sent\":\"{auth}\",\"items\":3}}").as_bytes()).await;
+                    let auth = req
+                        .headers
+                        .iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+                        .map(|(_, v)| v.clone())
+                        .unwrap_or_default();
+                    seen.lock().unwrap().push(format!(
+                        "{} {} auth={auth} body={}",
+                        req.method,
+                        req.target,
+                        String::from_utf8_lossy(&req.body)
+                    ));
+                    reply(
+                        &mut sock,
+                        200,
+                        "application/json",
+                        format!("{{\"you_sent\":\"{auth}\",\"items\":3}}").as_bytes(),
+                    )
+                    .await;
                 });
             }
         });
@@ -272,20 +295,33 @@ mod tests {
         let site = format!("{gate}/http/127.0.0.1:{port}");
 
         // the key is put in on the way out, and blanked out of the answer
-        let (status, body) = call(&format!("{site}/v1/items?open=1"), "GET", &[("Authorization", "Bearer {{secret:TRACKER_KEY}}")], "").await;
+        let (status, body) =
+            call(&format!("{site}/v1/items?open=1"), "GET", &[("Authorization", "Bearer {{secret:TRACKER_KEY}}")], "")
+                .await;
         assert_eq!(status, 200, "{body}");
         assert!(body.contains("\"items\":3"), "{body}");
         assert!(!body.contains(key), "{body}");
-        assert!(seen.lock().unwrap().iter().any(|l| l.starts_with("GET /v1/items?open=1") && l.contains(&format!("auth=Bearer {key}"))));
+        assert!(seen
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.starts_with("GET /v1/items?open=1") && l.contains(&format!("auth=Bearer {key}"))));
 
         // in a body too
-        let (status, _) = call(&format!("{site}/v1/items"), "POST", &[("Content-Type", "application/json")], "{\"token\":\"{{secret:TRACKER_KEY}}\"}").await;
+        let (status, _) = call(
+            &format!("{site}/v1/items"),
+            "POST",
+            &[("Content-Type", "application/json")],
+            "{\"token\":\"{{secret:TRACKER_KEY}}\"}",
+        )
+        .await;
         assert_eq!(status, 200);
         assert!(seen.lock().unwrap().iter().any(|l| l.starts_with("POST /v1/items") && l.contains(key)));
 
         // a key saved for another site is refused and nothing goes out
         let before = seen.lock().unwrap().len();
-        let (status, body) = call(&format!("{site}/v1/items"), "GET", &[("Authorization", "Bearer {{secret:OTHER_KEY}}")], "").await;
+        let (status, body) =
+            call(&format!("{site}/v1/items"), "GET", &[("Authorization", "Bearer {{secret:OTHER_KEY}}")], "").await;
         assert_eq!(status, 403, "{body}");
         assert!(body.contains("not allowed on this site"), "{body}");
         assert_eq!(seen.lock().unwrap().len(), before);
@@ -310,10 +346,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("stick-keygate-sh-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let cfg = crate::tools::ShellConfig { sandbox: false, network_unsandboxed: Some(true), unconfined_refuse: false, ..Default::default() };
-        let with = crate::tools::run_shell_raw("printf 'gate=%s' \"$STICK_KEYS\"", &dir, &dir, &cfg, "t", true, 10).await;
+        let cfg = crate::tools::ShellConfig {
+            sandbox: false,
+            network_unsandboxed: Some(true),
+            unconfined_refuse: false,
+            ..Default::default()
+        };
+        let with =
+            crate::tools::run_shell_raw("printf 'gate=%s' \"$STICK_KEYS\"", &dir, &dir, &cfg, "t", true, 10).await;
         assert!(with.text.contains("gate=http://127.0.0.1:"), "{}", with.text);
-        let without = crate::tools::run_shell_raw("printf 'gate=%s' \"$STICK_KEYS\"", &dir, &dir, &cfg, "t", false, 10).await;
+        let without =
+            crate::tools::run_shell_raw("printf 'gate=%s' \"$STICK_KEYS\"", &dir, &dir, &cfg, "t", false, 10).await;
         assert!(without.text.contains("gate=") && !without.text.contains("gate=http"), "{}", without.text);
         let _ = std::fs::remove_dir_all(&dir);
     }

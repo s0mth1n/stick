@@ -12,8 +12,8 @@ use stick_core::{AccessMode, Store, Tool, ToolContext, ToolError, ToolOutput, To
 use stick_web::egress::Egress;
 use stick_web::netpolicy::Policy;
 use stick_web::search::{
-    keyless_engines, rank_results, rescue_query, search_engines, top_result_url, Engine,
-    EngineState, SearchCache, SearchChain, SearchConfig, SearchError,
+    keyless_engines, rank_results, rescue_query, search_engines, top_result_url, Engine, EngineState, SearchCache,
+    SearchChain, SearchConfig, SearchError,
 };
 use stick_web::webread::{passages, read_page, Page, ReadOptions};
 
@@ -31,10 +31,7 @@ pub fn wrap_untrusted_web(label: &str, url: &str, body: &str) -> String {
 }
 
 fn norm_query_key(q: &str) -> String {
-    q.split_whitespace()
-        .map(|w| w.to_ascii_lowercase())
-        .collect::<Vec<_>>()
-        .join(" ")
+    q.split_whitespace().map(|w| w.to_ascii_lowercase()).collect::<Vec<_>>().join(" ")
 }
 
 /// Shared web runtime backing `web_search`, `web_fetch`, and `web_research`.
@@ -52,12 +49,7 @@ pub struct WebRuntime {
 }
 
 impl WebRuntime {
-    pub fn system(
-        store: Arc<dyn Store>,
-        clock: Arc<dyn Clock>,
-        net_allow: Vec<String>,
-        net_deny: Vec<String>,
-    ) -> Self {
+    pub fn system(store: Arc<dyn Store>, clock: Arc<dyn Clock>, net_allow: Vec<String>, net_deny: Vec<String>) -> Self {
         let policy = Policy::new(net_allow, net_deny).with_env();
         let egress = Egress::system(policy).with_log(store.data_dir());
         let cfg = SearchConfig::default();
@@ -139,9 +131,7 @@ impl WebRuntime {
         if !joined.trim().is_empty() {
             self.cache.put(&qkey, &joined);
             let _ = self.store.search_cache_put(&qkey, &joined, now);
-            let _ = self
-                .store
-                .search_cache_prune(SEARCH_CACHE_TTL_S * 24.0, SEARCH_CACHE_MAX_ROWS, now);
+            let _ = self.store.search_cache_prune(SEARCH_CACHE_TTL_S * 24.0, SEARCH_CACHE_MAX_ROWS, now);
         }
         let (ranked, note) = rank_results(q, raw_lines);
         Ok((ranked, via, note))
@@ -156,14 +146,8 @@ impl WebRuntime {
             Err(SearchError::Down(e)) => errs.push(e),
         }
 
-        let (eng_res, eng_errs, _empty) = search_engines(
-            &self.egress,
-            &self.engines,
-            &self.engine_state,
-            query,
-            &self.allowed_hosts,
-        )
-        .await;
+        let (eng_res, eng_errs, _empty) =
+            search_engines(&self.egress, &self.engines, &self.engine_state, query, &self.allowed_hosts).await;
         if let Some(lines) = eng_res {
             if !lines.is_empty() {
                 return Ok((lines, "engines".to_string()));
@@ -178,14 +162,8 @@ impl WebRuntime {
                     return Ok((lines, format!("{prov}:rescue")));
                 }
             }
-            let (r_res, r_errs, _) = search_engines(
-                &self.egress,
-                &self.engines,
-                &self.engine_state,
-                &broader,
-                &self.allowed_hosts,
-            )
-            .await;
+            let (r_res, r_errs, _) =
+                search_engines(&self.egress, &self.engines, &self.engine_state, &broader, &self.allowed_hosts).await;
             if let Some(lines) = r_res {
                 if !lines.is_empty() {
                     return Ok((lines, "engines:rescue".to_string()));
@@ -206,22 +184,13 @@ impl WebRuntime {
     }
 
     pub async fn fetch_with_readable(&self, url: &str, readable: bool) -> Page {
-        let opts = ReadOptions {
-            timeout: Duration::from_secs(15),
-            readable,
-            allowed: self.allowed_hosts.clone(),
-        };
+        let opts = ReadOptions { timeout: Duration::from_secs(15), readable, allowed: self.allowed_hosts.clone() };
         read_page(&self.egress, url, &opts).await
     }
 
     /// Run multi-query search + guarded page reads into a `ResearchBrief`
     /// formatted strictly per VISION V47.
-    pub async fn research(
-        &self,
-        question: &str,
-        queries: &[String],
-        max_pages: usize,
-    ) -> ResearchBrief {
+    pub async fn research(&self, question: &str, queries: &[String], max_pages: usize) -> ResearchBrief {
         self.research_for_task(question, queries, max_pages, None).await
     }
 
@@ -253,17 +222,9 @@ impl WebRuntime {
             let page = self.fetch(&u).await;
             if page.ok {
                 let now = self.clock.now_unix();
-                crate::tables::page_text_put(
-                    self.store.as_ref(),
-                    task_id,
-                    &u,
-                    &page.text,
-                    "research",
-                    now,
-                );
+                crate::tables::page_text_put(self.store.as_ref(), task_id, &u, &page.text, "research", now);
                 if !page.final_url.is_empty()
-                    && stick_web::pageparse::norm_url(&page.final_url)
-                        != stick_web::pageparse::norm_url(&u)
+                    && stick_web::pageparse::norm_url(&page.final_url) != stick_web::pageparse::norm_url(&u)
                 {
                     crate::tables::page_text_put(
                         self.store.as_ref(),
@@ -278,54 +239,24 @@ impl WebRuntime {
                 for p in picked {
                     excerpts.push(ResearchExcerpt {
                         sid: sid.clone(),
-                        url: if page.final_url.is_empty() {
-                            u.clone()
-                        } else {
-                            page.final_url.clone()
-                        },
+                        url: if page.final_url.is_empty() { u.clone() } else { page.final_url.clone() },
                         text: p.text,
                     });
                 }
-                sources.push(ResearchSource {
-                    sid,
-                    url: u,
-                    title: page.title,
-                    ok: true,
-                    reason: String::new(),
-                });
+                sources.push(ResearchSource { sid, url: u, title: page.title, ok: true, reason: String::new() });
             } else {
                 crate::tables::mark_unusable(self.store.as_ref(), task_id, &u, &page.reason);
-                sources.push(ResearchSource {
-                    sid,
-                    url: u,
-                    title: page.title,
-                    ok: false,
-                    reason: page.reason,
-                });
+                sources.push(ResearchSource { sid, url: u, title: page.title, ok: false, reason: page.reason });
             }
         }
-        let pick = sources
-            .iter()
-            .find(|s| s.ok)
-            .map(|s| {
-                if s.title.is_empty() {
-                    s.url.clone()
-                } else {
-                    s.title.clone()
-                }
-            });
+        let pick =
+            sources.iter().find(|s| s.ok).map(|s| if s.title.is_empty() { s.url.clone() } else { s.title.clone() });
         let why = if pick.is_some() {
             Some("most relevant readable source returned for the question".to_string())
         } else {
             None
         };
-        ResearchBrief {
-            question: question.to_string(),
-            sources,
-            excerpts,
-            pick,
-            why,
-        }
+        ResearchBrief { question: question.to_string(), sources, excerpts, pick, why }
     }
 }
 
@@ -344,7 +275,8 @@ impl Tool for WebSearchTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "web_search".to_string(),
-            description: "Search the web using Stick's keyless search chain with caching and fallback engines.".to_string(),
+            description: "Search the web using Stick's keyless search chain with caching and fallback engines."
+                .to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -410,10 +342,8 @@ impl Tool for WebFetchTool {
     }
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let url = args
-            .get("url")
-            .and_then(Value::as_str)
-            .ok_or_else(|| ToolError::InvalidArgs("missing url".to_string()))?;
+        let url =
+            args.get("url").and_then(Value::as_str).ok_or_else(|| ToolError::InvalidArgs("missing url".to_string()))?;
         let question = args.get("question").and_then(Value::as_str).unwrap_or("");
         let readable = args.get("readable").and_then(Value::as_bool).unwrap_or(false);
         let page = self.rt.fetch_with_readable(url, readable).await;
@@ -423,41 +353,19 @@ impl Tool for WebFetchTool {
         }
         let now = self.rt.clock.now_unix();
         let route = if readable { "fetch:readable" } else { "fetch" };
-        crate::tables::page_text_put(
-            self.rt.store.as_ref(),
-            ctx.task_id,
-            url,
-            &page.text,
-            route,
-            now,
-        );
+        crate::tables::page_text_put(self.rt.store.as_ref(), ctx.task_id, url, &page.text, route, now);
         if !page.final_url.is_empty()
-            && stick_web::pageparse::norm_url(&page.final_url)
-                != stick_web::pageparse::norm_url(url)
+            && stick_web::pageparse::norm_url(&page.final_url) != stick_web::pageparse::norm_url(url)
         {
-            crate::tables::page_text_put(
-                self.rt.store.as_ref(),
-                ctx.task_id,
-                &page.final_url,
-                &page.text,
-                route,
-                now,
-            );
+            crate::tables::page_text_put(self.rt.store.as_ref(), ctx.task_id, &page.final_url, &page.text, route, now);
         }
         let body = if !question.trim().is_empty() {
             let ps = passages(&page.text, question, 3000, 5);
-            ps.into_iter()
-                .map(|p| p.text)
-                .collect::<Vec<_>>()
-                .join("\n\n")
+            ps.into_iter().map(|p| p.text).collect::<Vec<_>>().join("\n\n")
         } else {
             page.text.chars().take(6000).collect()
         };
-        let header = if page.title.is_empty() {
-            body
-        } else {
-            format!("{}\n\n{body}", page.title)
-        };
+        let header = if page.title.is_empty() { body } else { format!("{}\n\n{body}", page.title) };
         Ok(ToolOutput::ok(wrap_untrusted_web("WEB PAGE", url, &header)))
     }
 }
@@ -502,22 +410,11 @@ impl Tool for WebResearchTool {
         let queries: Vec<String> = args
             .get("queries")
             .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(ToString::to_string)
-                    .collect()
-            })
+            .map(|a| a.iter().filter_map(Value::as_str).map(ToString::to_string).collect())
             .filter(|v: &Vec<String>| !v.is_empty())
             .unwrap_or_else(|| vec![question.to_string()]);
-        let max_pages = args
-            .get("max_pages")
-            .and_then(Value::as_u64)
-            .unwrap_or(3) as usize;
-        let brief = self
-            .rt
-            .research_for_task(question, &queries, max_pages, ctx.task_id)
-            .await;
+        let max_pages = args.get("max_pages").and_then(Value::as_u64).unwrap_or(3) as usize;
+        let brief = self.rt.research_for_task(question, &queries, max_pages, ctx.task_id).await;
         let formatted = research::format_research_answer(&brief);
         Ok(ToolOutput::ok(wrap_untrusted_web("RESEARCH", "", &formatted)))
     }
@@ -563,13 +460,9 @@ impl Tool for WorldFactsTool {
     }
 
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let kind = args
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let kind = args.get("kind").and_then(Value::as_str).unwrap_or("");
         let now = self.clock.now_unix();
-        let today_str = stick_core::tz::day_in(&self.timezone, now)
-            .unwrap_or_else(|_| "2026-01-01".to_string());
+        let today_str = stick_core::tz::day_in(&self.timezone, now).unwrap_or_else(|_| "2026-01-01".to_string());
         let today = stick_web::world::parse_iso_date(&today_str)
             .unwrap_or_else(|| stick_web::world::parse_iso_date("2026-01-01").unwrap());
         let out = match kind {

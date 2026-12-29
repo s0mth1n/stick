@@ -21,8 +21,8 @@ use stick_core::clock::{Clock, FakeClock};
 use stick_core::signals::{new_soft_interrupt_queue, InterruptSignal};
 use stick_core::types::ToolCallFunction;
 use stick_core::{
-    Channel, ChannelError, ChatRequest, ChatResponse, InboundEvent, OutboundMessage, Provider,
-    ProviderError, Role, SendReceipt, Store, Tool, ToolCall, ToolContext,
+    Channel, ChannelError, ChatRequest, ChatResponse, InboundEvent, OutboundMessage, Provider, ProviderError, Role,
+    SendReceipt, Store, Tool, ToolCall, ToolContext,
 };
 use stick_store::SqliteStore;
 use stick_web::egress::{Egress, StaticResolver};
@@ -47,9 +47,7 @@ struct CaptureChannel {
 
 impl CaptureChannel {
     fn new() -> Self {
-        Self {
-            sent: Mutex::new(Vec::new()),
-        }
+        Self { sent: Mutex::new(Vec::new()) }
     }
 }
 
@@ -63,12 +61,7 @@ impl Channel for CaptureChannel {
     }
     async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
         self.sent.lock().unwrap().push(msg.text.clone());
-        Ok(SendReceipt {
-            message_id: Some(100),
-            ambiguous: false,
-            chunks_sent: 1,
-            queued_tail: false,
-        })
+        Ok(SendReceipt { message_id: Some(100), ambiguous: false, chunks_sent: 1, queued_tail: false })
     }
     async fn react(&self, _: i64, _: i64, _: &str) -> Result<bool, ChannelError> {
         Ok(true)
@@ -90,10 +83,7 @@ impl Channel for CaptureChannel {
 }
 
 fn resp_text(text: &str) -> ChatResponse {
-    ChatResponse {
-        content: text.to_string(),
-        ..Default::default()
-    }
+    ChatResponse { content: text.to_string(), ..Default::default() }
 }
 
 fn resp_tool(id: &str, name: &str, args: String) -> ChatResponse {
@@ -102,10 +92,7 @@ fn resp_tool(id: &str, name: &str, args: String) -> ChatResponse {
             id: id.to_string(),
             kind: "function".to_string(),
             extra_content: None,
-            function: ToolCallFunction {
-                name: name.to_string(),
-                arguments: args,
-            },
+            function: ToolCallFunction { name: name.to_string(), arguments: args },
         }],
         ..Default::default()
     }
@@ -139,11 +126,7 @@ fn page_text_store_and_same_page_normalization() {
     assert_eq!(got_sha, sha);
     assert_eq!(got_text, text);
 
-    let (norm_sha, norm_text) = page_text_get(
-        &store,
-        Some(7),
-        "https://example.com:443/flights/pnq-del?utm=1#frag",
-    );
+    let (norm_sha, norm_text) = page_text_get(&store, Some(7), "https://example.com:443/flights/pnq-del?utm=1#frag");
     assert_eq!(norm_sha, sha);
     assert_eq!(norm_text, text);
 
@@ -151,22 +134,10 @@ fn page_text_store_and_same_page_normalization() {
     assert!(store.kv_get(&format!("page_meta:{sha}")).unwrap().is_some());
     assert!(store.kv_get("fetched_urls:7").unwrap().unwrap().contains(url));
 
-    assert!(same_page(
-        "https://www.example.com/flights/pnq-del/",
-        "https://example.com:443/flights/pnq-del#frag"
-    ));
-    assert!(same_page(
-        "https://example.com/flights/pnq-del",
-        "https://example.com/flights/pnq-del/results"
-    ));
-    assert!(!same_page(
-        "https://example.com/flights",
-        "https://other.com/flights"
-    ));
-    assert!(!same_page(
-        "https://example.com/flights",
-        "https://example.com/hotels"
-    ));
+    assert!(same_page("https://www.example.com/flights/pnq-del/", "https://example.com:443/flights/pnq-del#frag"));
+    assert!(same_page("https://example.com/flights/pnq-del", "https://example.com/flights/pnq-del/results"));
+    assert!(!same_page("https://example.com/flights", "https://other.com/flights"));
+    assert!(!same_page("https://example.com/flights", "https://example.com/hotels"));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -186,14 +157,8 @@ fn doc_rows_state_prose_table_never_becomes_rows() {
         _ => panic!("expected untouched prose body"),
     }
     assert_eq!(store.kv_get("doc_rows:1").unwrap().as_deref(), Some("[]"));
-    assert_eq!(
-        store.kv_get("rows_contract:1").unwrap().as_deref(),
-        Some("prose-table:2")
-    );
-    assert_eq!(
-        store.kv_get("rows_prose_table:n").unwrap().as_deref(),
-        Some("1")
-    );
+    assert_eq!(store.kv_get("rows_contract:1").unwrap().as_deref(), Some("prose-table:2"));
+    assert_eq!(store.kv_get("rows_prose_table:n").unwrap().as_deref(), Some("1"));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -218,32 +183,16 @@ fn doc_rows_state_verified_partial_rejected_and_set_refused() {
         "source": url,
         "span": line,
     });
-    match doc_rows_state(
-        &store,
-        Some(1),
-        "",
-        &[url.to_string()],
-        "2026-12-16",
-        Some(&[good.clone()]),
-        "Flights",
-        "",
-    ) {
+    match doc_rows_state(&store, Some(1), "", &[url.to_string()], "2026-12-16", Some(&[good.clone()]), "Flights", "") {
         DocRowsOutcome::Body(out) => {
-            assert!(
-                out.starts_with("| Flight | Airline | Departs | Arrives |"),
-                "{out}"
-            );
+            assert!(out.starts_with("| Flight | Airline | Departs | Arrives |"), "{out}");
             assert!(out.contains("2h 10m"), "{out}");
             assert!(out.contains("Rs 6,965"), "{out}");
         }
         _ => panic!("expected verified table"),
     }
-    assert_eq!(
-        store.kv_get("rows_contract:1").unwrap().as_deref(),
-        Some("worker:rows:1")
-    );
-    let held: Vec<Value> =
-        serde_json::from_str(&store.kv_get("doc_rows:1").unwrap().unwrap()).unwrap();
+    assert_eq!(store.kv_get("rows_contract:1").unwrap().as_deref(), Some("worker:rows:1"));
+    let held: Vec<Value> = serde_json::from_str(&store.kv_get("doc_rows:1").unwrap().unwrap()).unwrap();
     assert_eq!(held.len(), 1);
     assert_eq!(held[0]["fare"].as_i64(), Some(696500));
     assert_eq!(held[0]["span"].as_str(), Some(line));
@@ -272,24 +221,11 @@ fn doc_rows_state_verified_partial_rejected_and_set_refused() {
         DocRowsOutcome::Body(out) => assert!(out.contains("6E 2375"), "{out}"),
         _ => panic!("expected partial table"),
     }
-    assert_eq!(
-        store.kv_get("rows_contract:1").unwrap().as_deref(),
-        Some("worker:rows:1/dropped:1")
-    );
-    let rej: Vec<Value> =
-        serde_json::from_str(&store.kv_get("rows_rejected:1").unwrap().unwrap()).unwrap();
+    assert_eq!(store.kv_get("rows_contract:1").unwrap().as_deref(), Some("worker:rows:1/dropped:1"));
+    let rej: Vec<Value> = serde_json::from_str(&store.kv_get("rows_rejected:1").unwrap().unwrap()).unwrap();
     assert_eq!(rej.len(), 1);
 
-    match doc_rows_state(
-        &store,
-        Some(1),
-        "",
-        &[url.to_string()],
-        "2026-12-16",
-        Some(&[bad]),
-        "Flights",
-        "",
-    ) {
+    match doc_rows_state(&store, Some(1), "", &[url.to_string()], "2026-12-16", Some(&[bad]), "Flights", "") {
         DocRowsOutcome::AllRejected { rejected_note } => {
             assert!(rejected_note.contains("AI 850"), "{rejected_note}");
         }
@@ -299,14 +235,7 @@ fn doc_rows_state_verified_partial_rejected_and_set_refused() {
     let clash_url = "https://example.test/clash";
     let clash_l1 = "6E 2375 IndiGo 06:00 08:10 2h 10m non-stop Rs 6,965";
     let clash_l2 = "6E 2375 IndiGo 11:00 13:10 2h 10m non-stop Rs 7,100";
-    page_text_put(
-        &store,
-        Some(2),
-        clash_url,
-        &format!("{clash_l1}\n{clash_l2}"),
-        "fetch",
-        1_797_422_400.0,
-    );
+    page_text_put(&store, Some(2), clash_url, &format!("{clash_l1}\n{clash_l2}"), "fetch", 1_797_422_400.0);
     let alt_url = "https://example.test/clean";
     page_text_put(
         &store,
@@ -334,16 +263,7 @@ fn doc_rows_state_verified_partial_rejected_and_set_refused() {
         "source": clash_url,
         "span": clash_l2,
     });
-    match doc_rows_state(
-        &store,
-        Some(2),
-        "",
-        &[clash_url.to_string()],
-        "2026-12-16",
-        Some(&[c1, c2]),
-        "Flights",
-        "",
-    ) {
+    match doc_rows_state(&store, Some(2), "", &[clash_url.to_string()], "2026-12-16", Some(&[c1, c2]), "Flights", "") {
         DocRowsOutcome::SetRefused { message } => {
             assert!(message.contains("contradict"), "{message}");
             assert!(message.contains(alt_url), "{message}");
@@ -362,10 +282,7 @@ fn rows_outside_window_and_title_figures_backed() {
 | 6E 2375 | IndiGo | 06:00 | 08:10 | 2h 10m | Rs 6,965 |";
     let (marked, count) = rows_outside_window(body, &["18:00".to_string()]);
     assert_eq!(count, 1);
-    assert!(
-        marked.contains("06:00 (outside the hour asked for)"),
-        "{marked}"
-    );
+    assert!(marked.contains("06:00 (outside the hour asked for)"), "{marked}");
     assert!(marked.contains("| Rs 6,965 |"), "{marked}");
 
     let rows = vec![json!({
@@ -375,8 +292,7 @@ fn rows_outside_window_and_title_figures_backed() {
         "arr": 490,
         "duration": 130,
     })];
-    let (cleaned, dropped) =
-        title_figures_backed("PNQ-DEL (42 options) (1 flight) (Rs 6,965)", &rows, &[]);
+    let (cleaned, dropped) = title_figures_backed("PNQ-DEL (42 options) (1 flight) (Rs 6,965)", &rows, &[]);
     assert_eq!(dropped, 1);
     assert!(!cleaned.contains("42 options"), "{cleaned}");
     assert!(cleaned.contains("(1 flight)"), "{cleaned}");
@@ -390,12 +306,8 @@ fn task_rows_guard_drops_unbacked_and_respects_owner_timezone() {
 
     // 2026-12-16 19:00:00 UTC == 2026-12-17 00:30:00 Asia/Kolkata.
     let now_utc = 1_797_447_600.0;
-    let tid = store
-        .task_create("PNQ-DEL", "check fares", None, 0, None, now_utc - 60.0)
-        .unwrap();
-    store
-        .task_finish(tid, "done", "ok", "[]", "result", now_utc - 30.0)
-        .unwrap();
+    let tid = store.task_create("PNQ-DEL", "check fares", None, 0, None, now_utc - 60.0).unwrap();
+    store.task_finish(tid, "done", "ok", "[]", "result", now_utc - 30.0).unwrap();
     store.task_mark_delivered(tid).unwrap();
 
     let older_rows = json!([{
@@ -408,9 +320,7 @@ fn task_rows_guard_drops_unbacked_and_respects_owner_timezone() {
         "date": "2026-12-09",
         "span": "6E 2375 IndiGo 06:00 08:10 Rs 6,965.50",
     }]);
-    store
-        .kv_set(&format!("doc_rows:{tid}"), &older_rows.to_string())
-        .unwrap();
+    store.kv_set(&format!("doc_rows:{tid}"), &older_rows.to_string()).unwrap();
 
     let reply = "6E 2375 is Rs 6,965.50. QP 1802 is Rs 15,625.";
     let (guarded, dropped) = task_rows_guard(&store, "UTC", now_utc, reply);
@@ -430,9 +340,7 @@ fn task_rows_guard_drops_unbacked_and_respects_owner_timezone() {
         "date": "2026-12-17",
         "span": "6E 2375 IndiGo 06:00 08:10 Rs 6,965.50",
     }]);
-    store
-        .kv_set(&format!("doc_rows:{tid}"), &today_ist_rows.to_string())
-        .unwrap();
+    store.kv_set(&format!("doc_rows:{tid}"), &today_ist_rows.to_string()).unwrap();
 
     let (ist_out, ist_drop) = task_rows_guard(&store, "Asia/Kolkata", now_utc, "6E 2375 is Rs 6,965.50.");
     assert!(!ist_out.contains("From the rows gathered on"), "{ist_out}");
@@ -469,8 +377,7 @@ AI 101 Air India 09:00 10:00 5h 00m Rs 8,000";
     let rejected = parsed["rejected"].as_array().unwrap();
     assert_eq!(rejected.len(), 1, "{parsed}");
     assert_eq!(rejected[0]["flight"].as_str(), Some("AI 101"));
-    let meta: Value =
-        serde_json::from_str(&store.kv_get(&format!("page_meta:{sha}")).unwrap().unwrap()).unwrap();
+    let meta: Value = serde_json::from_str(&store.kv_get(&format!("page_meta:{sha}")).unwrap().unwrap()).unwrap();
     assert_eq!(meta["read_rows"].as_i64(), Some(2));
 
     let twin_url = "https://example.test/twin";
@@ -485,10 +392,7 @@ AI 101 Air India 09:00 10:00 5h 00m Rs 8,000";
     let twin_out = tool.call(json!({"url": twin_url}), &ctx).await.unwrap();
     assert!(twin_out.ok, "{}", twin_out.text);
     let twin_parsed = extract_untrusted_json(&twin_out.text);
-    assert_eq!(
-        twin_parsed["rows"][0]["fare"].as_str(),
-        Some("Rs 9,728 (Rs 9,128)")
-    );
+    assert_eq!(twin_parsed["rows"][0]["fare"].as_str(), Some("Rs 9,728 (Rs 9,128)"));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -545,10 +449,8 @@ async fn web_fetch_preserves_table_rows_and_stores_full_page_text() {
     assert!(stored.contains("AI 850"), "full page text should not be clipped");
     assert!(stored.lines().count() >= 3, "line breaks should be preserved");
 
-    let parse_out = ParsePageRowsTool::new(Arc::clone(&store), Arc::clone(&clock))
-        .call(json!({"url": url}), &ctx)
-        .await
-        .unwrap();
+    let parse_out =
+        ParsePageRowsTool::new(Arc::clone(&store), Arc::clone(&clock)).call(json!({"url": url}), &ctx).await.unwrap();
     assert!(parse_out.ok, "{}", parse_out.text);
     let parsed = extract_untrusted_json(&parse_out.text);
     assert_eq!(parsed["rows"].as_array().unwrap().len(), 2, "{parsed}");
@@ -604,27 +506,10 @@ impl Provider for TableFlowProvider {
         let step = self.worker_step.fetch_add(1, Ordering::SeqCst);
         match step {
             0 => {
-                let tid = self
-                    .store
-                    .running_tasks()
-                    .unwrap()
-                    .into_iter()
-                    .map(|t| t.id)
-                    .max()
-                    .expect("running worker task");
-                page_text_put(
-                    self.store.as_ref(),
-                    Some(tid),
-                    &self.url,
-                    &self.page_text,
-                    "fetch",
-                    1_797_422_400.0,
-                );
-                Ok(resp_tool(
-                    "w1",
-                    "parse_page_rows",
-                    json!({"url": self.url}).to_string(),
-                ))
+                let tid =
+                    self.store.running_tasks().unwrap().into_iter().map(|t| t.id).max().expect("running worker task");
+                page_text_put(self.store.as_ref(), Some(tid), &self.url, &self.page_text, "fetch", 1_797_422_400.0);
+                Ok(resp_tool("w1", "parse_page_rows", json!({"url": self.url}).to_string()))
             }
             1 => Ok(resp_tool(
                 "w2",
@@ -646,12 +531,7 @@ impl Provider for TableFlowProvider {
                 .to_string(),
             )),
             3 => {
-                let rows = self
-                    .parsed_rows
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .expect("parsed rows from parse_page_rows");
+                let rows = self.parsed_rows.lock().unwrap().clone().expect("parsed rows from parse_page_rows");
                 let rows_str = serde_json::to_string(&rows).unwrap();
                 Ok(resp_tool(
                     "w4",
@@ -667,12 +547,7 @@ impl Provider for TableFlowProvider {
                 ))
             }
             4 => {
-                let rows = self
-                    .parsed_rows
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .expect("parsed rows");
+                let rows = self.parsed_rows.lock().unwrap().clone().expect("parsed rows");
                 let first = vec![rows.as_array().unwrap()[0].clone()];
                 Ok(resp_tool(
                     "w5",
@@ -688,12 +563,7 @@ impl Provider for TableFlowProvider {
                 ))
             }
             5 => {
-                let rows = self
-                    .parsed_rows
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .expect("parsed rows");
+                let rows = self.parsed_rows.lock().unwrap().clone().expect("parsed rows");
                 Ok(resp_tool(
                     "w6",
                     "spreadsheet",
@@ -742,42 +612,24 @@ AI 850 Air India 09:30 11:45 2h 15m non-stop Rs 7,420"
     )
     .with_quiet_hours(23, 7);
 
-    agent
-        .handle_app_message("Make me a PDF and spreadsheet of those flights", Some(1))
-        .await;
+    agent.handle_app_message("Make me a PDF and spreadsheet of those flights", Some(1)).await;
     assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
     agent.deliver_pending_results().await;
 
-    let task = store
-        .recent_tasks(5)
-        .unwrap()
-        .into_iter()
-        .next()
-        .expect("delegated task");
+    let task = store.recent_tasks(5).unwrap().into_iter().next().expect("delegated task");
     assert!(task.delivered, "task should be delivered before follow-up");
 
     let outs = provider.tool_outputs.lock().unwrap().clone();
-    assert!(
-        outs.iter().any(|o| o.contains("needs its rows sent as data")),
-        "{outs:?}"
-    );
-    assert!(
-        outs.iter().any(|o| o.contains("already refused for this task")),
-        "{outs:?}"
-    );
-    assert!(
-        outs.iter().any(|o| o.contains("nothing was replaced")),
-        "{outs:?}"
-    );
+    assert!(outs.iter().any(|o| o.contains("needs its rows sent as data")), "{outs:?}");
+    assert!(outs.iter().any(|o| o.contains("already refused for this task")), "{outs:?}");
+    assert!(outs.iter().any(|o| o.contains("nothing was replaced")), "{outs:?}");
 
     // Shrink refusal restored both doc_rows and doc_cover to 2 rows.
     let kept_rows: Vec<Value> =
-        serde_json::from_str(&store.kv_get(&format!("doc_rows:{}", task.id)).unwrap().unwrap())
-            .unwrap();
+        serde_json::from_str(&store.kv_get(&format!("doc_rows:{}", task.id)).unwrap().unwrap()).unwrap();
     assert_eq!(kept_rows.len(), 2);
     let cover: Value =
-        serde_json::from_str(&store.kv_get(&format!("doc_cover:{}", task.id)).unwrap().unwrap())
-            .unwrap();
+        serde_json::from_str(&store.kv_get(&format!("doc_cover:{}", task.id)).unwrap().unwrap()).unwrap();
     assert_eq!(cover["shown"].as_i64(), Some(2));
 
     let work_dir = dir.join("out").join(format!("w{}", task.id));
@@ -793,19 +645,10 @@ AI 850 Air India 09:30 11:45 2h 15m non-stop Rs 7,420"
 
     // Follow-up message passes through task_rows_guard in run_front_loop.
     channel.sent.lock().unwrap().clear();
-    agent
-        .handle_app_message("What about QP 1802?", Some(2))
-        .await;
+    agent.handle_app_message("What about QP 1802?", Some(2)).await;
     let sent = channel.sent.lock().unwrap().clone();
-    assert!(
-        sent.iter().any(|m| m.contains("6E 2375 is Rs 6,965.")),
-        "{sent:?}"
-    );
-    assert!(
-        sent.iter()
-            .all(|m| !m.contains("QP 1802") && !m.contains("15,625")),
-        "{sent:?}"
-    );
+    assert!(sent.iter().any(|m| m.contains("6E 2375 is Rs 6,965.")), "{sent:?}");
+    assert!(sent.iter().all(|m| !m.contains("QP 1802") && !m.contains("15,625")), "{sent:?}");
 
     let _ = std::fs::remove_dir_all(&dir);
 }

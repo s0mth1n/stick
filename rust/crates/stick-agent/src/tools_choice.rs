@@ -68,13 +68,17 @@ impl Tool for AskButtonsTool {
         let options: Vec<String> = args
             .get("options")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect())
+            .map(|a| {
+                a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+            })
             .unwrap_or_default();
         if question.is_empty() || !(2..=4).contains(&options.len()) {
             return Ok(ToolOutput::err("error: a question and 2 to 4 answers are needed."));
         }
         if let Some(long) = options.iter().find(|o| o.chars().count() > 40) {
-            return Ok(ToolOutput::err(format!("error: \"{long}\" is too long for a button; keep each answer to a few words.")));
+            return Ok(ToolOutput::err(format!(
+                "error: \"{long}\" is too long for a button; keep each answer to a few words."
+            )));
         }
         let token = stick_safety::crypto::random_hex(6).map_err(|e| ToolError::Failed(e.to_string()))?;
         let buttons = options
@@ -82,10 +86,13 @@ impl Tool for AskButtonsTool {
             .enumerate()
             .map(|(i, o)| Button { label: o.clone(), callback_data: format!("pick:{token}:{i}") })
             .collect();
-        let msg = OutboundMessage { chat_id: ctx.chat_id, text: question, reply_to: None, thread_id: ctx.thread_id, buttons };
+        let msg =
+            OutboundMessage { chat_id: ctx.chat_id, text: question, reply_to: None, thread_id: ctx.thread_id, buttons };
         picks().lock().unwrap_or_else(|e| e.into_inner()).insert(token, (options, Instant::now()));
         match self.channel.send(&msg).await {
-            Ok(_) => Ok(ToolOutput::ok("Asked with buttons. His tap comes back as his reply; say nothing more this turn.")),
+            Ok(_) => {
+                Ok(ToolOutput::ok("Asked with buttons. His tap comes back as his reply; say nothing more this turn."))
+            }
             Err(e) => Ok(ToolOutput::err(format!("error: could not send the question: {e}"))),
         }
     }
@@ -95,10 +102,10 @@ impl Tool for AskButtonsTool {
 mod tests {
     #[test]
     fn a_tap_picks_its_answer_once() {
-        super::picks()
-            .lock()
-            .unwrap()
-            .insert("abc".to_string(), (vec!["Tonight".to_string(), "Tomorrow".to_string()], std::time::Instant::now()));
+        super::picks().lock().unwrap().insert(
+            "abc".to_string(),
+            (vec!["Tonight".to_string(), "Tomorrow".to_string()], std::time::Instant::now()),
+        );
         assert_eq!(super::resolve("pick:abc:1").as_deref(), Some("Tomorrow"));
         assert_eq!(super::resolve("pick:abc:0"), None, "one tap per question");
         assert_eq!(super::resolve("pick:zzz:0"), None);

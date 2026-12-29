@@ -58,10 +58,7 @@ fn base(root: &Path) -> Command {
 /// Listing them runs nothing.
 fn guard(root: &Path, off: &mut BTreeSet<(Vec<u8>, &'static str)>) -> Result<(), &'static str> {
     repository_is_its_own(root)?;
-    let Ok(out) = base(root)
-        .args(["config", "--list", "--show-scope", "-z"])
-        .output()
-    else {
+    let Ok(out) = base(root).args(["config", "--list", "--show-scope", "-z"]).output() else {
         return Ok(()); // git cannot be started, so neither can the command
     };
     if !out.status.success() {
@@ -111,11 +108,7 @@ fn guard(root: &Path, off: &mut BTreeSet<(Vec<u8>, &'static str)>) -> Result<(),
 
 /// The nearest folder at or above `root` with a `.git` entry.
 fn checkout(root: &Path) -> Option<PathBuf> {
-    fs::canonicalize(root)
-        .ok()?
-        .ancestors()
-        .find(|d| d.join(".git").exists())
-        .map(Path::to_path_buf)
+    fs::canonicalize(root).ok()?.ancestors().find(|d| d.join(".git").exists()).map(Path::to_path_buf)
 }
 
 /// A `.git` file or a `commondir` can hand git any repository on the machine.
@@ -177,9 +170,7 @@ pub fn command<S: AsRef<OsStr>>(root: &Path, args: &[S]) -> Command {
     let mut cmd = base(root);
     if let Err(why) = checked {
         cmd = Command::new("sh");
-        cmd.env_clear()
-            .args(["-c", "echo \"not running git here: $1\" >&2; exit 128", "sh", why])
-            .stdin(Stdio::null());
+        cmd.env_clear().args(["-c", "echo \"not running git here: $1\" >&2; exit 128", "sh", why]).stdin(Stdio::null());
         return cmd;
     }
     // Through the environment, not `-c`: a driver's name may hold an `=`.
@@ -316,10 +307,7 @@ mod tests {
         let root = scratch("equals");
         repo(&root);
         let ran = root.join("ran");
-        add_to(
-            &root.join(".git/config"),
-            &format!("[filter \"a=b\"]\n\tclean = touch {}; cat\n", ran.display()),
-        );
+        add_to(&root.join(".git/config"), &format!("[filter \"a=b\"]\n\tclean = touch {}; cat\n", ran.display()));
         fs::write(root.join(".git/info/attributes"), "* filter=a=b\n").unwrap();
         touch_up(&root.join("a.txt"));
         run(&root, &["status", "--porcelain"]);
@@ -335,12 +323,10 @@ mod tests {
         plain(&root, &["-c", "advice.addEmbeddedRepo=false", "add", "sm"]);
         plain(&root, &["commit", "-qm", "sm", "--no-gpg-sign"]);
         let ran = root.join("ran");
-        add_to(
-            &root.join("sm/.git/config"),
-            &format!("[filter \"z\"]\n\tclean = touch {}; cat\n", ran.display()),
-        );
+        add_to(&root.join("sm/.git/config"), &format!("[filter \"z\"]\n\tclean = touch {}; cat\n", ran.display()));
         fs::write(root.join("sm/.git/info/attributes"), "* filter=z\n").unwrap();
-        fs::write(root.join(".gitmodules"), "[submodule \"sm\"]\n\tpath = sm\n\turl = ./sm\n\tignore = none\n").unwrap();
+        fs::write(root.join(".gitmodules"), "[submodule \"sm\"]\n\tpath = sm\n\turl = ./sm\n\tignore = none\n")
+            .unwrap();
         for args in [&["status", "--porcelain"][..], &["diff"], &["diff", "HEAD"]] {
             touch_up(&root.join("sm/a.txt"));
             run(&root, args);

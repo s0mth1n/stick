@@ -95,18 +95,15 @@ impl Tool for ReadDocumentTool {
             return Err(ToolError::InvalidArgs("path is required".to_string()));
         }
         let target = resolve_tool_path(raw, ctx, self.deny_cfg.as_ref(), true)?;
-        let res = docread::read_document(&target, 0, docread::DEFAULT_LIMIT)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let res =
+            docread::read_document(&target, 0, docread::DEFAULT_LIMIT).map_err(|e| ToolError::Failed(e.to_string()))?;
         let bad = docread::unreadable_reason(&res.text);
         if !bad.is_empty() {
             return Ok(ToolOutput::err(format!("could not read {raw}: {bad}")));
         }
         let mut head = format!(
             "Document: {} ({} page(s), chars {}..{} of {})",
-            target
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| raw.to_string()),
+            target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| raw.to_string()),
             res.meta.pages,
             res.meta.from,
             res.meta.to,
@@ -115,10 +112,7 @@ impl Tool for ReadDocumentTool {
         if res.meta.more {
             head.push_str(" [truncated]");
         }
-        Ok(ToolOutput::ok(format!(
-            "{head}\n{}",
-            wrap_untrusted("DOCUMENT", &res.text)
-        )))
+        Ok(ToolOutput::ok(format!("{head}\n{}", wrap_untrusted("DOCUMENT", &res.text))))
     }
 }
 
@@ -224,11 +218,7 @@ impl Tool for SearchFilesTool {
                 skipped_files += 1;
                 continue;
             };
-            let rel = cur
-                .strip_prefix(&root)
-                .unwrap_or(&cur)
-                .to_string_lossy()
-                .into_owned();
+            let rel = cur.strip_prefix(&root).unwrap_or(&cur).to_string_lossy().into_owned();
             for (idx, line) in text.lines().enumerate() {
                 if line.to_ascii_lowercase().contains(&q_low) {
                     total_matches += 1;
@@ -247,20 +237,14 @@ impl Tool for SearchFilesTool {
             return Ok(ToolOutput::ok(format!("No matches for \"{query}\"{note}.")));
         }
         let omitted = total_matches.saturating_sub(hits.len());
-        let mut head = format!(
-            "Found {total_matches} matching line(s) for \"{query}\"; showing {}",
-            hits.len()
-        );
+        let mut head = format!("Found {total_matches} matching line(s) for \"{query}\"; showing {}", hits.len());
         if omitted > 0 {
             head.push_str(&format!(" ({omitted} not shown)"));
         }
         if skipped_files > 0 {
             head.push_str(&format!("; {skipped_files} binary/large/denied file(s) skipped"));
         }
-        Ok(ToolOutput::ok(format!(
-            "{head}.\n{}",
-            wrap_untrusted("FILE MATCHES", &hits.join("\n"))
-        )))
+        Ok(ToolOutput::ok(format!("{head}.\n{}", wrap_untrusted("FILE MATCHES", &hits.join("\n")))))
     }
 }
 
@@ -321,9 +305,7 @@ impl Tool for DocumentsTool {
                 if let Some(backing) = chunks.iter().find(|ch| docanswer::ground(claim, &ch.text)) {
                     checks.push(format!("- grounded ({}): {claim}", docindex::cite(backing)));
                 } else {
-                    checks.push(format!(
-                        "- NOT grounded (not in his files — do not say this): {claim}"
-                    ));
+                    checks.push(format!("- NOT grounded (not in his files — do not say this): {claim}"));
                 }
             }
             if !checks.is_empty() {
@@ -374,15 +356,9 @@ impl Tool for EditDocumentTool {
             return Err(ToolError::InvalidArgs("path and content are required".to_string()));
         }
         let target = resolve_tool_path(raw, ctx, self.deny_cfg.as_ref(), true)?;
-        let ext = target
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_ascii_lowercase();
+        let ext = target.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
         if ext != "pptx" {
-            return Ok(ToolOutput::err(
-                "error: edit_document only supports .pptx decks. Nothing was changed.",
-            ));
+            return Ok(ToolOutput::err("error: edit_document only supports .pptx decks. Nothing was changed."));
         }
         if !target.is_file() {
             return Ok(ToolOutput::err(format!("error: no file found at {raw}.")));
@@ -390,30 +366,16 @@ impl Tool for EditDocumentTool {
         let mut lines = content.lines().map(str::trim).filter(|l| !l.is_empty());
         let title = lines.next().unwrap_or("Slide");
         let bullets: Vec<String> = lines
-            .map(|l| {
-                l.strip_prefix("- ")
-                    .or_else(|| l.strip_prefix("* "))
-                    .unwrap_or(l)
-                    .trim()
-                    .to_string()
-            })
+            .map(|l| l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")).unwrap_or(l).trim().to_string())
             .collect();
-        let root = if target.starts_with(&ctx.work_dir) {
-            ctx.work_dir.clone()
-        } else {
-            ctx.data_dir.clone()
-        };
+        let root = if target.starts_with(&ctx.work_dir) { ctx.work_dir.clone() } else { ctx.data_dir.clone() };
         let _ = checkpoints::snapshot(&ctx.data_dir, &target, &root);
-        let res = docedit::edit_document_append_slide(&target, title, &bullets)
-            .map_err(ToolError::Failed)?;
+        let res = docedit::edit_document_append_slide(&target, title, &bullets).map_err(ToolError::Failed)?;
         let _ = checkpoints::record_write(&ctx.data_dir, &target, &root);
         record_produced_file(ctx, &target);
         Ok(ToolOutput::ok(format!(
             "Added slide \"{title}\" to {} ({} slides total). Note: {}.",
-            target
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| raw.to_string()),
+            target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| raw.to_string()),
             res.slide_count,
             res.note
         )))
@@ -460,40 +422,29 @@ impl Tool for RestoreFileTool {
         let out_dir = ctx.data_dir.join("out");
         checkpoints::validate_rel_path(rel, &out_dir).map_err(ToolError::Denied)?;
         let target = out_dir.join(rel);
-        if fs::symlink_metadata(&target)
-            .map(|m| m.file_type().is_symlink())
-            .unwrap_or(false)
-        {
-            return Ok(ToolOutput::err(
-                "refused: a symlink sits at that path, so I will not follow it.",
-            ));
+        if fs::symlink_metadata(&target).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+            return Ok(ToolOutput::err("refused: a symlink sits at that path, so I will not follow it."));
         }
 
         let cp_dir = ctx.data_dir.join("checkpoints");
-        let idx: BTreeMap<String, Vec<checkpoints::VersionRow>> =
-            fs::read_to_string(cp_dir.join("index.json"))
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or_default();
-        let ledger: BTreeMap<String, checkpoints::LedgerRow> =
-            fs::read_to_string(cp_dir.join("writes.json"))
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or_default();
+        let idx: BTreeMap<String, Vec<checkpoints::VersionRow>> = fs::read_to_string(cp_dir.join("index.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let ledger: BTreeMap<String, checkpoints::LedgerRow> = fs::read_to_string(cp_dir.join("writes.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
 
         let alt_key = format!("out/{rel}");
         let versions = idx.get(rel).or_else(|| idx.get(&alt_key));
         let Some(latest) = versions.and_then(|rows| rows.last()) else {
-            return Ok(ToolOutput::err(format!(
-                "no saved copy exists for out/{rel}. Nothing was restored."
-            )));
+            return Ok(ToolOutput::err(format!("no saved copy exists for out/{rel}. Nothing was restored.")));
         };
         checkpoints::validate_ref(&latest.blob_ref).map_err(ToolError::Failed)?;
         let blob_path = cp_dir.join("objects").join(latest.blob_ref.to_ascii_lowercase());
         let body = fs::read(&blob_path).map_err(|_| {
-            ToolError::Failed(format!(
-                "the saved copy for out/{rel} is missing from the checkpoint store."
-            ))
+            ToolError::Failed(format!("the saved copy for out/{rel} is missing from the checkpoint store."))
         })?;
 
         if target.exists() {
@@ -519,9 +470,7 @@ impl Tool for RestoreFileTool {
         record_produced_file(ctx, &target);
         let when_s = tz::fmt_in(&self.tz, latest.at as f64, "%Y-%m-%d %H:%M %Z")
             .unwrap_or_else(|_| tz::fmt_in("UTC", latest.at as f64, "%Y-%m-%d %H:%M UTC").unwrap_or_default());
-        Ok(ToolOutput::ok(format!(
-            "Restored out/{rel} from the copy saved at {when_s}."
-        )))
+        Ok(ToolOutput::ok(format!("Restored out/{rel} from the copy saved at {when_s}.")))
     }
 }
 
@@ -551,11 +500,7 @@ impl Tool for SendDownloadTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let name = str_arg(&args, "name");
-        if name.is_empty()
-            || name.contains('/')
-            || name.contains('\\')
-            || name.contains("..")
-            || name.starts_with('.')
+        if name.is_empty() || name.contains('/') || name.contains('\\') || name.contains("..") || name.starts_with('.')
         {
             return Ok(ToolOutput::err(
                 "refused: give just the filename from browser_downloads (no folders, dots or slashes).",
@@ -563,14 +508,9 @@ impl Tool for SendDownloadTool {
         }
         let low = name.to_ascii_lowercase();
         if low.ends_with(".crdownload") || low.ends_with(".tmp") {
-            return Ok(ToolOutput::err(
-                "refused: that download has not finished yet (.crdownload/.tmp).",
-            ));
+            return Ok(ToolOutput::err("refused: that download has not finished yet (.crdownload/.tmp)."));
         }
-        if Path::new(name)
-            .components()
-            .any(|c| !matches!(c, Component::Normal(_)))
-        {
+        if Path::new(name).components().any(|c| !matches!(c, Component::Normal(_))) {
             return Ok(ToolOutput::err("refused: invalid download filename."));
         }
         let dl_dir = ctx.data_dir.join("downloads");
@@ -581,24 +521,17 @@ impl Tool for SendDownloadTool {
         };
         let src = dl_dir.join(name);
         let Ok(src_canon) = fs::canonicalize(&src) else {
-            return Ok(ToolOutput::err(format!(
-                "no downloaded file called '{name}'."
-            )));
+            return Ok(ToolOutput::err(format!("no downloaded file called '{name}'.")));
         };
         if !src_canon.starts_with(&dl_canon) || !src_canon.is_file() {
-            return Ok(ToolOutput::err(
-                "refused: that path leaves the downloads folder or is not a regular file.",
-            ));
+            return Ok(ToolOutput::err("refused: that path leaves the downloads folder or is not a regular file."));
         }
         let bytes = fs::read(&src_canon).map_err(|e| ToolError::Failed(e.to_string()))?;
         fs::create_dir_all(&ctx.work_dir).map_err(|e| ToolError::Failed(e.to_string()))?;
         let dest = ctx.work_dir.join(name);
         write_bytes_atomic(&dest, &bytes).map_err(ToolError::Failed)?;
         record_produced_file(ctx, &dest);
-        Ok(ToolOutput::ok(format!(
-            "Copied {name} ({} bytes) for delivery.",
-            bytes.len()
-        )))
+        Ok(ToolOutput::ok(format!("Copied {name} ({} bytes) for delivery.", bytes.len())))
     }
 }
 
@@ -628,10 +561,7 @@ mod tests {
         fs::write(out_dir.join("notes.txt"), "Alpha line\nbeta\nALPHA third\nalpha fourth\n").unwrap();
         let tool = SearchFilesTool::new(None);
         let ctx = ToolContext::front(tmp.clone(), 1, None, None);
-        let out = tool
-            .call(json!({"query": "alpha", "path": "out", "limit": 2}), &ctx)
-            .await
-            .unwrap();
+        let out = tool.call(json!({"query": "alpha", "path": "out", "limit": 2}), &ctx).await.unwrap();
         assert!(out.ok);
         assert!(out.text.contains("Found 3 matching line(s)"));
         assert!(out.text.contains("showing 2 (1 not shown)"));
@@ -654,7 +584,14 @@ mod tests {
         assert!(rout.text.contains("30 days"));
 
         let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&tmp).unwrap());
-        let _ = store.add_document_chunk("policy.txt", &p.to_string_lossy(), 1, 0, "Refund window is 30 days for unused items.", 1.0);
+        let _ = store.add_document_chunk(
+            "policy.txt",
+            &p.to_string_lossy(),
+            1,
+            0,
+            "Refund window is 30 days for unused items.",
+            1.0,
+        );
         let docs = DocumentsTool::new(store);
         let dout = docs
             .call(
@@ -725,10 +662,7 @@ mod tests {
         fs::write(&deck, initial).unwrap();
         let ed = EditDocumentTool::new(None);
         let ctx = ToolContext::front(tmp.clone(), 1, None, None);
-        let out = ed
-            .call(json!({"path": "deck.pptx", "content": "Second\n- Two\n- Three"}), &ctx)
-            .await
-            .unwrap();
+        let out = ed.call(json!({"path": "deck.pptx", "content": "Second\n- Two\n- Three"}), &ctx).await.unwrap();
         assert!(out.ok);
         assert!(out.text.contains("2 slides total"));
         let _ = fs::remove_dir_all(&tmp);

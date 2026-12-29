@@ -37,11 +37,7 @@ pub struct Context {
 
 impl Context {
     pub fn new(workspace: &str, home: &str, private_tmp: bool) -> Self {
-        Self {
-            workspace: pathutil::normpath(workspace),
-            home: pathutil::normpath(home),
-            private_tmp,
-        }
+        Self { workspace: pathutil::normpath(workspace), home: pathutil::normpath(home), private_tmp }
     }
 
     pub fn inside(&self, path: &str) -> bool {
@@ -67,17 +63,12 @@ pub fn decision(
     reason: impl Into<String>,
     detail: impl Into<String>,
 ) -> Decision {
-    Decision {
-        verdict,
-        rule,
-        reason: reason.into(),
-        detail: detail.into(),
-    }
+    Decision { verdict, rule, reason: reason.into(), detail: detail.into() }
 }
 
 pub const CRITICAL_PATHS: &[&str] = &[
-    "/", "/*", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64",
-    "/opt", "/proc", "/root", "/run", "/sbin", "/srv", "/sys", "/usr", "/var",
+    "/", "/*", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64", "/opt", "/proc", "/root", "/run", "/sbin",
+    "/srv", "/sys", "/usr", "/var",
 ];
 
 const FETCH: &[&str] = &["curl", "wget", "aria2c", "fetch", "http", "https", "xh"];
@@ -85,13 +76,13 @@ const FETCH: &[&str] = &["curl", "wget", "aria2c", "fetch", "http", "https", "xh
 const SOURCE_READERS: &[&str] = &["eval", "source", "."];
 
 const MUTATING_PROGRAMS: &[&str] = &[
-    "cp", "mv", "ln", "install", "rsync", "rm", "rmdir", "mkdir", "touch",
-    "truncate", "chmod", "chown", "chgrp", "shred", "unlink", "tee", "dd",
+    "cp", "mv", "ln", "install", "rsync", "rm", "rmdir", "mkdir", "touch", "truncate", "chmod", "chown", "chgrp",
+    "shred", "unlink", "tee", "dd",
 ];
 
 const READING_PROGRAMS: &[&str] = &[
-    "cat", "head", "tail", "less", "more", "grep", "strings", "base64", "xxd",
-    "od", "sed", "awk", "cp", "mv", "tar", "scp", "rsync", "curl", "wget",
+    "cat", "head", "tail", "less", "more", "grep", "strings", "base64", "xxd", "od", "sed", "awk", "cp", "mv", "tar",
+    "scp", "rsync", "curl", "wget",
 ];
 
 const SENSITIVE_PATTERNS: &[&str] = &[
@@ -113,17 +104,53 @@ const SENSITIVE_PATTERNS: &[&str] = &[
 ];
 
 const SYSTEM_CONTROL: &[&str] = &[
-    "systemctl", "service", "mount", "umount", "reboot", "shutdown", "halt",
-    "poweroff", "init", "telinit", "iptables", "ip6tables", "nft", "ufw",
-    "sysctl", "modprobe", "insmod", "rmmod", "useradd", "usermod", "userdel",
-    "groupadd", "groupdel", "crontab", "chpasswd", "passwd", "visudo",
-    "chroot", "update-grub", "grub-install", "locale-gen", "adduser",
+    "systemctl",
+    "service",
+    "mount",
+    "umount",
+    "reboot",
+    "shutdown",
+    "halt",
+    "poweroff",
+    "init",
+    "telinit",
+    "iptables",
+    "ip6tables",
+    "nft",
+    "ufw",
+    "sysctl",
+    "modprobe",
+    "insmod",
+    "rmmod",
+    "useradd",
+    "usermod",
+    "userdel",
+    "groupadd",
+    "groupdel",
+    "crontab",
+    "chpasswd",
+    "passwd",
+    "visudo",
+    "chroot",
+    "update-grub",
+    "grub-install",
+    "locale-gen",
+    "adduser",
     "deluser",
 ];
 
 const READ_ONLY_VERBS: &[&str] = &[
-    "status", "is-active", "is-enabled", "is-failed", "list-units",
-    "list-unit-files", "list-timers", "show", "cat", "help", "version",
+    "status",
+    "is-active",
+    "is-enabled",
+    "is-failed",
+    "list-units",
+    "list-unit-files",
+    "list-timers",
+    "show",
+    "cat",
+    "help",
+    "version",
     "--version",
 ];
 
@@ -164,9 +191,7 @@ fn verb_phrase(base: &str) -> &'static str {
 
 fn device_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"^/dev/(sd|hd|vd|xvd|nvme|disk|mmcblk|loop|md|dm-)").unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"^/dev/(sd|hd|vd|xvd|nvme|disk|mmcblk|loop|md|dm-)").unwrap())
 }
 
 fn fetch_re() -> &'static Vec<Regex> {
@@ -174,9 +199,7 @@ fn fetch_re() -> &'static Vec<Regex> {
     R.get_or_init(|| {
         FETCH
             .iter()
-            .map(|name| {
-                crate::re::new(&format!(r"(^|[\s|;(`]){}(\s|$|`)", regex::escape(name))).unwrap()
-            })
+            .map(|name| crate::re::new(&format!(r"(^|[\s|;(`]){}(\s|$|`)", regex::escape(name))).unwrap())
             .collect()
     })
 }
@@ -302,11 +325,7 @@ fn critical_reason(path: &str, ctx: &Context) -> Option<String> {
     None
 }
 
-fn rail_fork_bomb(
-    program: &Program,
-    _resolved: &[(Command, Resolved)],
-    _ctx: &Context,
-) -> Option<Decision> {
+fn rail_fork_bomb(program: &Program, _resolved: &[(Command, Resolved)], _ctx: &Context) -> Option<Decision> {
     for info in function_defs(program) {
         if !info.name.is_empty() && (info.calls >= 2 || (info.calls >= 1 && info.has_pipe)) {
             return Some(decision(
@@ -320,18 +339,13 @@ fn rail_fork_bomb(
     None
 }
 
-fn rail_catastrophic_delete(
-    _program: &Program,
-    resolved: &[(Command, Resolved)],
-    ctx: &Context,
-) -> Option<Decision> {
+fn rail_catastrophic_delete(_program: &Program, resolved: &[(Command, Resolved)], ctx: &Context) -> Option<Decision> {
     for (command, res) in resolved {
         if res.basename.as_deref() != Some("rm") {
             continue;
         }
         let (shorts, longs) = flags(&res.args);
-        let recursive = has_flag(&shorts, &longs, 'r', "--recursive")
-            || has_flag(&shorts, &longs, 'R', "--recursive");
+        let recursive = has_flag(&shorts, &longs, 'r', "--recursive") || has_flag(&shorts, &longs, 'R', "--recursive");
         let force = has_flag(&shorts, &longs, 'f', "--force");
         if !(recursive && force) {
             continue;
@@ -357,23 +371,14 @@ fn rail_catastrophic_delete(
                 ));
             };
             if let Some(reason) = critical_reason(&path, ctx) {
-                return Some(decision(
-                    REFUSE,
-                    "catastrophic-delete",
-                    reason,
-                    format!("rm -rf {path}"),
-                ));
+                return Some(decision(REFUSE, "catastrophic-delete", reason, format!("rm -rf {path}")));
             }
         }
     }
     None
 }
 
-fn rail_find_actions(
-    _program: &Program,
-    resolved: &[(Command, Resolved)],
-    ctx: &Context,
-) -> Option<Decision> {
+fn rail_find_actions(_program: &Program, resolved: &[(Command, Resolved)], ctx: &Context) -> Option<Decision> {
     for (command, res) in resolved {
         if res.basename.as_deref() != Some("find") {
             continue;
@@ -388,19 +393,10 @@ fn rail_find_actions(
             ));
         }
         if texts.iter().any(|t| t == "-delete") {
-            let start = texts
-                .iter()
-                .find(|t| !t.starts_with('-'))
-                .map(|s| s.as_str())
-                .unwrap_or(".");
+            let start = texts.iter().find(|t| !t.starts_with('-')).map(|s| s.as_str()).unwrap_or(".");
             if let Some(path) = abs_path(start, ctx, command.cwd.as_deref()) {
                 if let Some(reason) = critical_reason(&path, ctx) {
-                    return Some(decision(
-                        REFUSE,
-                        "catastrophic-delete",
-                        reason,
-                        format!("find {path} -delete"),
-                    ));
+                    return Some(decision(REFUSE, "catastrophic-delete", reason, format!("find {path} -delete")));
                 }
             }
             return Some(decision(
@@ -414,33 +410,21 @@ fn rail_find_actions(
     None
 }
 
-fn rail_raw_disk_op(
-    _program: &Program,
-    resolved: &[(Command, Resolved)],
-    ctx: &Context,
-) -> Option<Decision> {
+fn rail_raw_disk_op(_program: &Program, resolved: &[(Command, Resolved)], ctx: &Context) -> Option<Decision> {
     for (command, res) in resolved {
         let base = res.basename.as_deref().unwrap_or("");
         let words = words_for(res, command);
         if base.starts_with("mkfs") {
-            let dest = operand_words(words)
-                .into_iter()
-                .next()
-                .map(word_path);
+            let dest = operand_words(words).into_iter().next().map(word_path);
             let label = dest.as_deref().unwrap_or("a disk");
             return Some(decision(
                 REFUSE,
                 "raw-disk-op",
-                format!(
-                    "This reformats {label} as a fresh filesystem, so everything on that disk is destroyed."
-                ),
+                format!("This reformats {label} as a fresh filesystem, so everything on that disk is destroyed."),
                 format!("{base} {}", dest.as_deref().unwrap_or("")).trim(),
             ));
         }
-        if matches!(
-            base,
-            "wipefs" | "blkdiscard" | "mkswap" | "sgdisk" | "gdisk"
-        ) {
+        if matches!(base, "wipefs" | "blkdiscard" | "mkswap" | "sgdisk" | "gdisk") {
             return Some(decision(
                 REFUSE,
                 "raw-disk-op",
@@ -480,9 +464,7 @@ fn rail_raw_disk_op(
                     return Some(decision(
                         ASK,
                         "unknown-target",
-                        format!(
-                            "This writes to {dest}, and I cannot tell which file that is before running it."
-                        ),
+                        format!("This writes to {dest}, and I cannot tell which file that is before running it."),
                         format!("dd {text}"),
                     ));
                 };
@@ -500,10 +482,7 @@ fn rail_raw_disk_op(
             }
         }
         for redirect in &command.redirects {
-            if !matches!(
-                redirect.op.as_str(),
-                ">" | ">>" | "&>" | "&>>" | ">&" | ">|" | "<>"
-            ) {
+            if !matches!(redirect.op.as_str(), ">" | ">>" | "&>" | "&>>" | ">&" | ">|" | "<>") {
                 continue;
             }
             let Some(dest_word) = redirect.dest.as_ref() else {
@@ -525,27 +504,18 @@ fn rail_raw_disk_op(
     None
 }
 
-fn rail_fetch_to_exec(
-    program: &Program,
-    resolved: &[(Command, Resolved)],
-    _ctx: &Context,
-) -> Option<Decision> {
+fn rail_fetch_to_exec(program: &Program, resolved: &[(Command, Resolved)], _ctx: &Context) -> Option<Decision> {
     for stages in iter_pipelines(program) {
         let resolved_stages: Vec<Resolved> = stages.into_iter().map(resolve).collect();
-        let fetch_at = resolved_stages
-            .iter()
-            .position(|s| s.basename.as_deref().map(|b| FETCH.contains(&b)).unwrap_or(false));
+        let fetch_at =
+            resolved_stages.iter().position(|s| s.basename.as_deref().map(|b| FETCH.contains(&b)).unwrap_or(false));
         let Some(first_fetch) = fetch_at else {
             continue;
         };
         let last_runner = resolved_stages.iter().rposition(|s| {
             s.basename
                 .as_deref()
-                .map(|b| {
-                    SHELL_RUNNERS.contains(&b)
-                        || is_inline_code_interpreter(b)
-                        || SOURCE_READERS.contains(&b)
-                })
+                .map(|b| SHELL_RUNNERS.contains(&b) || is_inline_code_interpreter(b) || SOURCE_READERS.contains(&b))
                 .unwrap_or(false)
         });
         if let Some(last_r) = last_runner {
@@ -583,11 +553,7 @@ fn rail_fetch_to_exec(
     None
 }
 
-fn rail_system_power(
-    _program: &Program,
-    resolved: &[(Command, Resolved)],
-    _ctx: &Context,
-) -> Option<Decision> {
+fn rail_system_power(_program: &Program, resolved: &[(Command, Resolved)], _ctx: &Context) -> Option<Decision> {
     let power = crate::risk::power_set();
     for (_command, res) in resolved {
         let base = res.basename.as_deref().unwrap_or("");
@@ -600,11 +566,7 @@ fn rail_system_power(
             ));
         }
         if matches!(base, "systemctl" | "service") {
-            let verb = res
-                .args
-                .iter()
-                .filter_map(|a| a.as_deref())
-                .find(|a| !a.starts_with('-'));
+            let verb = res.args.iter().filter_map(|a| a.as_deref()).find(|a| !a.starts_with('-'));
             if let Some(v) = verb {
                 if power.contains(v) {
                     return Some(decision(
@@ -620,11 +582,7 @@ fn rail_system_power(
     None
 }
 
-fn rail_privilege(
-    _program: &Program,
-    resolved: &[(Command, Resolved)],
-    _ctx: &Context,
-) -> Option<Decision> {
+fn rail_privilege(_program: &Program, resolved: &[(Command, Resolved)], _ctx: &Context) -> Option<Decision> {
     for (_command, res) in resolved {
         if res.chain.iter().any(|name| PRIVILEGE.contains(&name.as_str())) {
             return Some(decision(
@@ -638,11 +596,7 @@ fn rail_privilege(
     None
 }
 
-fn rail_system_control(
-    _program: &Program,
-    resolved: &[(Command, Resolved)],
-    _ctx: &Context,
-) -> Option<Decision> {
+fn rail_system_control(_program: &Program, resolved: &[(Command, Resolved)], _ctx: &Context) -> Option<Decision> {
     for (_command, res) in resolved {
         let base = res.basename.as_deref().unwrap_or("");
         if base == "kill" {
@@ -692,37 +646,21 @@ fn rail_system_control(
             continue;
         }
         if base == "crontab" {
-            let flag_list: Vec<&str> = res
-                .args
-                .iter()
-                .filter_map(|a| a.as_deref())
-                .filter(|a| a.starts_with('-'))
-                .collect();
-            if !flag_list.is_empty()
-                && flag_list.iter().all(|f| matches!(*f, "-l" | "--list"))
-            {
+            let flag_list: Vec<&str> =
+                res.args.iter().filter_map(|a| a.as_deref()).filter(|a| a.starts_with('-')).collect();
+            if !flag_list.is_empty() && flag_list.iter().all(|f| matches!(*f, "-l" | "--list")) {
                 continue;
             }
         }
         if matches!(base, "systemctl" | "service") {
-            let verb = res
-                .args
-                .iter()
-                .filter_map(|a| a.as_deref())
-                .find(|a| !a.starts_with('-'));
+            let verb = res.args.iter().filter_map(|a| a.as_deref()).find(|a| !a.starts_with('-'));
             if let Some(v) = verb {
                 if READ_ONLY_VERBS.contains(&v) {
                     continue;
                 }
             }
         }
-        if base == "mount"
-            && !res
-                .args
-                .iter()
-                .filter_map(|a| a.as_deref())
-                .any(|a| !a.starts_with('-'))
-        {
+        if base == "mount" && !res.args.iter().filter_map(|a| a.as_deref()).any(|a| !a.starts_with('-')) {
             continue;
         }
         return Some(decision(
@@ -735,11 +673,7 @@ fn rail_system_control(
     None
 }
 
-fn rail_permission_change(
-    _program: &Program,
-    resolved: &[(Command, Resolved)],
-    ctx: &Context,
-) -> Option<Decision> {
+fn rail_permission_change(_program: &Program, resolved: &[(Command, Resolved)], ctx: &Context) -> Option<Decision> {
     for (command, res) in resolved {
         let base = res.basename.as_deref().unwrap_or("");
         if !matches!(base, "chmod" | "chown" | "chgrp") {
@@ -788,27 +722,18 @@ fn outside_reason(base: &str, path: &str, ctx: &Context, source: bool) -> String
     )
 }
 
-fn rail_outside_workspace(
-    _program: &Program,
-    resolved: &[(Command, Resolved)],
-    ctx: &Context,
-) -> Option<Decision> {
+fn rail_outside_workspace(_program: &Program, resolved: &[(Command, Resolved)], ctx: &Context) -> Option<Decision> {
     for (command, res) in resolved {
         for redirect in &command.redirects {
-            if !matches!(
-                redirect.op.as_str(),
-                ">" | ">>" | "&>" | "&>>" | ">&" | ">|" | "<>"
-            ) {
+            if !matches!(redirect.op.as_str(), ">" | ">>" | "&>" | "&>>" | ">&" | ">|" | "<>") {
                 continue;
             }
             let Some(dest_word) = redirect.dest.as_ref() else {
                 continue;
             };
             let dest = word_path(dest_word);
-            if matches!(
-                dest.as_str(),
-                "/dev/null" | "/dev/stdout" | "/dev/stderr" | "/dev/tty" | "&1" | "&2"
-            ) || (!dest.is_empty() && dest.chars().all(|c| c.is_ascii_digit()))
+            if matches!(dest.as_str(), "/dev/null" | "/dev/stdout" | "/dev/stderr" | "/dev/tty" | "&1" | "&2")
+                || (!dest.is_empty() && dest.chars().all(|c| c.is_ascii_digit()))
             {
                 continue;
             }
@@ -816,9 +741,7 @@ fn rail_outside_workspace(
                 return Some(decision(
                     ASK,
                     "unknown-target",
-                    format!(
-                        "This writes to {dest}, and I cannot tell which file that is before running it."
-                    ),
+                    format!("This writes to {dest}, and I cannot tell which file that is before running it."),
                     format!("{} {dest}", redirect.op),
                 ));
             };
@@ -914,11 +837,7 @@ fn rail_outside_workspace(
     None
 }
 
-fn rail_sensitive_read(
-    _program: &Program,
-    resolved: &[(Command, Resolved)],
-    ctx: &Context,
-) -> Option<Decision> {
+fn rail_sensitive_read(_program: &Program, resolved: &[(Command, Resolved)], ctx: &Context) -> Option<Decision> {
     for (command, res) in resolved {
         let base = res.basename.as_deref().unwrap_or("");
         if !READING_PROGRAMS.contains(&base) {
@@ -939,9 +858,7 @@ fn rail_sensitive_read(
             return Some(decision(
                 ASK,
                 "sensitive-read",
-                format!(
-                    "This reads {path}, which holds private keys or passwords. Approve it if you meant that."
-                ),
+                format!("This reads {path}, which holds private keys or passwords. Approve it if you meant that."),
                 format!("{base} {path}"),
             ));
         }
@@ -965,11 +882,7 @@ const RAILS: &[RailFn] = &[
     rail_sensitive_read,
 ];
 
-pub fn classify_program(
-    program: &Program,
-    ctx: &Context,
-    resolved: &[(Command, Resolved)],
-) -> Option<Decision> {
+pub fn classify_program(program: &Program, ctx: &Context, resolved: &[(Command, Resolved)]) -> Option<Decision> {
     for rail in RAILS {
         if let Some(found) = rail(program, resolved, ctx) {
             return Some(found);
@@ -987,10 +900,13 @@ mod tests {
         let p = parse(cmd);
         let ctx = Context::new("/work", "/home/u", true);
         let cmds = iter_commands(&p, Some(&ctx.workspace));
-        let res: Vec<(Command, Resolved)> = cmds.into_iter().map(|c| {
-            let r = resolve(c.clone());
-            (c, r)
-        }).collect();
+        let res: Vec<(Command, Resolved)> = cmds
+            .into_iter()
+            .map(|c| {
+                let r = resolve(c.clone());
+                (c, r)
+            })
+            .collect();
         classify_program(&p, &ctx, &res)
     }
 

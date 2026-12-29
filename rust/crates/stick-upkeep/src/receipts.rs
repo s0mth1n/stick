@@ -11,7 +11,8 @@ use std::path::Path;
 use stick_core::tz;
 use stick_store::SqliteStore;
 
-pub const THIN: &str = "I have the turn and what it changed, and nothing about why: I did not record a reason for this one.";
+pub const THIN: &str =
+    "I have the turn and what it changed, and nothing about why: I did not record a reason for this one.";
 pub const CHANGE_SOURCES: &[&str] = &["audit", "rule", "memory", "task"];
 
 fn show_template(event: &str) -> Option<&'static str> {
@@ -93,7 +94,6 @@ fn tool_words(name: &str) -> Option<(&'static str, &'static str)> {
     })
 }
 
-
 fn did(name: &str) -> String {
     match tool_words(name) {
         Some((done, _)) => done.to_string(),
@@ -105,8 +105,8 @@ fn did(name: &str) -> String {
 /// The one thing in a recorded call worth saying: what it was about.
 fn subject(detail: &str) -> String {
     const KEYS: [&str; 16] = [
-        "text", "title", "subject", "fact", "name", "path", "file", "command", "query", "url", "to",
-        "person", "topic", "target", "content", "decision",
+        "text", "title", "subject", "fact", "name", "path", "file", "command", "query", "url", "to", "person", "topic",
+        "target", "content", "decision",
     ];
     let detail = detail.trim();
     if detail.starts_with('{') {
@@ -115,12 +115,10 @@ fn subject(detail: &str) -> String {
             let found = match &parsed {
                 Some(v) => v.get(key).and_then(Value::as_str).map(str::to_string),
                 // The record keeps only the start of a long call.
-                None => detail
-                    .split_once(&format!("\"{key}\":\""))
-                    .map(|(_, rest)| match rest.split_once('"') {
-                        Some((whole, _)) => whole.to_string(),
-                        None => format!("{rest}..."),
-                    }),
+                None => detail.split_once(&format!("\"{key}\":\"")).map(|(_, rest)| match rest.split_once('"') {
+                    Some((whole, _)) => whole.to_string(),
+                    None => format!("{rest}..."),
+                }),
             };
             if let Some(found) = found.filter(|f| !f.trim().is_empty()) {
                 return clip(&found, 80);
@@ -160,9 +158,7 @@ fn hhmmss(ts: f64, tz_name: &str, now: f64) -> String {
         (Ok(a), Ok(b)) if a != b => "%a %d %b, %H:%M:%S",
         _ => "%H:%M:%S",
     };
-    tz::fmt_in(tz_name, ts, fmt)
-        .or_else(|_| tz::fmt_in("UTC", ts, fmt))
-        .unwrap_or_else(|_| "--:--:--".to_string())
+    tz::fmt_in(tz_name, ts, fmt).or_else(|_| tz::fmt_in("UTC", ts, fmt)).unwrap_or_else(|_| "--:--:--".to_string())
 }
 
 fn clip(text: &str, n: usize) -> String {
@@ -200,11 +196,9 @@ fn turn_window(store: &SqliteStore, msg_id: i64) -> Option<TurnWindow> {
     store
         .with_conn(|c| {
             let turn_row: Option<(String, f64)> = c
-                .query_row(
-                    "SELECT text, ts FROM turns WHERE msg_id=? ORDER BY id DESC LIMIT 1",
-                    params![msg_id],
-                    |r| Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, f64>(1)?)),
-                )
+                .query_row("SELECT text, ts FROM turns WHERE msg_id=? ORDER BY id DESC LIMIT 1", params![msg_id], |r| {
+                    Ok((r.get::<_, Option<String>>(0)?.unwrap_or_default(), r.get::<_, f64>(1)?))
+                })
                 .optional()
                 .map_err(|e| stick_core::StoreError::Sqlite(e.to_string()))?;
 
@@ -212,16 +206,12 @@ fn turn_window(store: &SqliteStore, msg_id: i64) -> Option<TurnWindow> {
                 Some(pair) => pair,
                 None => {
                     let msg_row: Option<(String, f64)> = c
-                        .query_row(
-                            "SELECT content, ts FROM messages WHERE rowid=? LIMIT 1",
-                            params![msg_id],
-                            |r| {
-                                Ok((
-                                    r.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                                    r.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
-                                ))
-                            },
-                        )
+                        .query_row("SELECT content, ts FROM messages WHERE rowid=? LIMIT 1", params![msg_id], |r| {
+                            Ok((
+                                r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                                r.get::<_, Option<f64>>(1)?.unwrap_or(0.0),
+                            ))
+                        })
                         .optional()
                         .map_err(|e| stick_core::StoreError::Sqlite(e.to_string()))?;
                     let Some((content, raw_ts)) = msg_row else {
@@ -238,11 +228,7 @@ fn turn_window(store: &SqliteStore, msg_id: i64) -> Option<TurnWindow> {
                 .unwrap_or(None)
                 .flatten();
             let nxt2: Option<f64> = c
-                .query_row(
-                    "SELECT min(ts) FROM messages WHERE ts > ? AND role='user'",
-                    params![ts],
-                    |r| r.get(0),
-                )
+                .query_row("SELECT min(ts) FROM messages WHERE ts > ? AND role='user'", params![ts], |r| r.get(0))
                 .optional()
                 .unwrap_or(None)
                 .flatten();
@@ -282,29 +268,20 @@ fn log_lines(log_path: &Path, start: f64, until: f64) -> Vec<ReceiptLine> {
         if show_template(event).is_none() {
             continue;
         }
-        out.push(ReceiptLine {
-            ts,
-            what: format_event(event, &row),
-            source: "log".to_string(),
-        });
+        out.push(ReceiptLine { ts, what: format_event(event, &row), source: "log".to_string() });
     }
     out
 }
 
 pub fn for_message(store: &SqliteStore, log_path: &Path, msg_id: i64) -> ReceiptReport {
     let Some(win) = turn_window(store, msg_id) else {
-        return ReceiptReport {
-            ask: String::new(),
-            at: 0.0,
-            lines: Vec::new(),
-            found: false,
-        };
+        return ReceiptReport { ask: String::new(), at: 0.0, lines: Vec::new(), found: false };
     };
     let mut lines = log_lines(log_path, win.ts, win.until);
     let _ = store.with_conn(|c| {
-        if let Ok(mut stmt) = c.prepare(
-            "SELECT ts, actor, action, detail, ok FROM audit WHERE ts >= ? AND ts <= ? ORDER BY id",
-        ) {
+        if let Ok(mut stmt) =
+            c.prepare("SELECT ts, actor, action, detail, ok FROM audit WHERE ts >= ? AND ts <= ? ORDER BY id")
+        {
             if let Ok(rows) = stmt.query_map(params![win.ts, win.until], |r| {
                 Ok((
                     r.get::<_, f64>(0)?,
@@ -317,20 +294,16 @@ pub fn for_message(store: &SqliteStore, log_path: &Path, msg_id: i64) -> Receipt
                 for row in rows.flatten() {
                     let (ts, actor, action, detail, ok) = row;
                     let what = audit_words(&action, &actor, &detail, ok);
-                    lines.push(ReceiptLine {
-                        ts,
-                        what,
-                        source: "audit".to_string(),
-                    });
+                    lines.push(ReceiptLine { ts, what, source: "audit".to_string() });
                 }
             }
         }
-        if let Ok(mut stmt) = c.prepare(
-            "SELECT created_at, text FROM constraints WHERE created_at >= ? AND created_at <= ?",
-        ) {
-            if let Ok(rows) = stmt.query_map(params![win.ts, win.until], |r| {
-                Ok((r.get::<_, f64>(0)?, r.get::<_, String>(1)?))
-            }) {
+        if let Ok(mut stmt) =
+            c.prepare("SELECT created_at, text FROM constraints WHERE created_at >= ? AND created_at <= ?")
+        {
+            if let Ok(rows) =
+                stmt.query_map(params![win.ts, win.until], |r| Ok((r.get::<_, f64>(0)?, r.get::<_, String>(1)?)))
+            {
                 for (ts, text) in rows.flatten() {
                     lines.push(ReceiptLine {
                         ts,
@@ -340,15 +313,9 @@ pub fn for_message(store: &SqliteStore, log_path: &Path, msg_id: i64) -> Receipt
                 }
             }
         }
-        if let Ok(mut stmt) =
-            c.prepare("SELECT ts, kind, text FROM memory WHERE source_message_id=?")
-        {
+        if let Ok(mut stmt) = c.prepare("SELECT ts, kind, text FROM memory WHERE source_message_id=?") {
             if let Ok(rows) = stmt.query_map(params![msg_id], |r| {
-                Ok((
-                    r.get::<_, f64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                ))
+                Ok((r.get::<_, f64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
             }) {
                 for (ts, kind, text) in rows.flatten() {
                     lines.push(ReceiptLine {
@@ -360,9 +327,7 @@ pub fn for_message(store: &SqliteStore, log_path: &Path, msg_id: i64) -> Receipt
             }
         }
         if let Ok(mut stmt) = c.prepare("SELECT id, title FROM tasks WHERE origin_msg=?") {
-            if let Ok(rows) = stmt.query_map(params![msg_id], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-            }) {
+            if let Ok(rows) = stmt.query_map(params![msg_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))) {
                 for (id, title) in rows.flatten() {
                     lines.push(ReceiptLine {
                         ts: win.ts,
@@ -375,12 +340,7 @@ pub fn for_message(store: &SqliteStore, log_path: &Path, msg_id: i64) -> Receipt
         Ok(())
     });
     lines.sort_by(|a, b| a.ts.partial_cmp(&b.ts).unwrap_or(std::cmp::Ordering::Equal));
-    ReceiptReport {
-        ask: win.text,
-        at: win.ts,
-        lines,
-        found: true,
-    }
+    ReceiptReport { ask: win.text, at: win.ts, lines, found: true }
 }
 
 /// Said to him, so he is "you".
@@ -389,25 +349,13 @@ const TAIL: &str = "That is what the records hold. None of it is a reason I wrot
 pub fn say(store: &SqliteStore, log_path: &Path, msg_id: i64, tz_name: &str, now: f64) -> String {
     let got = for_message(store, log_path, msg_id);
     if !got.found {
-        return "I have no record of a turn for that message, so there is nothing to explain from."
-            .to_string();
+        return "I have no record of a turn for that message, so there is nothing to explain from.".to_string();
     }
-    let has_changes = got
-        .lines
-        .iter()
-        .any(|x| CHANGE_SOURCES.contains(&x.source.as_str()));
-    let body: Vec<String> = got
-        .lines
-        .iter()
-        .take(12)
-        .map(|x| format!("- {} {}", hhmmss(x.ts, tz_name, now), x.what))
-        .collect();
+    let has_changes = got.lines.iter().any(|x| CHANGE_SOURCES.contains(&x.source.as_str()));
+    let body: Vec<String> =
+        got.lines.iter().take(12).map(|x| format!("- {} {}", hhmmss(x.ts, tz_name, now), x.what)).collect();
     if !has_changes {
-        let head = format!(
-            "For \"{}\" at {}: {THIN}",
-            clip(&got.ask, 70),
-            hhmmss(got.at, tz_name, now)
-        );
+        let head = format!("For \"{}\" at {}: {THIN}", clip(&got.ask, 70), hhmmss(got.at, tz_name, now));
         if body.is_empty() {
             return head;
         }
@@ -481,10 +429,7 @@ mod tests {
     #[test]
     fn collects_turn_log_audit_rule_memory_and_task() {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "stick-receipts-{}-{id}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("stick-receipts-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let st = SqliteStore::open(&dir).unwrap();
@@ -520,11 +465,8 @@ mod tests {
         })
         .unwrap();
         let log_path = dir.join("log.jsonl");
-        fs::write(
-            &log_path,
-            format!("{{\"ts\":{},\"event\":\"llm_turn\",\"provider\":\"nim\"}}\n", now - 9.0),
-        )
-        .unwrap();
+        fs::write(&log_path, format!("{{\"ts\":{},\"event\":\"llm_turn\",\"provider\":\"nim\"}}\n", now - 9.0))
+            .unwrap();
 
         let text = say(&st, &log_path, 42, "UTC", now);
         assert!(text.contains("asked the model (nim)"), "{text}");

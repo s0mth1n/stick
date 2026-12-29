@@ -16,11 +16,14 @@ pub(crate) fn asks_why(text: &str) -> bool {
         return false;
     }
     matches!(words.as_slice(), ["why"] | ["how", "come"])
-        || words.iter().any(|w| ["you", "that", "this", "say", "said", "tell", "told", "answer", "reply", "mean"].contains(w))
+        || words
+            .iter()
+            .any(|w| ["you", "that", "this", "say", "said", "tell", "told", "answer", "reply", "mean"].contains(w))
 }
 
 pub(crate) fn answer(shared: &AgentShared, reply_to: Option<i64>) -> String {
-    const NO_RECORD: &str = "I have no record of that message, so I cannot say why it went out. Nothing here is guessed.";
+    const NO_RECORD: &str =
+        "I have no record of that message, so I cannot say why it went out. Nothing here is guessed.";
     let Ok(Some((text, asked))) = shared.store.said_find(reply_to) else {
         return NO_RECORD.to_string();
     };
@@ -55,7 +58,12 @@ mod tests {
         for yes in ["why?", "Why did you say that", "how come you did that?", "what made you say this"] {
             assert!(asks_why(yes), "{yes}");
         }
-        for no in ["why is the sky blue", "why do cats purr", "say why", "why did you not remind me about the dentist appointment on tuesday"] {
+        for no in [
+            "why is the sky blue",
+            "why do cats purr",
+            "say why",
+            "why did you not remind me about the dentist appointment on tuesday",
+        ] {
             assert!(!asks_why(no), "{no}");
         }
     }

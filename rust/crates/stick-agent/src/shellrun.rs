@@ -85,34 +85,22 @@ pub const ENV_ALLOW: &[&str] = &[
 ];
 
 const NET_VERBS: &[&str] = &[
-    "curl", "wget", "git", "pip", "pip3", "npm", "npx", "yarn", "pnpm",
-    "ssh", "scp", "rsync", "apt", "apt-get", "ping", "nslookup", "dig",
-    "uv", "cargo", "go", "gh",
+    "curl", "wget", "git", "pip", "pip3", "npm", "npx", "yarn", "pnpm", "ssh", "scp", "rsync", "apt", "apt-get",
+    "ping", "nslookup", "dig", "uv", "cargo", "go", "gh",
 ];
 const NET_GIT: &[&str] = &["push", "pull", "fetch", "clone", "ls-remote", "submodule"];
-const SHELL_KEYWORDS: &[&str] = &[
-    "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!",
-];
+const SHELL_KEYWORDS: &[&str] = &["if", "then", "else", "elif", "fi", "do", "done", "while", "until", "!"];
 const PRINT_ONLY: &[&str] = &["--version", "-V", "--help", "-h", "-v", "help", "version"];
-const GIT_ARG_OPTS: &[&str] = &[
-    "-C",
-    "-c",
-    "--git-dir",
-    "--work-tree",
-    "--namespace",
-    "--config-env",
-    "--shallow-file",
-    "--super-prefix",
-];
+const GIT_ARG_OPTS: &[&str] =
+    &["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--shallow-file", "--super-prefix"];
 const MAX_CARRIER_DEPTH: usize = 3;
 
 const SEEN_ROOTS: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/proc", "/dev"];
-const SAFE_READ_REROUTE: &[&str] = &[
-    "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/proc", "/dev", "/sys", "/tmp",
-];
+const SAFE_READ_REROUTE: &[&str] =
+    &["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/proc", "/dev", "/sys", "/tmp"];
 const WRITE_VERBS: &[&str] = &[
-    "rm", "rmdir", "unlink", "shred", "mv", "cp", "tee", "touch", "mkdir",
-    "ln", "chmod", "chown", "truncate", "dd", "install",
+    "rm", "rmdir", "unlink", "shred", "mv", "cp", "tee", "touch", "mkdir", "ln", "chmod", "chown", "truncate", "dd",
+    "install",
 ];
 
 pub const WORKSPACE_MOUNT: &str = "/workspace";
@@ -138,41 +126,22 @@ fn state_cache() -> &'static Mutex<HashMap<(String, String), SandboxState>> {
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-
 pub fn revive_scope(scope: &str) {
-    registry()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .stopped_scopes
-        .remove(scope);
+    registry().lock().unwrap_or_else(|e| e.into_inner()).stopped_scopes.remove(scope);
 }
 
 pub fn scope_stopped(scope: &str) -> bool {
-    registry()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .stopped_scopes
-        .contains(scope)
+    registry().lock().unwrap_or_else(|e| e.into_inner()).stopped_scopes.contains(scope)
 }
 
 pub fn running() -> Vec<u32> {
-    let mut pids: Vec<u32> = registry()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .live
-        .keys()
-        .copied()
-        .collect();
+    let mut pids: Vec<u32> = registry().lock().unwrap_or_else(|e| e.into_inner()).live.keys().copied().collect();
     pids.sort();
     pids
 }
 
 pub fn last_unstopped() -> Vec<u32> {
-    registry()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .last_unstopped
-        .clone()
+    registry().lock().unwrap_or_else(|e| e.into_inner()).last_unstopped.clone()
 }
 
 pub fn scrub_env(extra: &[&str]) -> HashMap<String, String> {
@@ -182,9 +151,7 @@ pub fn scrub_env(extra: &[&str]) -> HashMap<String, String> {
             keep.insert(*k);
         }
     }
-    std::env::vars()
-        .filter(|(k, _)| keep.contains(k.as_str()))
-        .collect()
+    std::env::vars().filter(|(k, _)| keep.contains(k.as_str())).collect()
 }
 
 fn split_segments(cmd: &str) -> Vec<String> {
@@ -288,16 +255,12 @@ fn wants_network_depth(cmd: &str, depth: usize) -> bool {
     static ENV_ASSIGN: OnceLock<Regex> = OnceLock::new();
     static REDIR_TOK: OnceLock<Regex> = OnceLock::new();
 
-    let expanded = IFS_RE
-        .get_or_init(|| Regex::new(r"\$\{IFS\}|\$IFS").unwrap())
-        .replace_all(cmd, " ");
+    let expanded = IFS_RE.get_or_init(|| Regex::new(r"\$\{IFS\}|\$IFS").unwrap()).replace_all(cmd, " ");
     let env_re = ENV_ASSIGN.get_or_init(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*=").unwrap());
-    let redir_re = REDIR_TOK
-        .get_or_init(|| Regex::new(r"^(?:\d+|&)?(?:>>|>&|>\||<>|<&|<<<|>|<)(\S*)$").unwrap());
+    let redir_re = REDIR_TOK.get_or_init(|| Regex::new(r"^(?:\d+|&)?(?:>>|>&|>\||<>|<&|<<<|>|<)(\S*)$").unwrap());
 
     for seg in split_segments(&expanded) {
-        let mut toks = shlexutil::split(&seg)
-            .unwrap_or_else(|_| seg.split_whitespace().map(str::to_string).collect());
+        let mut toks = shlexutil::split(&seg).unwrap_or_else(|_| seg.split_whitespace().map(str::to_string).collect());
         while !toks.is_empty() && env_re.is_match(&toks[0]) {
             toks.remove(0);
         }
@@ -374,11 +337,7 @@ pub fn workspace_root() -> String {
     if Path::new(&p).is_absolute() {
         p
     } else {
-        std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join(p)
-            .to_string_lossy()
-            .into_owned()
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")).join(p).to_string_lossy().into_owned()
     }
 }
 
@@ -395,10 +354,7 @@ pub fn workspace_ready() -> bool {
 }
 
 pub fn scratch_root() -> String {
-    Path::new(&workspace_root())
-        .join(".stick-out")
-        .to_string_lossy()
-        .into_owned()
+    Path::new(&workspace_root()).join(".stick-out").to_string_lossy().into_owned()
 }
 
 pub fn is_workspace_path(p: &str) -> bool {
@@ -413,10 +369,7 @@ pub fn is_workspace_path(p: &str) -> bool {
 
 pub fn reroute_absolute_paths(cmd: &str, out: &str) -> (String, Vec<(String, String)>) {
     static ABS_RE: OnceLock<Regex> = OnceLock::new();
-    let out_abs = fs::canonicalize(out)
-        .unwrap_or_else(|_| PathBuf::from(out))
-        .to_string_lossy()
-        .into_owned();
+    let out_abs = fs::canonicalize(out).unwrap_or_else(|_| PathBuf::from(out)).to_string_lossy().into_owned();
     let out_trim = out_abs.trim_end_matches('/');
     let mut moved: Vec<(String, String)> = Vec::new();
     let re = ABS_RE.get_or_init(|| Regex::new(r"/[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*").unwrap());
@@ -426,27 +379,16 @@ pub fn reroute_absolute_paths(cmd: &str, out: &str) -> (String, Vec<(String, Str
     for m in re.find_iter(cmd) {
         let start = m.start();
         let prev = cmd[..start].chars().next_back();
-        let prev_bad = prev
-            .map(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '=' | '~' | '*' | '-'))
-            .unwrap_or(false);
+        let prev_bad =
+            prev.map(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '/' | '=' | '~' | '*' | '-')).unwrap_or(false);
         result.push_str(&cmd[last..start]);
         let p = m.as_str();
-        let pass_through = SAFE_READ_REROUTE
-            .iter()
-            .any(|r| p == *r || p.starts_with(&format!("{r}/")));
-        if prev_bad
-            || pass_through
-            || p == out_trim
-            || p.starts_with(&format!("{out_trim}/"))
-            || is_workspace_path(p)
-        {
+        let pass_through = SAFE_READ_REROUTE.iter().any(|r| p == *r || p.starts_with(&format!("{r}/")));
+        if prev_bad || pass_through || p == out_trim || p.starts_with(&format!("{out_trim}/")) || is_workspace_path(p) {
             result.push_str(p);
         } else {
-            let real = Path::new(out_trim)
-                .join("rootfs")
-                .join(p.trim_start_matches('/'))
-                .to_string_lossy()
-                .into_owned();
+            let real =
+                Path::new(out_trim).join("rootfs").join(p.trim_start_matches('/')).to_string_lossy().into_owned();
             if !moved.iter().any(|(a, b)| a == p && b == &real) {
                 moved.push((p.to_string(), real.clone()));
             }
@@ -471,13 +413,8 @@ pub fn outside_line(real: &str, written: &str, action: &str, shown: Option<&str>
 
 fn expand_run_vars(text: &str, cwd: &str) -> String {
     static PWD_RE: OnceLock<Regex> = OnceLock::new();
-    let real = fs::canonicalize(cwd)
-        .unwrap_or_else(|_| PathBuf::from(cwd))
-        .to_string_lossy()
-        .into_owned();
-    let s = PWD_RE
-        .get_or_init(|| Regex::new(r"\$\{PWD\}|\$PWD").unwrap())
-        .replace_all(text, real.as_str());
+    let real = fs::canonicalize(cwd).unwrap_or_else(|_| PathBuf::from(cwd)).to_string_lossy().into_owned();
+    let s = PWD_RE.get_or_init(|| Regex::new(r"\$\{PWD\}|\$PWD").unwrap()).replace_all(text, real.as_str());
     s.into_owned()
 }
 
@@ -493,15 +430,8 @@ pub fn confine(path: &str, cwd: &str, write: bool, confined: bool) -> (String, O
         }
         written = exp;
     }
-    let joined = if written.starts_with('/') {
-        PathBuf::from(&written)
-    } else {
-        Path::new(cwd).join(&written)
-    };
-    let real = fs::canonicalize(&joined)
-        .unwrap_or(joined)
-        .to_string_lossy()
-        .into_owned();
+    let joined = if written.starts_with('/') { PathBuf::from(&written) } else { Path::new(cwd).join(&written) };
+    let real = fs::canonicalize(&joined).unwrap_or(joined).to_string_lossy().into_owned();
     if real == "/dev/null" {
         return (real, None);
     }
@@ -514,24 +444,13 @@ pub fn confine(path: &str, cwd: &str, write: bool, confined: bool) -> (String, O
     let root = workspace_root();
     let under_root = real == root || real.starts_with(&format!("{root}/"));
     if under_root {
-        return if workspace_ready() {
-            (real, None)
-        } else {
-            (real, Some("unready"))
-        };
+        return if workspace_ready() { (real, None) } else { (real, Some("unready")) };
     }
-    let base = fs::canonicalize(cwd)
-        .unwrap_or_else(|_| PathBuf::from(cwd))
-        .to_string_lossy()
-        .into_owned();
+    let base = fs::canonicalize(cwd).unwrap_or_else(|_| PathBuf::from(cwd)).to_string_lossy().into_owned();
     if real == base || real.starts_with(&format!("{base}/")) {
         return (real, None);
     }
-    if !write
-        && SEEN_ROOTS
-            .iter()
-            .any(|r| real == *r || real.starts_with(&format!("{r}/")))
-    {
+    if !write && SEEN_ROOTS.iter().any(|r| real == *r || real.starts_with(&format!("{r}/"))) {
         return (real, None);
     }
     (real, Some("outside"))
@@ -541,10 +460,7 @@ pub fn confine_cmd(cmd: &str, cwd: &str, confined: bool) -> Vec<(String, String,
     static REDIR_TARGET: OnceLock<Regex> = OnceLock::new();
     static TOK_RE: OnceLock<Regex> = OnceLock::new();
     let mut targets = HashSet::new();
-    for caps in REDIR_TARGET
-        .get_or_init(|| Regex::new(r#"\d*>>?\s*([^\s'"|;&<>()]+)"#).unwrap())
-        .captures_iter(cmd)
-    {
+    for caps in REDIR_TARGET.get_or_init(|| Regex::new(r#"\d*>>?\s*([^\s'"|;&<>()]+)"#).unwrap()).captures_iter(cmd) {
         targets.insert(caps.get(1).unwrap().as_str().to_string());
     }
     for seg in split_segments(cmd) {
@@ -567,8 +483,10 @@ pub fn confine_cmd(cmd: &str, cwd: &str, confined: bool) -> Vec<(String, String,
     let mut seen = HashSet::new();
     for m in TOK_RE
         .get_or_init(|| {
-            Regex::new(r#"[^\s'"|;&<>()]*/[^\s'"|;&<>()]*|\$\{[A-Za-z_]\w*\}[^\s'"|;&<>()]*|\$[A-Za-z_]\w*[^\s'"|;&<>()]*"#)
-                .unwrap()
+            Regex::new(
+                r#"[^\s'"|;&<>()]*/[^\s'"|;&<>()]*|\$\{[A-Za-z_]\w*\}[^\s'"|;&<>()]*|\$[A-Za-z_]\w*[^\s'"|;&<>()]*"#,
+            )
+            .unwrap()
         })
         .find_iter(cmd)
     {
@@ -593,19 +511,11 @@ pub fn sandbox_state() -> SandboxState {
     let ws = workspace_root();
     let custom = std::env::var("STICK_SANDBOX_LAUNCHER").unwrap_or_default();
     let key = (ws.clone(), custom.clone());
-    if let Some(hit) = state_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-        .cloned()
-    {
+    if let Some(hit) = state_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
         return hit;
     }
     let st = sandbox::state(&ws, &custom, std::slice::from_ref(&ws), true, &[]);
-    state_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key, st.clone());
+    state_cache().lock().unwrap_or_else(|e| e.into_inner()).insert(key, st.clone());
     st
 }
 
@@ -626,11 +536,17 @@ pub fn sandbox_reason() -> String {
         "path_unavailable" => "the configured sandbox path is not there",
         "not_executable" => "the configured sandbox path is not executable",
         "probe_leaked" => "the sandbox let a test write outside itself",
-        "probe_no_write" => "the sandbox could not be shown to work: a file it wrote inside could not be read back on the host",
-        "probe_no_proc_failed" => "the host will not mount /proc for a private PID namespace, and the sandbox does not run without it",
+        "probe_no_write" => {
+            "the sandbox could not be shown to work: a file it wrote inside could not be read back on the host"
+        }
+        "probe_no_proc_failed" => {
+            "the host will not mount /proc for a private PID namespace, and the sandbox does not run without it"
+        }
         "probe_self_contradiction" => "the probe's own two halves disagree about the inside write",
         "probe_could_not_run" => "the sandbox probe could not run on this box, so nothing is known about the shell",
-        "probe_workspace_unwritable" => "the sandbox works, but the user the shell runs as cannot write the workspace folder",
+        "probe_workspace_unwritable" => {
+            "the sandbox works, but the user the shell runs as cannot write the workspace folder"
+        }
         "probe_launcher_failed" => "the sandbox could not start",
         "probe_timeout" => "the probe did not answer in time",
         "platform_unsupported" => "this platform has no sandbox backend",
@@ -654,7 +570,6 @@ pub fn network_when_unsandboxed(cfg_flag: Option<bool>) -> bool {
     cfg_flag == Some(true)
 }
 
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RequireSandboxState {
     pub state: &'static str, // "required" | "not_required" | "cannot_tell"
@@ -668,11 +583,7 @@ pub fn require_sandbox_state() -> RequireSandboxState {
         let low = env.trim().to_lowercase();
         if !low.is_empty() {
             return RequireSandboxState {
-                state: if matches!(low.as_str(), "1" | "true" | "yes" | "on") {
-                    "required"
-                } else {
-                    "not_required"
-                },
+                state: if matches!(low.as_str(), "1" | "true" | "yes" | "on") { "required" } else { "not_required" },
                 reason: String::new(),
             };
         }
@@ -683,10 +594,7 @@ pub fn require_sandbox_state() -> RequireSandboxState {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "config.yaml".to_string());
     if !Path::new(&path).exists() {
-        return RequireSandboxState {
-            state: "not_required",
-            reason: String::new(),
-        };
+        return RequireSandboxState { state: "not_required", reason: String::new() };
     }
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
@@ -719,10 +627,9 @@ pub fn require_sandbox_state() -> RequireSandboxState {
         };
         let req = match obj.get("limits") {
             None | Some(serde_json::Value::Null) => false,
-            Some(serde_json::Value::Object(lim)) => lim
-                .get("shell_sandbox_required")
-                .map(|v| stick_core::config::flag_value(v, false))
-                .unwrap_or(false),
+            Some(serde_json::Value::Object(lim)) => {
+                lim.get("shell_sandbox_required").map(|v| stick_core::config::flag_value(v, false)).unwrap_or(false)
+            }
             Some(_) => {
                 return RequireSandboxState {
                     state: "cannot_tell",
@@ -730,10 +637,7 @@ pub fn require_sandbox_state() -> RequireSandboxState {
                 };
             }
         };
-        return RequireSandboxState {
-            state: if req { "required" } else { "not_required" },
-            reason: String::new(),
-        };
+        return RequireSandboxState { state: if req { "required" } else { "not_required" }, reason: String::new() };
     }
     // Minimal YAML read of `limits.shell_sandbox_required` without adding a
     // serde_yaml dep to stick-agent. Malformed lines under limits fail strict.
@@ -757,7 +661,8 @@ pub fn require_sandbox_state() -> RequireSandboxState {
                 in_limits = false;
             } else if let Some((k, v)) = trimmed.split_once(':') {
                 if k.trim() == "shell_sandbox_required" {
-                    let val = v.split('#').next().unwrap_or("").trim().trim_matches(|c| c == '"' || c == '\'').to_lowercase();
+                    let val =
+                        v.split('#').next().unwrap_or("").trim().trim_matches(|c| c == '"' || c == '\'').to_lowercase();
                     req = matches!(val.as_str(), "true" | "1" | "yes" | "on");
                 }
                 continue;
@@ -789,10 +694,7 @@ pub fn require_sandbox_state() -> RequireSandboxState {
             }
         }
     }
-    RequireSandboxState {
-        state: if req { "required" } else { "not_required" },
-        reason: String::new(),
-    }
+    RequireSandboxState { state: if req { "required" } else { "not_required" }, reason: String::new() }
 }
 
 pub fn require_sandbox() -> bool {
@@ -864,12 +766,7 @@ fn kernel_counts_nproc_per_ns() -> bool {
         let mut parts = rel.trim().split('.');
         let major: u32 = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
         let minor_s = parts.next().unwrap_or("");
-        let minor: u32 = minor_s
-            .chars()
-            .take_while(|c| c.is_ascii_digit())
-            .collect::<String>()
-            .parse()
-            .unwrap_or(0);
+        let minor: u32 = minor_s.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(0);
         (major, minor) >= (5, 14)
     }
     #[cfg(not(target_os = "linux"))]
@@ -990,10 +887,7 @@ fn survivors(members: &[ProcIdent], sessions: &HashSet<i32>) -> Vec<u32> {
                     continue;
                 }
                 if let Some(ident) = proc_identity(pid) {
-                    if ident.state != 'Z'
-                        && sessions.contains(&ident.sid)
-                        && !left.contains(&pid)
-                    {
+                    if ident.state != 'Z' && sessions.contains(&ident.sid) && !left.contains(&pid) {
                         left.push(pid);
                     }
                 }
@@ -1052,13 +946,7 @@ fn kill_tree_wait(members: &[ProcIdent], timeout_s: f64) -> Vec<u32> {
 
 pub fn kill_running() -> usize {
     STOP_GEN.fetch_add(1, Ordering::SeqCst);
-    let pids: Vec<u32> = registry()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .live
-        .keys()
-        .copied()
-        .collect();
+    let pids: Vec<u32> = registry().lock().unwrap_or_else(|e| e.into_inner()).live.keys().copied().collect();
     let trees = command_tree(&pids);
     let mut stopped = 0usize;
     let mut unstopped = Vec::new();
@@ -1070,10 +958,7 @@ pub fn kill_running() -> usize {
             unstopped.push(pid);
         }
     }
-    registry()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .last_unstopped = unstopped;
+    registry().lock().unwrap_or_else(|e| e.into_inner()).last_unstopped = unstopped;
     stopped
 }
 
@@ -1086,11 +971,7 @@ pub fn kill_scope(scope: &str) -> usize {
         let g = reg.scope_gen.entry(scope.to_string()).or_insert(0);
         *g += 1;
         reg.stopped_scopes.insert(scope.to_string());
-        reg.live
-            .iter()
-            .filter(|(_, tag)| tag.as_str() == scope)
-            .map(|(&pid, _)| pid)
-            .collect()
+        reg.live.iter().filter(|(_, tag)| tag.as_str() == scope).map(|(&pid, _)| pid).collect()
     };
     let trees = command_tree(&pids);
     let mut stopped = 0usize;
@@ -1103,10 +984,7 @@ pub fn kill_scope(scope: &str) -> usize {
             unstopped.push(pid);
         }
     }
-    registry()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .last_unstopped = unstopped;
+    registry().lock().unwrap_or_else(|e| e.into_inner()).last_unstopped = unstopped;
     stopped
 }
 
@@ -1174,13 +1052,7 @@ fn kill_child_group(child: &mut Child) {
 }
 
 /// Run `cmd` inside the proven confinement ladder, returning `(exit_code, note)`.
-pub fn run(
-    cmd: &str,
-    cwd: &str,
-    out_file: &File,
-    err_file: Option<&File>,
-    opts: &RunOptions<'_>,
-) -> (i32, String) {
+pub fn run(cmd: &str, cwd: &str, out_file: &File, err_file: Option<&File>, opts: &RunOptions<'_>) -> (i32, String) {
     let shell = std::env::var("SHELL")
         .ok()
         .filter(|s| Path::new(s).exists())
@@ -1193,16 +1065,12 @@ pub fn run(
             env.insert((*k).to_string(), (*v).to_string());
         }
     }
-    env.entry("PATH".to_string())
-        .or_insert_with(|| "/usr/local/bin:/usr/bin:/bin".to_string());
+    env.entry("PATH".to_string()).or_insert_with(|| "/usr/local/bin:/usr/bin:/bin".to_string());
 
     let (rewritten, moved) = reroute_absolute_paths(cmd, cwd);
     for (a, _) in &moved {
         if is_workspace_path(a) {
-            return (
-                126,
-                format!(" (refused: {a} is in his folder and is not rewritten into the sandbox)"),
-            );
+            return (126, format!(" (refused: {a} is in his folder and is not rewritten into the sandbox)"));
         }
     }
     for (_, real) in &moved {
@@ -1242,10 +1110,7 @@ pub fn run(
         let ws = if workspace_ready() {
             workspace_root()
         } else {
-            fs::canonicalize(cwd)
-                .unwrap_or_else(|_| PathBuf::from(cwd))
-                .to_string_lossy()
-                .into_owned()
+            fs::canonicalize(cwd).unwrap_or_else(|_| PathBuf::from(cwd)).to_string_lossy().into_owned()
         };
         for folder in [ws.as_str(), cwd] {
             let why = landlock::covers_store(opts.data_dir, folder);
@@ -1254,25 +1119,14 @@ pub fn run(
             }
         }
         let mut lock_ro = Vec::new();
-        let root_real = fs::canonicalize(scratch_root())
-            .unwrap_or_else(|_| PathBuf::from(scratch_root()));
+        let root_real = fs::canonicalize(scratch_root()).unwrap_or_else(|_| PathBuf::from(scratch_root()));
         let here_real = fs::canonicalize(cwd).unwrap_or_else(|_| PathBuf::from(cwd));
         if here_real != root_real && here_real.starts_with(&root_real) {
             lock_ro.push(root_real.to_string_lossy().into_owned());
         }
         let proc_fs = !st.no_proc;
-        let mut built = sandbox::build_argv(
-            &rewritten,
-            &ws,
-            cwd,
-            &st.launcher,
-            &[],
-            opts.net,
-            &shell,
-            &[],
-            proc_fs,
-            &lock_ro,
-        );
+        let mut built =
+            sandbox::build_argv(&rewritten, &ws, cwd, &st.launcher, &[], opts.net, &shell, &[], proc_fs, &lock_ro);
         if sandbox::which_in("setpriv", sandbox::DEFPATH).is_some() {
             let mut pref = sandbox::exec_prefix(None, None);
             pref.extend(built);
@@ -1282,11 +1136,7 @@ pub fn run(
         argv = budgeted;
         nproc = rem_nproc;
         use_cwd = None;
-        note = if opts.net {
-            String::new()
-        } else {
-            " (no network)".to_string()
-        };
+        note = if opts.net { String::new() } else { " (no network)".to_string() };
         if !proc_fs {
             note.push_str(" (no /proc inside: this host will not mount one in a private PID namespace)");
         }
@@ -1348,15 +1198,7 @@ pub fn run(
                 sandbox_reason()
             );
         } else {
-            argv = confinement::firejail_argv(
-                &rewritten,
-                cwd,
-                &shell,
-                opts.net,
-                &pick.launcher,
-                opts.data_dir,
-                &[],
-            );
+            argv = confinement::firejail_argv(&rewritten, cwd, &shell, opts.net, &pick.launcher, opts.data_dir, &[]);
             note = format!(
                 " (no bubblewrap sandbox: {}; firejail confines this command to its folder and hides the app's own files{})",
                 sandbox_reason(),
@@ -1377,20 +1219,13 @@ pub fn run(
                         );
                     }
                 }
-                note = format!(
-                    " (landlock confines this command to {})",
-                    rules_slice[0].path
-                );
+                note = format!(" (landlock confines this command to {})", rules_slice[0].path);
             }
         }
     }
 
     if !moved.is_empty() {
-        let pairs: Vec<String> = moved
-            .iter()
-            .take(3)
-            .map(|(a, b)| format!("{a} is {b}"))
-            .collect();
+        let pairs: Vec<String> = moved.iter().take(3).map(|(a, b)| format!("{a} is {b}")).collect();
         note.push_str(&format!(
             " (absolute paths land in your scratch instead: {}. Use those paths from now on.)",
             pairs.join("; ")
@@ -1436,9 +1271,7 @@ pub fn run(
     // Precompute all values in the parent so `pre_exec` stays async-signal-safe.
     let cpu_s = opts.timeout_s.saturating_add(5);
     let as_bytes = if opts.mem_mb > 0 {
-        as_cap_mb(opts.mem_mb, shell_vmsize_mb(&shell_path))
-            .0
-            .saturating_mul(1024 * 1024)
+        as_cap_mb(opts.mem_mb, shell_vmsize_mb(&shell_path)).0.saturating_mul(1024 * 1024)
     } else {
         0
     };
@@ -1465,20 +1298,10 @@ pub fn run(
                 #[cfg(target_os = "linux")]
                 {
                     let setl = |res: i32, soft: u64| {
-                        let mut cur = sys_exec::RLimit {
-                            rlim_cur: 0,
-                            rlim_max: 0,
-                        };
+                        let mut cur = sys_exec::RLimit { rlim_cur: 0, rlim_max: 0 };
                         if sys_exec::getrlimit(res, &mut cur) == 0 {
-                            let new_cur = if cur.rlim_max == u64::MAX {
-                                soft
-                            } else {
-                                soft.min(cur.rlim_max)
-                            };
-                            let next = sys_exec::RLimit {
-                                rlim_cur: new_cur,
-                                rlim_max: cur.rlim_max,
-                            };
+                            let new_cur = if cur.rlim_max == u64::MAX { soft } else { soft.min(cur.rlim_max) };
+                            let next = sys_exec::RLimit { rlim_cur: new_cur, rlim_max: cur.rlim_max };
                             let _ = sys_exec::setrlimit(res, &next);
                         }
                     };
@@ -1495,13 +1318,7 @@ pub fn run(
                 let _ = sys_exec::setsid();
                 #[cfg(target_os = "linux")]
                 {
-                    let _ = sys_exec::prctl(
-                        sys_exec::PR_SET_PDEATHSIG,
-                        sys_exec::SIGKILL as usize,
-                        0,
-                        0,
-                        0,
-                    );
+                    let _ = sys_exec::prctl(sys_exec::PR_SET_PDEATHSIG, sys_exec::SIGKILL as usize, 0, 0, 0);
                     if sys_exec::getppid() != parent_pid {
                         sys_exec::_exit(1);
                     }
@@ -1521,8 +1338,7 @@ pub fn run(
         let mut reg = registry().lock().unwrap_or_else(|e| e.into_inner());
         reg.live.insert(pid, opts.scope.to_string());
         STOP_GEN.load(Ordering::SeqCst) != stop_gen
-            || (!opts.scope.is_empty()
-                && reg.scope_gen.get(opts.scope).copied().unwrap_or(0) != scope_gen)
+            || (!opts.scope.is_empty() && reg.scope_gen.get(opts.scope).copied().unwrap_or(0) != scope_gen)
     };
     if overtaken {
         kill_child_group(&mut child);
@@ -1537,10 +1353,7 @@ pub fn run(
             Ok(None) => {
                 if Instant::now() >= deadline {
                     kill_child_group(&mut child);
-                    break (
-                        124,
-                        format!(" (timed out after {}s, process group killed)", opts.timeout_s),
-                    );
+                    break (124, format!(" (timed out after {}s, process group killed)", opts.timeout_s));
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -1550,11 +1363,7 @@ pub fn run(
             }
         }
     };
-    registry()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .live
-        .remove(&pid);
+    registry().lock().unwrap_or_else(|e| e.into_inner()).live.remove(&pid);
     outcome
 }
 
@@ -1575,10 +1384,7 @@ pub fn shell_vmsize_mb(shell: &str) -> u64 {
             std::env::var("SHELL")
                 .ok()
                 .filter(|s| Path::new(s).exists())
-                .or_else(|| {
-                    sandbox::which_in("bash", sandbox::DEFPATH)
-                        .map(|p| p.to_string_lossy().into_owned())
-                })
+                .or_else(|| sandbox::which_in("bash", sandbox::DEFPATH).map(|p| p.to_string_lossy().into_owned()))
                 .unwrap_or_else(|| "/bin/sh".to_string())
         };
         let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));

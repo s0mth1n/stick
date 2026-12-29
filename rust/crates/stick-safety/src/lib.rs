@@ -4,7 +4,6 @@
 //! `effect`, `risk`, `shellgate`, the shell projection helpers, and the
 //! policy/consent/egress/display/audit modules beside them.
 
-pub mod re;
 pub mod approvals;
 pub mod audit;
 pub mod carddisplay;
@@ -14,6 +13,7 @@ pub mod deny;
 pub mod effect;
 pub mod egress;
 pub mod explain;
+pub mod fernet;
 pub mod leakguard;
 pub mod mcpshape;
 pub mod netpolicy;
@@ -21,6 +21,7 @@ pub mod pathutil;
 pub mod phone;
 pub mod privatefs;
 pub mod protect;
+pub mod re;
 pub mod redact;
 pub mod risk;
 pub mod safegit;
@@ -37,5 +38,4 @@ pub mod shlexutil;
 pub mod tooltokens;
 pub mod untrusted;
 pub mod vaultgate;
-pub mod fernet;
 pub mod visible;

@@ -34,30 +34,18 @@ impl Dec {
         let target = self.scale.max(other.scale);
         let a = self.num.saturating_mul(10i128.saturating_pow(target - self.scale));
         let b = other.num.saturating_mul(10i128.saturating_pow(target - other.scale));
-        Self {
-            num: a.saturating_add(b),
-            scale: target,
-        }
-        .normalized()
+        Self { num: a.saturating_add(b), scale: target }.normalized()
     }
 
     pub fn abs_diff(self, other: Self) -> Self {
         let target = self.scale.max(other.scale);
         let a = self.num.saturating_mul(10i128.saturating_pow(target - self.scale));
         let b = other.num.saturating_mul(10i128.saturating_pow(target - other.scale));
-        Self {
-            num: a.saturating_sub(b).abs(),
-            scale: target,
-        }
-        .normalized()
+        Self { num: a.saturating_sub(b).abs(), scale: target }.normalized()
     }
 
     pub fn parse(raw: &str) -> Option<Self> {
-        let stripped = raw
-            .trim()
-            .replace('\u{00a0}', "")
-            .replace('\u{202f}', "")
-            .replace(' ', "");
+        let stripped = raw.trim().replace('\u{00a0}', "").replace('\u{202f}', "").replace(' ', "");
         if stripped.is_empty() {
             return None;
         }
@@ -102,11 +90,7 @@ impl Dec {
         if neg {
             num = -num;
         }
-        Some(Self {
-            num,
-            scale: fp.len() as u32,
-        }
-        .normalized())
+        Some(Self { num, scale: fp.len() as u32 }.normalized())
     }
 
     pub fn to_fixed_2(self) -> String {
@@ -196,13 +180,19 @@ pub fn decimal_style(samples: &[&str]) -> char {
             }
         }
     }
-    if eu > us { ',' } else { '.' }
+    if eu > us {
+        ','
+    } else {
+        '.'
+    }
 }
 
 /// Strip currency symbols/prefixes (`Rs.`, `₹`, `$`, `€`, `£`, `INR`, `USD`, `EUR`, `GBP`) and parse exact decimal.
 pub fn money_of(raw: &str) -> Option<Dec> {
     let mut s = raw.trim().to_string();
-    for tok in ["₹", "$", "€", "£", "Rs.", "rs.", "RS.", "INR", "inr", "USD", "usd", "EUR", "eur", "GBP", "gbp", "Rs", "rs"] {
+    for tok in
+        ["₹", "$", "€", "£", "Rs.", "rs.", "RS.", "INR", "inr", "USD", "usd", "EUR", "eur", "GBP", "gbp", "Rs", "rs"]
+    {
         s = s.replace(tok, "");
     }
     Dec::parse(s.trim())
@@ -284,24 +274,14 @@ pub fn parse(text: &str) -> Receipt {
                     } else if nl == "tax" || nl == "gst" || nl == "vat" {
                         tax = Some(val);
                     } else if nl != "subtotal" && nl != "sub-total" {
-                        items.push(ReceiptItem {
-                            name: name.to_string(),
-                            amount: val,
-                        });
+                        items.push(ReceiptItem { name: name.to_string(), amount: val });
                     }
                 }
             }
         }
     }
 
-    Receipt {
-        shop,
-        date,
-        currency,
-        items,
-        tax,
-        total,
-    }
+    Receipt { shop, date, currency, items, tax, total }
 }
 
 /// Check whether line items (+ optional tax) sum to `total` (`"yes"`, `"no"`, `"cannot"`).
@@ -334,25 +314,15 @@ pub fn check(r: &Receipt) -> (&'static str, Dec) {
 
 pub fn category_of(shop: &str) -> &'static str {
     let low = shop.to_ascii_lowercase();
-    if ["cafe", "coffee", "restaurant", "pizza", "bakery", "swiggy", "zomato", "diner"]
-        .iter()
-        .any(|w| low.contains(w))
+    if ["cafe", "coffee", "restaurant", "pizza", "bakery", "swiggy", "zomato", "diner"].iter().any(|w| low.contains(w))
     {
         "food"
-    } else if ["uber", "ola", "lyft", "metro", "rail", "air", "fuel", "petrol", "shell"]
-        .iter()
-        .any(|w| low.contains(w))
+    } else if ["uber", "ola", "lyft", "metro", "rail", "air", "fuel", "petrol", "shell"].iter().any(|w| low.contains(w))
     {
         "travel"
-    } else if ["pharmacy", "clinic", "hospital", "med"]
-        .iter()
-        .any(|w| low.contains(w))
-    {
+    } else if ["pharmacy", "clinic", "hospital", "med"].iter().any(|w| low.contains(w)) {
         "health"
-    } else if ["mart", "grocery", "supermarket", "bigbasket", "blinkit", "fresh"]
-        .iter()
-        .any(|w| low.contains(w))
-    {
+    } else if ["mart", "grocery", "supermarket", "bigbasket", "blinkit", "fresh"].iter().any(|w| low.contains(w)) {
         "groceries"
     } else {
         "other"
@@ -361,12 +331,7 @@ pub fn category_of(shop: &str) -> &'static str {
 
 pub fn fingerprint(r: &Receipt) -> String {
     let tot = r.total.map(|d| d.to_fixed_2()).unwrap_or_default();
-    format!(
-        "{}|{}|{}",
-        r.shop.trim().to_ascii_lowercase(),
-        r.date.trim(),
-        tot
-    )
+    format!("{}|{}|{}", r.shop.trim().to_ascii_lowercase(), r.date.trim(), tot)
 }
 
 /// Merge receipts, dropping exact duplicates and flagging same-shop-same-day overlaps.
@@ -385,12 +350,7 @@ pub fn merge_rows(rows: Vec<Receipt>) -> (Vec<Receipt>, Vec<String>) {
         let key = (r.shop.trim().to_ascii_lowercase(), r.date.trim().to_string());
         if !key.0.is_empty() && !key.1.is_empty() {
             if let Some(prev) = by_shop_day.get(&key) {
-                warnings.push(format!(
-                    "note: {} appears more than once on {} (row {})",
-                    r.shop,
-                    r.date,
-                    prev + 1
-                ));
+                warnings.push(format!("note: {} appears more than once on {} (row {})", r.shop, r.date, prev + 1));
             } else {
                 by_shop_day.insert(key, kept.len());
             }

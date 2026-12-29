@@ -26,10 +26,5 @@ pub(crate) fn record(store: &dyn Store, data_dir: &str, cmd: &str, outcome: &str
 }
 
 pub(crate) fn rows(store: &dyn Store) -> Vec<Value> {
-    store
-        .kv_get(KEY)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    store.kv_get(KEY).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }

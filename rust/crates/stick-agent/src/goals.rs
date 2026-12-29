@@ -71,8 +71,7 @@ pub fn parse_steps_budget(val: Option<&Value>, default: i64, max: i64) -> Result
         if !s.bytes().all(|b| b.is_ascii_digit()) || s.is_empty() {
             return Err("steps must be a whole number".to_string());
         }
-        s.parse::<i64>()
-            .map_err(|_| "steps must be a whole number".to_string())?
+        s.parse::<i64>().map_err(|_| "steps must be a whole number".to_string())?
     } else {
         return Err("steps must be a whole number".to_string());
     };
@@ -125,18 +124,11 @@ pub fn add_goal(
     }
     let s = parse_steps_budget(steps, max_steps as i64, max_steps.max(1) as i64)?;
     let secs = parse_secs_budget(minutes, max_minutes, max_minutes.max(1))?;
-    let id = store
-        .goal_add(clean, s, secs, full_tools, now)
-        .map_err(|e| e.to_string())?;
-    let row = store
-        .goal_get(id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| "goal could not be read back".to_string())?;
-    let warning = if heartbeat_on {
-        None
-    } else {
-        Some("the heartbeat is off: this goal will not be revisited until it is on")
-    };
+    let id = store.goal_add(clean, s, secs, full_tools, now).map_err(|e| e.to_string())?;
+    let row =
+        store.goal_get(id).map_err(|e| e.to_string())?.ok_or_else(|| "goal could not be read back".to_string())?;
+    let warning =
+        if heartbeat_on { None } else { Some("the heartbeat is off: this goal will not be revisited until it is on") };
     Ok(json!({ "ok": true, "goal": goal_json(&row, warning) }))
 }
 
@@ -169,31 +161,13 @@ pub fn settle_finished_pass(store: &dyn Store, g: &GoalRow, now: f64) -> Option<
     let elapsed = (now - g.run_started.unwrap_or(now)).max(0.0);
     let steps_left = g.steps_left - steps_used;
     let secs_left = g.secs_left - elapsed;
-    let status = if steps_left <= 0 || secs_left <= 0.0 {
-        "done"
-    } else {
-        "active"
-    };
-    let _ = store.goal_update(
-        g.id,
-        status,
-        steps_left,
-        secs_left,
-        None,
-        None,
-        note.as_deref(),
-        now,
-    );
+    let status = if steps_left <= 0 || secs_left <= 0.0 { "done" } else { "active" };
+    let _ = store.goal_update(g.id, status, steps_left, secs_left, None, None, note.as_deref(), now);
     store.goal_get(g.id).ok().flatten()
 }
 
 pub fn build_pass_brief(g: &GoalRow) -> String {
-    let note = g
-        .note
-        .as_deref()
-        .map(clean_note)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "nothing yet".to_string());
+    let note = g.note.as_deref().map(clean_note).filter(|s| !s.is_empty()).unwrap_or_else(|| "nothing yet".to_string());
     let body = SYSTEM_BRIEF.replace("{note}", &note);
     format!("{}\n\n{body}", g.text)
 }
@@ -201,9 +175,7 @@ pub fn build_pass_brief(g: &GoalRow) -> String {
 pub fn wrap_up_line(g: &GoalRow) -> String {
     let short: String = g.text.chars().take(120).collect();
     let progress = g.note.as_deref().unwrap_or("none");
-    format!(
-        "Goal wrapped up: {short}\nLast progress: {progress} (budget spent; set it again to keep going)"
-    )
+    format!("Goal wrapped up: {short}\nLast progress: {progress} (budget spent; set it again to keep going)")
 }
 
 pub fn is_quiet_now(tz_name: &str, quiet_start: u8, quiet_end: u8, now: f64) -> bool {

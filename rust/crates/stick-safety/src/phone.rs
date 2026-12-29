@@ -44,11 +44,7 @@ const ENGLISH: &[(&str, &str)] = &[
 ];
 
 const SUBMIT: &[&str] = &["submit", "confirm submit", "apply now", "easy apply", "quick apply"];
-const EXACT: &[(&str, &str)] = &[
-    ("call", "call"),
-    ("dial", "call"),
-    ("video call", "call"),
-];
+const EXACT: &[(&str, &str)] = &[("call", "call"), ("dial", "call"), ("video call", "call")];
 const CHINESE: &[(&str, &str)] = &[
     ("支付", "pay"),
     ("付款", "pay"),
@@ -109,9 +105,7 @@ pub fn classify_label(label: &str, resource_id: &str) -> Option<(String, String)
             if chars.len() > 12 {
                 continue;
             }
-            let found = chars
-                .windows(wchars.len())
-                .position(|w| w == wchars.as_slice());
+            let found = chars.windows(wchars.len()).position(|w| w == wchars.as_slice());
             let Some(i) = found else { continue };
             if i > 0 && matches!(chars[i - 1], '待' | '已') {
                 continue;
@@ -141,18 +135,9 @@ mod tests {
 
     #[test]
     fn label_classification() {
-        assert_eq!(
-            classify_label("Send message", ""),
-            Some(("send".into(), "send".into()))
-        );
-        assert_eq!(
-            classify_label("submit", ""),
-            Some(("submit".into(), "submit".into()))
-        );
-        assert_eq!(
-            classify_label("", "btn/sendMessage"),
-            Some(("send".into(), "send".into()))
-        );
+        assert_eq!(classify_label("Send message", ""), Some(("send".into(), "send".into())));
+        assert_eq!(classify_label("submit", ""), Some(("submit".into(), "submit".into())));
+        assert_eq!(classify_label("", "btn/sendMessage"), Some(("send".into(), "send".into())));
         assert_eq!(classify_label("Call history", ""), None);
         assert_eq!(classify_label("", "loginButton"), None);
     }

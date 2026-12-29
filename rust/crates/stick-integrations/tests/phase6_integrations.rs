@@ -20,9 +20,7 @@ use stick_web::netpolicy::Policy;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
-async fn spawn_http_mock(
-    routes: Vec<(&'static str, &'static str, u16, &'static str, String)>,
-) -> String {
+async fn spawn_http_mock(routes: Vec<(&'static str, &'static str, u16, &'static str, String)>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -100,9 +98,7 @@ async fn browser_budget_site_key_ws_cdp_and_fetch_ssrf_gate() {
                 *bs_c.lock().unwrap() = true;
             }
             let reply = json!({ "id": id, "result": {} }).to_string();
-            sock.write_all(&browser::encode_frame(1, reply.as_bytes(), false))
-                .await
-                .unwrap();
+            sock.write_all(&browser::encode_frame(1, reply.as_bytes(), false)).await.unwrap();
             if method == "Fetch.enable" {
                 // Inject paused request toward cloud metadata IP
                 let evt = json!({
@@ -113,17 +109,13 @@ async fn browser_budget_site_key_ws_cdp_and_fetch_ssrf_gate() {
                     }
                 })
                 .to_string();
-                sock.write_all(&browser::encode_frame(1, evt.as_bytes(), false))
-                    .await
-                    .unwrap();
+                sock.write_all(&browser::encode_frame(1, evt.as_bytes(), false)).await.unwrap();
             }
         }
     });
 
     let egress = Egress::new(Policy::default(), Arc::new(StaticResolver::default()));
-    let _b = Browser::attach(&format!("ws://{addr}/devtools/page/1"), egress, vec![])
-        .await
-        .unwrap();
+    let _b = Browser::attach(&format!("ws://{addr}/devtools/page/1"), egress, vec![]).await.unwrap();
     tokio::time::sleep(Duration::from_millis(80)).await;
     assert!(*blocked_seen.lock().unwrap());
 
@@ -145,16 +137,36 @@ async fn google_workspace_units_and_loopback_mocks() {
         ("GET", "/gmail/messages/m1", 200, "application/json", json!({"id": "m1", "labelIds": ["SENT"]}).to_string()),
         ("POST", "/gmail/drafts", 200, "application/json", json!({"id": "d1"}).to_string()),
         ("GET", "/gmail/drafts/d1", 200, "application/json", json!({"id": "d1"}).to_string()),
-        ("POST", "/gcal/freeBusy", 200, "application/json", json!({
-            "calendars": {
-                "primary": {"busy": [{"start": "2026-12-20T10:00:00Z", "end": "2026-12-20T11:00:00Z"}]},
-                "team": {"errors": [{"reason": "notFound"}]}
-            }
-        }).to_string()),
-        ("GET", "/drive/files?q=", 200, "application/json", json!({"incompleteSearch": true, "files": [{"id":"f1","name":"plan.pdf","mimeType":"application/pdf"}]}).to_string()),
+        (
+            "POST",
+            "/gcal/freeBusy",
+            200,
+            "application/json",
+            json!({
+                "calendars": {
+                    "primary": {"busy": [{"start": "2026-12-20T10:00:00Z", "end": "2026-12-20T11:00:00Z"}]},
+                    "team": {"errors": [{"reason": "notFound"}]}
+                }
+            })
+            .to_string(),
+        ),
+        (
+            "GET",
+            "/drive/files?q=",
+            200,
+            "application/json",
+            json!({"incompleteSearch": true, "files": [{"id":"f1","name":"plan.pdf","mimeType":"application/pdf"}]})
+                .to_string(),
+        ),
         ("POST", "/docs/doc1:batchUpdate", 200, "application/json", "{}".to_string()),
         ("POST", "/docs", 200, "application/json", json!({"documentId": "doc1"}).to_string()),
-        ("GET", "/docs/doc1", 200, "application/json", json!({"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":"Hello"}}]}} ]}}).to_string()),
+        (
+            "GET",
+            "/docs/doc1",
+            200,
+            "application/json",
+            json!({"body":{"content":[{"paragraph":{"elements":[{"textRun":{"content":"Hello"}}]}} ]}}).to_string(),
+        ),
         ("PUT", "/sheets/s1/values/", 200, "application/json", "{}".to_string()),
         ("GET", "/sheets/s1/values/", 200, "application/json", json!({"values": [["A", 1]]}).to_string()),
     ])
@@ -180,18 +192,18 @@ async fn google_workspace_units_and_loopback_mocks() {
 
     // Gmail
     assert!(gmail::html_to_text("<center>Title</center><p>Body</p>").contains("Title\nBody"));
-    let sent = gmail::mail_send(&auth, &format!("{base}/gmail"), "a@b.com", "Hi", "Hello", None, None, None)
-        .await
-        .unwrap();
+    let sent =
+        gmail::mail_send(&auth, &format!("{base}/gmail"), "a@b.com", "Hi", "Hello", None, None, None).await.unwrap();
     assert!(sent.contains("Email sent"));
-    let draft = gmail::mail_draft(&auth, &format!("{base}/gmail"), "a@b.com", "Hi", "Body")
-        .await
-        .unwrap();
+    let draft = gmail::mail_draft(&auth, &format!("{base}/gmail"), "a@b.com", "Hi", "Body").await.unwrap();
     assert!(draft.contains("d1"));
 
     // Calendar helpers & freebusy
     assert_eq!(gcal::normalize_notify("externalonly"), "externalOnly");
-    assert_eq!(gcal::cut_rule("RRULE:FREQ=WEEKLY;COUNT=5", "20261231T000000Z"), "RRULE:FREQ=WEEKLY;UNTIL=20261231T000000Z");
+    assert_eq!(
+        gcal::cut_rule("RRULE:FREQ=WEEKLY;COUNT=5", "20261231T000000Z"),
+        "RRULE:FREQ=WEEKLY;UNTIL=20261231T000000Z"
+    );
     assert_eq!(gcal::until_before("2026-12-20T10:00:00Z").unwrap(), "20261220T095959Z");
     assert_eq!(
         gcal::kept_end("2026-12-20T10:00:00+00:00", "2026-12-20T11:30:00+00:00", "2026-12-21T14:00:00+00:00").unwrap(),
@@ -210,9 +222,7 @@ async fn google_workspace_units_and_loopback_mocks() {
     assert!(fb.contains("09:00:00Z -> 2026-12-20T10:00:00Z"));
 
     // Drive
-    let dr = gdrive::drive_search(&auth, &format!("{base}/drive"), "plan", 5)
-        .await
-        .unwrap();
+    let dr = gdrive::drive_search(&auth, &format!("{base}/drive"), "plan", 5).await.unwrap();
     assert!(dr.contains("incompleteSearch"));
     assert_eq!(gdrive::pick_free_name("a.pdf", &["a.pdf".into()]), "a (2).pdf");
 
@@ -221,9 +231,7 @@ async fn google_workspace_units_and_loopback_mocks() {
         "body": {"content": [{"paragraph": {"elements": [{"textRun": {"content": "Pack ", "textStyle": {"bold": true}}}]}}]}
     });
     assert_eq!(gdocs::render_structure(&doc_json), "**Pack** ");
-    let dc = gdocs::docs_create(&auth, &format!("{base}/docs"), "Trip", "Hello")
-        .await
-        .unwrap();
+    let dc = gdocs::docs_create(&auth, &format!("{base}/docs"), "Trip", "Hello").await.unwrap();
     assert!(dc.contains("verified"));
 
     // Sheets
@@ -347,10 +355,7 @@ async fn mcp_security_pins_schema_allowlist_and_http_client() {
     let url = format!("{base}/mcp");
     let host = stick_web::host_of(&url);
     let ip: IpAddr = "127.0.0.1".parse().unwrap();
-    let egress = Egress::new(
-        Policy::default(),
-        Arc::new(StaticResolver::new(vec![(host.clone(), vec![ip])])),
-    );
+    let egress = Egress::new(Policy::default(), Arc::new(StaticResolver::new(vec![(host.clone(), vec![ip])])));
     let hcfg = ServerCfg {
         name: "local".into(),
         command: String::new(),

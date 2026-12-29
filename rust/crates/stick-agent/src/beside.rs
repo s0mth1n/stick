@@ -8,10 +8,8 @@ use std::sync::OnceLock;
 
 /// Told to a turn that runs beside another, so it leaves that one alone.
 pub(crate) fn note(others: &[String]) -> String {
-    let named: Vec<String> = others
-        .iter()
-        .map(|t| format!("\"{}\"", t.chars().take(120).collect::<String>()))
-        .collect();
+    let named: Vec<String> =
+        others.iter().map(|t| format!("\"{}\"", t.chars().take(120).collect::<String>())).collect();
     format!(
         "\n\nAn earlier request of his ({}) is being worked on separately right now. It is not yours: do not act on it, answer it or mention it. Handle only his newest message.",
         named.join("; ")

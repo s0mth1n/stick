@@ -62,11 +62,8 @@ impl MemoryProbe for ProcMemoryProbe {
         let (limit_mb, limit_from) = real_limit_mb();
         let rss_mb = real_rss_mb();
         let available_mb = real_available_mb();
-        let used_percent = if limit_mb > 0 {
-            Some(((100.0 * rss_mb as f64 / limit_mb as f64) * 10.0).round() / 10.0)
-        } else {
-            None
-        };
+        let used_percent =
+            if limit_mb > 0 { Some(((100.0 * rss_mb as f64 / limit_mb as f64) * 10.0).round() / 10.0) } else { None };
         MemReading {
             ok: limit_mb > 0 && rss_mb > 0,
             limit_mb,
@@ -120,10 +117,7 @@ pub fn usable_ram_mb(total_mb: u64) -> u64 {
 
 /// The smallest `memory.max` from this process's cgroup up to the root.
 pub fn cgroup_limit_bytes(root: &std::path::Path, proc_self_cgroup: &str) -> Option<u64> {
-    let own = proc_self_cgroup
-        .lines()
-        .find_map(|line| line.strip_prefix("0::"))
-        .unwrap_or("/");
+    let own = proc_self_cgroup.lines().find_map(|line| line.strip_prefix("0::")).unwrap_or("/");
     let mut dir = root.join(own.trim().trim_start_matches('/'));
     let mut tightest: Option<u64> = None;
     loop {
@@ -164,11 +158,7 @@ pub fn parse_meminfo_kb(text: &str, key: &str) -> Option<u64> {
 }
 
 pub fn real_rss_mb() -> u64 {
-    fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|t| parse_meminfo_kb(&t, "VmRSS:"))
-        .map(kb_to_mb)
-        .unwrap_or(0)
+    fs::read_to_string("/proc/self/status").ok().and_then(|t| parse_meminfo_kb(&t, "VmRSS:")).map(kb_to_mb).unwrap_or(0)
 }
 
 pub fn real_available_mb() -> u64 {
@@ -191,11 +181,7 @@ pub fn decide(m: &MemReading, pause_percent: u8, resume_percent: u8, state: MemS
     let pause = pause_percent as f64;
     let resume = resume_percent as f64;
     if state == MemState::Paused {
-        return if pct > resume {
-            MemState::Paused
-        } else {
-            MemState::Ok
-        };
+        return if pct > resume { MemState::Paused } else { MemState::Ok };
     }
     if pct >= pause {
         MemState::Paused
@@ -208,13 +194,7 @@ pub fn decide(m: &MemReading, pause_percent: u8, resume_percent: u8, state: MemS
 
 /// Always names where the memory limit came from (VISION V55) and what is held
 /// back when paused (VISION V54).
-pub fn format_line(
-    state: MemState,
-    m: &MemReading,
-    held: &[String],
-    pause_percent: u8,
-    resume_percent: u8,
-) -> String {
+pub fn format_line(state: MemState, m: &MemReading, held: &[String], pause_percent: u8, resume_percent: u8) -> String {
     let pct = m.used_percent.unwrap_or(0.0);
     let what = format!(
         "memory: {pct}% of the {} MB limit ({} MB resident, limit from {})",
@@ -222,11 +202,7 @@ pub fn format_line(
     );
     match state {
         MemState::Paused => {
-            let held_str = if held.is_empty() {
-                "new work".to_string()
-            } else {
-                held.join(", ")
-            };
+            let held_str = if held.is_empty() { "new work".to_string() } else { held.join(", ") };
             format!(
                 "{what} - paused: {held_str}. Nothing new starts until it drops under {resume_percent}%, and it resumes on its own."
             )
@@ -255,29 +231,15 @@ pub struct MemGuard {
 }
 
 impl MemGuard {
-    pub fn new(
-        store: Arc<dyn Store>,
-        probe: Arc<dyn MemoryProbe>,
-        pause_percent: u8,
-        resume_percent: u8,
-    ) -> Self {
-        let initial = store
-            .kv_get(KV_STATE)
-            .ok()
-            .flatten()
-            .map(|s| MemState::from_str(&s))
-            .unwrap_or(MemState::Ok);
+    pub fn new(store: Arc<dyn Store>, probe: Arc<dyn MemoryProbe>, pause_percent: u8, resume_percent: u8) -> Self {
+        let initial = store.kv_get(KV_STATE).ok().flatten().map(|s| MemState::from_str(&s)).unwrap_or(MemState::Ok);
         Self {
             store,
             probe,
             pause_percent: if pause_percent == 0 { 85 } else { pause_percent },
             resume_percent: if resume_percent == 0 { 70 } else { resume_percent },
             recheck: std::time::Duration::from_secs(10),
-            inner: Mutex::new(GuardInner {
-                state: initial,
-                held: Vec::new(),
-                last: None,
-            }),
+            inner: Mutex::new(GuardInner { state: initial, held: Vec::new(), last: None }),
         }
     }
 
@@ -288,7 +250,6 @@ impl MemGuard {
     pub fn state(&self) -> MemState {
         self.inner.lock().unwrap_or_else(|e| e.into_inner()).state
     }
-
 
     /// Sample memory, update state with hysteresis, persist on change, and
     /// return `(state, reading, transition_line)` where `transition_line` is

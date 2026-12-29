@@ -11,9 +11,7 @@ use crate::shellrun;
 
 fn env_dump_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    R.get_or_init(|| {
-        Regex::new(r"(?:^|[^\w.-])(env|printenv|set)\b|\$\{?[A-Z_][A-Z0-9_]*\}?").unwrap()
-    })
+    R.get_or_init(|| Regex::new(r"(?:^|[^\w.-])(env|printenv|set)\b|\$\{?[A-Z_][A-Z0-9_]*\}?").unwrap())
 }
 
 fn proc_environ_re() -> &'static Regex {

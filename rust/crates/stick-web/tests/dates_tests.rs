@@ -6,10 +6,7 @@ fn wed() -> NaiveDate {
 }
 
 fn got(text: &str) -> std::collections::HashMap<String, String> {
-    resolve(text, wed())
-        .into_iter()
-        .map(|(p, d)| (p, fmt(d)))
-        .collect()
+    resolve(text, wed()).into_iter().map(|(p, d)| (p, fmt(d))).collect()
 }
 
 #[test]
@@ -60,10 +57,7 @@ fn the_front_prompt_carries_the_resolved_date() {
 
 #[test]
 fn a_hinglish_day_word_has_no_hour_of_its_own() {
-    assert_eq!(
-        when("kal", wed()).unwrap(),
-        (Some(NaiveDate::from_ymd_opt(2026, 12, 10).unwrap()), None, None)
-    );
+    assert_eq!(when("kal", wed()).unwrap(), (Some(NaiveDate::from_ymd_opt(2026, 12, 10).unwrap()), None, None));
 }
 
 #[test]
@@ -93,11 +87,7 @@ fn the_hour_comes_from_the_part_of_day() {
 fn a_hinglish_when_carries_the_day_and_the_hour() {
     assert_eq!(
         when("kal shaam paanch baje", wed()).unwrap(),
-        (
-            Some(NaiveDate::from_ymd_opt(2026, 12, 10).unwrap()),
-            Some(17),
-            Some(0)
-        )
+        (Some(NaiveDate::from_ymd_opt(2026, 12, 10).unwrap()), Some(17), Some(0))
     );
     assert_eq!(when("nothing at all", wed()), None);
 }

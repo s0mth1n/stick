@@ -69,11 +69,7 @@ pub(crate) fn rules_and_pinned(store: &dyn Store) -> String {
         .take(RULES)
         .map(|c| format!("- {}", c.text))
         .collect();
-    section(
-        &mut text,
-        "Standing rules from him (always follow them):",
-        &rules,
-    );
+    section(&mut text, "Standing rules from him (always follow them):", &rules);
     let kept: Vec<String> = store
         .memory_all_live(2000)
         .unwrap_or_default()
@@ -99,18 +95,9 @@ pub(crate) fn recollect(store: &dyn Store, message: &str, now: f64) -> Recollect
              that he never told you.",
         );
     }
-    let rules: Vec<String> = rules
-        .unwrap_or_default()
-        .iter()
-        .filter(|c| c.active)
-        .take(RULES)
-        .map(|c| format!("- {}", c.text))
-        .collect();
-    section(
-        &mut out.text,
-        "Standing rules from him (always follow them):",
-        &rules,
-    );
+    let rules: Vec<String> =
+        rules.unwrap_or_default().iter().filter(|c| c.active).take(RULES).map(|c| format!("- {}", c.text)).collect();
+    section(&mut out.text, "Standing rules from him (always follow them):", &rules);
     let rows = rows.unwrap_or_default();
 
     let mut shown: HashSet<i64> = HashSet::new();
@@ -141,10 +128,9 @@ pub(crate) fn recollect(store: &dyn Store, message: &str, now: f64) -> Recollect
     let mut matching = Vec::new();
     let opts = RecallOptions::new(now);
     // The lines carry the date and origin notes; the rows say what they are.
-    if let (Ok((lines, _)), Ok((found, _))) = (
-        store.memory_recall(message, &opts),
-        store.memory_recall_rows(message, &opts),
-    ) {
+    if let (Ok((lines, _)), Ok((found, _))) =
+        (store.memory_recall(message, &opts), store.memory_recall_rows(message, &opts))
+    {
         for (m, text) in found.iter().zip(lines) {
             if shown.insert(m.id) {
                 out.seen.push((MemoryRoute::TurnContext, m.status.clone()));
@@ -185,12 +171,32 @@ pub(crate) fn asks_for_advice(message: &str) -> bool {
         return false;
     }
     let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
-    let opens = words.iter().take(4).any(|w| matches!(*w, "suggest" | "recommend" | "recommendations" | "suggestions" | "ideas" | "tips" | "advice"));
+    let opens = words.iter().take(4).any(|w| {
+        matches!(*w, "suggest" | "recommend" | "recommendations" | "suggestions" | "ideas" | "tips" | "advice")
+    });
     let anywhere = [
-        "can you suggest", "could you suggest", "can you recommend", "could you recommend", "any suggestions",
-        "any recommendations", "any tips", "any ideas", "any advice", "what should i", "which should i",
-        "what would you recommend", "what do you recommend", "ideas for", "tips for", "advice on", "help me choose",
-        "help me pick", "help me plan", "what's a good", "what is a good", "do you have any suggestions",
+        "can you suggest",
+        "could you suggest",
+        "can you recommend",
+        "could you recommend",
+        "any suggestions",
+        "any recommendations",
+        "any tips",
+        "any ideas",
+        "any advice",
+        "what should i",
+        "which should i",
+        "what would you recommend",
+        "what do you recommend",
+        "ideas for",
+        "tips for",
+        "advice on",
+        "help me choose",
+        "help me pick",
+        "help me plan",
+        "what's a good",
+        "what is a good",
+        "do you have any suggestions",
     ]
     .iter()
     .any(|p| low.contains(p));
@@ -199,23 +205,38 @@ pub(crate) fn asks_for_advice(message: &str) -> bool {
 
 /// Is this worth a second look through memory: a question, or about himself.
 fn about_him(message: &str) -> bool {
-    let words: Vec<String> = message
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .map(|w| w.to_lowercase())
-        .collect();
+    let words: Vec<String> =
+        message.split(|c: char| !c.is_alphanumeric() && c != '\'').map(|w| w.to_lowercase()).collect();
     // An ask for advice or a pick is where his tastes matter most, and it
     // often says neither "I" nor "?": "suggest a dinner place for tonight".
     let asks_for_advice = words.iter().take(3).any(|w| {
         matches!(
             w.as_str(),
-            "suggest" | "recommend" | "plan" | "book" | "find" | "pick" | "choose" | "play" | "order"
-                | "buy" | "get" | "make" | "set" | "help" | "should" | "best" | "ideas"
+            "suggest"
+                | "recommend"
+                | "plan"
+                | "book"
+                | "find"
+                | "pick"
+                | "choose"
+                | "play"
+                | "order"
+                | "buy"
+                | "get"
+                | "make"
+                | "set"
+                | "help"
+                | "should"
+                | "best"
+                | "ideas"
         )
     });
     message.chars().count() <= 400
         && (message.contains('?')
             || asks_for_advice
-            || words.iter().any(|w| ["i", "my", "me", "our", "i'm", "i'd", "i've", "i'll", "mine"].contains(&w.as_str())))
+            || words
+                .iter()
+                .any(|w| ["i", "my", "me", "our", "i'm", "i'd", "i've", "i'll", "mine"].contains(&w.as_str())))
 }
 
 /// The left-out facts a light model says answer this message.
@@ -234,10 +255,7 @@ pub(crate) async fn by_meaning(shared: &AgentShared, message: &str, recalled: &m
         list.push('\n');
     }
     let req = ChatRequest {
-        messages: vec![
-            Message::system(PICK_ASK),
-            Message::user(format!("NOTES:\n{list}\nHIS MESSAGE:\n{message}")),
-        ],
+        messages: vec![Message::system(PICK_ASK), Message::user(format!("NOTES:\n{list}\nHIS MESSAGE:\n{message}"))],
         max_tokens: Some(600),
         light: true,
         ..Default::default()
@@ -262,11 +280,33 @@ pub(crate) fn asks_about_his_past(message: &str) -> bool {
         return false;
     }
     [
-        "when did i", "when was the last time", "last time i", "how long ago", "how many times", "how many days",
-        "how many weeks", "how much did i", "how much have i", "did i ever", "have i ever", "what did i say",
-        "what did i tell you", "did i tell you", "did i mention", "remember when", "do you remember", "earlier i said",
-        "before i", "the first time i", "how long have i", "how long did i", "which did i", "what was the name of",
-        "how long has it been", "since i", "back when i",
+        "when did i",
+        "when was the last time",
+        "last time i",
+        "how long ago",
+        "how many times",
+        "how many days",
+        "how many weeks",
+        "how much did i",
+        "how much have i",
+        "did i ever",
+        "have i ever",
+        "what did i say",
+        "what did i tell you",
+        "did i tell you",
+        "did i mention",
+        "remember when",
+        "do you remember",
+        "earlier i said",
+        "before i",
+        "the first time i",
+        "how long have i",
+        "how long did i",
+        "which did i",
+        "what was the name of",
+        "how long has it been",
+        "since i",
+        "back when i",
     ]
     .iter()
     .any(|p| low.contains(p))
@@ -294,7 +334,11 @@ pub(crate) async fn deep_recall(shared: &AgentShared, message: &str, recalled: &
     let found = tokio::time::timeout(DEEP_TIMEOUT, deep_search(shared, message)).await;
     if let Ok(Some(lines)) = found {
         if let Some(lines) = on_the_question(&lines, message) {
-            section(&mut recalled.text, "From his past chats, found by a deeper search (check them against the dates):", &[lines]);
+            section(
+                &mut recalled.text,
+                "From his past chats, found by a deeper search (check them against the dates):",
+                &[lines],
+            );
         }
     }
 }
@@ -303,7 +347,33 @@ pub(crate) async fn deep_recall(shared: &AgentShared, message: &str, recalled: &
 /// model's helper handed back "remind me to pay the electricity bill" for a
 /// question about his geyser, and the answer repeated it.
 pub(crate) fn on_the_question(found: &str, question: &str) -> Option<String> {
-    let skip = ["what", "when", "where", "which", "about", "tell", "told", "remember", "mention", "mentioned", "did", "does", "have", "much", "many", "long", "your", "that", "this", "with", "from", "were", "they", "them", "their"];
+    let skip = [
+        "what",
+        "when",
+        "where",
+        "which",
+        "about",
+        "tell",
+        "told",
+        "remember",
+        "mention",
+        "mentioned",
+        "did",
+        "does",
+        "have",
+        "much",
+        "many",
+        "long",
+        "your",
+        "that",
+        "this",
+        "with",
+        "from",
+        "were",
+        "they",
+        "them",
+        "their",
+    ];
     let words = |t: &str| -> Vec<String> {
         t.to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
@@ -396,8 +466,16 @@ mod tests {
             Some("[2026-11-28] The plumber said the geyser is a Racold, 15 litres.")
         );
         assert_eq!(on_the_question("[2026-12-27] ok thanks", "How much did I sell my scooter for?"), None);
-        assert!(on_the_question("[2026-11-02] sold the old Activa scooter for 38,000", "How much did I sell my scooter for?").is_some());
-        assert!(on_the_question("[2026-10-30] I moved to Pune last weekend", "How long ago did I move to my new city?").is_some());
+        assert!(on_the_question(
+            "[2026-11-02] sold the old Activa scooter for 38,000",
+            "How much did I sell my scooter for?"
+        )
+        .is_some());
+        assert!(on_the_question(
+            "[2026-10-30] I moved to Pune last weekend",
+            "How long ago did I move to my new city?"
+        )
+        .is_some());
     }
 
     use super::*;
@@ -423,16 +501,9 @@ mod tests {
             add(&format!("parcel {i} arrived"), 1.0);
         }
         let _ = pinned;
-        let blood = store
-            .memory_all_live(100)
-            .unwrap()
-            .into_iter()
-            .find(|m| m.text.contains("blood"))
-            .unwrap();
+        let blood = store.memory_all_live(100).unwrap().into_iter().find(|m| m.text.contains("blood")).unwrap();
         store.memory_pin(blood.id, true).unwrap();
-        store
-            .constraint_add("never send mail without asking me", "owner", now)
-            .unwrap();
+        store.constraint_add("never send mail without asking me", "owner", now).unwrap();
 
         let got = recollect(&store, "who is my dentist", now);
         // while facts are few, all of them are there
@@ -444,7 +515,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert!(many.left_out.iter().any(|(l, _)| l.contains("Royal Enfield")));
         assert!(about_him("what do I ride?") && !about_him("thanks"));
-        let notes = vec![("- tea".to_string(), String::new()), ("- he rides to work [tentative]".to_string(), String::new())];
+        let notes =
+            vec![("- tea".to_string(), String::new()), ("- he rides to work [tentative]".to_string(), String::new())];
         assert_eq!(picked("1. He rides to work.\n- he rides to work\nsomething made up\nNONE", &notes), vec![1]);
         assert!(got.text.contains("Sector 12"), "{}", got.text);
         assert!(got.text.contains("O positive"), "{}", got.text);

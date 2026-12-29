@@ -49,33 +49,28 @@ pub fn salvage(text: &str, offered: &HashSet<&str>) -> Option<(String, String)> 
         let inner = inner.strip_suffix("```")?;
         body = inner.split_once('\n').map_or(inner, |(_, rest)| rest).trim();
     }
-    let (name, args) = if let Some(inner) = body
-        .strip_prefix("<tool_call>")
-        .and_then(|b| b.strip_suffix("</tool_call>"))
-    {
-        let call: Value = serde_json::from_str(inner.trim()).ok()?;
-        let name = call.get("name")?.as_str()?.to_string();
-        let args = match call.get("arguments")? {
-            Value::String(s) => serde_json::from_str(s).ok()?,
-            other => other.clone(),
-        };
-        (name, args)
-    } else if let Some(inner) = body
-        .strip_prefix("<function=")
-        .and_then(|b| b.strip_suffix("</function>"))
-    {
-        let (name, args) = inner.split_once('>')?;
-        (name.trim().to_string(), serde_json::from_str(args.trim()).ok()?)
-    } else {
-        let (name, rest) = body.split_once('(')?;
-        let inner = rest.strip_suffix(')')?.trim();
-        let args = if inner.starts_with('{') {
-            serde_json::from_str(inner).ok()?
+    let (name, args) =
+        if let Some(inner) = body.strip_prefix("<tool_call>").and_then(|b| b.strip_suffix("</tool_call>")) {
+            let call: Value = serde_json::from_str(inner.trim()).ok()?;
+            let name = call.get("name")?.as_str()?.to_string();
+            let args = match call.get("arguments")? {
+                Value::String(s) => serde_json::from_str(s).ok()?,
+                other => other.clone(),
+            };
+            (name, args)
+        } else if let Some(inner) = body.strip_prefix("<function=").and_then(|b| b.strip_suffix("</function>")) {
+            let (name, args) = inner.split_once('>')?;
+            (name.trim().to_string(), serde_json::from_str(args.trim()).ok()?)
         } else {
-            Value::Object(keyword_args(inner)?)
+            let (name, rest) = body.split_once('(')?;
+            let inner = rest.strip_suffix(')')?.trim();
+            let args = if inner.starts_with('{') {
+                serde_json::from_str(inner).ok()?
+            } else {
+                Value::Object(keyword_args(inner)?)
+            };
+            (name.trim().to_string(), args)
         };
-        (name.trim().to_string(), args)
-    };
     (offered.contains(name.as_str()) && args.is_object()).then(|| (name, args.to_string()))
 }
 

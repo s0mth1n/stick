@@ -20,10 +20,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use stick_agent::compact;
 use stick_agent::evidence::{
-    is_destructive_order, likeliest_reading, missing_referent, plain_condition_report,
-    run_evidence_chain, run_evidence_chain_with_order, verify_result_claims, format_result_claim,
-    EvidenceWhere, MemoryRoute, MemoryTrustState, ReadingDecision, ResultWord, TurnEvidence,
-    EVIDENCE_ORDER,
+    format_result_claim, is_destructive_order, likeliest_reading, missing_referent, plain_condition_report,
+    run_evidence_chain, run_evidence_chain_with_order, verify_result_claims, EvidenceWhere, MemoryRoute,
+    MemoryTrustState, ReadingDecision, ResultWord, TurnEvidence, EVIDENCE_ORDER,
 };
 use stick_agent::figures;
 use stick_agent::lookup::{self, Band, LookupClass, Origin, Proposition};
@@ -33,9 +32,8 @@ use stick_agent::Agent;
 use stick_core::signals::new_soft_interrupt_queue;
 use stick_core::types::ToolCallFunction;
 use stick_core::{
-    Channel, ChannelError, ChatRequest, ChatResponse, FakeClock, InboundEvent, InboundKind,
-    InterruptSignal, MemoryWriteRequest, Message, OutboundMessage, Provider, ProviderError,
-    SendReceipt, Store, ToolCall,
+    Channel, ChannelError, ChatRequest, ChatResponse, FakeClock, InboundEvent, InboundKind, InterruptSignal,
+    MemoryWriteRequest, Message, OutboundMessage, Provider, ProviderError, SendReceipt, Store, ToolCall,
 };
 use stick_store::SqliteStore;
 
@@ -48,10 +46,7 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn new(label: &str) -> Self {
         let id = DIR_SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-p3-agent-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-p3-agent-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         Self(p)
@@ -73,9 +68,7 @@ struct MockChannel {
 
 impl MockChannel {
     fn new() -> Self {
-        Self {
-            sent: Mutex::new(Vec::new()),
-        }
+        Self { sent: Mutex::new(Vec::new()) }
     }
     fn texts(&self) -> Vec<String> {
         self.sent.lock().unwrap().clone()
@@ -92,12 +85,7 @@ impl Channel for MockChannel {
     }
     async fn send(&self, msg: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
         self.sent.lock().unwrap().push(msg.text.clone());
-        Ok(SendReceipt {
-            message_id: Some(1),
-            ambiguous: false,
-            chunks_sent: 1,
-            queued_tail: false,
-        })
+        Ok(SendReceipt { message_id: Some(1), ambiguous: false, chunks_sent: 1, queued_tail: false })
     }
     async fn react(&self, _chat_id: i64, _message_id: i64, _emoji: &str) -> Result<bool, ChannelError> {
         Ok(true)
@@ -132,21 +120,10 @@ struct MockProvider {
 
 impl MockProvider {
     fn scripted(items: Vec<Result<ChatResponse, ProviderError>>) -> Self {
-        Self {
-            requests: Mutex::new(Vec::new()),
-            replies: Mutex::new(VecDeque::from(items)),
-            window: 0,
-        }
+        Self { requests: Mutex::new(Vec::new()), replies: Mutex::new(VecDeque::from(items)), window: 0 }
     }
-    fn scripted_with_window(
-        items: Vec<Result<ChatResponse, ProviderError>>,
-        window: usize,
-    ) -> Self {
-        Self {
-            requests: Mutex::new(Vec::new()),
-            replies: Mutex::new(VecDeque::from(items)),
-            window,
-        }
+    fn scripted_with_window(items: Vec<Result<ChatResponse, ProviderError>>, window: usize) -> Self {
+        Self { requests: Mutex::new(Vec::new()), replies: Mutex::new(VecDeque::from(items)), window }
     }
     fn requests(&self) -> Vec<ChatRequest> {
         self.requests.lock().unwrap().clone()
@@ -166,11 +143,7 @@ impl Provider for MockProvider {
     }
     async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
         self.requests.lock().unwrap().push(req.clone());
-        self.replies
-            .lock()
-            .unwrap()
-            .pop_front()
-            .unwrap_or_else(|| Ok(reply("ok")))
+        self.replies.lock().unwrap().pop_front().unwrap_or_else(|| Ok(reply("ok")))
     }
 }
 
@@ -191,10 +164,7 @@ fn tool_call_reply(id: &str, name: &str, args: serde_json::Value) -> ChatRespons
             id: id.to_string(),
             kind: "function".to_string(),
             extra_content: None,
-            function: ToolCallFunction {
-                name: name.to_string(),
-                arguments: args.to_string(),
-            },
+            function: ToolCallFunction { name: name.to_string(), arguments: args.to_string() },
         }],
         provider: "mock".to_string(),
         model: "mock-1".to_string(),
@@ -225,10 +195,7 @@ fn owner_msg(mid: i64, text: &str) -> InboundEvent {
     }
 }
 
-fn make_agent(
-    label: &str,
-    provider: Arc<MockProvider>,
-) -> (TempDir, Arc<SqliteStore>, Arc<MockChannel>, Agent) {
+fn make_agent(label: &str, provider: Arc<MockProvider>) -> (TempDir, Arc<SqliteStore>, Arc<MockChannel>, Agent) {
     let dir = TempDir::new(label);
     let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
     let channel = Arc::new(MockChannel::new());
@@ -250,9 +217,7 @@ fn trace_events(data_dir: &Path) -> Vec<serde_json::Value> {
     let Ok(body) = fs::read_to_string(p) else {
         return Vec::new();
     };
-    body.lines()
-        .filter_map(|ln| serde_json::from_str(ln).ok())
-        .collect()
+    body.lines().filter_map(|ln| serde_json::from_str(ln).ok()).collect()
 }
 
 #[test]
@@ -367,8 +332,10 @@ async fn a_replaced_fact_leaves_the_notes_page_too() {
     assert!(page(dir.path()).contains("lives in Mumbai"), "{}", page(dir.path()));
     agent.auto_remember("I moved to Pune", Some(2)).await;
     assert!(
-        provider.requests().iter().any(|r| r.messages.iter().any(|m| m.content.contains("makes untrue")
-            || m.content.contains("make untrue"))),
+        provider.requests().iter().any(|r| r
+            .messages
+            .iter()
+            .any(|m| m.content.contains("makes untrue") || m.content.contains("make untrue"))),
         "the replacement question was never asked"
     );
     let live = store.memory_all_live(10).unwrap();
@@ -416,9 +383,7 @@ async fn test_v37_decisions_ledger_flow_and_prompt_injection() {
     assert_eq!(decs[0].source_message_id, Some(7));
 
     // Asking "what did we decide about the laptop?" injects ledger row into system prompt.
-    agent
-        .process_batch(vec![owner_msg(8, "what did we decide about the laptop?")])
-        .await;
+    agent.process_batch(vec![owner_msg(8, "what did we decide about the laptop?")]).await;
     let sys_text: String = provider.requests()[0]
         .messages
         .iter()
@@ -463,23 +428,14 @@ fn test_v39_v40_chain_order_missing_guard_and_no_withdrawal() {
         ..Default::default()
     };
     let (out, trace) =
-        run_evidence_chain_with_order("The fare is 4,200 rupees.", &ev, EvidenceWhere::Front, &EVIDENCE_ORDER)
-            .unwrap();
+        run_evidence_chain_with_order("The fare is 4,200 rupees.", &ev, EvidenceWhere::Front, &EVIDENCE_ORDER).unwrap();
     assert_eq!(trace.as_slice(), expected.as_slice());
-    assert_eq!(
-        out.matches("Checked against: example.org (read this turn).").count(),
-        1,
-        "{out}"
-    );
+    assert_eq!(out.matches("Checked against: example.org (read this turn).").count(), 1, "{out}");
 
     // Missing guard is refused with an error naming it.
-    let err = run_evidence_chain_with_order(
-        "x",
-        &ev,
-        EvidenceWhere::Front,
-        &EVIDENCE_ORDER[..EVIDENCE_ORDER.len() - 1],
-    )
-    .unwrap_err();
+    let err =
+        run_evidence_chain_with_order("x", &ev, EvidenceWhere::Front, &EVIDENCE_ORDER[..EVIDENCE_ORDER.len() - 1])
+            .unwrap_err();
     assert!(err.contains("sources_footer"), "{err}");
 
     // Sources footer is idempotent, drops unheld URLs, caps at 8 lines.
@@ -497,10 +453,7 @@ fn test_v39_v40_chain_order_missing_guard_and_no_withdrawal() {
 #[test]
 fn test_v41_v42_unread_page_removed_and_plain_condition_report() {
     let ev = TurnEvidence {
-        unusable_pages: vec![(
-            "https://blocked.example/guide".to_string(),
-            "HTTP 403 paywall".to_string(),
-        )],
+        unusable_pages: vec![("https://blocked.example/guide".to_string(), "HTTP 403 paywall".to_string())],
         ..Default::default()
     };
     let out = run_evidence_chain(
@@ -530,19 +483,13 @@ fn test_v38_v43_v44_v45_markers_fresh_fetch_and_delegated_rule() {
     assert_ne!(diesel, gold);
 
     // Search-only yields quoted marker.
-    let searched = TurnEvidence {
-        searched: true,
-        ..Default::default()
-    };
+    let searched = TurnEvidence { searched: true, ..Default::default() };
     let q_out = run_evidence_chain("The diesel price is Rs 98.", &searched, EvidenceWhere::Front);
     assert!(q_out.contains(lookup::QUOTED_CLAUSE), "{q_out}");
 
     // V44: fresh fetch beats stored copy and drops stale "not checked" marker.
-    let fetched = TurnEvidence {
-        fetched_ok: true,
-        fetched_hosts: vec!["rates.example".to_string()],
-        ..Default::default()
-    };
+    let fetched =
+        TurnEvidence { fetched_ok: true, fetched_hosts: vec!["rates.example".to_string()], ..Default::default() };
     let f_out = run_evidence_chain(
         "The diesel price is Rs 99 (not checked). Treat that as unverified.",
         &fetched,
@@ -631,13 +578,7 @@ fn test_v46_v47_origin_rules_and_research_presentation() {
     assert!(formatted.contains("Why: lowest verified price"), "{formatted}");
     assert!(formatted.contains("https://shop.example/pixel"), "{formatted}");
 
-    let check = research::check_research_claims(
-        &brief,
-        &[
-            "The Pixel 9 costs 1299 dollars",
-            "The Pixel 9 costs $799",
-        ],
-    );
+    let check = research::check_research_claims(&brief, &["The Pixel 9 costs 1299 dollars", "The Pixel 9 costs $799"]);
     assert_eq!(check.refused.len(), 1);
     assert!(check.refused[0].why.contains("1299") && check.refused[0].why.contains("799"));
     assert_eq!(check.grounded.len(), 1);
@@ -657,11 +598,7 @@ async fn test_v48_likeliest_reading_destructive_guard_and_correction_fold() {
     ] {
         assert!(is_destructive_order(destructive), "{destructive}");
     }
-    for safe in [
-        "send me the old draft again",
-        "show me the old draft",
-        "compare the old draft with the new one",
-    ] {
+    for safe in ["send me the old draft again", "show me the old draft", "compare the old draft with the new one"] {
         assert!(!is_destructive_order(safe), "{safe}");
     }
     assert!(missing_referent("remnd me tmrw at 9 to cal the dentst").is_none());
@@ -670,48 +607,29 @@ async fn test_v48_likeliest_reading_destructive_guard_and_correction_fold() {
     let provider = Arc::new(MockProvider::scripted(vec![Ok(reply("Here it is."))]));
     let (dir, store, ch, agent) = make_agent("reading1", Arc::clone(&provider));
     fs::write(dir.path().join("out").join("essay-draft.md"), "draft\n").unwrap();
-    agent
-        .process_batch(vec![owner_msg(1, "send me the old draft again")])
-        .await;
+    agent.process_batch(vec![owner_msg(1, "send me the old draft again")]).await;
     let texts = ch.texts();
     let first = texts[0].lines().next().unwrap();
-    assert!(
-        first.starts_with("I took 'the old draft' as essay-draft.md"),
-        "{first}"
-    );
+    assert!(first.starts_with("I took 'the old draft' as essay-draft.md"), "{first}");
     assert!(first.to_ascii_lowercase().contains("say which one you meant"), "{first}");
     let evs = trace_events(dir.path());
     assert!(evs.iter().any(|e| e["event"] == "referent_read_taken" && e["as"] == "essay-draft.md"));
-    assert!(provider.requests()[0]
-        .messages
-        .iter()
-        .any(|m| m.content.contains("essay-draft.md")));
+    assert!(provider.requests()[0].messages.iter().any(|m| m.content.contains("essay-draft.md")));
 
     // 2. Destructive ("order the old draft", "delete the old draft") asks, never deletes or acts.
-    agent
-        .process_batch(vec![owner_msg(2, "delete the old draft")])
-        .await;
+    agent.process_batch(vec![owner_msg(2, "delete the old draft")]).await;
     assert!(dir.path().join("out").join("essay-draft.md").exists());
     assert!(ch.texts()[1].to_ascii_lowercase().contains("reply yes"));
     assert!(store.running_tasks().unwrap().is_empty());
 
     // 3. Correction folds into the task chosen by the reading (no second task).
-    let tid = store
-        .task_create("Tidy the draft", "tidy essay-draft.md", Some(3), 0, None, NOW)
-        .unwrap();
-    agent
-        .process_batch(vec![owner_msg(4, "no, letter-final.md")])
-        .await;
+    let tid = store.task_create("Tidy the draft", "tidy essay-draft.md", Some(3), 0, None, NOW).unwrap();
+    agent.process_batch(vec![owner_msg(4, "no, letter-final.md")]).await;
     assert_eq!(store.recent_tasks(10).unwrap().len(), 1);
     let notes = store.task_notes_of(tid, "owner").unwrap();
-    assert!(
-        notes.iter().any(|n| n.text.contains("letter-final.md")),
-        "{notes:?}"
-    );
+    assert!(notes.iter().any(|n| n.text.contains("letter-final.md")), "{notes:?}");
     let evs2 = trace_events(dir.path());
-    assert!(evs2
-        .iter()
-        .any(|e| e["event"] == "reading_corrected" && e["id"] == tid));
+    assert!(evs2.iter().any(|e| e["event"] == "reading_corrected" && e["id"] == tid));
 
     // 4. Two candidates ask with a pick ("I'd go with ...").
     let dir2 = TempDir::new("reading2");
@@ -762,10 +680,7 @@ async fn test_v49_v50_six_result_word_gates_and_tentative_trust_mark() {
     }
     let (cleaned, dropped) = verify_result_claims(
         "Delivered report.pdf. Saved notes.md. Site is online. Plain note.",
-        &TurnEvidence {
-            saved_confirmed: true,
-            ..Default::default()
-        },
+        &TurnEvidence { saved_confirmed: true, ..Default::default() },
     );
     assert!(cleaned.contains("Saved notes.md.") && cleaned.contains("Plain note."), "{cleaned}");
     assert!(!cleaned.contains("Delivered") && !cleaned.contains("online"), "{cleaned}");
@@ -810,28 +725,20 @@ async fn test_v49_v50_six_result_word_gates_and_tentative_trust_mark() {
     agent.process_batch(vec![owner_msg(1, "what tea?")]).await;
     assert!(!agent.trust_mark(), "tentative fact must never set trust_mark");
 
-    store
-        .remember(&MemoryWriteRequest::owner_fact("lives in Pune", NOW))
-        .unwrap();
+    store.remember(&MemoryWriteRequest::owner_fact("lives in Pune", NOW)).unwrap();
     agent.process_batch(vec![owner_msg(2, "where is home?")]).await;
     assert!(agent.trust_mark(), "confirmed fact via recall sets trust_mark");
 }
 
 #[tokio::test]
 async fn test_v82_owner_word_wins_and_record_still_checked_against_world() {
-    let provider = Arc::new(MockProvider::scripted(vec![Ok(reply(
-        "Noted, the rent is 45,000 rupees.",
-    ))]));
+    let provider = Arc::new(MockProvider::scripted(vec![Ok(reply("Noted, the rent is 45,000 rupees."))]));
     let (_dir, store, _ch, agent) = make_agent("ownerword", Arc::clone(&provider));
-    store
-        .remember(&MemoryWriteRequest::owner_fact("the rent is 40000", NOW))
-        .unwrap();
+    store.remember(&MemoryWriteRequest::owner_fact("the rent is 40000", NOW)).unwrap();
 
     // The front prompt carries both halves of the rule: the owner's word wins
     // over a record, and a stored record is still checked against the world.
-    agent
-        .process_batch(vec![owner_msg(1, "the rent is 45000 rupees now")])
-        .await;
+    agent.process_batch(vec![owner_msg(1, "the rent is 45000 rupees now")]).await;
     let sys_text: String = provider.requests()[0]
         .messages
         .iter()
@@ -861,10 +768,7 @@ async fn test_v82_owner_word_wins_and_record_still_checked_against_world() {
 async fn test_v32_compaction_and_recall_end_to_end_without_visible_reset() {
     let summary = "## Goal\nBook a Goa flight.\n## Done\nCompared fares.\n## Facts\nFare limit Rs 9,000; prefer morning departures.\n## Pending\nBook morning flight.\n## Unverified\nNone.";
     let provider = Arc::new(MockProvider::scripted_with_window(
-        vec![
-            Ok(reply(summary)),
-            Ok(reply("Booked Indigo for 8,500.")),
-        ],
+        vec![Ok(reply(summary)), Ok(reply("Booked Indigo for 8,500."))],
         100,
     ));
     let (_dir, store, ch, agent) = make_agent("compacte2e", Arc::clone(&provider));
@@ -882,14 +786,10 @@ async fn test_v32_compaction_and_recall_end_to_end_without_visible_reset() {
         ("user", "any update?"),
     ];
     for (i, (role, text)) in seed.iter().enumerate() {
-        store
-            .add_message("chat", role, text, Some(i as i64 + 1), NOW + i as f64)
-            .unwrap();
+        store.add_message("chat", role, text, Some(i as i64 + 1), NOW + i as f64).unwrap();
     }
 
-    agent
-        .process_batch(vec![owner_msg(100, "book the morning one")])
-        .await;
+    agent.process_batch(vec![owner_msg(100, "book the morning one")]).await;
 
     // Compaction ran first, in the background of the turn, then the front answered.
     let reqs = provider.requests();
@@ -919,39 +819,23 @@ async fn test_v32_compaction_and_recall_end_to_end_without_visible_reset() {
 #[test]
 fn test_v38_checked_claim_without_check_is_removed_and_marked_unverified() {
     let no_fetch = TurnEvidence::default();
-    let out = run_evidence_chain(
-        "I checked the fare and it is Rs 4,200 for Tuesday.",
-        &no_fetch,
-        EvidenceWhere::Front,
-    );
-    assert!(
-        !out.to_ascii_lowercase().contains("i checked"),
-        "must not say I checked without a check: {out:?}"
-    );
+    let out = run_evidence_chain("I checked the fare and it is Rs 4,200 for Tuesday.", &no_fetch, EvidenceWhere::Front);
+    assert!(!out.to_ascii_lowercase().contains("i checked"), "must not say I checked without a check: {out:?}");
     assert!(
         out.to_ascii_lowercase().contains("i have not checked"),
         "an unchecked figure must be marked unchecked: {out:?}"
     );
 
     // A real fetch does keep the checked claim and cites the host it read.
-    let fetched = TurnEvidence {
-        fetched_ok: true,
-        fetched_hosts: vec!["airline.example".to_string()],
-        ..Default::default()
-    };
-    let real = run_evidence_chain(
-        "I checked the fare and it is Rs 4,200.",
-        &fetched,
-        EvidenceWhere::Front,
-    );
+    let fetched =
+        TurnEvidence { fetched_ok: true, fetched_hosts: vec!["airline.example".to_string()], ..Default::default() };
+    let real = run_evidence_chain("I checked the fare and it is Rs 4,200.", &fetched, EvidenceWhere::Front);
     assert!(real.contains("Checked against: airline.example (read this turn)."), "{real:?}");
     assert!(real.to_ascii_lowercase().contains("i checked"), "{real:?}");
 
     // Never invents a result: an unbacked "completed" sentence is dropped.
-    let (cleaned, dropped) = verify_result_claims(
-        "Completed the booking. Reference 8,500 is confirmed.",
-        &TurnEvidence::default(),
-    );
+    let (cleaned, dropped) =
+        verify_result_claims("Completed the booking. Reference 8,500 is confirmed.", &TurnEvidence::default());
     assert!(dropped.contains(&ResultWord::Completed));
     assert!(!cleaned.to_ascii_lowercase().contains("completed"), "{cleaned:?}");
 }

@@ -19,18 +19,9 @@ pub fn match_stop_watch(text: &str, is_forwarded: bool) -> Option<String> {
     }
     let trimmed = text.trim();
     let low = trimmed.to_ascii_lowercase();
-    for prefix in [
-        "stop watching ",
-        "cancel watch ",
-        "remove watch ",
-        "delete watch ",
-        "unwatch ",
-    ] {
+    for prefix in ["stop watching ", "cancel watch ", "remove watch ", "delete watch ", "unwatch "] {
         if let Some(rest) = low.strip_prefix(prefix) {
-            let target = trimmed[prefix.len()..]
-                .trim()
-                .trim_end_matches(['.', '!', '?'])
-                .trim();
+            let target = trimmed[prefix.len()..].trim().trim_end_matches(['.', '!', '?']).trim();
             let _ = rest;
             if !target.is_empty() {
                 return Some(target.to_string());
@@ -51,21 +42,14 @@ pub fn nothing_matched(store: &dyn Store, target: &str) -> String {
     if names.is_empty() {
         return "I am not watching anything.".to_string();
     }
-    format!(
-        "Nothing I am watching matches '{target}'. I am watching: {}.",
-        names.join(", ")
-    )
+    format!("Nothing I am watching matches '{target}'. I am watching: {}.", names.join(", "))
 }
 
 /// Stop matching active watches by numeric ID, URL substring, or topic overlap.
 pub fn stop_matching_watches(store: &dyn Store, target: &str) -> Vec<WatchRow> {
     let active = store.watches_active().unwrap_or_default();
     let low = target.trim().to_ascii_lowercase();
-    let id_target = low
-        .strip_prefix('#')
-        .unwrap_or(&low)
-        .parse::<i64>()
-        .ok();
+    let id_target = low.strip_prefix('#').unwrap_or(&low).parse::<i64>().ok();
     // "Stop watching that" is clear when there is only one thing.
     let only_one = active.len() == 1 && matches!(low.as_str(), "that" | "it" | "this");
     let mut stopped = Vec::new();
@@ -78,14 +62,8 @@ pub fn stop_matching_watches(store: &dyn Store, target: &str) -> Vec<WatchRow> {
             true
         } else {
             w.url.to_ascii_lowercase().contains(&low)
-                || w.topic
-                    .as_deref()
-                    .map(|t| t.to_ascii_lowercase().contains(&low))
-                    .unwrap_or(false)
-                || w.pattern
-                    .as_deref()
-                    .map(|p| p.to_ascii_lowercase().contains(&low))
-                    .unwrap_or(false)
+                || w.topic.as_deref().map(|t| t.to_ascii_lowercase().contains(&low)).unwrap_or(false)
+                || w.pattern.as_deref().map(|p| p.to_ascii_lowercase().contains(&low)).unwrap_or(false)
         };
         if hit && store.watch_stop(w.id).unwrap_or(false) {
             stopped.push(w);
@@ -97,24 +75,12 @@ pub fn stop_matching_watches(store: &dyn Store, target: &str) -> Vec<WatchRow> {
 /// Evaluate one fetched page body against a `WatchRow` using `stick_web::pagewatch`.
 /// Returns `Some(alert_message)` only when a real (non-noise) change or rule hit fires.
 pub fn evaluate_watch(w: &WatchRow, status: u16, raw_body: &str, now: f64) -> (Option<String>, String, String, bool) {
-    let ignore = w
-        .ignore_text
-        .as_deref()
-        .map(|s| pagewatch::phrases_str(s, IGNORE_MAX))
-        .unwrap_or_default();
-    let focus = w
-        .focus_text
-        .as_deref()
-        .map(|s| s.chars().take(FOCUS_MAX).collect::<String>())
-        .unwrap_or_default();
+    let ignore = w.ignore_text.as_deref().map(|s| pagewatch::phrases_str(s, IGNORE_MAX)).unwrap_or_default();
+    let focus = w.focus_text.as_deref().map(|s| s.chars().take(FOCUS_MAX).collect::<String>()).unwrap_or_default();
     let visible = pagewatch::view(raw_body, &ignore, &focus).join("\n");
     let clipped: String = visible.chars().take(TEXT_MAX).collect();
     let fp = pagewatch::fingerprint(&clipped);
-    let label = w
-        .topic
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or(&w.url);
+    let label = w.topic.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or(&w.url);
 
     // First baseline check records state without alerting.
     let Some(prev_fp) = w.state.as_deref() else {
@@ -128,10 +94,7 @@ pub fn evaluate_watch(w: &WatchRow, status: u16, raw_body: &str, now: f64) -> (O
                 if let Some(judged) = pagewatch::judge(&rule, &clipped) {
                     if judged.met && cooldown_ok {
                         let desc = pagewatch::describe(&rule);
-                        let msg = format!(
-                            "Watch triggered for {label}: {desc} (value: {}).",
-                            judged.value
-                        );
+                        let msg = format!("Watch triggered for {label}: {desc} (value: {}).", judged.value);
                         return (Some(msg), fp, clipped, true);
                     }
                     return (None, fp, clipped, false);
@@ -174,8 +137,7 @@ pub async fn tick_watches(
         let page = read_page(egress, &w.url, &opts).await;
         if !page.ok {
             let fails = w.failures + 1;
-            let backoff = (w.every_seconds as f64 * (2f64.powi((fails - 1).min(5) as i32)))
-                .min(86_400.0);
+            let backoff = (w.every_seconds as f64 * (2f64.powi((fails - 1).min(5) as i32))).min(86_400.0);
             let _ = store.watch_update_state(
                 w.id,
                 w.state.as_deref(),
@@ -243,59 +205,30 @@ impl Tool for WatchAddTool {
     }
 
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
-        let url = args
-            .get("url")
-            .and_then(Value::as_str)
-            .ok_or_else(|| ToolError::InvalidArgs("missing url".to_string()))?;
+        let url =
+            args.get("url").and_then(Value::as_str).ok_or_else(|| ToolError::InvalidArgs("missing url".to_string()))?;
         let cond = args.get("condition").and_then(Value::as_str).map(str::trim);
         let (mode, pattern) = match cond.filter(|s| !s.is_empty()) {
             Some(c) if pagewatch::rule(c).is_some() => ("rule", Some(c)),
             Some(c) => ("change", Some(c)),
             None => ("change", None),
         };
-        let every_s = args
-            .get("every_minutes")
-            .and_then(Value::as_i64)
-            .unwrap_or(60)
-            .max(1)
-            * 60;
-        let cooldown_s = args
-            .get("cooldown_minutes")
-            .and_then(Value::as_i64)
-            .unwrap_or(60)
-            .max(0)
-            * 60;
+        let every_s = args.get("every_minutes").and_then(Value::as_i64).unwrap_or(60).max(1) * 60;
+        let cooldown_s = args.get("cooldown_minutes").and_then(Value::as_i64).unwrap_or(60).max(0) * 60;
         let topic = args.get("topic").and_then(Value::as_str);
         let focus = args.get("focus").and_then(Value::as_str);
         let ignore = args.get("ignore").and_then(Value::as_str);
         let now = self.clock.now_unix();
         let id = self
             .store
-            .watch_add(
-                url,
-                mode,
-                pattern,
-                every_s,
-                now,
-                None,
-                cooldown_s,
-                false,
-                "url",
-                topic,
-                ignore,
-                focus,
-                now,
-            )
+            .watch_add(url, mode, pattern, every_s, now, None, cooldown_s, false, "url", topic, ignore, focus, now)
             .map_err(|e| ToolError::Failed(e.to_string()))?;
         let label = topic.unwrap_or(url);
         let rule_note = pattern
             .and_then(pagewatch::rule)
             .map(|r| format!(" (rule: {})", pagewatch::describe(&r)))
             .unwrap_or_default();
-        Ok(ToolOutput::ok(format!(
-            "Watching {label} every {} min{rule_note} (watch #{id}).",
-            every_s / 60
-        )))
+        Ok(ToolOutput::ok(format!("Watching {label} every {} min{rule_note} (watch #{id}).", every_s / 60)))
     }
 }
 
@@ -332,12 +265,7 @@ impl Tool for WatchListTool {
             .iter()
             .map(|w| {
                 let label = w.topic.as_deref().filter(|s| !s.is_empty()).unwrap_or(&w.url);
-                let pat = w
-                    .pattern
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .map(|p| format!(" [{p}]"))
-                    .unwrap_or_default();
+                let pat = w.pattern.as_deref().filter(|s| !s.is_empty()).map(|p| format!(" [{p}]")).unwrap_or_default();
                 format!("- {} (every {} min){pat}", label, w.every_seconds / 60)
             })
             .collect();
@@ -384,10 +312,7 @@ impl Tool for WatchStopTool {
         if stopped.is_empty() {
             Ok(ToolOutput::ok(nothing_matched(self.store.as_ref(), target)))
         } else {
-            let names: Vec<String> = stopped
-                .iter()
-                .map(|w| w.topic.clone().unwrap_or_else(|| w.url.clone()))
-                .collect();
+            let names: Vec<String> = stopped.iter().map(|w| w.topic.clone().unwrap_or_else(|| w.url.clone())).collect();
             Ok(ToolOutput::ok(format!("Stopped watching: {}.", names.join(", "))))
         }
     }
@@ -405,7 +330,21 @@ mod wording_tests {
         assert!(stop_matching_watches(&store, "that").is_empty());
         assert_eq!(nothing_matched(&store, "that"), "I am not watching anything.");
         store
-            .watch_add("https://example.com/a", "change", None, 600, 1.0, None, 0, false, "page", Some("rail fares"), None, None, 1.0)
+            .watch_add(
+                "https://example.com/a",
+                "change",
+                None,
+                600,
+                1.0,
+                None,
+                0,
+                false,
+                "page",
+                Some("rail fares"),
+                None,
+                None,
+                1.0,
+            )
             .unwrap();
         assert!(nothing_matched(&store, "buses").contains("I am watching: "));
         assert_eq!(stop_matching_watches(&store, "it").len(), 1);

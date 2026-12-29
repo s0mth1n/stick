@@ -40,9 +40,7 @@ pub fn language_of(name: &str) -> Result<(&'static str, &'static str, &'static s
         "node" | "javascript" | "js" => Ok(("node", "node", ".js")),
         "bash" | "shell" => Ok(("bash", "bash", ".sh")),
         "sh" => Ok(("sh", "sh", ".sh")),
-        other => Err(format!(
-            "I can run python, node or bash code, and '{other}' is none of those. Nothing was run."
-        )),
+        other => Err(format!("I can run python, node or bash code, and '{other}' is none of those. Nothing was run.")),
     }
 }
 
@@ -86,8 +84,8 @@ pub fn needs_network(language: &str, code: &str) -> String {
 pub fn paths_outside(code: &str, cwd: &str, confined: bool) -> Vec<(String, String)> {
     static TOK_RE: OnceLock<Regex> = OnceLock::new();
     static START_RE: OnceLock<Regex> = OnceLock::new();
-    let tok_re = TOK_RE
-        .get_or_init(|| Regex::new(r#"(?:^|[\s'"(\[{=,:;+*%<>|&])((?:\.\.?)?/[^\s'")\]};,<>|&\\]*)"#).unwrap());
+    let tok_re =
+        TOK_RE.get_or_init(|| Regex::new(r#"(?:^|[\s'"(\[{=,:;+*%<>|&])((?:\.\.?)?/[^\s'")\]};,<>|&\\]*)"#).unwrap());
     let start_re = START_RE.get_or_init(|| Regex::new(r"^(?:\.\./|/(?:[\w.@+~%-]))").unwrap());
 
     let mut out = Vec::new();
@@ -101,10 +99,7 @@ pub fn paths_outside(code: &str, cwd: &str, confined: bool) -> Vec<(String, Stri
         if why.is_none() {
             continue;
         }
-        if why == Some("outside")
-            && (real == "/tmp" || real.starts_with("/tmp/"))
-            && shellrun::bwrap_available()
-        {
+        if why == Some("outside") && (real == "/tmp" || real.starts_with("/tmp/")) && shellrun::bwrap_available() {
             continue;
         }
         if !seen.contains(&real) {
@@ -133,11 +128,7 @@ fn read_capped(file: &mut File, cap: usize) -> String {
     let mut tail = Vec::new();
     let _ = file.read_to_end(&mut tail);
     let cut = size.saturating_sub((head_len + tail_len) as u64);
-    format!(
-        "{}\n[... {cut} bytes cut ...]\n{}",
-        String::from_utf8_lossy(&head),
-        String::from_utf8_lossy(&tail)
-    )
+    format!("{}\n[... {cut} bytes cut ...]\n{}", String::from_utf8_lossy(&head), String::from_utf8_lossy(&tail))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -177,9 +168,7 @@ pub fn run(
         } else {
             format!("What is there: {}.", there.join(", "))
         };
-        return Err(format!(
-            "{interp_name} is not installed on this box, so nothing was run. {instead}"
-        ));
+        return Err(format!("{interp_name} is not installed on this box, so nothing was run. {instead}"));
     };
     if !net {
         let hit = needs_network(key, code);
@@ -208,10 +197,7 @@ pub fn run(
     let timeout = timeout_s.clamp(1, MAX_TIMEOUT_S);
     let scratch = cwd.join(SCRATCH_DIR);
     fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let script = scratch.join(format!("run-{}-{nanos}{suffix}", std::process::id()));
     let mut f = File::create(&script).map_err(|e| e.to_string())?;
     f.write_all(code.as_bytes()).map_err(|e| e.to_string())?;
@@ -242,11 +228,8 @@ pub fn run(
         .open(&err_path)
         .map_err(|e| e.to_string())?;
 
-    let cmd = format!(
-        "{} {}",
-        shlexutil::quote(&interp.to_string_lossy()),
-        shlexutil::quote(&script.to_string_lossy())
-    );
+    let cmd =
+        format!("{} {}", shlexutil::quote(&interp.to_string_lossy()), shlexutil::quote(&script.to_string_lossy()));
     let t0 = Instant::now();
     let (rc, note) = shellrun::run(
         &cmd,

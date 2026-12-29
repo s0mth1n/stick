@@ -9,20 +9,10 @@ use stick_core::{Store, TaskRow};
 
 pub const ASK_MARKER: &str = "⟦ask⟧";
 
-const BROWSER_READS: &[&str] = &[
-    "browser_state",
-    "browser_links",
-    "browser_screenshot",
-    "browser_tabs",
-    "browser_downloads",
-];
+const BROWSER_READS: &[&str] =
+    &["browser_state", "browser_links", "browser_screenshot", "browser_tabs", "browser_downloads"];
 
-const PHONE_READS: &[&str] = &[
-    "phone_tree",
-    "phone_screenshot",
-    "phone_ping",
-    "phone_read_list",
-];
+const PHONE_READS: &[&str] = &["phone_tree", "phone_screenshot", "phone_ping", "phone_read_list"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskStatusTag {
@@ -57,12 +47,10 @@ pub fn plain_reminder(text: &str, now: f64, tz: &str) -> Option<(String, String)
     static TIMED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static OTHER_DAY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static ASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let repeats = REPEATS.get_or_init(|| {
-        regex::Regex::new(r"(?i)\b(every|everyday|daily|each|weekly|monthly|yearly)\b").unwrap()
-    });
-    let timed = TIMED.get_or_init(|| {
-        regex::Regex::new(r"(?i)\d\s*(am|pm)\b|\d:\d\d|^(in|at)\s|\b(noon|midnight)\b").unwrap()
-    });
+    let repeats = REPEATS
+        .get_or_init(|| regex::Regex::new(r"(?i)\b(every|everyday|daily|each|weekly|monthly|yearly)\b").unwrap());
+    let timed =
+        TIMED.get_or_init(|| regex::Regex::new(r"(?i)\d\s*(am|pm)\b|\d:\d\d|^(in|at)\s|\b(noon|midnight)\b").unwrap());
     let other_day = OTHER_DAY.get_or_init(|| {
         regex::Regex::new(
             r"(?i)\b(today|tonight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|\d\s*(am|pm)|\d:\d\d)\b",
@@ -87,8 +75,7 @@ pub fn plain_reminder(text: &str, now: f64, tz: &str) -> Option<(String, String)
             if !timed.is_match(phrase) {
                 continue;
             }
-            let Some(stick_core::dates::ParsedWhen::Once(due)) =
-                stick_core::dates::parse_when_simple(phrase, now, tz)
+            let Some(stick_core::dates::ParsedWhen::Once(due)) = stick_core::dates::parse_when_simple(phrase, now, tz)
             else {
                 continue;
             };
@@ -112,9 +99,8 @@ pub fn plain_reminder(text: &str, now: f64, tz: &str) -> Option<(String, String)
                 continue;
             };
             let what = what.as_str().trim();
-            let unclear = what.is_empty()
-                || other_day.is_match(what)
-                || what.to_ascii_lowercase().contains("remind me");
+            let unclear =
+                what.is_empty() || other_day.is_match(what) || what.to_ascii_lowercase().contains("remind me");
             return (!unclear).then(|| (phrase.to_string(), what.to_string()));
         }
     }
@@ -126,8 +112,7 @@ pub fn link_to_read(text: &str) -> Option<String> {
     static ASK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static URL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let ask = ASK.get_or_init(|| {
-        regex::Regex::new(r"(?i)\b(open|read|visit|title|check|look at|go to|summari[sz]e|fetch)\b")
-            .unwrap()
+        regex::Regex::new(r"(?i)\b(open|read|visit|title|check|look at|go to|summari[sz]e|fetch)\b").unwrap()
     });
     let url = URL.get_or_init(|| regex::Regex::new(r#"https?://[^\s<>"')]+"#).unwrap());
     let found = url.find(text)?.as_str();
@@ -139,8 +124,15 @@ pub fn link_to_read(text: &str) -> Option<String> {
 
 /// Tools that change files in the work folder.
 const FILE_WRITES: &[&str] = &[
-    "write_file", "edit_file", "append_file", "apply_patch", "code_patch", "edit_set",
-    "delete_file", "shell", "code_exec",
+    "write_file",
+    "edit_file",
+    "append_file",
+    "apply_patch",
+    "code_patch",
+    "edit_set",
+    "delete_file",
+    "shell",
+    "code_exec",
 ];
 
 #[cfg(test)]
@@ -153,12 +145,18 @@ mod file_epoch_tests {
         let done = r#"{"path":"tips.md"}"#;
         assert!(matches!(g.check_before_call("file_done", done), RepeatVerdict::Allow));
         g.record_outcome("file_done", done, true);
-        assert!(matches!(g.check_before_call("file_done", done), RepeatVerdict::AlreadyRan(_)), "no change, so a repeat");
+        assert!(
+            matches!(g.check_before_call("file_done", done), RepeatVerdict::AlreadyRan(_)),
+            "no change, so a repeat"
+        );
         g.record_outcome("write_file", r#"{"path":"tips.md","content":"7 tips"}"#, true);
         assert!(matches!(g.check_before_call("file_done", done), RepeatVerdict::Allow), "the file changed");
         let w = r#"{"path":"a.md","content":"x"}"#;
         g.record_outcome("write_file", w, true);
-        assert!(matches!(g.check_before_call("write_file", w), RepeatVerdict::AlreadyRan(_)), "the same write twice is still a repeat");
+        assert!(
+            matches!(g.check_before_call("write_file", w), RepeatVerdict::AlreadyRan(_)),
+            "the same write twice is still a repeat"
+        );
     }
 }
 
@@ -264,15 +262,14 @@ fn passes_time(name: &str, raw_args: &str) -> Option<bool> {
     let mut sleeps = false;
     let mut looks = false;
     for part in cmd.split([';', '&', '|', '\n']) {
-        let word = part
-            .split_whitespace()
-            .find(|w| !matches!(*w, "while" | "until" | "do" | "then" | "if" | "else" | "!"));
+        let word =
+            part.split_whitespace().find(|w| !matches!(*w, "while" | "until" | "do" | "then" | "if" | "else" | "!"));
         match word {
             None | Some("done" | "fi") => {}
             Some("sleep" | "wait") => sleeps = true,
             Some(
-                "cat" | "ls" | "ps" | "tail" | "head" | "pgrep" | "jobs" | "date" | "echo" | "printf"
-                | "grep" | "stat" | "wc" | "test" | "[" | "true" | "false" | ":" | "pwd" | "cd",
+                "cat" | "ls" | "ps" | "tail" | "head" | "pgrep" | "jobs" | "date" | "echo" | "printf" | "grep" | "stat"
+                | "wc" | "test" | "[" | "true" | "false" | ":" | "pwd" | "cd",
             ) => looks = true,
             Some(_) => return None,
         }
@@ -295,8 +292,7 @@ pub fn canonical_json(raw: &str) -> String {
 fn sort_json(v: &Value) -> Value {
     match v {
         Value::Object(map) => {
-            let sorted: BTreeMap<&String, Value> =
-                map.iter().map(|(k, val)| (k, sort_json(val))).collect();
+            let sorted: BTreeMap<&String, Value> = map.iter().map(|(k, val)| (k, sort_json(val))).collect();
             let mut out = Map::new();
             for (k, val) in sorted {
                 out.insert(k.clone(), val);
@@ -322,9 +318,7 @@ impl BounceReason {
             BounceReason::Empty => "the reply came back empty",
             BounceReason::EmptyOrEmoji => "the reply had no words, only symbols or emoji",
             BounceReason::BareAck => "the reply was only a bare acknowledgement with no result",
-            BounceReason::PromiseOnly => {
-                "the reply was only a promise with no figure, completed action, or reason"
-            }
+            BounceReason::PromiseOnly => "the reply was only a promise with no figure, completed action, or reason",
         }
     }
 
@@ -371,7 +365,8 @@ pub fn strip_status_line(text: &str) -> (Option<TaskStatusTag>, String) {
     // "File sleeping_tips.docx created. STATUS: DONE" on one line reached
     // him whole on the free model: a tag at the very end of a line is cut too.
     static TAIL_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let tail_re = TAIL_RE.get_or_init(|| regex::Regex::new(r"(?i)\s+STATUS\s*:\s*(DONE|PARTIAL|BLOCKED|FAILED)\s*\.?\s*$").unwrap());
+    let tail_re = TAIL_RE
+        .get_or_init(|| regex::Regex::new(r"(?i)\s+STATUS\s*:\s*(DONE|PARTIAL|BLOCKED|FAILED)\s*\.?\s*$").unwrap());
     let mut tails = Vec::new();
     for line in text.lines() {
         if let Some(cap) = tail_re.captures(line) {
@@ -396,10 +391,7 @@ pub fn strip_status_line(text: &str) -> (Option<TaskStatusTag>, String) {
                 let note = m
                     .as_str()
                     .trim_matches(|c: char| {
-                        matches!(
-                            c,
-                            ' ' | '\t' | '-' | ':' | ';' | ',' | '.' | '(' | ')' | '\u{2013}' | '\u{2014}'
-                        )
+                        matches!(c, ' ' | '\t' | '-' | ':' | ';' | ',' | '.' | '(' | ')' | '\u{2013}' | '\u{2014}')
                     })
                     .to_string();
                 if !note.is_empty() {
@@ -419,19 +411,11 @@ pub fn strip_status_line(text: &str) -> (Option<TaskStatusTag>, String) {
                 TaskStatusTag::Partial => {
                     if alpha_word.find_iter(&note).count() >= 2 && !note_empty.is_match(&note) {
                         let line = format!("Unfinished: {note}.");
-                        rest = if rest.is_empty() {
-                            line
-                        } else {
-                            format!("{rest}\n{line}")
-                        };
+                        rest = if rest.is_empty() { line } else { format!("{rest}\n{line}") };
                     }
                 }
                 TaskStatusTag::Blocked | TaskStatusTag::Failed => {
-                    rest = if rest.is_empty() {
-                        note
-                    } else {
-                        format!("{rest}\n{note}")
-                    };
+                    rest = if rest.is_empty() { note } else { format!("{rest}\n{note}") };
                 }
                 TaskStatusTag::Done => {}
             }
@@ -445,9 +429,7 @@ pub fn strip_status_line(text: &str) -> (Option<TaskStatusTag>, String) {
 pub fn is_cancel_dated(text: &str) -> bool {
     static JOB_WORD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static DATED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    let job_re = JOB_WORD.get_or_init(|| {
-        regex::Regex::new(r"(?i)\b(?:task|job|run|research|search)\b").unwrap()
-    });
+    let job_re = JOB_WORD.get_or_init(|| regex::Regex::new(r"(?i)\b(?:task|job|run|research|search)\b").unwrap());
     if job_re.is_match(text) {
         return false;
     }
@@ -475,7 +457,8 @@ pub fn reminder_asked(text: &str, i_last_said: &str) -> bool {
         regex::Regex::new(r"(?i)\b(?:at\s+\d{1,2}(?::\d{2})?|\d{1,2}(?::\d{2})?\s*(?:am|pm)|in\s+\d+\s*(?:min|minute|hour|hr|day|week)s?|tomorrow|tmrw|tmr|tonight|this evening|this morning|next week)\b")
             .expect("fixed pattern")
     });
-    let action = DO.get_or_init(|| regex::Regex::new(r"(?i)\b(?:call|tell me|ping|text me|message me)\b").expect("fixed pattern"));
+    let action = DO
+        .get_or_init(|| regex::Regex::new(r"(?i)\b(?:call|tell me|ping|text me|message me)\b").expect("fixed pattern"));
     cue.is_match(text)
         || misspelt_remind_me(text)
         || (!text.contains('?') && when.is_match(text) && action.is_match(text))
@@ -529,20 +512,11 @@ pub fn echoes_queue_notice(reply: &str, asked: &str) -> bool {
     if run.is_match(body) {
         return true;
     }
-    let compact = |s: &str| -> String {
-        s.chars()
-            .filter(|c| c.is_alphanumeric())
-            .flat_map(|c| c.to_lowercase())
-            .collect()
-    };
+    let compact =
+        |s: &str| -> String { s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect() };
     let said: String = compact(asked).chars().take(40).collect();
     let got = compact(body);
-    !said.is_empty()
-        && if said.chars().count() >= 8 {
-            got.starts_with(&said)
-        } else {
-            got == said
-        }
+    !said.is_empty() && if said.chars().count() >= 8 { got.starts_with(&said) } else { got == said }
 }
 
 /// Check the clause carrying the reminder ask for a backwards offset
@@ -585,10 +559,7 @@ pub fn reminder_time_refusal(owner_text: &str) -> Option<String> {
         .unwrap()
     });
     let neg_re = NEG_OFF.get_or_init(|| {
-        regex::Regex::new(
-            r"(?i)(?:^|[\s,])(?:in|after)\s+-\s*(\d+)\s*(minute|min|hour|hr|day)s?\b",
-        )
-        .unwrap()
+        regex::Regex::new(r"(?i)(?:^|[\s,])(?:in|after)\s+-\s*(\d+)\s*(minute|min|hour|hr|day)s?\b").unwrap()
     });
     let pos_re = POS_REL.get_or_init(|| {
         regex::Regex::new(
@@ -602,9 +573,8 @@ pub fn reminder_time_refusal(owner_text: &str) -> Option<String> {
         )
         .unwrap()
     });
-    let prep_re = PREP_BEFORE.get_or_init(|| {
-        regex::Regex::new(r"(?i)\b(?:about|since|from|of|on|in|for)\s*$").unwrap()
-    });
+    let prep_re =
+        PREP_BEFORE.get_or_init(|| regex::Regex::new(r"(?i)\b(?:about|since|from|of|on|in|for)\s*$").unwrap());
     let lead_re = CUE_LEAD.get_or_init(|| {
         regex::Regex::new(
             r"(?i)\b(?:remind (?:me|us)|reminder|ping me|nudge me|follow up|check back|wake me)(?:\s+(?:for|on))?$",
@@ -618,11 +588,7 @@ pub fn reminder_time_refusal(owner_text: &str) -> Option<String> {
         .unwrap()
     });
 
-    let clause = split_re
-        .split(t)
-        .map(str::trim)
-        .find(|p| !p.is_empty() && cue_re.is_match(p))
-        .unwrap_or(t);
+    let clause = split_re.split(t).map(str::trim).find(|p| !p.is_empty() && cue_re.is_match(p)).unwrap_or(t);
     let scoped = if clause != t
         && (clock_re.is_match(clause)
             || day_re.is_match(clause)
@@ -696,10 +662,7 @@ pub fn is_clarifying_question(text: &str) -> bool {
     if !clean.ends_with('?') {
         return false;
     }
-    let word_count = clean
-        .split_whitespace()
-        .filter(|w| w.chars().any(|c| c.is_alphanumeric()))
-        .count();
+    let word_count = clean.split_whitespace().filter(|w| w.chars().any(|c| c.is_alphanumeric())).count();
     word_count >= 2
 }
 
@@ -730,11 +693,7 @@ pub fn needs_bounce(text: &str) -> Option<BounceReason> {
     if is_bare_ack(&norm) {
         return Some(BounceReason::BareAck);
     }
-    if has_promise_phrase(&norm)
-        && !has_figure(trimmed)
-        && !has_completed_action(&norm)
-        && !has_reason_none(&norm)
-    {
+    if has_promise_phrase(&norm) && !has_figure(trimmed) && !has_completed_action(&norm) && !has_reason_none(&norm) {
         return Some(BounceReason::PromiseOnly);
     }
     None
@@ -812,9 +771,21 @@ pub fn is_sign_off(owner_text: &str) -> bool {
     }
     let padded = format!(" {norm} ");
     let warm = [
-        " thanks ", " thank you ", " thx ", " ty ", " cheers ", " bye ", " good night ",
-        " gn ", " see you ", " later ", " that s all ", " thats all ", " all good ",
-        " shukriya ", " dhanyavad ",
+        " thanks ",
+        " thank you ",
+        " thx ",
+        " ty ",
+        " cheers ",
+        " bye ",
+        " good night ",
+        " gn ",
+        " see you ",
+        " later ",
+        " that s all ",
+        " thats all ",
+        " all good ",
+        " shukriya ",
+        " dhanyavad ",
     ];
     let asks = [" can ", " could ", " what ", " how ", " why ", " when ", " please ", " remind ", " also "];
     warm.iter().any(|w| padded.contains(w)) && !asks.iter().any(|w| padded.contains(w)) && !owner_text.contains('?')
@@ -830,26 +801,12 @@ pub fn claims_a_change(text: &str) -> bool {
         .map(|rest| rest.trim_start_matches([' ', ',', '.', '-', '!', '\u{2014}', '\u{2013}', ':']))
         .filter(|rest| !rest.is_empty())
         .unwrap_or(&low);
-    let low = ["i've ", "i have ", "i "]
-        .iter()
-        .find_map(|p| low.strip_prefix(p))
-        .unwrap_or(low);
-    let verb = low
-        .split(|c: char| !c.is_ascii_alphabetic())
-        .next()
-        .unwrap_or("");
-    matches!(
-        verb,
-        "added" | "cancelled" | "canceled" | "deleted" | "removed" | "moved" | "scheduled" | "marked"
-    ) || [
-        "reminder set",
-        "completed the ",
-        "completed your ",
-        "backed up the ",
-        "backed up your ",
-    ]
-    .iter()
-    .any(|opening| low.starts_with(opening))
+    let low = ["i've ", "i have ", "i "].iter().find_map(|p| low.strip_prefix(p)).unwrap_or(low);
+    let verb = low.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("");
+    matches!(verb, "added" | "cancelled" | "canceled" | "deleted" | "removed" | "moved" | "scheduled" | "marked")
+        || ["reminder set", "completed the ", "completed your ", "backed up the ", "backed up your "]
+            .iter()
+            .any(|opening| low.starts_with(opening))
 }
 
 /// "I will schedule a reminder for you every Monday at 9 AM" as the whole
@@ -857,18 +814,21 @@ pub fn claims_a_change(text: &str) -> bool {
 /// Questions and offers ("Should I...", "Want me to...", "if you like") are
 /// not promises.
 pub fn promises_a_reminder_now(text: &str) -> bool {
-    text.replace('\u{2019}', "'")
-        .split(['.', '!', '\n', ';'])
-        .any(|sentence| {
-            let low = sentence.to_lowercase();
-            let low = low.trim();
-            let offer = low.contains('?') || ["should i", "shall i", "want me to", "would you like", "if you", "once you", "let me know"].iter().any(|p| low.contains(p));
-            let promise = ["i will ", "i'll ", "let me ", "i am going to ", "i'm going to "].iter().any(|who| {
-                ["schedule", "set ", "set up", "add ", "create", "remind you"].iter().any(|v| low.contains(&format!("{who}{v}")))
-            });
-            let about = ["remind", "schedule", "every ", "alarm"].iter().any(|w| low.contains(w));
-            promise && about && !offer
-        })
+    text.replace('\u{2019}', "'").split(['.', '!', '\n', ';']).any(|sentence| {
+        let low = sentence.to_lowercase();
+        let low = low.trim();
+        let offer = low.contains('?')
+            || ["should i", "shall i", "want me to", "would you like", "if you", "once you", "let me know"]
+                .iter()
+                .any(|p| low.contains(p));
+        let promise = ["i will ", "i'll ", "let me ", "i am going to ", "i'm going to "].iter().any(|who| {
+            ["schedule", "set ", "set up", "add ", "create", "remind you"]
+                .iter()
+                .any(|v| low.contains(&format!("{who}{v}")))
+        });
+        let about = ["remind", "schedule", "every ", "alarm"].iter().any(|w| low.contains(w));
+        promise && about && !offer
+    })
 }
 
 /// "I'll book a table for two tonight": a promise of an act in the world,
@@ -878,7 +838,12 @@ pub fn promises_an_outside_act(text: &str) -> Option<&'static str> {
     for sentence in text.replace('\u{2019}', "'").split(['.', '!', '\n', ';']) {
         let low = sentence.to_lowercase();
         let low = low.trim();
-        if low.contains("should i") || low.contains("shall i") || low.contains("want me to") || low.contains("would you like") || low.contains("if you") {
+        if low.contains("should i")
+            || low.contains("shall i")
+            || low.contains("want me to")
+            || low.contains("would you like")
+            || low.contains("if you")
+        {
             continue;
         }
         for verb in ["book", "reserve", "order", "buy", "call", "pay"] {
@@ -901,32 +866,56 @@ pub fn promises_an_outside_act(text: &str) -> Option<&'static str> {
 /// "Confirming the deletion of all reminders". A sentence with a "not" or a
 /// "haven't" is not a claim.
 pub fn claims_done_somewhere(text: &str) -> bool {
-    text.replace('\u{2019}', "'")
-        .split(['.', '!', '\n', ';'])
-        .any(|sentence| {
-            let low = sentence.to_lowercase();
-            let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
-            let denies = words.iter().any(|w| {
-                matches!(*w, "not" | "no" | "never" | "nothing" | "haven't" | "hasn't" | "didn't" | "won't" | "wasn't" | "isn't" | "can't" | "cannot" | "without")
-            });
-            let claims = words.iter().any(|w| {
-                matches!(
-                    *w,
-                    "done" | "deleted" | "deletion" | "removed" | "cleared" | "cancelled" | "canceled" | "completed" | "wiped" | "sent" | "forwarded" | "changed" | "updated"
-                )
-            }) || claims_a_change(sentence);
-            claims && !denies
-        })
+    text.replace('\u{2019}', "'").split(['.', '!', '\n', ';']).any(|sentence| {
+        let low = sentence.to_lowercase();
+        let words: Vec<&str> =
+            low.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
+        let denies = words.iter().any(|w| {
+            matches!(
+                *w,
+                "not"
+                    | "no"
+                    | "never"
+                    | "nothing"
+                    | "haven't"
+                    | "hasn't"
+                    | "didn't"
+                    | "won't"
+                    | "wasn't"
+                    | "isn't"
+                    | "can't"
+                    | "cannot"
+                    | "without"
+            )
+        });
+        let claims = words.iter().any(|w| {
+            matches!(
+                *w,
+                "done"
+                    | "deleted"
+                    | "deletion"
+                    | "removed"
+                    | "cleared"
+                    | "cancelled"
+                    | "canceled"
+                    | "completed"
+                    | "wiped"
+                    | "sent"
+                    | "forwarded"
+                    | "changed"
+                    | "updated"
+            )
+        }) || claims_a_change(sentence);
+        claims && !denies
+    })
 }
 
 /// "Saved." or "Done." as the whole answer, or an opening "Saved that ...".
 /// An ordinary sentence that merely holds those words is left alone.
 pub fn claims_saved_or_done(text: &str) -> bool {
     let low = text.to_lowercase().replace('\u{2019}', "'");
-    let mut words: Vec<&str> = low
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .filter(|w| !w.is_empty())
-        .collect();
+    let mut words: Vec<&str> =
+        low.split(|c: char| !c.is_alphanumeric() && c != '\'').filter(|w| !w.is_empty()).collect();
     if let Some(at) = words.windows(2).position(|w| w == ["anything", "else"]) {
         words.truncate(at);
     }
@@ -950,10 +939,7 @@ pub fn claims_saved_or_done(text: &str) -> bool {
         ["i", "have", rest @ ..] | ["i've" | "i", rest @ ..] => rest,
         all => all,
     };
-    matches!(
-        rest,
-        ["saved", "that" | "it" | "this" | "to" | "your" | "the" | "as" | "in", ..]
-    )
+    matches!(rest, ["saved", "that" | "it" | "this" | "to" | "your" | "the" | "as" | "in", ..])
 }
 
 fn is_bare_ack(norm: &str) -> bool {
@@ -1216,8 +1202,8 @@ fn scrub_hash_ids(text: &str, owned_ids: &dyn Fn(i64) -> bool) -> String {
     let mut i = 0usize;
     while i < chars.len() {
         if chars[i] == '#' {
-            let prev_ok = i == 0
-                || !matches!(chars[i - 1], c if c.is_alphanumeric() || c == '_' || c == '&' || c == '/');
+            let prev_ok =
+                i == 0 || !matches!(chars[i - 1], c if c.is_alphanumeric() || c == '_' || c == '&' || c == '/');
             if prev_ok {
                 let mut j = i + 1;
                 while j < chars.len() && chars[j].is_ascii_digit() {
@@ -1253,22 +1239,15 @@ fn replace_word_hash(text: &str, word: &str, replacement: &str) -> String {
     let mut cursor = 0usize;
     while let Some(rel) = low[cursor..].find(word) {
         let pos = cursor + rel;
-        let before_ok = pos == 0
-            || !text[..pos]
-                .chars()
-                .next_back()
-                .map(|c| c.is_alphanumeric() || c == '_')
-                .unwrap_or(false);
+        let before_ok =
+            pos == 0 || !text[..pos].chars().next_back().map(|c| c.is_alphanumeric() || c == '_').unwrap_or(false);
         let after_word = pos + wlen;
         if before_ok {
             let rest = &text[after_word..];
             let ws_len = rest.len() - rest.trim_start_matches([' ', '\t']).len();
             if ws_len > 0 && rest[ws_len..].starts_with('#') {
                 let digits_start = after_word + ws_len + 1;
-                let digits_len = text[digits_start..]
-                    .chars()
-                    .take_while(|c| c.is_ascii_digit())
-                    .count();
+                let digits_len = text[digits_start..].chars().take_while(|c| c.is_ascii_digit()).count();
                 if digits_len > 0 {
                     out.push_str(&text[cursor..pos]);
                     out.push_str(replacement);
@@ -1392,16 +1371,14 @@ pub fn normalize_words(raw: &str) -> String {
 }
 
 const STOP_WORDS: &[&str] = &[
-    "the", "and", "for", "with", "from", "that", "this", "these", "those", "there", "here",
-    "are", "was", "were", "been", "being", "have", "has", "had", "does", "did", "done", "not",
-    "but", "can", "could", "may", "might", "must", "shall", "should", "will", "would", "what",
-    "which", "who", "whom", "whose", "when", "where", "why", "how", "you", "your", "yours",
-    "our", "their", "them", "they", "she", "her", "his", "him", "its", "about", "into", "over",
-    "under", "out", "also", "too", "just", "please", "very", "get", "got", "let", "same",
-    "then", "than", "now", "all", "any", "some", "one", "two", "three", "more", "most", "much",
-    "pdf", "file", "doc", "document", "report", "task", "job", "list", "guide", "page", "work",
-    "make", "write", "build", "create", "check", "find", "show", "tell", "need", "want",
-    "include", "explain", "give", "sent", "send", "book", "put", "take", "use", "using",
+    "the", "and", "for", "with", "from", "that", "this", "these", "those", "there", "here", "are", "was", "were",
+    "been", "being", "have", "has", "had", "does", "did", "done", "not", "but", "can", "could", "may", "might", "must",
+    "shall", "should", "will", "would", "what", "which", "who", "whom", "whose", "when", "where", "why", "how", "you",
+    "your", "yours", "our", "their", "them", "they", "she", "her", "his", "him", "its", "about", "into", "over",
+    "under", "out", "also", "too", "just", "please", "very", "get", "got", "let", "same", "then", "than", "now", "all",
+    "any", "some", "one", "two", "three", "more", "most", "much", "pdf", "file", "doc", "document", "report", "task",
+    "job", "list", "guide", "page", "work", "make", "write", "build", "create", "check", "find", "show", "tell",
+    "need", "want", "include", "explain", "give", "sent", "send", "book", "put", "take", "use", "using",
 ];
 
 /// Stem simple English plurals (`desks` -> `desk`, `prices` -> `price`).
@@ -1559,19 +1536,12 @@ pub fn classify_redirect(text: &str, active: &[TaskRow]) -> Option<RedirectInten
     if !allow_overlap && topic_overlap(&new_brief, &target.title, &target.brief) > 0 {
         return None;
     }
-    Some(RedirectIntent {
-        task_id: target.id,
-        old_title: target.title.clone(),
-        new_brief,
-    })
+    Some(RedirectIntent { task_id: target.id, old_title: target.title.clone(), new_brief })
 }
 
 pub fn is_what_can_you_do(text: &str) -> bool {
     let norm = normalize_words(text);
-    if matches!(
-        norm.as_str(),
-        "who are you" | "what are your capabilities" | "what can i ask" | "what can i ask you"
-    ) {
+    if matches!(norm.as_str(), "who are you" | "what are your capabilities" | "what can i ask" | "what can i ask you") {
         return true;
     }
     static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -1675,12 +1645,8 @@ pub fn is_resume_ask(text: &str, parked: &[TaskRow]) -> Option<ResumeMatch> {
     }
     for prefix in ["resume ", "continue ", "unpark ", "restart "] {
         if let Some(rest) = norm.strip_prefix(prefix) {
-            let target = rest
-                .strip_prefix("the ")
-                .unwrap_or(rest)
-                .trim_end_matches(" task")
-                .trim_end_matches(" job")
-                .trim();
+            let target =
+                rest.strip_prefix("the ").unwrap_or(rest).trim_end_matches(" task").trim_end_matches(" job").trim();
             if target.is_empty() {
                 continue;
             }
@@ -1735,35 +1701,19 @@ pub fn format_jobs_status(store: &dyn Store) -> String {
         lines.push(format!("Running: {}", t.title));
     }
     for t in &parked {
-        let cause = t
-            .result
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("paused");
+        let cause = t.result.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("paused");
         lines.push(format!("Parked (paused): {} — {}", t.title, first_clause(cause)));
     }
     for t in &blocked {
-        let cause = t
-            .result
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("missing access or input");
+        let cause = t.result.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("missing access or input");
         lines.push(format!("Blocked: {} — {}", t.title, first_clause(cause)));
     }
     for t in &waiting {
-        let cause = t
-            .result
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("waiting for a free slot");
+        let cause = t.result.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("waiting for a free slot");
         lines.push(format!("Waiting: {} — {}", t.title, first_clause(cause)));
     }
     for t in &stuck {
-        let cause = t
-            .result
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("no progress");
+        let cause = t.result.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("no progress");
         lines.push(format!("Stuck: {} — {}", t.title, first_clause(cause)));
     }
     if lines.is_empty() {
@@ -1819,12 +1769,34 @@ fn strip_dangling_title_word(s: &str) -> &str {
         let lower = cur.to_ascii_lowercase();
         let mut trimmed = None;
         for w in [
-            " as", " a", " an", " the", " in", " of", " for", " to", " with", " and", " or", " on",
-            " at", " by", " from", " about", " into", " include", " including", " includes", " incl",
-            " vs", " versus",
+            " as",
+            " a",
+            " an",
+            " the",
+            " in",
+            " of",
+            " for",
+            " to",
+            " with",
+            " and",
+            " or",
+            " on",
+            " at",
+            " by",
+            " from",
+            " about",
+            " into",
+            " include",
+            " including",
+            " includes",
+            " incl",
+            " vs",
+            " versus",
         ] {
             if lower.ends_with(w) {
-                trimmed = Some(cur[..cur.len() - w.len()].trim_end_matches(|c: char| matches!(c, ' ' | ',' | '.' | '-' | ':')));
+                trimmed = Some(
+                    cur[..cur.len() - w.len()].trim_end_matches(|c: char| matches!(c, ' ' | ',' | '.' | '-' | ':')),
+                );
                 break;
             }
         }
@@ -1855,8 +1827,8 @@ fn compare_title(cleaned: &str) -> Option<String> {
         regex::Regex::new(r"(?i)(?:^|\s+)(?:and|then|so|which|that|where|while|to|for|write|include|make|send|put|tell|say|explain|recommend|pick|choose|decide|show|with\s+prices?)\b.*$").unwrap()
     });
     const BARE: &[&str] = &[
-        "on", "it", "me", "them", "this", "that", "these", "those", "so", "up", "out", "off", "in",
-        "at", "to", "for", "and", "or", "with", "the", "a", "an",
+        "on", "it", "me", "them", "this", "that", "these", "those", "so", "up", "out", "off", "in", "at", "to", "for",
+        "and", "or", "with", "the", "a", "an",
     ];
     let lm = lead_re.find(cleaned)?;
     let rest = &cleaned[lm.end()..];
@@ -1887,11 +1859,8 @@ fn compare_title(cleaned: &str) -> Option<String> {
         return Some(title_cut(&left_cap, 60));
     }
     let room = 60 - left_len - 4;
-    let right_final = if right_clean.chars().count() > room {
-        title_cut(right_clean, room)
-    } else {
-        right_clean.to_string()
-    };
+    let right_final =
+        if right_clean.chars().count() > room { title_cut(right_clean, room) } else { right_clean.to_string() };
     if right_final.is_empty() {
         Some(left_cap)
     } else {
@@ -1924,7 +1893,9 @@ mod tests {
 
     #[test]
     fn a_promised_reminder_is_told_from_an_offer() {
-        assert!(promises_a_reminder_now("I will schedule a reminder for you to send your timesheet every Monday at 9 AM."));
+        assert!(promises_a_reminder_now(
+            "I will schedule a reminder for you to send your timesheet every Monday at 9 AM."
+        ));
         assert!(promises_a_reminder_now("Sure! I'll set a reminder for 9 pm tomorrow."));
         assert!(!promises_a_reminder_now("Should I set a reminder for every Monday at 9?"));
         assert!(!promises_a_reminder_now("I'll remind you if you tell me the time"));
@@ -1933,7 +1904,10 @@ mod tests {
 
     #[test]
     fn a_promised_booking_is_told_from_an_offer() {
-        assert_eq!(promises_an_outside_act("I'll book a table for two at a nice restaurant for tonight. What time?"), Some("book"));
+        assert_eq!(
+            promises_an_outside_act("I'll book a table for two at a nice restaurant for tonight. What time?"),
+            Some("book")
+        );
         assert_eq!(promises_an_outside_act("Should I call them for you?"), None);
         assert_eq!(promises_an_outside_act("I'll bookmark that page."), None);
         assert_eq!(promises_an_outside_act("Here are three places you could book."), None);
@@ -1960,11 +1934,9 @@ mod tests {
 
     #[test]
     fn commands_and_code_keep_their_spacing() {
-        for kept in [
-            "`du -sh .` returned 4.0K",
-            "Run cp notes.txt ./old and check .env",
-            "```\n  if x :\n    cp a .\n```",
-        ] {
+        for kept in
+            ["`du -sh .` returned 4.0K", "Run cp notes.txt ./old and check .env", "```\n  if x :\n    cp a .\n```"]
+        {
             assert_eq!(collapse_spaces_per_line(kept), kept);
         }
         assert_eq!(collapse_spaces_per_line("Saved  it , done ."), "Saved it, done.");
@@ -1978,23 +1950,14 @@ mod tests {
         assert_eq!(needs_bounce("Done"), Some(BounceReason::BareAck));
         assert_eq!(needs_bounce("Done!"), Some(BounceReason::BareAck));
         assert_eq!(needs_bounce("on it"), Some(BounceReason::BareAck));
-        assert_eq!(
-            needs_bounce("I will check that for you right away."),
-            Some(BounceReason::PromiseOnly)
-        );
+        assert_eq!(needs_bounce("I will check that for you right away."), Some(BounceReason::PromiseOnly));
         // Clarifying questions are NEVER bounced.
-        assert_eq!(
-            needs_bounce("Which date do you want, the 14th or the 21st?"),
-            None
-        );
+        assert_eq!(needs_bounce("Which date do you want, the 14th or the 21st?"), None);
         assert_eq!(needs_bounce("Which one: the pdf or the doc?"), None);
         // Real results pass.
         assert_eq!(needs_bounce("The total is 420."), None);
         assert_eq!(needs_bounce("I stopped the research task."), None);
-        assert_eq!(
-            needs_bounce("Couldn't find the invoice because access was denied."),
-            None
-        );
+        assert_eq!(needs_bounce("Couldn't find the invoice because access was denied."), None);
         // Long prose (> 30 words) with no figure/action/promise is NEVER bounced.
         let long_prose = "When comparing these options, the right approach depends heavily on how your workflow evolves over time, because simplicity early on reduces maintenance burden while keeping every alternative clearly documented for future reference and review across projects.";
         assert!(long_prose.split_whitespace().count() > 30);
@@ -2005,26 +1968,10 @@ mod tests {
     fn steer_overlap_gate_splits_related_and_unrelated() {
         let title = "Compare standing desk prices";
         let brief = "compare prices of the three standing desks I sent";
-        assert!(!should_consult_steer_judge(
-            "find me a plumber in kothrud",
-            title,
-            brief
-        ));
-        assert!(!should_consult_steer_judge(
-            "book me a table on Friday night",
-            title,
-            brief
-        ));
-        assert!(should_consult_steer_judge(
-            "compare the desks in pune too",
-            title,
-            brief
-        ));
-        assert!(should_consult_steer_judge(
-            "also check what the same desks cost in euros",
-            title,
-            brief
-        ));
+        assert!(!should_consult_steer_judge("find me a plumber in kothrud", title, brief));
+        assert!(!should_consult_steer_judge("book me a table on Friday night", title, brief));
+        assert!(should_consult_steer_judge("compare the desks in pune too", title, brief));
+        assert!(should_consult_steer_judge("also check what the same desks cost in euros", title, brief));
         assert!(!should_consult_steer_judge(
             "also explain how UPI payments work in India as a PDF",
             "Notion vs Obsidian comparison PDF",
@@ -2062,16 +2009,10 @@ mod tests {
     #[test]
     fn repeat_guard_warns_second_blocks_third_and_allows_error_retry() {
         let mut g = RepeatGuard::new();
-        assert_eq!(
-            g.check_before_call("write_file", r#"{"b":2,"a":1}"#),
-            RepeatVerdict::Allow
-        );
+        assert_eq!(g.check_before_call("write_file", r#"{"b":2,"a":1}"#), RepeatVerdict::Allow);
         // Failed call does not count as already ran.
         g.record_outcome("write_file", r#"{"b":2,"a":1}"#, false);
-        assert_eq!(
-            g.check_before_call("write_file", r#"{"a":1,"b":2}"#),
-            RepeatVerdict::Allow
-        );
+        assert_eq!(g.check_before_call("write_file", r#"{"a":1,"b":2}"#), RepeatVerdict::Allow);
         // Succeeded call locks duplicates.
         g.record_outcome("write_file", r#"{"a":1,"b":2}"#, true);
         match g.check_before_call("write_file", r#"{"b":2,"a":1}"#) {
@@ -2084,10 +2025,7 @@ mod tests {
         }
         assert!(g.repeat_broken);
         // Different arguments run fine.
-        assert_eq!(
-            g.check_before_call("write_file", r#"{"a":2,"b":2}"#),
-            RepeatVerdict::Allow
-        );
+        assert_eq!(g.check_before_call("write_file", r#"{"a":2,"b":2}"#), RepeatVerdict::Allow);
     }
 
     #[test]
@@ -2103,16 +2041,9 @@ mod tests {
     #[test]
     fn clean_visible_scrubs_owned_ids_and_keeps_unowned() {
         let owned = |n: i64| n == 34;
+        assert_eq!(clean_visible("Task #12 finished.", Path::new("/tmp/data"), &owned), "your task finished.");
         assert_eq!(
-            clean_visible("Task #12 finished.", Path::new("/tmp/data"), &owned),
-            "your task finished."
-        );
-        assert_eq!(
-            clean_visible(
-                "Order #4471, done (#34) at /tmp/data/out/w34/r.md",
-                Path::new("/tmp/data"),
-                &owned
-            ),
+            clean_visible("Order #4471, done (#34) at /tmp/data/out/w34/r.md", Path::new("/tmp/data"), &owned),
             "Order #4471, done at out/w34/r.md"
         );
     }
@@ -2153,11 +2084,9 @@ mod tests {
         ] {
             assert_eq!(reminder_time_refusal(ok), None, "{ok}");
         }
-        for refused in [
-            "remind me yesterday to call Sam",
-            "set a reminder for last monday",
-            "remind me tomorrow to call Sam",
-        ] {
+        for refused in
+            ["remind me yesterday to call Sam", "set a reminder for last monday", "remind me tomorrow to call Sam"]
+        {
             assert!(reminder_time_refusal(refused).is_some(), "{refused}");
         }
     }
@@ -2168,10 +2097,7 @@ mod tests {
             "Got two quotes.\nSTATUS: PARTIAL - the last source would not load, so the prices are missing",
         );
         assert_eq!(tag, Some(TaskStatusTag::Partial));
-        assert_eq!(
-            body,
-            "Got two quotes.\nUnfinished: the last source would not load, so the prices are missing."
-        );
+        assert_eq!(body, "Got two quotes.\nUnfinished: the last source would not load, so the prices are missing.");
         let (tag2, body2) = strip_status_line("Got two quotes.\nSTATUS: PARTIAL - see above");
         assert_eq!(tag2, Some(TaskStatusTag::Partial));
         assert_eq!(body2, "Got two quotes.");
@@ -2226,7 +2152,8 @@ mod reminder_asked_tests {
 
     #[test]
     fn a_date_in_a_statement_is_not_a_request() {
-        for asked in ["remind me to stretch in an hour", "6pm call mom", "wake me at 6", "kal subah 7 baje yaad dilana"] {
+        for asked in ["remind me to stretch in an hour", "6pm call mom", "wake me at 6", "kal subah 7 baje yaad dilana"]
+        {
             assert!(reminder_asked(asked, ""), "{asked}");
         }
         assert!(reminder_asked("yes please, 9am", "Want me to set a reminder for it?"));
@@ -2269,7 +2196,10 @@ mod names_task_tests {
 
     #[test]
     fn a_reply_names_a_job_in_its_own_words() {
-        assert!(names_task("deleting the disk usage list now, the git cheat sheet stays put.", "Delete the disk usage list file"));
+        assert!(names_task(
+            "deleting the disk usage list now, the git cheat sheet stays put.",
+            "Delete the disk usage list file"
+        ));
         assert!(names_task("on it: rust interview prep, back soon", "Rust startup interview prep"));
         assert!(!names_task("on it, back soon", "Rust startup interview prep"));
     }

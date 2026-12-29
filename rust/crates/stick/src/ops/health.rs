@@ -13,11 +13,7 @@ use stick_store::ops;
 pub const POLL_DEAF_S: f64 = 150.0;
 
 pub fn read_pid(data_dir: &Path) -> Option<u32> {
-    fs::read_to_string(data_dir.join("stick.pid"))
-        .ok()?
-        .trim()
-        .parse::<u32>()
-        .ok()
+    fs::read_to_string(data_dir.join("stick.pid")).ok()?.trim().parse::<u32>().ok()
 }
 
 pub fn pid_alive(pid: u32) -> bool {
@@ -126,20 +122,14 @@ pub fn check(cfg: &Config, env: &dyn EnvSource, now: f64) -> Value {
 
     // Telegram status.
     let tg_on = cfg.telegram_enabled(env);
-    let last_poll =
-        ops::ro_kv_get(data_dir, "tg_last_poll").and_then(|s| s.trim().parse::<f64>().ok());
+    let last_poll = ops::ro_kv_get(data_dir, "tg_last_poll").and_then(|s| s.trim().parse::<f64>().ok());
     let last_poll_age = last_poll.map(|t| (now - t).max(0.0).round());
     if tg_on && up {
         if let Some(gave_up) = ops::ro_kv_get(data_dir, "poll_stopped").filter(|s| !s.is_empty()) {
-            problems.push(format!(
-                "the telegram poller gave up and nothing is reading messages: {gave_up}"
-            ));
+            problems.push(format!("the telegram poller gave up and nothing is reading messages: {gave_up}"));
         } else if let Some(age) = last_poll_age {
             if age > POLL_DEAF_S {
-                problems.push(format!(
-                    "the telegram poller has not completed a round trip for {}s",
-                    age as i64
-                ));
+                problems.push(format!("the telegram poller has not completed a round trip for {}s", age as i64));
             }
         } else if let Some(age) = ops::ro_kv_get(data_dir, "poll_started")
             .and_then(|s| s.trim().parse::<f64>().ok())
@@ -153,8 +143,7 @@ pub fn check(cfg: &Config, env: &dyn EnvSource, now: f64) -> Value {
         }
         if cfg.allowed_users.is_empty() && cfg.telegram_unknown_senders == "silent" {
             problems.push(
-                "telegram allowlist is empty and unknown senders are ignored, so nobody can reach the bot"
-                    .to_string(),
+                "telegram allowlist is empty and unknown senders are ignored, so nobody can reach the bot".to_string(),
             );
         }
     }
@@ -170,10 +159,7 @@ pub fn check(cfg: &Config, env: &dyn EnvSource, now: f64) -> Value {
             if let Some(running) = val.get("running").and_then(Value::as_object) {
                 for name in running.keys() {
                     let bare = name.strip_prefix("loop:").unwrap_or(name);
-                    if stuck_rows
-                        .iter()
-                        .any(|(k, v)| k.strip_prefix("loop_stuck:") == Some(bare) && !v.is_empty())
-                    {
+                    if stuck_rows.iter().any(|(k, v)| k.strip_prefix("loop_stuck:") == Some(bare) && !v.is_empty()) {
                         loop_summary.push(format!("{bare} STUCK"));
                         problems.push(format!("the {bare} loop is stuck"));
                     } else {
@@ -240,27 +226,19 @@ pub fn check(cfg: &Config, env: &dyn EnvSource, now: f64) -> Value {
 pub fn render(h: &Value) -> String {
     let mut lines = Vec::new();
     let p_state = h["process"]["state"].as_str().unwrap_or("down");
-    let pid_part = h["process"]["pid"]
-        .as_u64()
-        .map(|p| format!(" (pid {p})"))
-        .unwrap_or_default();
+    let pid_part = h["process"]["pid"].as_u64().map(|p| format!(" (pid {p})")).unwrap_or_default();
     let data_dir = h["process"]["data_dir"].as_str().unwrap_or("");
     lines.push(format!("process:   {p_state}{pid_part}, data dir {data_dir}"));
 
     if h["store"]["ok"].as_bool().unwrap_or(false) {
         lines.push("store:     opens".to_string());
     } else {
-        lines.push(format!(
-            "store:     FAILS: {}",
-            h["store"]["error"].as_str().unwrap_or("unknown")
-        ));
+        lines.push(format!("store:     FAILS: {}", h["store"]["error"].as_str().unwrap_or("unknown")));
     }
 
     if h["loops"]["known"].as_bool().unwrap_or(false) {
-        let items: Vec<&str> = h["loops"]["summary"]
-            .as_array()
-            .map(|a| a.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default();
+        let items: Vec<&str> =
+            h["loops"]["summary"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         if items.is_empty() {
             lines.push("loops:     no loops recorded".to_string());
         } else {
@@ -276,11 +254,8 @@ pub fn render(h: &Value) -> String {
         .as_array()
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
-    let win_note = if no_win.is_empty() {
-        String::new()
-    } else {
-        format!(", no declared window for {}", no_win.join(", "))
-    };
+    let win_note =
+        if no_win.is_empty() { String::new() } else { format!(", no declared window for {}", no_win.join(", ")) };
     lines.push(format!("providers: {with_key}/{count} with a key{win_note}"));
 
     let tg_on = h["telegram"]["enabled"].as_bool().unwrap_or(false);
@@ -317,10 +292,7 @@ mod tests {
 
     fn temp_dir(label: &str) -> std::path::PathBuf {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = std::env::temp_dir().join(format!(
-            "stick-health-test-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir().join(format!("stick-health-test-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p

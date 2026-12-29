@@ -85,9 +85,7 @@ impl SqliteStore {
     pub(crate) fn watch_get_impl(&self, id: i64) -> Result<Option<WatchRow>, StoreError> {
         self.with_conn(|c| {
             let sql = format!("SELECT {WATCH_COLS} FROM watches WHERE id=?");
-            c.query_row(&sql, [id], map_watch)
-                .optional()
-                .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.query_row(&sql, [id], map_watch).optional().map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -95,9 +93,7 @@ impl SqliteStore {
         self.with_conn(|c| {
             let sql = format!("SELECT {WATCH_COLS} FROM watches WHERE active=1 ORDER BY id ASC");
             let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([], map_watch)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([], map_watch).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -112,9 +108,7 @@ impl SqliteStore {
                 "SELECT {WATCH_COLS} FROM watches WHERE active=1 AND next_due <= ? ORDER BY next_due ASC, id ASC"
             );
             let mut stmt = c.prepare_cached(&sql).map_err(|e| StoreError::Sqlite(e.to_string()))?;
-            let rows = stmt
-                .query_map([now], map_watch)
-                .map_err(|e| StoreError::Sqlite(e.to_string()))?;
+            let rows = stmt.query_map([now], map_watch).map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {
                 out.push(r.map_err(|e| StoreError::Sqlite(e.to_string()))?);
@@ -162,37 +156,23 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn search_cache_get_impl(
-        &self,
-        qkey: &str,
-        min_ts: f64,
-    ) -> Result<Option<String>, StoreError> {
+    pub(crate) fn search_cache_get_impl(&self, qkey: &str, min_ts: f64) -> Result<Option<String>, StoreError> {
         self.with_conn(|c| {
-            c.query_row(
-                "SELECT body FROM search_cache WHERE qkey=? AND ts >= ?",
-                params![qkey, min_ts],
-                |r| r.get::<_, Option<String>>(0),
-            )
+            c.query_row("SELECT body FROM search_cache WHERE qkey=? AND ts >= ?", params![qkey, min_ts], |r| {
+                r.get::<_, Option<String>>(0)
+            })
             .optional()
             .map(|o| o.flatten())
             .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
-    pub(crate) fn search_cache_put_impl(
-        &self,
-        qkey: &str,
-        body: &str,
-        now: f64,
-    ) -> Result<(), StoreError> {
+    pub(crate) fn search_cache_put_impl(&self, qkey: &str, body: &str, now: f64) -> Result<(), StoreError> {
         let safe = redact_literals(body);
         self.with_conn(|c| {
-            c.execute(
-                "INSERT OR REPLACE INTO search_cache(qkey, ts, body) VALUES (?, ?, ?)",
-                params![qkey, now, safe],
-            )
-            .map(|_| ())
-            .map_err(|e| StoreError::Sqlite(e.to_string()))
+            c.execute("INSERT OR REPLACE INTO search_cache(qkey, ts, body) VALUES (?, ?, ?)", params![qkey, now, safe])
+                .map(|_| ())
+                .map_err(|e| StoreError::Sqlite(e.to_string()))
         })
     }
 
@@ -244,10 +224,7 @@ impl SqliteStore {
         })
     }
 
-    pub(crate) fn photo_cache_list_impl(
-        &self,
-        conversation: Option<&str>,
-    ) -> Result<Vec<PhotoCacheRow>, StoreError> {
+    pub(crate) fn photo_cache_list_impl(&self, conversation: Option<&str>) -> Result<Vec<PhotoCacheRow>, StoreError> {
         self.with_conn(|c| {
             let map = |r: &rusqlite::Row<'_>| -> rusqlite::Result<PhotoCacheRow> {
                 Ok(PhotoCacheRow {
@@ -302,11 +279,7 @@ impl SqliteStore {
             let mid_int = message_id.trim().parse::<i64>().ok();
             if let Some(mid) = mid_int {
                 let found: Option<i64> = c
-                    .query_row(
-                        "SELECT 1 FROM messages WHERE msg_id=? LIMIT 1",
-                        [mid],
-                        |r| r.get(0),
-                    )
+                    .query_row("SELECT 1 FROM messages WHERE msg_id=? LIMIT 1", [mid], |r| r.get(0))
                     .optional()
                     .map_err(|e| StoreError::Sqlite(e.to_string()))?;
                 if found.is_some() {
@@ -346,16 +319,12 @@ impl SqliteStore {
     pub(crate) fn document_all_names_impl(&self) -> Result<Vec<(String, String, f64)>, StoreError> {
         self.with_conn(|c| {
             let mut stmt = c
-                .prepare_cached("SELECT document, path, MAX(ts) FROM document_chunks GROUP BY document ORDER BY MAX(ts) DESC")
+                .prepare_cached(
+                    "SELECT document, path, MAX(ts) FROM document_chunks GROUP BY document ORDER BY MAX(ts) DESC",
+                )
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let rows = stmt
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, f64>(2)?,
-                    ))
-                })
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, f64>(2)?)))
                 .map_err(|e| StoreError::Sqlite(e.to_string()))?;
             let mut out = Vec::new();
             for r in rows {

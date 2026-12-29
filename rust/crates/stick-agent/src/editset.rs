@@ -83,26 +83,14 @@ pub fn plan(edits: &[FileEdit], root: &Path, max_files: usize) -> Result<SetPlan
     let mut changed_lines = 0usize;
     for p in &parts {
         for line in p.diff.lines() {
-            if (line.starts_with('+') || line.starts_with('-'))
-                && !line.starts_with("+++")
-                && !line.starts_with("---")
+            if (line.starts_with('+') || line.starts_with('-')) && !line.starts_with("+++") && !line.starts_with("---")
             {
                 changed_lines += 1;
             }
         }
     }
-    let combined = parts
-        .iter()
-        .map(|p| p.diff.trim_end())
-        .collect::<Vec<_>>()
-        .join("\n");
-    Ok(SetPlan {
-        files,
-        parts,
-        changed_lines,
-        diff: combined,
-        root: root.to_path_buf(),
-    })
+    let combined = parts.iter().map(|p| p.diff.trim_end()).collect::<Vec<_>>().join("\n");
+    Ok(SetPlan { files, parts, changed_lines, diff: combined, root: root.to_path_buf() })
 }
 
 fn rollback_dir(jd: &Path) -> Vec<String> {
@@ -145,14 +133,8 @@ pub fn recover(root: &Path) -> Vec<String> {
 
 pub fn apply(p: &SetPlan) -> SetResult {
     let _ = recover(&p.root);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let jd = p
-        .root
-        .join(JOURNAL_DIR)
-        .join(format!("{nanos}-{}", std::process::id()));
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let jd = p.root.join(JOURNAL_DIR).join(format!("{nanos}-{}", std::process::id()));
     if let Err(e) = fs::create_dir_all(&jd) {
         return SetResult {
             applied: false,
@@ -166,22 +148,14 @@ pub fn apply(p: &SetPlan) -> SetResult {
             test_dir: PathBuf::new(),
         };
     }
-    let entries: Vec<JournalEntry> = p
-        .parts
-        .iter()
-        .map(|part| JournalEntry {
-            path: part.path.clone(),
-        })
-        .collect();
+    let entries: Vec<JournalEntry> = p.parts.iter().map(|part| JournalEntry { path: part.path.clone() }).collect();
     for (i, part) in p.parts.iter().enumerate() {
         let orig = jd.join(format!("{i}.orig"));
-        if let Err(e) = fs::File::create(&orig)
-            .and_then(|mut f| {
-                use std::io::Write;
-                f.write_all(part.before.as_bytes())?;
-                f.sync_all()
-            })
-        {
+        if let Err(e) = fs::File::create(&orig).and_then(|mut f| {
+            use std::io::Write;
+            f.write_all(part.before.as_bytes())?;
+            f.sync_all()
+        }) {
             let _ = fs::remove_dir_all(&jd);
             return SetResult {
                 applied: false,
@@ -284,14 +258,7 @@ pub fn per_file_status(output: &str, files: &[PathBuf]) -> BTreeMap<String, Stri
                 let u = ln.to_uppercase();
                 u.contains("FAIL") || u.contains("ERROR")
             });
-            got.insert(
-                name,
-                if bad {
-                    "failed".to_string()
-                } else {
-                    "named in the test output".to_string()
-                },
-            );
+            got.insert(name, if bad { "failed".to_string() } else { "named in the test output".to_string() });
         }
     }
     got
@@ -304,11 +271,7 @@ pub fn edit_set(edits: &[FileEdit], test: &str, root: &Path) -> Result<SetResult
         return Ok(res);
     }
     let conv = repo::conventions(root);
-    let cmd = if test.trim().is_empty() {
-        conv.test.as_str()
-    } else {
-        test.trim()
-    };
+    let cmd = if test.trim().is_empty() { conv.test.as_str() } else { test.trim() };
     if !cmd.is_empty() {
         let scoped = repo::scoped_test(cmd, &res.files, &conv.cwd);
         // Only named here; the tool runs it through the shell's checks.
@@ -319,11 +282,8 @@ pub fn edit_set(edits: &[FileEdit], test: &str, root: &Path) -> Result<SetResult
 }
 
 pub fn render_result(res: &SetResult) -> String {
-    let mut lines = vec![if res.diff.trim().is_empty() {
-        "(no change)".to_string()
-    } else {
-        res.diff.trim_end().to_string()
-    }];
+    let mut lines =
+        vec![if res.diff.trim().is_empty() { "(no change)".to_string() } else { res.diff.trim_end().to_string() }];
     lines.push(String::new());
     if res.reverted {
         lines.push(format!("{}. Nothing was changed.", res.why));

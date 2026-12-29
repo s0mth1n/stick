@@ -19,9 +19,7 @@ use stick_safety::redact;
 
 use crate::tools::{run_gated_tests, ApprovalBroker, ShellConfig};
 use crate::tools_approval::{str_arg, ApprovalNonces};
-use crate::tools_code::{
-    review_change, review_file_findings, review_target, tool_repo_root, CodeFinding,
-};
+use crate::tools_code::{review_change, review_file_findings, review_target, tool_repo_root, CodeFinding};
 use crate::tools_files::resolve_tool_path;
 use crate::{carddisplay, codepatch, repo, AgentShared, WeakAgentOps};
 
@@ -36,20 +34,11 @@ struct Change {
 }
 
 fn basename(path: &str) -> String {
-    Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.to_string())
+    Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string())
 }
 
 fn headline(f: &CodeFinding) -> String {
-    format!(
-        "{} - {}:{} - {}",
-        f.severity.to_uppercase(),
-        basename(&f.path),
-        f.line,
-        f.class
-    )
+    format!("{} - {}:{} - {}", f.severity.to_uppercase(), basename(&f.path), f.line, f.class)
 }
 
 // ---------------- which findings have a mechanical fix ----------------
@@ -117,18 +106,10 @@ fn propose(f: &CodeFinding, text: &str) -> Result<Change, String> {
     }
 
     if body.contains("subprocess.") && !body.contains("timeout") {
-        let re = SUB_RE.get_or_init(|| {
-            Regex::new(r"(subprocess\.(?:run|call|check_output)\()(.*)(\)\s*)$").unwrap()
-        });
+        let re = SUB_RE.get_or_init(|| Regex::new(r"(subprocess\.(?:run|call|check_output)\()(.*)(\)\s*)$").unwrap());
         if let Some(c) = re.captures(body) {
             let start = c.get(0).map(|m| m.start()).unwrap_or(0);
-            let new = format!(
-                "{}{}{}, timeout=60{}{eol}",
-                &body[..start],
-                &c[1],
-                &c[2],
-                &c[3]
-            );
+            let new = format!("{}{}{}, timeout=60{}{eol}", &body[..start], &c[1], &c[2], &c[3]);
             let (old, new) = widen(&lines, n, line.to_string(), new, text);
             return Ok(Change {
                 old,
@@ -164,9 +145,10 @@ fn pick<'a>(findings: &'a [CodeFinding], which: &str) -> Result<&'a CodeFinding,
         return Ok(&findings[0]);
     }
     if let Ok(n) = w.parse::<usize>() {
-        return n.checked_sub(1).and_then(|i| findings.get(i)).ok_or_else(|| {
-            format!("there are only {} findings, so there is no number {w}", findings.len())
-        });
+        return n
+            .checked_sub(1)
+            .and_then(|i| findings.get(i))
+            .ok_or_else(|| format!("there are only {} findings, so there is no number {w}", findings.len()));
     }
     if let Some(f) = findings.iter().find(|f| f.class == w) {
         return Ok(f);
@@ -174,10 +156,7 @@ fn pick<'a>(findings: &'a [CodeFinding], which: &str) -> Result<&'a CodeFinding,
     let mut classes: Vec<&str> = findings.iter().map(|f| f.class.as_str()).collect();
     classes.sort_unstable();
     classes.dedup();
-    Err(format!(
-        "I do not have a finding called \"{w}\". The ones I have are: {}",
-        classes.join(", ")
-    ))
+    Err(format!("I do not have a finding called \"{w}\". The ones I have are: {}", classes.join(", ")))
 }
 
 // ---------------- applying it, and proving it ----------------
@@ -192,21 +171,12 @@ struct Fixed {
 
 impl Fixed {
     fn put_back(diff: String, why: String) -> Self {
-        Self {
-            applied: false,
-            diff,
-            why,
-            tests: None,
-            test_source: String::new(),
-        }
+        Self { applied: false, diff, why, tests: None, test_source: String::new() }
     }
 }
 
 fn count(path: &Path, class: &str) -> usize {
-    review_file_findings(path)
-        .iter()
-        .filter(|f| f.class == class)
-        .count()
+    review_file_findings(path).iter().filter(|f| f.class == class).count()
 }
 
 fn restore(path: &Path, before: &str) -> Result<(), String> {
@@ -219,8 +189,7 @@ fn restore(path: &Path, before: &str) -> Result<(), String> {
 }
 
 fn read_source(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path)
-        .map_err(|e| format!("I could not read {}: {e}", basename(&path.to_string_lossy())))
+    fs::read_to_string(path).map_err(|e| format!("I could not read {}: {e}", basename(&path.to_string_lossy())))
 }
 
 /// One change, re-reviewed, then the tests. Put back when either says no.
@@ -272,13 +241,7 @@ async fn apply_fix(
         }
         tests = Some(got);
     }
-    Ok(Fixed {
-        applied: true,
-        diff: done.diff,
-        why: String::new(),
-        tests,
-        test_source,
-    })
+    Ok(Fixed { applied: true, diff: done.diff, why: String::new(), tests, test_source })
 }
 
 fn render_fix(said: &Fixed, finding: &CodeFinding) -> String {
@@ -294,10 +257,7 @@ fn render_fix(said: &Fixed, finding: &CodeFinding) -> String {
     lines.push(format!("Changed {}.", basename(&finding.path)));
     lines.push("The review no longer reports that finding on this file.".to_string());
     match &said.tests {
-        None => lines.push(
-            "No test command was found for this project, so nothing was run to check it."
-                .to_string(),
-        ),
+        None => lines.push("No test command was found for this project, so nothing was run to check it.".to_string()),
         Some(t) => {
             lines.push(format!("Test command: {} (from {}).", t.command, said.test_source));
             lines.push(if !t.ran {
@@ -357,11 +317,7 @@ fn batch_findings(root: &Path, target: &Path) -> Result<Vec<CodeFinding>, String
 /// A file the batch may rewrite and stage: tracked, and inside the repo.
 fn tracked(root: &Path, path: &Path) -> Option<String> {
     let real = fs::canonicalize(path).ok()?;
-    let rel = real
-        .strip_prefix(fs::canonicalize(root).ok()?)
-        .ok()?
-        .to_string_lossy()
-        .into_owned();
+    let rel = real.strip_prefix(fs::canonicalize(root).ok()?).ok()?.to_string_lossy().into_owned();
     git(root, &["ls-files", "--error-unmatch", "--", &rel]).ok()?;
     Some(rel)
 }
@@ -384,12 +340,7 @@ async fn build_batch(
     for f in findings.iter().take(wanted) {
         let mut leave = |why: &str| {
             let why: String = why.chars().take(160).collect();
-            left.push(format!(
-                "  {} - {}:{} - {why}",
-                f.class,
-                basename(&f.path),
-                f.line
-            ));
+            left.push(format!("  {} - {}:{} - {why}", f.class, basename(&f.path), f.line));
         };
         let path = PathBuf::from(&f.path);
         let Some(rel) = tracked(root, &path) else {
@@ -446,13 +397,7 @@ async fn build_batch(
             Some(_) => "the test command could not be run, so nothing was run at this commit",
             None => "no test command was found, so nothing was run at this commit",
         };
-        commits.push(format!(
-            "  {}  {} - {}:{}\n    {tested}",
-            head.trim(),
-            f.class,
-            basename(&f.path),
-            f.line
-        ));
+        commits.push(format!("  {}  {} - {}:{}\n    {tested}", head.trim(), f.class, basename(&f.path), f.line));
     }
 
     let mut lines = Vec::new();
@@ -467,9 +412,7 @@ async fn build_batch(
         lines.push(String::new());
         lines.push("The repo is on that branch now.".to_string());
     } else {
-        lines.push(format!(
-            "I made no branch: none of the top {wanted} findings could be fixed without guessing."
-        ));
+        lines.push(format!("I made no branch: none of the top {wanted} findings could be fixed without guessing."));
     }
     if !left.is_empty() {
         lines.push(String::new());
@@ -546,10 +489,7 @@ impl FixTool {
         if let Value::Object(map) = &mut clean {
             map.insert("plan".to_string(), Value::String(plan));
         }
-        self.nonces
-            .ask_card(self.broker.as_deref(), ctx, name, clean, summary, shown)
-            .await
-            .map(Some)
+        self.nonces.ask_card(self.broker.as_deref(), ctx, name, clean, summary, shown).await.map(Some)
     }
 
     async fn one(&self, args: &Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
@@ -615,15 +555,9 @@ impl FixTool {
         };
         let mut summary = format!("fix a {} in {}", finding.class, basename(&finding.path));
         if !test.is_empty() {
-            summary.push_str(&format!(
-                ", then run: {}",
-                carddisplay::sanitize_command_for_display(test, false)
-            ));
+            summary.push_str(&format!(", then run: {}", carddisplay::sanitize_command_for_display(test, false)));
         }
-        if let Some(answer) = self
-            .card(args, ctx, format!("{diff}\n{}", change.why), summary)
-            .await?
-        {
+        if let Some(answer) = self.card(args, ctx, format!("{diff}\n{}", change.why), summary).await? {
             return Ok(answer);
         }
         let said = match apply_fix(&finding, &path, &change, test, &root, ctx, &self.cfg).await {
@@ -639,9 +573,10 @@ impl FixTool {
                     let mut now = after.files.clone();
                     was.sort();
                     now.sort();
-                    let left = after.findings.iter().any(|f| {
-                        f.class == finding.class && root.join(&f.path) == Path::new(&finding.path)
-                    });
+                    let left = after
+                        .findings
+                        .iter()
+                        .any(|f| f.class == finding.class && root.join(&f.path) == Path::new(&finding.path));
                     out.push_str("\n\n");
                     out.push_str(&if was == now {
                         format!("The rest of the change is intact: {} file(s) still in it.", now.len())
@@ -669,22 +604,13 @@ impl FixTool {
             "" | "." => tool_repo_root(ctx),
             _ => self.path_of(raw, ctx)?,
         };
-        let Some(root) = target
-            .ancestors()
-            .find(|d| d.join(".git").exists())
-            .map(Path::to_path_buf)
-        else {
+        let Some(root) = target.ancestors().find(|d| d.join(".git").exists()).map(Path::to_path_buf) else {
             return Ok(ToolOutput::err("error: that is not a git repository"));
         };
         // the repo itself must be somewhere this job may write
         self.path_of(&root.to_string_lossy(), ctx)?;
-        let limit = args
-            .get("limit")
-            .and_then(Value::as_u64)
-            .filter(|n| *n > 0)
-            .map(|n| n as usize)
-            .unwrap_or(5)
-            .min(MAX_TAKE);
+        let limit =
+            args.get("limit").and_then(Value::as_u64).filter(|n| *n > 0).map(|n| n as usize).unwrap_or(5).min(MAX_TAKE);
         let test = str_arg(args, "test");
         let branch = match str_arg(args, "branch") {
             "" => format!("stick-fixes-{}", unix_now()),
@@ -697,11 +623,8 @@ impl FixTool {
             Ok(f) => f,
             Err(e) => return Ok(ToolOutput::err(format!("error: {e}"))),
         };
-        let mut plan: Vec<String> = findings
-            .iter()
-            .take(limit)
-            .map(|f| format!("{} - {}:{}", f.class, basename(&f.path), f.line))
-            .collect();
+        let mut plan: Vec<String> =
+            findings.iter().take(limit).map(|f| format!("{} - {}:{}", f.class, basename(&f.path), f.line)).collect();
         if !test.is_empty() {
             plan.push(format!("test command: {test}"));
         }
@@ -720,10 +643,7 @@ impl FixTool {
 }
 
 fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 #[async_trait]
@@ -747,11 +667,7 @@ impl Tool for FixTool {
                 json!({"type": "object", "properties": {"target": {"type": "string"}, "branch": {"type": "string"}, "limit": {"type": "integer"}, "test": {"type": "string"}}, "required": []}),
             ),
         };
-        ToolSpec {
-            name: self.kind.name().to_string(),
-            description: description.to_string(),
-            parameters,
-        }
+        ToolSpec { name: self.kind.name().to_string(), description: description.to_string(), parameters }
     }
 
     fn access_mode(&self) -> AccessMode {
@@ -782,9 +698,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             broker: Some(Arc::clone(&broker)),
         });
         for set in [&shared.front_tools, &shared.worker_tools] {
-            set.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .register(Arc::clone(&tool));
+            set.lock().unwrap_or_else(|e| e.into_inner()).register(Arc::clone(&tool));
         }
     }
 }

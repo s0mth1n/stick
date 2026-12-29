@@ -6,10 +6,10 @@
 
 use crate::tools::ApprovalBroker;
 use crate::tools_approval::ApprovalNonces;
+use crate::tools_desktop;
 use crate::tools_everyday::{self, ConfigAccess};
 use crate::tools_files;
 use crate::tools_google;
-use crate::tools_desktop;
 use crate::tools_home;
 use crate::tools_memory;
 use crate::tools_money::{self, ToolRunner};
@@ -40,20 +40,11 @@ struct WeakAgentRunner(Weak<AgentShared>);
 
 #[async_trait]
 impl ToolRunner for WeakAgentRunner {
-    async fn run_tool(
-        &self,
-        name: &str,
-        args: Value,
-        ctx: &ToolContext,
-    ) -> Result<ToolOutput, ToolError> {
+    async fn run_tool(&self, name: &str, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let Some(shared) = self.0.upgrade() else {
             return Err(ToolError::Failed("agent is shutting down".to_string()));
         };
-        let reg = shared
-            .front_tools
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let reg = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).clone();
         reg.dispatch(name, args, ctx).await
     }
 }
@@ -66,25 +57,19 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     crate::tools_owner::register(shared);
     crate::tools_code::register(shared);
     crate::tools_browser::register(shared);
-    shared
-        .front_tools
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .register(Arc::new(crate::tools::RepeatCommandTool::new(
+    shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).register(Arc::new(
+        crate::tools::RepeatCommandTool::new(
             shared.shell_config(),
             Arc::clone(&shared.store),
             Arc::new(crate::WeakAgentOps(Arc::downgrade(shared))),
-        )));
+        ),
+    ));
     let broker: Arc<dyn ApprovalBroker> = Arc::new(WeakAgentOps(Arc::downgrade(shared)));
     let cfg_access: Arc<dyn ConfigAccess> = Arc::new(WeakAgentCfg(Arc::downgrade(shared)));
     let runner: Arc<dyn ToolRunner> = Arc::new(WeakAgentRunner(Arc::downgrade(shared)));
     let nonces = Arc::new(ApprovalNonces::new());
     let sh_cfg = shared.shell_config();
-    let cfg_opt = shared
-        .cfg_snapshot
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
+    let cfg_opt = shared.cfg_snapshot.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let tz = shared.timezone.clone();
     let data_dir = shared.store.data_dir().to_path_buf();
     tools_skills::seed_bundled(&data_dir);
@@ -114,32 +99,23 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         .and_then(|cfg| tools_desktop::display_from(&cfg.desktop_display, std::env::var("DISPLAY").ok()));
     if let Some(display) = display {
         let can_see = cfg_opt.as_ref().is_some_and(|c| c.providers.iter().any(|p| p.vision));
-        let tool: Arc<dyn Tool> = Arc::new(tools_desktop::ComputerTool::new(display, can_see, Arc::clone(&nonces), Arc::clone(&broker)));
+        let tool: Arc<dyn Tool> =
+            Arc::new(tools_desktop::ComputerTool::new(display, can_see, Arc::clone(&nonces), Arc::clone(&broker)));
         for registry in [&shared.front_tools, &shared.worker_tools] {
             registry.lock().unwrap_or_else(|e| e.into_inner()).register(Arc::clone(&tool));
         }
     }
 
     // Group 1: Everyday
-    let date_math: Arc<dyn Tool> = Arc::new(tools_everyday::DateMathTool::new(
-        Arc::clone(&shared.clock),
-        tz.clone(),
-    ));
-    let convert: Arc<dyn Tool> =
-        Arc::new(tools_everyday::ConvertTool::new(Arc::clone(&shared.web_runtime)));
-    let weather: Arc<dyn Tool> =
-        Arc::new(tools_everyday::WeatherTool::new(Arc::clone(&shared.web_runtime)));
-    let maps: Arc<dyn Tool> =
-        Arc::new(tools_everyday::MapsTool::new(Arc::clone(&shared.web_runtime)));
+    let date_math: Arc<dyn Tool> = Arc::new(tools_everyday::DateMathTool::new(Arc::clone(&shared.clock), tz.clone()));
+    let convert: Arc<dyn Tool> = Arc::new(tools_everyday::ConvertTool::new(Arc::clone(&shared.web_runtime)));
+    let weather: Arc<dyn Tool> = Arc::new(tools_everyday::WeatherTool::new(Arc::clone(&shared.web_runtime)));
+    let maps: Arc<dyn Tool> = Arc::new(tools_everyday::MapsTool::new(Arc::clone(&shared.web_runtime)));
     let day_view = Arc::new(tools_everyday::DayViewTool::new(
         Arc::clone(&shared.store),
         Arc::clone(&shared.clock),
         tz.clone(),
-        if google.is_connected {
-            Some(google.auth.clone())
-        } else {
-            None
-        },
+        if google.is_connected { Some(google.auth.clone()) } else { None },
     ));
     let schedule_task: Arc<dyn Tool> = Arc::new(tools_everyday::ScheduleTaskTool::new(
         Arc::clone(&shared.store),
@@ -161,101 +137,59 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         Arc::clone(&nonces),
         Some(Arc::clone(&broker)),
     ));
-    let agent_settings = Arc::new(tools_everyday::AgentSettingsTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&cfg_access),
-    ));
-    let goal: Arc<dyn Tool> = Arc::new(tools_everyday::GoalTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-    ));
+    let agent_settings =
+        Arc::new(tools_everyday::AgentSettingsTool::new(Arc::clone(&shared.store), Arc::clone(&cfg_access)));
+    let goal: Arc<dyn Tool> =
+        Arc::new(tools_everyday::GoalTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock)));
     let react: Arc<dyn Tool> = Arc::new(tools_everyday::ReactTool::new(Arc::clone(&shared.channel)));
 
     // Group 2: Files & Documents
-    let read_document: Arc<dyn Tool> =
-        Arc::new(tools_files::ReadDocumentTool::new(shared.deny_cfg.clone()));
-    let search_files: Arc<dyn Tool> =
-        Arc::new(tools_files::SearchFilesTool::new(shared.deny_cfg.clone()));
-    let documents: Arc<dyn Tool> =
-        Arc::new(tools_files::DocumentsTool::new(Arc::clone(&shared.store)));
-    let edit_document: Arc<dyn Tool> =
-        Arc::new(tools_files::EditDocumentTool::new(shared.deny_cfg.clone()));
+    let read_document: Arc<dyn Tool> = Arc::new(tools_files::ReadDocumentTool::new(shared.deny_cfg.clone()));
+    let search_files: Arc<dyn Tool> = Arc::new(tools_files::SearchFilesTool::new(shared.deny_cfg.clone()));
+    let documents: Arc<dyn Tool> = Arc::new(tools_files::DocumentsTool::new(Arc::clone(&shared.store)));
+    let edit_document: Arc<dyn Tool> = Arc::new(tools_files::EditDocumentTool::new(shared.deny_cfg.clone()));
     let restore_file: Arc<dyn Tool> = Arc::new(tools_files::RestoreFileTool::new(tz.clone()));
     let send_download: Arc<dyn Tool> = Arc::new(tools_files::SendDownloadTool);
 
     // Group 4: Money & Plans
-    let read_receipt: Arc<dyn Tool> = Arc::new(tools_money::ReadReceiptTool(
-        tools_money::ExpenseSheetTool::new(
-            Arc::clone(&shared.store),
-            Arc::clone(&shared.provider),
-            shared.deny_cfg.clone(),
-        ),
-    ));
+    let read_receipt: Arc<dyn Tool> = Arc::new(tools_money::ReadReceiptTool(tools_money::ExpenseSheetTool::new(
+        Arc::clone(&shared.store),
+        Arc::clone(&shared.provider),
+        shared.deny_cfg.clone(),
+    )));
     let expense_sheet: Arc<dyn Tool> = Arc::new(tools_money::ExpenseSheetTool::new(
         Arc::clone(&shared.store),
         Arc::clone(&shared.provider),
         shared.deny_cfg.clone(),
     ));
-    let expense_total: Arc<dyn Tool> =
-        Arc::new(tools_money::ExpenseTotalTool::new(shared.deny_cfg.clone()));
-    let receipt_currency: Arc<dyn Tool> = Arc::new(tools_money::ReceiptCurrencyTool::new(
-        Arc::clone(&shared.store),
-        shared.deny_cfg.clone(),
-    ));
-    let commitment = Arc::new(tools_money::CommitmentTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-        tz.clone(),
-    ));
-    let constraint = Arc::new(tools_money::ConstraintTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-    ));
-    let plan_update: Arc<dyn Tool> =
-        Arc::new(tools_money::PlanUpdateTool::new(Arc::clone(&shared.store)));
-    let recipe_save = Arc::new(tools_money::RecipeSaveTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-    ));
-    let recipe_run = Arc::new(tools_money::RecipeRunTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-        runner,
-    ));
+    let expense_total: Arc<dyn Tool> = Arc::new(tools_money::ExpenseTotalTool::new(shared.deny_cfg.clone()));
+    let receipt_currency: Arc<dyn Tool> =
+        Arc::new(tools_money::ReceiptCurrencyTool::new(Arc::clone(&shared.store), shared.deny_cfg.clone()));
+    let commitment =
+        Arc::new(tools_money::CommitmentTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock), tz.clone()));
+    let constraint = Arc::new(tools_money::ConstraintTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock)));
+    let plan_update: Arc<dyn Tool> = Arc::new(tools_money::PlanUpdateTool::new(Arc::clone(&shared.store)));
+    let recipe_save = Arc::new(tools_money::RecipeSaveTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock)));
+    let recipe_run =
+        Arc::new(tools_money::RecipeRunTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock), runner));
     let recipe_list = Arc::new(tools_money::RecipeListTool::new(Arc::clone(&shared.store)));
 
     // Group 5: Skills & Code Help
-    let skill_read: Arc<dyn Tool> =
-        Arc::new(tools_skills::SkillReadTool::new(Arc::clone(&shared.store)));
+    let skill_read: Arc<dyn Tool> = Arc::new(tools_skills::SkillReadTool::new(Arc::clone(&shared.store)));
     let skill_save: Arc<dyn Tool> = Arc::new(tools_skills::SkillSaveTool);
-    let skill_manage: Arc<dyn Tool> = Arc::new(tools_skills::SkillManageTool::new(
-        Arc::clone(&nonces),
-        Some(Arc::clone(&broker)),
-    ));
-    let edit_code: Arc<dyn Tool> = Arc::new(tools_skills::EditCodeTool::new(
-        sh_cfg.clone(),
-        Arc::clone(&nonces),
-        Some(Arc::clone(&broker)),
-    ));
-    let edit_code_set: Arc<dyn Tool> = Arc::new(tools_skills::EditCodeSetTool::new(
-        sh_cfg.clone(),
-        Arc::clone(&nonces),
-        Some(Arc::clone(&broker)),
-    ));
-    let verify: Arc<dyn Tool> = Arc::new(tools_skills::VerifyTool::new(
-        sh_cfg,
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-    ));
-    let command_history: Arc<dyn Tool> = Arc::new(tools_skills::CommandHistoryTool::new(
-        Arc::clone(&shared.store),
-        tz.clone(),
-    ));
+    let skill_manage: Arc<dyn Tool> =
+        Arc::new(tools_skills::SkillManageTool::new(Arc::clone(&nonces), Some(Arc::clone(&broker))));
+    let edit_code: Arc<dyn Tool> =
+        Arc::new(tools_skills::EditCodeTool::new(sh_cfg.clone(), Arc::clone(&nonces), Some(Arc::clone(&broker))));
+    let edit_code_set: Arc<dyn Tool> =
+        Arc::new(tools_skills::EditCodeSetTool::new(sh_cfg.clone(), Arc::clone(&nonces), Some(Arc::clone(&broker))));
+    let verify: Arc<dyn Tool> =
+        Arc::new(tools_skills::VerifyTool::new(sh_cfg, Arc::clone(&shared.store), Arc::clone(&shared.clock)));
+    let command_history: Arc<dyn Tool> =
+        Arc::new(tools_skills::CommandHistoryTool::new(Arc::clone(&shared.store), tz.clone()));
 
-    let todo: Arc<dyn Tool> = Arc::new(crate::tools_todo::TodoTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-    ));
+    let todo: Arc<dyn Tool> =
+        Arc::new(crate::tools_todo::TodoTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock)));
     shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).register(todo);
     let update: Arc<dyn Tool> = Arc::new(
         crate::tools_update::UpdateTool::new(crate::tools_update::settings_dir(), Some(Arc::clone(&broker)))
@@ -306,9 +240,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
 
         // Group 3: Google Workspace (ONLY when connected / client configured)
         if google.has_client {
-            front.register(Arc::new(tools_google::GoogleConnectTool::new(
-                google.auth.clone(),
-            )));
+            front.register(Arc::new(tools_google::GoogleConnectTool::new(google.auth.clone())));
         }
         if google.is_connected {
             let auth = google.auth;
@@ -316,10 +248,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             front.register(Arc::new(tools_google::LearnWritingTool::new(auth.clone())));
             front.register(Arc::new(tools_google::MailReadTool::new(auth.clone())));
             front.register(Arc::new(tools_google::MailAttachmentTool::new(auth.clone())));
-            front.register(Arc::new(tools_google::MailDraftTool::new(
-                auth.clone(),
-                shared.deny_cfg.clone(),
-            )));
+            front.register(Arc::new(tools_google::MailDraftTool::new(auth.clone(), shared.deny_cfg.clone())));
             front.register(Arc::new(tools_google::MailSendTool::new(
                 auth.clone(),
                 Arc::clone(&shared.store),
@@ -333,10 +262,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
                 Arc::clone(&shared.clock),
                 tz.clone(),
             )));
-            front.register(Arc::new(tools_google::CalendarFreebusyTool::new(
-                auth.clone(),
-                tz.clone(),
-            )));
+            front.register(Arc::new(tools_google::CalendarFreebusyTool::new(auth.clone(), tz.clone())));
             front.register(Arc::new(tools_google::CalendarManageTool::new(
                 auth.clone(),
                 tz,

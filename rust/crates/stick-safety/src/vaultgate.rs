@@ -34,29 +34,21 @@ fn norm(origin: &str) -> String {
 fn granted_gate(name: &str, origin: &str) -> String {
     for g in secrets::granted_of(name) {
         if g.get("origin").and_then(|v| v.as_str()) == Some(origin) {
-            return g
-                .get("gate")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
+            return g.get("gate").and_then(|v| v.as_str()).unwrap_or("").to_string();
         }
     }
     String::new()
 }
 
 fn now_secs() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
 pub fn value_for(name: &str, origin: &str) -> Result<String, SecretError> {
     let origin = norm(origin);
     if origin.is_empty() {
         return Err(SecretError(
-            "this page has no http(s) origin, so a saved credential cannot be bound to it"
-                .to_string(),
+            "this page has no http(s) origin, so a saved credential cannot be bound to it".to_string(),
         ));
     }
     let miss = match secrets::resolve_origin(name, &origin) {
@@ -94,20 +86,14 @@ pub fn value_for(name: &str, origin: &str) -> Result<String, SecretError> {
         if !matches!(g.choice.as_str(), "once" | "session" | "") {
             continue;
         }
-        if consent::consume(
-            &g.id,
-            &want,
-            &consent::vault_reason(name, &origin, "once"),
-            "once",
-        ) {
+        if consent::consume(&g.id, &want, &consent::vault_reason(name, &origin, "once"), "once") {
             return secrets::approved_value(name);
         }
     }
 
     let now = now_secs();
     if let Some(first) = gates.first() {
-        if consent::is_vault_use(first) && first.state == consent::DENIED && now < first.expires_at
-        {
+        if consent::is_vault_use(first) && first.state == consent::DENIED && now < first.expires_at {
             return Err(SecretError(format!(
                 "{miss} The owner denied filling {name} on {origin}, so nothing was typed and no new link was sent. Ask him before trying again."
             )));
@@ -143,25 +129,9 @@ pub fn value_for(name: &str, origin: &str) -> Result<String, SecretError> {
         }
     };
     let kind = secrets::kind_of(name);
-    let summary = format!(
-        "Fill the saved {kind} {name} on {origin}. It is saved for {saved}, not for {origin}."
-    );
-    let opened = consent::open_gate(
-        "approve",
-        &summary,
-        &want,
-        "",
-        "high",
-        name,
-        &[origin.clone()],
-        None,
-        false,
-    )
-    .map_err(|_| {
-        SecretError(format!(
-            "{miss} The approval link could not be made, so nothing was typed."
-        ))
-    })?;
+    let summary = format!("Fill the saved {kind} {name} on {origin}. It is saved for {saved}, not for {origin}.");
+    let opened = consent::open_gate("approve", &summary, &want, "", "high", name, &[origin.clone()], None, false)
+        .map_err(|_| SecretError(format!("{miss} The approval link could not be made, so nothing was typed.")))?;
     if opened.gate.link.is_empty() {
         consent::expire(&opened.gate.id);
         return Err(SecretError(format!(

@@ -37,7 +37,9 @@ async fn fake_meta() -> (String, Arc<Mutex<Vec<Value>>>) {
                 };
                 let want = head
                     .lines()
-                    .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(str::trim).map(str::to_string))
+                    .find_map(|l| {
+                        l.to_ascii_lowercase().strip_prefix("content-length:").map(str::trim).map(str::to_string)
+                    })
                     .and_then(|v| v.parse::<usize>().ok())
                     .unwrap_or(0);
                 if body.len() >= want {
@@ -63,10 +65,7 @@ async fn fake_meta() -> (String, Arc<Mutex<Vec<Value>>>) {
 }
 
 fn delivery(from: &str, id: &str, text: &str) -> Vec<u8> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
     json!({"entry": [{"changes": [{"value": {"messages": [{
         "from": from, "id": id, "timestamp": now.to_string(),
         "type": "text", "text": {"body": text}
@@ -105,17 +104,11 @@ async fn only_signed_messages_from_his_number_get_in() {
     let http = reqwest::Client::new();
 
     // Meta's subscription check is answered only with the right token.
-    let good = http
-        .get(format!("{url}?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=42"))
-        .send()
-        .await
-        .unwrap();
+    let good =
+        http.get(format!("{url}?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=42")).send().await.unwrap();
     assert_eq!(good.text().await.unwrap(), "42");
-    let bad = http
-        .get(format!("{url}?hub.mode=subscribe&hub.verify_token=guess&hub.challenge=42"))
-        .send()
-        .await
-        .unwrap();
+    let bad =
+        http.get(format!("{url}?hub.mode=subscribe&hub.verify_token=guess&hub.challenge=42")).send().await.unwrap();
     assert_eq!(bad.status().as_u16(), 403);
 
     let post = |body: Vec<u8>, secret: &str| {
@@ -130,10 +123,7 @@ async fn only_signed_messages_from_his_number_get_in() {
     let mine = post(delivery(OWNER, "wamid.M", "what is up"), SECRET).await.unwrap();
     assert_eq!(mine.status().as_u16(), 200);
 
-    let got = tokio::time::timeout(std::time::Duration::from_secs(5), wa.poll())
-        .await
-        .unwrap()
-        .unwrap();
+    let got = tokio::time::timeout(std::time::Duration::from_secs(5), wa.poll()).await.unwrap().unwrap();
     let texts: Vec<&str> = got.iter().map(|e| e.text.as_str()).collect();
     assert_eq!(texts, vec!["what is up"]);
 

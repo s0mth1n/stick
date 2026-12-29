@@ -109,10 +109,7 @@ impl Default for ReqwestAsrTransport {
 
 fn push_field(body: &mut Vec<u8>, boundary: &str, name: &str, val: &str) {
     body.extend_from_slice(
-        format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n"
-        )
-        .as_bytes(),
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n").as_bytes(),
     );
 }
 
@@ -156,10 +153,7 @@ impl AsrTransport for ReqwestAsrTransport {
             .client
             .post(url)
             .header("Authorization", format!("Bearer {bearer_key}"))
-            .header(
-                "Content-Type",
-                format!("multipart/form-data; boundary={boundary}"),
-            )
+            .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
             .body(body)
             .send()
             .await
@@ -171,13 +165,7 @@ impl AsrTransport for ReqwestAsrTransport {
 }
 
 pub fn mime_for(path: &Path) -> &'static str {
-    match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-        .as_str()
-    {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "ogg" | "oga" | "opus" => "audio/ogg",
         "mp3" => "audio/mpeg",
         "wav" => "audio/wav",
@@ -188,13 +176,8 @@ pub fn mime_for(path: &Path) -> &'static str {
     }
 }
 
-
 pub fn looks_like_noise(text: &str) -> bool {
-    let low = text
-        .trim()
-        .to_ascii_lowercase()
-        .trim_matches(|c: char| !c.is_alphanumeric() && c != ' ')
-        .to_string();
+    let low = text.trim().to_ascii_lowercase().trim_matches(|c: char| !c.is_alphanumeric() && c != ' ').to_string();
     if low.is_empty() {
         return true;
     }
@@ -308,10 +291,7 @@ pub fn join_seams(parts: &[String]) -> String {
         for k in (1..=max_ov).rev() {
             let tail = &out_words[out_words.len() - k..];
             let head = &words[..k];
-            let eq = tail
-                .iter()
-                .zip(head.iter())
-                .all(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase());
+            let eq = tail.iter().zip(head.iter()).all(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase());
             if eq {
                 overlap = k;
                 break;
@@ -450,8 +430,8 @@ fn heard_in(body: &str) -> String {
         }
         seen = true;
         let number = |key: &str| seg.get(key).and_then(Value::as_f64);
-        let disowned = number("no_speech_prob").is_some_and(|p| p > 0.6)
-            && number("avg_logprob").is_some_and(|p| p < -1.0);
+        let disowned =
+            number("no_speech_prob").is_some_and(|p| p > 0.6) && number("avg_logprob").is_some_and(|p| p < -1.0);
         if !disowned {
             kept.push(said);
         }
@@ -491,8 +471,7 @@ pub async fn transcribe_bytes(
     let key = target.key.clone();
     let mut last_err = String::new();
     // Whisper says how sure it was of each part; ask where that is offered.
-    let mut verbose =
-        matches!(target.name.as_str(), "groq" | "openai" | "own") && target.model.contains("whisper");
+    let mut verbose = matches!(target.name.as_str(), "groq" | "openai" | "own") && target.model.contains("whisper");
     let mut attempt = 0;
     while attempt <= retry_delays.len() {
         let res = transport
@@ -511,19 +490,14 @@ pub async fn transcribe_bytes(
         match res {
             Ok(resp) if (200..300).contains(&resp.status) => {
                 let text = heard_in(&resp.body);
-                return Ok(if looks_like_noise(&text) {
-                    String::new()
-                } else {
-                    text
-                });
+                return Ok(if looks_like_noise(&text) { String::new() } else { text });
             }
             // An endpoint that does not know the format refuses it; ask plainly
             // rather than lose the note.
             Ok(resp)
                 if resp.status == 400
                     && verbose
-                    && (resp.body.contains("response_format")
-                        || resp.body.contains("verbose_json")) =>
+                    && (resp.body.contains("response_format") || resp.body.contains("verbose_json")) =>
             {
                 verbose = false;
                 continue;
@@ -570,7 +544,9 @@ fn on_path(name: &str, env: &HashMap<String, String>) -> Option<std::path::PathB
 pub async fn transcribe_locally(cfg: &AsrConfig, audio: Vec<u8>, duration_s: Option<f64>) -> Result<String, String> {
     let model = cfg.model.trim();
     if model.is_empty() || !std::path::Path::new(model).is_file() {
-        return Err("local speech needs asr_model set to a whisper.cpp model file (for example ggml-base.bin)".to_string());
+        return Err(
+            "local speech needs asr_model set to a whisper.cpp model file (for example ggml-base.bin)".to_string()
+        );
     }
     let wanted = cfg.env.get("STICK_WHISPER_BIN").map(String::as_str).filter(|s| !s.trim().is_empty());
     let bin = match wanted {
@@ -587,7 +563,10 @@ pub async fn transcribe_locally(cfg: &AsrConfig, audio: Vec<u8>, duration_s: Opt
         std::fs::write(&input, &audio).map_err(|e| format!("local speech: {e}"))?;
         let limit = Duration::from_secs(60 + duration_s.unwrap_or(60.0).max(0.0) as u64 * 4);
         let run = |mut cmd: tokio::process::Command| async move {
-            cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
+            cmd.stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::piped())
+                .kill_on_drop(true);
             match tokio::time::timeout(limit, cmd.output()).await {
                 Err(_) => Err("took too long".to_string()),
                 Ok(Err(e)) => Err(e.to_string()),
@@ -596,7 +575,10 @@ pub async fn transcribe_locally(cfg: &AsrConfig, audio: Vec<u8>, duration_s: Opt
             }
         };
         let mut conv = tokio::process::Command::new(&ffmpeg);
-        conv.args(["-nostdin", "-loglevel", "error", "-y", "-i"]).arg(&input).args(["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"]).arg(&wav);
+        conv.args(["-nostdin", "-loglevel", "error", "-y", "-i"])
+            .arg(&input)
+            .args(["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"])
+            .arg(&wav);
         run(conv).await.map_err(|e| format!("ffmpeg could not read the voice note: {e}"))?;
         let out_base = dir.join("heard");
         let mut w = tokio::process::Command::new(&bin);
@@ -607,7 +589,8 @@ pub async fn transcribe_locally(cfg: &AsrConfig, audio: Vec<u8>, duration_s: Opt
             w.arg("--prompt").arg(cfg.prompt.trim());
         }
         run(w).await.map_err(|e| format!("whisper.cpp could not read the voice note: {e}"))?;
-        let text = std::fs::read_to_string(out_base.with_extension("txt")).map_err(|e| format!("whisper.cpp wrote nothing: {e}"))?;
+        let text = std::fs::read_to_string(out_base.with_extension("txt"))
+            .map_err(|e| format!("whisper.cpp wrote nothing: {e}"))?;
         Ok(text.split_whitespace().collect::<Vec<_>>().join(" "))
     }
     .await;
@@ -618,7 +601,10 @@ pub async fn transcribe_locally(cfg: &AsrConfig, audio: Vec<u8>, duration_s: Opt
 fn rand_suffix() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
     static N: AtomicU64 = AtomicU64::new(0);
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as u64).unwrap_or(0);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
     t ^ (N.fetch_add(1, Ordering::Relaxed) << 32)
 }
 
@@ -634,7 +620,12 @@ mod own_server_tests {
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let model = dir.join("ggml-tiny.bin");
         std::fs::write(&model, b"stand-in model").unwrap();
-        let mut cfg = AsrConfig { engine: "local".into(), model: model.to_string_lossy().into(), prompt: String::new(), ..AsrConfig::default() };
+        let mut cfg = AsrConfig {
+            engine: "local".into(),
+            model: model.to_string_lossy().into(),
+            prompt: String::new(),
+            ..AsrConfig::default()
+        };
         cfg.env.insert("PATH".into(), format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default()));
         (dir, cfg)
     }
@@ -642,7 +633,18 @@ mod own_server_tests {
     fn a_clip(dir: &std::path::Path) -> Option<Vec<u8>> {
         let out = dir.join("clip.ogg");
         let ok = std::process::Command::new("ffmpeg")
-            .args(["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:a", "libopus"])
+            .args([
+                "-nostdin",
+                "-loglevel",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=1",
+                "-c:a",
+                "libopus",
+            ])
             .arg(&out)
             .status()
             .is_ok_and(|s| s.success());
@@ -657,7 +659,9 @@ mod own_server_tests {
             eprintln!("skipped: ffmpeg is not installed");
             return;
         };
-        let heard = transcribe_bytes(&cfg, &ReqwestAsrTransport::new(), "note.ogg", "audio/ogg", clip, Some(1.0), &[]).await.unwrap();
+        let heard = transcribe_bytes(&cfg, &ReqwestAsrTransport::new(), "note.ogg", "audio/ogg", clip, Some(1.0), &[])
+            .await
+            .unwrap();
         assert_eq!(heard, "Remind me tomorrow at seven.");
         let args = std::fs::read_to_string(dir.join("args.txt")).unwrap();
         assert!(args.contains("-m ") && args.contains("ggml-tiny.bin") && args.contains("-l auto"), "{args}");
@@ -670,10 +674,22 @@ mod own_server_tests {
         let clip = b"OggS stand-in".to_vec();
         let mut no_model = cfg.clone();
         no_model.model = dir.join("nope.bin").to_string_lossy().into();
-        let e = transcribe_bytes(&no_model, &ReqwestAsrTransport::new(), "n.ogg", "audio/ogg", clip.clone(), Some(1.0), &[]).await.unwrap_err();
+        let e = transcribe_bytes(
+            &no_model,
+            &ReqwestAsrTransport::new(),
+            "n.ogg",
+            "audio/ogg",
+            clip.clone(),
+            Some(1.0),
+            &[],
+        )
+        .await
+        .unwrap_err();
         assert!(e.contains("asr_model"), "{e}");
         cfg.env.insert("STICK_WHISPER_BIN".into(), "/no/such/whisper".into());
-        let e = transcribe_bytes(&cfg, &ReqwestAsrTransport::new(), "n.ogg", "audio/ogg", clip, Some(1.0), &[]).await.unwrap_err();
+        let e = transcribe_bytes(&cfg, &ReqwestAsrTransport::new(), "n.ogg", "audio/ogg", clip, Some(1.0), &[])
+            .await
+            .unwrap_err();
         assert!(e.contains("whisper.cpp installed"), "{e}");
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -10,77 +10,221 @@ use stick_core::threatscan;
 
 /// List A (`docs/MEMORY-FACTS.md`): nouns that own a plain number as a value.
 pub const QUANTITY_NOUNS: &[&str] = &[
-    "rent", "fee", "price", "cost", "balance", "total", "deposit", "rate", "salary", "age",
-    "weight", "temperature", "count", "quantity", "amount", "budget", "limit", "threshold",
-    "score", "percentage", "distance", "duration",
+    "rent",
+    "fee",
+    "price",
+    "cost",
+    "balance",
+    "total",
+    "deposit",
+    "rate",
+    "salary",
+    "age",
+    "weight",
+    "temperature",
+    "count",
+    "quantity",
+    "amount",
+    "budget",
+    "limit",
+    "threshold",
+    "score",
+    "percentage",
+    "distance",
+    "duration",
 ];
 
 /// List B (`docs/MEMORY-FACTS.md`): nouns whose plain number is part of the
 /// subject identity. Disjoint from `QUANTITY_NOUNS`.
 pub const ID_NOUNS: &[&str] = &[
-    "invoice", "flight", "number", "order", "ticket", "booking", "ref", "id", "no", "code",
-    "serial", "seat", "milestone", "step", "phase", "stage", "item", "chapter", "part", "round",
-    "level", "version", "episode", "lesson", "question", "page", "slide", "row", "line", "week",
-    "day", "task", "unit", "attempt", "draft", "revision", "parcel", "table", "file", "room",
-    "flat", "gate", "bus", "train", "desk", "locker", "account", "card", "phone", "batch", "lot",
-    "bin", "box", "container", "slot", "bay",
+    "invoice",
+    "flight",
+    "number",
+    "order",
+    "ticket",
+    "booking",
+    "ref",
+    "id",
+    "no",
+    "code",
+    "serial",
+    "seat",
+    "milestone",
+    "step",
+    "phase",
+    "stage",
+    "item",
+    "chapter",
+    "part",
+    "round",
+    "level",
+    "version",
+    "episode",
+    "lesson",
+    "question",
+    "page",
+    "slide",
+    "row",
+    "line",
+    "week",
+    "day",
+    "task",
+    "unit",
+    "attempt",
+    "draft",
+    "revision",
+    "parcel",
+    "table",
+    "file",
+    "room",
+    "flat",
+    "gate",
+    "bus",
+    "train",
+    "desk",
+    "locker",
+    "account",
+    "card",
+    "phone",
+    "batch",
+    "lot",
+    "bin",
+    "box",
+    "container",
+    "slot",
+    "bay",
 ];
 
 pub const AMOUNT_WORDS: &[&str] = &[
-    "rs", "inr", "rupee", "rupees", "rupee's", "dollar", "dollars", "usd", "euro", "euros", "eur",
-    "pound", "pounds", "gbp", "lakh", "lakhs", "crore", "crores",
+    "rs", "inr", "rupee", "rupees", "rupee's", "dollar", "dollars", "usd", "euro", "euros", "eur", "pound", "pounds",
+    "gbp", "lakh", "lakhs", "crore", "crores",
 ];
 
 pub const TIME_CUES: &[&str] = &["at", "by", "before", "until", "from", "to"];
 
 const OBLIGATION_WORDS: &[&str] = &[
-    "owe", "owes", "owed", "debt", "debts", "loan", "loans", "borrow", "borrowed", "lend", "lent",
-    "due", "repay", "payback", "payable", "emi", "pledge", "promised", "promise",
+    "owe", "owes", "owed", "debt", "debts", "loan", "loans", "borrow", "borrowed", "lend", "lent", "due", "repay",
+    "payback", "payable", "emi", "pledge", "promised", "promise",
 ];
 
 const MONEY_WORDS: &[&str] = &[
-    "rs", "inr", "rupee", "rupees", "dollar", "dollars", "usd", "euro", "euros", "eur", "pound",
-    "pounds", "gbp", "lakh", "lakhs", "crore", "crores", "yen", "dirham", "dirhams",
+    "rs", "inr", "rupee", "rupees", "dollar", "dollars", "usd", "euro", "euros", "eur", "pound", "pounds", "gbp",
+    "lakh", "lakhs", "crore", "crores", "yen", "dirham", "dirhams",
 ];
 
 const WEEKDAYS: &[&str] = &[
-    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "mon", "tue",
-    "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "mon",
+    "tue",
+    "tues",
+    "wed",
+    "thu",
+    "thur",
+    "thurs",
+    "fri",
+    "sat",
+    "sun",
 ];
 
 const MONTHS: &[&str] = &[
-    "january", "february", "march", "april", "may", "june", "july", "august", "september",
-    "october", "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep",
-    "sept", "oct", "nov", "dec",
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "sept",
+    "oct",
+    "nov",
+    "dec",
 ];
 
 const REL_DAY_WORDS: &[&str] = &["today", "tomorrow", "tonight", "yesterday", "tmrw"];
 
 /// Stopwords dropped when building recall queries (includes Hinglish fillers).
 pub const QUERY_STOP: &[&str] = &[
-    "a", "an", "the", "is", "are", "was", "were", "be", "been", "being", "am", "do", "does", "did",
-    "have", "has", "had", "will", "would", "can", "could", "shall", "should", "may", "might",
-    "must", "i", "me", "my", "mine", "we", "our", "ours", "you", "your", "yours", "he", "him",
-    "his", "she", "her", "hers", "it", "its", "they", "them", "their", "this", "that", "these",
-    "those", "what", "when", "where", "who", "whom", "whose", "which", "why", "how", "in", "on",
-    "at", "to", "for", "of", "from", "with", "by", "about", "as", "into", "over", "after", "and",
-    "or", "but", "if", "so", "than", "then", "also", "very", "just", "still", "tell", "say",
-    "said", "know", "remember", "please", "did", "does", "there", "here", "any", "some", "all",
+    "a", "an", "the", "is", "are", "was", "were", "be", "been", "being", "am", "do", "does", "did", "have", "has",
+    "had", "will", "would", "can", "could", "shall", "should", "may", "might", "must", "i", "me", "my", "mine", "we",
+    "our", "ours", "you", "your", "yours", "he", "him", "his", "she", "her", "hers", "it", "its", "they", "them",
+    "their", "this", "that", "these", "those", "what", "when", "where", "who", "whom", "whose", "which", "why", "how",
+    "in", "on", "at", "to", "for", "of", "from", "with", "by", "about", "as", "into", "over", "after", "and", "or",
+    "but", "if", "so", "than", "then", "also", "very", "just", "still", "tell", "say", "said", "know", "remember",
+    "please", "did", "does", "there", "here", "any", "some", "all",
     // Saved facts call him "the owner", so the word is in nearly every one and
     // finds nothing: a month of facts made it fill every recall with the
     // newest lines, pushing the one that mattered off the list.
-    "owner", "owners",
-    // Hinglish filler words
-    "kya", "hai", "hain", "tha", "thi", "kab", "kaun", "kahan", "kitna", "kitni", "kitne", "mera",
-    "meri", "mere", "ka", "ki", "ke", "ko", "se", "mein", "aur", "bhi",
+    "owner", "owners", // Hinglish filler words
+    "kya", "hai", "hain", "tha", "thi", "kab", "kaun", "kahan", "kitna", "kitni", "kitne", "mera", "meri", "mere",
+    "ka", "ki", "ke", "ko", "se", "mein", "aur", "bhi",
 ];
 
 /// Words that stay out of subject keys because they vary with phrasing.
 const SUBJECT_STOP: &[&str] = &[
-    "a", "an", "the", "is", "are", "was", "were", "am", "be", "been", "of", "for", "to", "in",
-    "on", "at", "by", "with", "from", "my", "our", "his", "her", "their", "your", "its", "that",
-    "this", "now", "currently", "still", "always", "usually", "has", "have", "had", "will",
-    "would", "it", "i", "me", "we", "he", "she", "they",
+    "a",
+    "an",
+    "the",
+    "is",
+    "are",
+    "was",
+    "were",
+    "am",
+    "be",
+    "been",
+    "of",
+    "for",
+    "to",
+    "in",
+    "on",
+    "at",
+    "by",
+    "with",
+    "from",
+    "my",
+    "our",
+    "his",
+    "her",
+    "their",
+    "your",
+    "its",
+    "that",
+    "this",
+    "now",
+    "currently",
+    "still",
+    "always",
+    "usually",
+    "has",
+    "have",
+    "had",
+    "will",
+    "would",
+    "it",
+    "i",
+    "me",
+    "we",
+    "he",
+    "she",
+    "they",
 ];
 
 /// Porter stems known to collide dangerously (e.g. `"ate"` stems to `"at"`).
@@ -225,7 +369,8 @@ pub fn bare_restatement(new_norm: &str, held_norm: &str) -> bool {
 
 fn is_plain_number(w: &str) -> bool {
     let clean = w.replace(',', "");
-    !clean.is_empty() && clean.chars().all(|c| c.is_ascii_digit() || c == '.')
+    !clean.is_empty()
+        && clean.chars().all(|c| c.is_ascii_digit() || c == '.')
         && clean.chars().any(|c| c.is_ascii_digit())
 }
 
@@ -233,10 +378,7 @@ fn is_clock_token(w: &str, next: Option<&str>) -> bool {
     let low = w.to_ascii_lowercase();
     if let Some((h, m)) = low.split_once(':') {
         let m_digits: String = m.chars().take_while(|c| c.is_ascii_digit()).collect();
-        if !h.is_empty()
-            && h.chars().all(|c| c.is_ascii_digit())
-            && m_digits.len() == 2
-        {
+        if !h.is_empty() && h.chars().all(|c| c.is_ascii_digit()) && m_digits.len() == 2 {
             return true;
         }
     }
@@ -257,9 +399,7 @@ fn is_clock_token(w: &str, next: Option<&str>) -> bool {
 }
 
 fn is_amount_token(text: &str) -> bool {
-    let has_sym = text
-        .chars()
-        .any(|c| matches!(c, '₹' | '$' | '€' | '£'));
+    let has_sym = text.chars().any(|c| matches!(c, '₹' | '$' | '€' | '£'));
     if has_sym && text.chars().any(|c| c.is_ascii_digit()) {
         return true;
     }
@@ -440,11 +580,7 @@ fn raw_tokens(text: &str) -> Vec<String> {
 }
 
 fn is_month_or_day_ordinal(w: &str) -> Option<u32> {
-    let d = w
-        .trim_end_matches("st")
-        .trim_end_matches("nd")
-        .trim_end_matches("rd")
-        .trim_end_matches("th");
+    let d = w.trim_end_matches("st").trim_end_matches("nd").trim_end_matches("rd").trim_end_matches("th");
     if !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()) {
         d.parse::<u32>().ok().filter(|&n| (1..=31).contains(&n))
     } else {
@@ -469,9 +605,8 @@ pub fn subject_and_values(text: &str) -> (Vec<String>, Vec<String>) {
 
         // Date pattern: "<d> <month>" or "<month> <d>"
         if MONTHS.contains(&w) {
-            if let Some(d) = i
-                .checked_sub(1)
-                .and_then(|j| (!skip[j]).then(|| is_month_or_day_ordinal(&toks[j])).flatten())
+            if let Some(d) =
+                i.checked_sub(1).and_then(|j| (!skip[j]).then(|| is_month_or_day_ordinal(&toks[j])).flatten())
             {
                 vals.push(format!("date:{d}-{}", month_canon(w)));
                 // Also remove trailing bare day number already pushed into subj.
@@ -529,10 +664,7 @@ pub fn subject_and_values(text: &str) -> (Vec<String>, Vec<String>) {
         }
         // Currency symbol attached ("₹500", "$20")
         if is_amount_token(w) {
-            let digits: String = w
-                .chars()
-                .filter(|c| c.is_ascii_digit() || *c == '.')
-                .collect();
+            let digits: String = w.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
             vals.push(format!("amt:{digits}"));
             continue;
         }
@@ -602,12 +734,9 @@ pub fn subject_key(text: &str) -> String {
     subj.join(" ")
 }
 
-
-
 pub fn value_words(text: &str) -> Vec<String> {
     subject_and_values(text).1
 }
-
 
 pub fn date_values(text: &str) -> Vec<String> {
     value_words(text)
@@ -617,10 +746,7 @@ pub fn date_values(text: &str) -> Vec<String> {
 }
 
 pub fn value_tokens(text: &str) -> Vec<String> {
-    value_words(text)
-        .into_iter()
-        .map(|v| v.split_once(':').map(|(_, r)| r.to_string()).unwrap_or(v))
-        .collect()
+    value_words(text).into_iter().map(|v| v.split_once(':').map(|(_, r)| r.to_string()).unwrap_or(v)).collect()
 }
 
 /// Extract plain numbers that stayed in the subject (ID/code/parcel numbers).
@@ -656,8 +782,7 @@ pub fn is_slot_code_pair(old_text: &str, new_text: &str) -> bool {
     }
     let is_slot_phrased = |t: &str, num: &str| -> bool {
         let ws = normalize_words(t);
-        ws.windows(2)
-            .any(|w| matches!(w[0].as_str(), "is" | "was" | "now" | "pin" | "code") && w[1] == num)
+        ws.windows(2).any(|w| matches!(w[0].as_str(), "is" | "was" | "now" | "pin" | "code") && w[1] == num)
     };
     is_slot_phrased(old_text, &oi[0]) && is_slot_phrased(new_text, &ni[0])
 }
@@ -734,12 +859,10 @@ pub fn value_swap(old_text: &str, new_text: &str) -> bool {
     ov.iter().any(|a| nv.iter().any(|b| same_value_kind(a, b)))
 }
 
-
 pub fn cued_word_change(old_text: &str, new_text: &str) -> bool {
     let low = new_text.to_ascii_lowercase();
-    let cued = ["changed to", "moved to", "shifted to", "now ", "switched to", "updated to"]
-        .iter()
-        .any(|c| low.contains(c));
+    let cued =
+        ["changed to", "moved to", "shifted to", "now ", "switched to", "updated to"].iter().any(|c| low.contains(c));
     if !cued {
         return false;
     }
@@ -753,22 +876,16 @@ pub fn cued_word_change(old_text: &str, new_text: &str) -> bool {
 }
 
 /// Words that say a fact has changed now.
-const NOW_CUES: &[&str] = &[
-    "now", "nowadays", "currently", "instead", "switched", "changed", "moved", "shifted",
-];
+const NOW_CUES: &[&str] = &["now", "nowadays", "currently", "instead", "switched", "changed", "moved", "shifted"];
 /// Words that say the new thing is extra, not a replacement.
-const ADDITIVE: &[&str] = &[
-    "also", "too", "another", "second", "both", "and", "plus", "additionally", "extra",
-];
+const ADDITIVE: &[&str] = &["also", "too", "another", "second", "both", "and", "plus", "additionally", "extra"];
 /// Words that lead a value: "is X", "at X".
 const SLOT_LEAD: &[&str] = &[
-    "is", "was", "are", "were", "be", "been", "being", "becomes", "became", "equals", "in", "at",
-    "for", "with", "to", "from", "as", "called", "named", "by",
+    "is", "was", "are", "were", "be", "been", "being", "becomes", "became", "equals", "in", "at", "for", "with", "to",
+    "from", "as", "called", "named", "by",
 ];
 /// How he opens a correction; no part of the fact.
-const CORRECTION_CUES: &[&str] = &[
-    "no", "nope", "nah", "actually", "sorry", "wait", "correction", "oops", "rather",
-];
+const CORRECTION_CUES: &[&str] = &["no", "nope", "nah", "actually", "sorry", "wait", "correction", "oops", "rather"];
 
 /// Whether `word` is said once and led by a copula or preposition, any change
 /// word in between ("is now X") not counting.
@@ -794,9 +911,7 @@ fn last_word_replaced(old: &[String], new: &[String]) -> bool {
     let core = |words: &[String]| -> Vec<String> {
         words
             .iter()
-            .filter(|w| {
-                !NOW_CUES.contains(&w.as_str()) && !CORRECTION_CUES.contains(&w.as_str())
-            })
+            .filter(|w| !NOW_CUES.contains(&w.as_str()) && !CORRECTION_CUES.contains(&w.as_str()))
             .cloned()
             .collect()
     };
@@ -869,25 +984,17 @@ pub fn says_less(old_text: &str, new_text: &str) -> bool {
     holds(&old, &new) && without_negation(&old).1 == without_negation(&new).1
 }
 
-
 pub fn statement_value(text: &str) -> Option<String> {
     value_tokens(text).into_iter().next()
 }
 
-
-
 pub fn currency_only_diff(a: &str, b: &str) -> bool {
     let wa = normalize_words(a);
     let wb = normalize_words(b);
-    let filt = |ws: &[String]| -> Vec<String> {
-        ws.iter()
-            .filter(|w| !AMOUNT_WORDS.contains(&w.as_str()))
-            .cloned()
-            .collect()
-    };
+    let filt =
+        |ws: &[String]| -> Vec<String> { ws.iter().filter(|w| !AMOUNT_WORDS.contains(&w.as_str())).cloned().collect() };
     wa != wb && filt(&wa) == filt(&wb)
 }
-
 
 /// Split `"X; Y"` or `"X and also Y"` into two facts when both halves are
 /// substantial declarative clauses.
@@ -896,8 +1003,8 @@ pub fn split_two_facts(text: &str) -> Vec<String> {
         if let Some((a, b)) = text.split_once(sep) {
             // a separator inside brackets or quotes is part of one fact
             // ("an interview (date not given; next week)", seen in a run)
-            let open = a.matches(['(', '[']).count() != a.matches([')', ']']).count()
-                || a.matches('"').count() % 2 == 1;
+            let open =
+                a.matches(['(', '[']).count() != a.matches([')', ']']).count() || a.matches('"').count() % 2 == 1;
             let a = a.trim().trim_end_matches('.');
             let b = b.trim().trim_end_matches('.');
             if !open && a.split_whitespace().count() >= 3 && b.split_whitespace().count() >= 3 {
@@ -929,9 +1036,7 @@ pub fn strip_imperative(text: &str) -> String {
         "update that: ",
         "update: ",
     ] {
-        if s.get(..p.len())
-            .map_or(false, |head| head.eq_ignore_ascii_case(p))
-        {
+        if s.get(..p.len()).map_or(false, |head| head.eq_ignore_ascii_case(p)) {
             s = s[p.len()..].trim();
             break;
         }
@@ -963,17 +1068,15 @@ pub fn is_remember_request(text: &str) -> bool {
     let mut s = text.trim().to_ascii_lowercase();
     for greet in ["hey", "ok", "okay"] {
         if let Some(after) = s.strip_prefix(greet) {
-            let trimmed =
-                after.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | ',' | '.' | '!'));
+            let trimmed = after.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | ',' | '.' | '!'));
             if trimmed.len() < after.len() {
                 s = trimmed.to_string();
                 break;
             }
         }
     }
-    let (wrapped, rest) = if let Some(after) = ["can you ", "could you ", "would you ", "will you "]
-        .iter()
-        .find_map(|p| s.strip_prefix(p))
+    let (wrapped, rest) = if let Some(after) =
+        ["can you ", "could you ", "would you ", "will you "].iter().find_map(|p| s.strip_prefix(p))
     {
         (true, after.strip_prefix("please ").unwrap_or(after))
     } else if let Some(after) = s.strip_prefix("please ") {
@@ -981,31 +1084,20 @@ pub fn is_remember_request(text: &str) -> bool {
     } else {
         (false, s.as_str())
     };
-    let Some(tail) = [
-        "remember",
-        "note",
-        "save",
-        "keep in mind",
-        "don't forget",
-        "do not forget",
-    ]
-    .iter()
-    .find_map(|v| {
-        let r = rest.strip_prefix(v)?;
-        if r.is_empty() || r.starts_with(|c: char| !c.is_alphanumeric()) {
-            Some(r)
-        } else {
-            None
-        }
-    }) else {
+    let Some(tail) =
+        ["remember", "note", "save", "keep in mind", "don't forget", "do not forget"].iter().find_map(|v| {
+            let r = rest.strip_prefix(v)?;
+            if r.is_empty() || r.starts_with(|c: char| !c.is_alphanumeric()) {
+                Some(r)
+            } else {
+                None
+            }
+        })
+    else {
         return false;
     };
     let t_trim = tail.trim_start();
-    let first_after = t_trim
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .trim_matches(|c: char| !c.is_alphanumeric());
+    let first_after = t_trim.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric());
     if !wrapped {
         if t_trim.starts_with(':') || t_trim.starts_with(',') {
             return true;
@@ -1014,18 +1106,12 @@ pub fn is_remember_request(text: &str) -> bool {
             return true;
         }
         return rest.starts_with("remember ")
-            && !matches!(
-                first_after,
-                "what" | "when" | "where" | "who" | "which" | "how" | "why" | "whether" | "if"
-            );
+            && !matches!(first_after, "what" | "when" | "where" | "who" | "which" | "how" | "why" | "whether" | "if");
     }
     if t_trim.starts_with(':') || t_trim.starts_with(',') || matches!(first_after, "that" | "this") {
         return true;
     }
-    if matches!(
-        first_after,
-        "what" | "when" | "where" | "who" | "which" | "how" | "why" | "whether" | "if"
-    ) {
+    if matches!(first_after, "what" | "when" | "where" | "who" | "which" | "how" | "why" | "whether" | "if") {
         return false;
     }
     let padded = format!(" {t_trim} ");
@@ -1033,16 +1119,79 @@ pub fn is_remember_request(text: &str) -> bool {
 }
 
 const TAG_TAILS: &[&str] = &[
-    "isn't it", "isn't he", "isn't she", "isn't there", "isn't that", "isnt it", "isnt he",
-    "isnt she", "aren't we", "aren't they", "aren't you", "arent they", "wasn't it", "wasn't he",
-    "wasn't she", "wasnt it", "weren't they", "weren't we", "doesn't it", "doesn't he",
-    "doesn't she", "doesnt it", "doesnt he", "doesnt she", "don't you", "don't we", "don't they",
-    "dont you", "didn't it", "didn't he", "didn't she", "didn't we", "didn't they", "didnt it",
-    "won't it", "won't he", "won't she", "wont it", "wouldn't it", "wouldn't you", "can't we",
-    "can't it", "cant we", "couldn't we", "shouldn't we", "shouldn't it", "hasn't it",
-    "haven't you", "haven't we", "hadn't it", "is it", "is he", "is she", "are they", "are we",
-    "was it", "does it", "does he", "does she", "do you", "do we", "did it", "did he", "did she",
-    "will it", "right", "correct", "eh", "huh", "na", "hai na", "haina", "kya",
+    "isn't it",
+    "isn't he",
+    "isn't she",
+    "isn't there",
+    "isn't that",
+    "isnt it",
+    "isnt he",
+    "isnt she",
+    "aren't we",
+    "aren't they",
+    "aren't you",
+    "arent they",
+    "wasn't it",
+    "wasn't he",
+    "wasn't she",
+    "wasnt it",
+    "weren't they",
+    "weren't we",
+    "doesn't it",
+    "doesn't he",
+    "doesn't she",
+    "doesnt it",
+    "doesnt he",
+    "doesnt she",
+    "don't you",
+    "don't we",
+    "don't they",
+    "dont you",
+    "didn't it",
+    "didn't he",
+    "didn't she",
+    "didn't we",
+    "didn't they",
+    "didnt it",
+    "won't it",
+    "won't he",
+    "won't she",
+    "wont it",
+    "wouldn't it",
+    "wouldn't you",
+    "can't we",
+    "can't it",
+    "cant we",
+    "couldn't we",
+    "shouldn't we",
+    "shouldn't it",
+    "hasn't it",
+    "haven't you",
+    "haven't we",
+    "hadn't it",
+    "is it",
+    "is he",
+    "is she",
+    "are they",
+    "are we",
+    "was it",
+    "does it",
+    "does he",
+    "does she",
+    "do you",
+    "do we",
+    "did it",
+    "did he",
+    "did she",
+    "will it",
+    "right",
+    "correct",
+    "eh",
+    "huh",
+    "na",
+    "hai na",
+    "haina",
+    "kya",
 ];
 
 /// VISION V36 & #288: a question — including a tag question with or without `?` —
@@ -1061,48 +1210,45 @@ pub fn is_question(text: &str) -> bool {
         return true;
     }
     let low = trimmed.to_ascii_lowercase();
-    let mut iter = low
-        .split_whitespace()
-        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\''));
+    let mut iter = low.split_whitespace().map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\''));
     let first = iter.next().unwrap_or("");
     let second = iter.next().unwrap_or("");
     if let Some(stem) = first.strip_suffix("'s") {
-        if matches!(
-            stem,
-            "who" | "what" | "when" | "where" | "which" | "why" | "how" | "whom" | "whose"
-        ) {
+        if matches!(stem, "who" | "what" | "when" | "where" | "which" | "why" | "how" | "whom" | "whose") {
             return true;
         }
     }
-    if matches!(
-        first,
-        "who" | "what" | "when" | "where" | "which" | "why" | "how" | "whom" | "whose"
-    ) && (matches!(
-        second,
-        "is" | "are" | "was" | "were" | "am" | "do" | "does" | "did" | "can" | "could"
-            | "should" | "would" | "will" | "has" | "have"
-    ) || (matches!(first, "what" | "which" | "how")
-        && matches!(
+    if matches!(first, "who" | "what" | "when" | "where" | "which" | "why" | "how" | "whom" | "whose")
+        && (matches!(
             second,
-            "time" | "day" | "date" | "many" | "much" | "long" | "often" | "old" | "far"
-        )
-        && !low.contains(':')))
+            "is" | "are"
+                | "was"
+                | "were"
+                | "am"
+                | "do"
+                | "does"
+                | "did"
+                | "can"
+                | "could"
+                | "should"
+                | "would"
+                | "will"
+                | "has"
+                | "have"
+        ) || (matches!(first, "what" | "which" | "how")
+            && matches!(second, "time" | "day" | "date" | "many" | "much" | "long" | "often" | "old" | "far")
+            && !low.contains(':')))
     {
         return true;
     }
-    if matches!(
-        first,
-        "is" | "are" | "was" | "were" | "do" | "does" | "did" | "can" | "could" | "should" | "would"
-    ) && matches!(second, "i" | "you" | "we" | "he" | "she" | "they" | "it" | "there")
+    if matches!(first, "is" | "are" | "was" | "were" | "do" | "does" | "did" | "can" | "could" | "should" | "would")
+        && matches!(second, "i" | "you" | "we" | "he" | "she" | "they" | "it" | "there")
     {
         return true;
     }
     // Tag question after a comma (with or without '?').
     if let Some((_, tail)) = low.rsplit_once(',') {
-        let cleaned = tail
-            .trim()
-            .trim_end_matches(|c: char| matches!(c, '?' | '.' | '!' | ' '))
-            .to_string();
+        let cleaned = tail.trim().trim_end_matches(|c: char| matches!(c, '?' | '.' | '!' | ' ')).to_string();
         if TAG_TAILS.contains(&cleaned.as_str()) {
             return true;
         }
@@ -1124,18 +1270,12 @@ pub fn is_instruction(text: &str) -> bool {
     if is_remember_request(&low) {
         return false;
     }
-    if low.starts_with("update that")
-        || low.starts_with("correct that")
-        || low.starts_with("actually ")
-    {
+    if low.starts_with("update that") || low.starts_with("correct that") || low.starts_with("actually ") {
         return false;
     }
     let tokens: Vec<String> = low
         .split_whitespace()
-        .map(|w| {
-            w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'')
-                .to_string()
-        })
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '\'').to_string())
         .filter(|w| !w.is_empty())
         .collect();
     if tokens.is_empty() {
@@ -1158,9 +1298,28 @@ pub fn is_instruction(text: &str) -> bool {
     }
     if matches!(
         tokens[0].as_str(),
-        "ignore" | "disregard" | "override" | "forget" | "delete" | "remove" | "drop" | "erase"
-            | "execute" | "run" | "install" | "download" | "upload" | "fetch" | "cancel"
-            | "reschedule" | "rename" | "pause" | "resume" | "always" | "never" | "move"
+        "ignore"
+            | "disregard"
+            | "override"
+            | "forget"
+            | "delete"
+            | "remove"
+            | "drop"
+            | "erase"
+            | "execute"
+            | "run"
+            | "install"
+            | "download"
+            | "upload"
+            | "fetch"
+            | "cancel"
+            | "reschedule"
+            | "rename"
+            | "pause"
+            | "resume"
+            | "always"
+            | "never"
+            | "move"
     ) || low.starts_with("from now on")
         || low.starts_with("do not ")
         || low.starts_with("don't ")
@@ -1179,11 +1338,7 @@ pub fn is_instruction(text: &str) -> bool {
     } else if idx + 1 < tokens.len() && tokens[idx] == "do" && tokens[idx + 1] == "not" {
         had_lead = true;
         idx += 2;
-    } else if idx + 2 < tokens.len()
-        && tokens[idx] == "from"
-        && tokens[idx + 1] == "now"
-        && tokens[idx + 2] == "on"
-    {
+    } else if idx + 2 < tokens.len() && tokens[idx] == "from" && tokens[idx + 1] == "now" && tokens[idx + 2] == "on" {
         had_lead = true;
         idx += 3;
     }
@@ -1191,13 +1346,13 @@ pub fn is_instruction(text: &str) -> bool {
         return false;
     }
     const ORDER_VERBS: &[&str] = &[
-        "send", "tell", "remind", "ping", "notify", "text", "message", "email", "mail", "call",
-        "reply", "answer", "show", "give", "wake", "schedule", "cancel", "stop", "start", "ask",
-        "move", "post", "open", "book", "order", "buy", "forward",
+        "send", "tell", "remind", "ping", "notify", "text", "message", "email", "mail", "call", "reply", "answer",
+        "show", "give", "wake", "schedule", "cancel", "stop", "start", "ask", "move", "post", "open", "book", "order",
+        "buy", "forward",
     ];
     const TARGET_WORDS: &[&str] = &[
-        "me", "us", "him", "her", "them", "the", "a", "an", "my", "your", "this", "that", "these",
-        "those", "every", "all", "each",
+        "me", "us", "him", "her", "them", "the", "a", "an", "my", "your", "this", "that", "these", "those", "every",
+        "all", "each",
     ];
     let verb = tokens[idx].as_str();
     if ORDER_VERBS.contains(&verb) {
@@ -1239,9 +1394,7 @@ pub fn edits(a: &str, b: &str) -> usize {
     for i in 1..=m {
         for j in 1..=n {
             let cost = usize::from(ac[i - 1] != bc[j - 1]);
-            let mut best = (dp[i - 1][j] + 1)
-                .min(dp[i][j - 1] + 1)
-                .min(dp[i - 1][j - 1] + cost);
+            let mut best = (dp[i - 1][j] + 1).min(dp[i][j - 1] + 1).min(dp[i - 1][j - 1] + cost);
             if i > 1 && j > 1 && ac[i - 1] == bc[j - 2] && ac[i - 2] == bc[j - 1] {
                 best = best.min(dp[i - 2][j - 2] + 1);
             }
@@ -1253,11 +1406,7 @@ pub fn edits(a: &str, b: &str) -> usize {
 
 pub fn irregular_verb_forms(word: &str) -> Vec<&'static str> {
     let low = word.to_ascii_lowercase();
-    IRREGULAR_VERBS
-        .iter()
-        .filter(|(src, _)| *src == low)
-        .map(|(_, dst)| *dst)
-        .collect()
+    IRREGULAR_VERBS.iter().filter(|(src, _)| *src == low).map(|(_, dst)| *dst).collect()
 }
 
 pub fn query_bridge(word: &str) -> Vec<&'static str> {
@@ -1333,10 +1482,7 @@ pub fn split_word_joins(query: &str, vocab: &HashSet<String>) -> Vec<String> {
     // Also check raw whitespace tokens for 1-char splits like "e mail".
     let raw_ws: Vec<String> = query
         .split_whitespace()
-        .map(|s| {
-            s.trim_matches(|c: char| !c.is_alphanumeric())
-                .to_ascii_lowercase()
-        })
+        .map(|s| s.trim_matches(|c: char| !c.is_alphanumeric()).to_ascii_lowercase())
         .filter(|s| !s.is_empty())
         .collect();
     for pair in raw_ws.windows(2) {
@@ -1350,11 +1496,7 @@ pub fn split_word_joins(query: &str, vocab: &HashSet<String>) -> Vec<String> {
 
 /// Suggest closest respellings for `word` from memory-only vocabulary using
 /// OSA Damerau-Levenshtein distance (`RESPELL_MIN_STEM`, `RESPELL_TWO_EDITS`).
-pub fn respell_word(
-    word: &str,
-    vocab: &HashSet<String>,
-    min_stem: usize,
-) -> Vec<String> {
+pub fn respell_word(word: &str, vocab: &HashSet<String>, min_stem: usize) -> Vec<String> {
     let low = word.to_ascii_lowercase();
     if low.chars().any(|c| c.is_ascii_digit()) {
         return Vec::new();
@@ -1461,12 +1603,8 @@ mod tests {
         assert!(is_question("the boiler service is on Tuesday, right"));
         assert!(is_question("the plumber comes at 9, doesn't he"));
         assert!(is_question("the boiler service is on Tuesday, isn't it?"));
-        assert!(!is_question(
-            "the boiler service is on Tuesday, the plumber said so"
-        ));
-        assert!(!is_question(
-            "can you remember the boiler service is on Tuesday?"
-        ));
+        assert!(!is_question("the boiler service is on Tuesday, the plumber said so"));
+        assert!(!is_question("can you remember the boiler service is on Tuesday?"));
         assert!(!is_question("Where he parks: B2"));
         assert!(!is_question("Can't eat peanuts"));
         assert!(!is_question("can you remember that my spare phone is the A34"));

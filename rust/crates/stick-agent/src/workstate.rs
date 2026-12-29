@@ -46,9 +46,7 @@ fn list(lines: Vec<String>, none: &str) -> String {
 pub(crate) fn readout(facts: &Facts, kind: &str, id: Option<i64>) -> Option<String> {
     let kind = kind.trim().trim_start_matches('/').to_lowercase();
     let store = facts.store;
-    let at = |ts: f64| {
-        tz::fmt_in(facts.timezone, ts, "%a %H:%M").unwrap_or_else(|_| "?".to_string())
-    };
+    let at = |ts: f64| tz::fmt_in(facts.timezone, ts, "%a %H:%M").unwrap_or_else(|_| "?".to_string());
     let tasks = || store.recent_tasks(20).unwrap_or_default();
     let running = || {
         store
@@ -97,11 +95,8 @@ pub(crate) fn readout(facts: &Facts, kind: &str, id: Option<i64>) -> Option<Stri
                 ("Done", &["done"]),
                 ("Stopped or failed", &["cancelled", "failed"]),
             ] {
-                let names: Vec<&str> = all
-                    .iter()
-                    .filter(|t| states.contains(&t.status.as_str()))
-                    .map(|t| t.title.as_str())
-                    .collect();
+                let names: Vec<&str> =
+                    all.iter().filter(|t| states.contains(&t.status.as_str())).map(|t| t.title.as_str()).collect();
                 if !names.is_empty() {
                     lines.push(format!("{column}: {}", names.join("; ")));
                 }
@@ -204,15 +199,7 @@ pub(crate) fn readout(facts: &Facts, kind: &str, id: Option<i64>) -> Option<Stri
                 .audit_list(20)
                 .unwrap_or_default()
                 .iter()
-                .map(|a| {
-                    format!(
-                        "{}: {} did {}{}",
-                        at(a.ts),
-                        a.actor,
-                        a.action,
-                        if a.ok { "" } else { " (failed)" }
-                    )
-                })
+                .map(|a| format!("{}: {} did {}{}", at(a.ts), a.actor, a.action, if a.ok { "" } else { " (failed)" }))
                 .collect(),
             "The audit log is empty.",
         ),

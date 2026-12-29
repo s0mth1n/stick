@@ -12,16 +12,8 @@ pub fn line(needs: usize, entry: &str, have: usize, tools_floor: usize) -> Strin
     }
     let entry = entry.trim();
     if tools_floor > 0 && tools_floor >= needs {
-        let have_s = if have > 0 {
-            have.to_string()
-        } else {
-            "none".to_string()
-        };
-        let entry_s = if entry.is_empty() {
-            String::new()
-        } else {
-            format!(" ({entry})")
-        };
+        let have_s = if have > 0 { have.to_string() } else { "none".to_string() };
+        let entry_s = if entry.is_empty() { String::new() } else { format!(" ({entry})") };
         return format!(
             "This box cannot answer any turn: the tool schemas alone need a window of about {tools_floor} tokens, and the largest one configured is {have_s}{entry_s}. No context setting below that can send a message: use a model with a window that size, or offer fewer tools."
         );
@@ -31,11 +23,7 @@ pub fn line(needs: usize, entry: &str, have: usize, tools_floor: usize) -> Strin
             "This box cannot answer any turn: the rules and the tool schemas need about {needs} tokens and {entry} has {have}, so every message is refused. Raise {entry} to a window of at least {needs} tokens, or use a model with a window that size."
         );
     }
-    let have_s = if have > 0 {
-        format!(" and the largest configured is {have}")
-    } else {
-        String::new()
-    };
+    let have_s = if have > 0 { format!(" and the largest configured is {have}") } else { String::new() };
     format!(
         "This box cannot answer any turn: the rules and the tool schemas need a window of about {needs} tokens{have_s}. Use a model with a window at least that size."
     )

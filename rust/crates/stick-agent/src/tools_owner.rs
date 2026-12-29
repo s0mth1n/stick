@@ -10,9 +10,7 @@
 use crate::cron::cadence_words;
 use crate::guard::fts_query_from_text;
 use crate::tools::ApprovalBroker;
-use crate::tools_approval::{
-    clip_str, is_worker_ctx, looks_secret, str_arg, wrap_untrusted, ApprovalNonces,
-};
+use crate::tools_approval::{clip_str, is_worker_ctx, looks_secret, str_arg, wrap_untrusted, ApprovalNonces};
 use crate::tools_everyday::ConfigAccess;
 use crate::{AgentShared, WeakAgentOps};
 use async_trait::async_trait;
@@ -28,9 +26,7 @@ use stick_core::atomicwrite::{atomic_write_bytes, atomic_write_text};
 use stick_core::clock::Clock;
 use stick_core::dates::days_from_civil;
 use stick_core::threatscan;
-use stick_core::{
-    tz, AccessMode, Config, ScheduleRow, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec,
-};
+use stick_core::{tz, AccessMode, Config, ScheduleRow, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_knowledge::{index as doc_index, vault};
 use stick_safety::{approvals, crypto, redact};
 use stick_web::egress::{Egress, GetOptions};
@@ -61,14 +57,8 @@ const MAX_FIELD_LEN: usize = 200;
 const MAX_TAGS: usize = 8;
 const LEDGER_MAX_BYTES: u64 = 5 * 1024 * 1024;
 const LEDGER_TRIM_BYTES: usize = 200 * 1024;
-const TEXT_TYPES: &[&str] = &[
-    "text/plain",
-    "text/markdown",
-    "text/x-markdown",
-    "application/octet-stream",
-    "application/markdown",
-    "",
-];
+const TEXT_TYPES: &[&str] =
+    &["text/plain", "text/markdown", "text/x-markdown", "application/octet-stream", "application/markdown", ""];
 const INDEX_TYPES: &[&str] = &[
     "text/plain",
     "text/markdown",
@@ -155,35 +145,40 @@ fn list_backup_points(data_dir: &Path) -> Result<Vec<BackupPoint>, String> {
         let name = entry.file_name().to_string_lossy().into_owned();
         if let Some((kind, tag, stamp)) = classify_backup_name(&name) {
             let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
-            out.push(BackupPoint {
-                name,
-                kind,
-                tag,
-                at: stamp_to_epoch(&stamp),
-                size_bytes,
-            });
+            out.push(BackupPoint { name, kind, tag, at: stamp_to_epoch(&stamp), size_bytes });
         }
     }
-    out.sort_by(|a, b| {
-        b.at.partial_cmp(&a.at)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| b.name.cmp(&a.name))
-    });
+    out.sort_by(|a, b| b.at.partial_cmp(&a.at).unwrap_or(std::cmp::Ordering::Equal).then_with(|| b.name.cmp(&a.name)));
     Ok(out)
 }
 
 fn sched_matches(row: &ScheduleRow, tz_name: &str, query: &str) -> bool {
     let stop: HashSet<&str> = [
-        "the", "one", "job", "schedule", "scheduled", "task", "check", "my", "for", "and",
-        "pause", "stop", "resume", "delete", "remove", "cancel", "move", "change", "done",
+        "the",
+        "one",
+        "job",
+        "schedule",
+        "scheduled",
+        "task",
+        "check",
+        "my",
+        "for",
+        "and",
+        "pause",
+        "stop",
+        "resume",
+        "delete",
+        "remove",
+        "cancel",
+        "move",
+        "change",
+        "done",
     ]
     .into_iter()
     .collect();
     let q_low = query.to_ascii_lowercase();
-    let words: Vec<&str> = q_low
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|w| w.len() >= 2 && !stop.contains(w))
-        .collect();
+    let words: Vec<&str> =
+        q_low.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| w.len() >= 2 && !stop.contains(w)).collect();
     if words.is_empty() {
         return false;
     }
@@ -223,13 +218,7 @@ impl ChangeTool {
         nonces: Arc<ApprovalNonces>,
         broker: Option<Arc<dyn ApprovalBroker>>,
     ) -> Self {
-        Self {
-            store,
-            clock,
-            tz,
-            nonces,
-            broker,
-        }
+        Self { store, clock, tz, nonces, broker }
     }
 
     async fn change_unschedule(
@@ -240,18 +229,10 @@ impl ChangeTool {
     ) -> Result<ToolOutput, ToolError> {
         let query = str_arg(&clean_args, "query");
         if query.is_empty() {
-            return Ok(ToolOutput::err(
-                "error: name the scheduled job in his words; nothing changed",
-            ));
+            return Ok(ToolOutput::err("error: name the scheduled job in his words; nothing changed"));
         }
-        let active = self
-            .store
-            .schedules_active()
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
-        let hits: Vec<ScheduleRow> = active
-            .into_iter()
-            .filter(|r| sched_matches(r, &self.tz, query))
-            .collect();
+        let active = self.store.schedules_active().map_err(|e| ToolError::Failed(e.to_string()))?;
+        let hits: Vec<ScheduleRow> = active.into_iter().filter(|r| sched_matches(r, &self.tz, query)).collect();
         if hits.is_empty() {
             return Ok(ToolOutput::err(format!(
                 "no scheduled job matches \"{}\"; nothing changed",
@@ -259,11 +240,7 @@ impl ChangeTool {
             )));
         }
         if hits.len() > 1 {
-            let listed = hits
-                .iter()
-                .map(|c| sched_name(c, &self.tz))
-                .collect::<Vec<_>>()
-                .join("; ");
+            let listed = hits.iter().map(|c| sched_name(c, &self.tz)).collect::<Vec<_>>().join("; ");
             return Ok(ToolOutput::err(format!(
                 "ambiguous: {} scheduled jobs fit \"{}\": {listed}. Ask which one he means; nothing changed.",
                 hits.len(),
@@ -287,22 +264,15 @@ impl ChangeTool {
                 .await;
         }
         // Re-read after the card: the row may have fired or stopped while waiting.
-        let current = self
-            .store
-            .schedule_get(sid)
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let current = self.store.schedule_get(sid).map_err(|e| ToolError::Failed(e.to_string()))?;
         match current {
             Some(r) if r.active => {
                 self.store
                     .schedule_deactivate(sid, "cancelled", self.clock.now_unix())
                     .map_err(|e| ToolError::Failed(e.to_string()))?;
-                Ok(ToolOutput::ok(format!(
-                    "Cancelled {name}; it will not fire again."
-                )))
+                Ok(ToolOutput::ok(format!("Cancelled {name}; it will not fire again.")))
             }
-            _ => Ok(ToolOutput::ok(format!(
-                "{name} was already stopped, so nothing changed."
-            ))),
+            _ => Ok(ToolOutput::ok(format!("{name} was already stopped, so nothing changed."))),
         }
     }
 
@@ -325,21 +295,13 @@ impl ChangeTool {
         }
         let wanted = str_arg(&clean_args, "name");
         if wanted.is_empty() {
-            let names = points
-                .iter()
-                .take(5)
-                .map(|p| p.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
+            let names = points.iter().take(5).map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
             return Ok(ToolOutput::err(format!(
                 "Restoring puts a copy back over everything written since it was taken. Name the one you want: {names}."
             )));
         }
         let low = wanted.to_ascii_lowercase();
-        let exact: Vec<&BackupPoint> = points
-            .iter()
-            .filter(|p| p.name.eq_ignore_ascii_case(wanted))
-            .collect();
+        let exact: Vec<&BackupPoint> = points.iter().filter(|p| p.name.eq_ignore_ascii_case(wanted)).collect();
         let matches: Vec<&BackupPoint> = if !exact.is_empty() {
             exact
         } else {
@@ -357,12 +319,7 @@ impl ChangeTool {
             )));
         }
         if matches.len() > 1 {
-            let names = matches
-                .iter()
-                .take(5)
-                .map(|p| p.name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ");
+            let names = matches.iter().take(5).map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
             return Ok(ToolOutput::err(format!(
                 "{wanted} picks {} copies: {names}. Say a longer piece of the name.",
                 matches.len()
@@ -384,19 +341,12 @@ impl ChangeTool {
         }
         match self.store.restore_from_point(&point.name) {
             Ok((from, safety)) => {
-                let ver = self
-                    .store
-                    .schema_version()
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|_| "unknown".to_string());
+                let ver = self.store.schema_version().map(|v| v.to_string()).unwrap_or_else(|_| "unknown".to_string());
                 Ok(ToolOutput::ok(format!(
                     "Restored from {from}. Previous live database saved as {safety} so this restore can be undone. Schema version {ver}."
                 )))
             }
-            Err(e) => Ok(ToolOutput::err(format!(
-                "Could not restore '{}': {e}. Nothing was restored.",
-                point.name
-            ))),
+            Err(e) => Ok(ToolOutput::err(format!("Could not restore '{}': {e}. Nothing was restored.", point.name))),
         }
     }
 
@@ -414,11 +364,7 @@ impl ChangeTool {
         }
         let resolved = if raw_ref.contains('/') {
             let parts: Vec<&str> = raw_ref.split('/').collect();
-            if parts.len() != 2
-                || !vault::KINDS.contains(&parts[0])
-                || parts[1].is_empty()
-                || parts[1].contains("..")
-            {
+            if parts.len() != 2 || !vault::KINDS.contains(&parts[0]) || parts[1].is_empty() || parts[1].contains("..") {
                 return Ok(ToolOutput::err(format!(
                     "no memory page matches \"{}\"; nothing was restored",
                     clip_str(raw_ref, 60)
@@ -444,12 +390,7 @@ impl ChangeTool {
                 )));
             }
             if hits.len() > 1 {
-                let sample = hits
-                    .iter()
-                    .take(5)
-                    .map(String::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                let sample = hits.iter().take(5).map(String::as_str).collect::<Vec<_>>().join(", ");
                 return Ok(ToolOutput::err(format!(
                     "\"{}\" picks {} pages: {sample}. Ask which one he means; nothing was restored.",
                     clip_str(raw_ref, 60),
@@ -460,20 +401,17 @@ impl ChangeTool {
         };
         let rev = {
             let r = str_arg(&clean_args, "rev");
-            if r.is_empty() { "HEAD~1" } else { r }
+            if r.is_empty() {
+                "HEAD~1"
+            } else {
+                r
+            }
         };
         if !approved {
             let summary = format!("restore the memory page {resolved} from {rev}");
             return self
                 .nonces
-                .ask_card(
-                    self.broker.as_deref(),
-                    ctx,
-                    "change",
-                    clean_args,
-                    summary,
-                    String::new(),
-                )
+                .ask_card(self.broker.as_deref(), ctx, "change", clean_args, summary, String::new())
                 .await;
         }
         // "HEAD~2", "2" or "2 versions back" all mean two steps before now
@@ -503,7 +441,11 @@ impl ChangeTool {
         let _ = stick_safety::secrets::configure(&ctx.data_dir.to_string_lossy());
         let asked = {
             let n = str_arg(&clean_args, "name");
-            if n.is_empty() { str_arg(&clean_args, "query") } else { n }
+            if n.is_empty() {
+                str_arg(&clean_args, "query")
+            } else {
+                n
+            }
         };
         let norm = |s: &str| s.to_ascii_lowercase().replace(['_', '-', ' '], "");
         let want = norm(asked);
@@ -570,11 +512,15 @@ impl ChangeTool {
     fn change_delete_file(&self, args: &Value, ctx: &ToolContext) -> ToolOutput {
         let query = {
             let q = str_arg(args, "query");
-            if q.is_empty() { str_arg(args, "name") } else { q }
+            if q.is_empty() {
+                str_arg(args, "name")
+            } else {
+                q
+            }
         };
         let generic = [
-            "the", "file", "files", "you", "made", "make", "for", "that", "this", "one", "list",
-            "doc", "document", "delete", "remove", "sent", "me", "my", "it", "and", "of",
+            "the", "file", "files", "you", "made", "make", "for", "that", "this", "one", "list", "doc", "document",
+            "delete", "remove", "sent", "me", "my", "it", "and", "of",
         ];
         let words: Vec<String> = query
             .to_ascii_lowercase()
@@ -609,7 +555,9 @@ impl ChangeTool {
             [(_, r)] => {
                 let src = std::fs::canonicalize(&r.path).unwrap_or_else(|_| std::path::PathBuf::from(&r.path));
                 if !src.starts_with(&data_root) {
-                    return ToolOutput::err("error: that file is not in his data folder, so I leave it; nothing was deleted.");
+                    return ToolOutput::err(
+                        "error: that file is not in his data folder, so I leave it; nothing was deleted.",
+                    );
                 }
                 let bin = data_root.join("bin");
                 let _ = std::fs::create_dir_all(&bin);
@@ -700,19 +648,9 @@ fn strip_urls_and_markup(value: &str, cap: usize) -> String {
     static MARK_RE: OnceLock<Regex> = OnceLock::new();
     let collapsed = value.split_whitespace().collect::<Vec<_>>().join(" ");
     let red = redact::redact(&collapsed);
-    let no_url = URL_RE
-        .get_or_init(|| Regex::new(r"https?://\S+").unwrap())
-        .replace_all(&red, "[link]");
-    let no_mark = MARK_RE
-        .get_or_init(|| Regex::new(r"[<>&*_`~\[\]()]+").unwrap())
-        .replace_all(&no_url, " ");
-    no_mark
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(cap)
-        .collect()
+    let no_url = URL_RE.get_or_init(|| Regex::new(r"https?://\S+").unwrap()).replace_all(&red, "[link]");
+    let no_mark = MARK_RE.get_or_init(|| Regex::new(r"[<>&*_`~\[\]()]+").unwrap()).replace_all(&no_url, " ");
+    no_mark.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(cap).collect()
 }
 
 pub struct HisThingsTool {
@@ -722,25 +660,14 @@ pub struct HisThingsTool {
 }
 
 impl HisThingsTool {
-    pub(crate) fn new(
-        store: Arc<dyn Store>,
-        cfg_access: Arc<dyn ConfigAccess>,
-        tz: String,
-    ) -> Self {
-        Self {
-            store,
-            cfg_access,
-            tz,
-        }
+    pub(crate) fn new(store: Arc<dyn Store>, cfg_access: Arc<dyn ConfigAccess>, tz: String) -> Self {
+        Self { store, cfg_access, tz }
     }
 
     fn his_docs(&self, words: &str) -> String {
         if !words.is_empty() {
             let fts = fts_query_from_text(words);
-            let chunks = self
-                .store
-                .search_documents(&fts, 6)
-                .unwrap_or_default();
+            let chunks = self.store.search_documents(&fts, 6).unwrap_or_default();
             if !chunks.is_empty() {
                 let body = chunks
                     .iter()
@@ -788,9 +715,8 @@ impl HisThingsTool {
 
     fn his_backups(&self, data_dir: &Path, words: &str) -> String {
         static ALL_RE: OnceLock<Regex> = OnceLock::new();
-        let show_all = ALL_RE
-            .get_or_init(|| Regex::new(r"(?i)\b(?:all|everything|older|more)\b").unwrap())
-            .is_match(words);
+        let show_all =
+            ALL_RE.get_or_init(|| Regex::new(r"(?i)\b(?:all|everything|older|more)\b").unwrap()).is_match(words);
         let points = match list_backup_points(data_dir) {
             Ok(p) => p,
             Err(what) => {
@@ -878,10 +804,7 @@ impl HisThingsTool {
         }
         let start = (page - 1) * per_page;
         let end = (start + per_page).min(sessions.len());
-        let mut lines = vec![format!(
-            "Archived summaries ({}), page {page}/{page_count}.",
-            sessions.len()
-        )];
+        let mut lines = vec![format!("Archived summaries ({}), page {page}/{page_count}.", sessions.len())];
         for s in &sessions[start..end] {
             let date = tz::fmt_in(&self.tz, s.ts, "%Y-%m-%d").unwrap_or_else(|_| "date unknown".to_string());
             let preview = strip_urls_and_markup(&s.text, 100);
@@ -931,10 +854,8 @@ impl HisThingsTool {
         let mut lines = Vec::new();
         let hdir = data_dir.join("memory_history");
         if let Ok(rd) = fs::read_dir(&hdir) {
-            let mut names: Vec<String> = rd
-                .flatten()
-                .filter_map(|e| e.file_name().to_str().map(ToString::to_string))
-                .collect();
+            let mut names: Vec<String> =
+                rd.flatten().filter_map(|e| e.file_name().to_str().map(ToString::to_string)).collect();
             names.sort_by(|a, b| b.cmp(a));
             for n in names.into_iter().take(10) {
                 lines.push(format!("- file history: {n}"));
@@ -964,11 +885,7 @@ impl HisThingsTool {
         if rules.is_empty() {
             return format!("No standing approvals.\n\n{covers}");
         }
-        let body = rules
-            .iter()
-            .map(|(k, _)| format!("- {}", approvals::rule_words(k)))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let body = rules.iter().map(|(k, _)| format!("- {}", approvals::rule_words(k))).collect::<Vec<_>>().join("\n");
         format!("Standing approvals:\n{body}\n\n{covers}")
     }
 
@@ -977,10 +894,7 @@ impl HisThingsTool {
         if rows.is_empty() {
             return "No todos.".to_string();
         }
-        rows.iter()
-            .map(|r| format!("{}. {}", r.id, clip_str(&r.text, 80)))
-            .collect::<Vec<_>>()
-            .join("\n")
+        rows.iter().map(|r| format!("{}. {}", r.id, clip_str(&r.text, 80))).collect::<Vec<_>>().join("\n")
     }
 
     fn his_project(&self) -> String {
@@ -1180,36 +1094,26 @@ fn valid_skill_name(name: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
     !name.is_empty()
         && name.len() <= 64
-        && RE
-            .get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,63}$").unwrap())
-            .is_match(name)
+        && RE.get_or_init(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,63}$").unwrap()).is_match(name)
 }
 
 fn valid_hub_name(name: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[a-z][a-z0-9-]{0,63}$").unwrap())
-        .is_match(name)
+    RE.get_or_init(|| Regex::new(r"^[a-z][a-z0-9-]{0,63}$").unwrap()).is_match(name)
 }
 
 fn valid_digest(d: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^sha256:[0-9a-f]{64}$").unwrap())
-        .is_match(d)
+    RE.get_or_init(|| Regex::new(r"^sha256:[0-9a-f]{64}$").unwrap()).is_match(d)
 }
 
 fn valid_ledger_rel(rel: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^(?:drafts|learned)/[a-z0-9][a-z0-9-]{0,63}\.md$").unwrap())
-        .is_match(rel)
+    RE.get_or_init(|| Regex::new(r"^(?:drafts|learned)/[a-z0-9][a-z0-9-]{0,63}\.md$").unwrap()).is_match(rel)
 }
 
 fn clean_desc(desc: &str) -> String {
-    desc.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(1024)
-        .collect()
+    desc.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(1024).collect()
 }
 
 #[derive(Debug, Clone)]
@@ -1281,16 +1185,7 @@ fn parse_skill_full(text: &str, fallback_name: &str) -> Result<ParsedSkill, Stri
     if tags.is_empty() {
         tags = "[learned]".to_string();
     }
-    Ok(ParsedSkill {
-        name: norm,
-        description: desc,
-        tags,
-        tag_list,
-        source,
-        origin,
-        update_of,
-        body,
-    })
+    Ok(ParsedSkill { name: norm, description: desc, tags, tag_list, source, origin, update_of, body })
 }
 
 fn lint_fatal_reasons(desc: &str, body: &str) -> Vec<&'static str> {
@@ -1332,9 +1227,7 @@ fn lint_fatal_reasons(desc: &str, body: &str) -> Vec<&'static str> {
         ]
     });
     let combined = format!("{desc}\n{body}");
-    pats.iter()
-        .filter_map(|(why, rx)| rx.is_match(&combined).then_some(*why))
-        .collect()
+    pats.iter().filter_map(|(why, rx)| rx.is_match(&combined).then_some(*why)).collect()
 }
 
 fn skill_gate(name: &str, desc: &str, body: &str) -> Result<(), String> {
@@ -1360,21 +1253,13 @@ fn skill_gate(name: &str, desc: &str, body: &str) -> Result<(), String> {
     }
     let findings = threatscan::scan(&format!("{name}\n{desc}\n{body}"), "strict");
     if !findings.is_empty() {
-        return Err(format!(
-            "refused: skill text triggered safety check ({})",
-            findings.join(", ")
-        ));
+        return Err(format!("refused: skill text triggered safety check ({})", findings.join(", ")));
     }
     Ok(())
 }
 
 fn body_hash(body: &str) -> String {
-    let norm = body
-        .trim()
-        .to_ascii_lowercase()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let norm = body.trim().to_ascii_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
     let hex = crypto::hex_encode(&crypto::sha256(norm.as_bytes()));
     hex[..32].to_string()
 }
@@ -1395,10 +1280,7 @@ fn format_skill_file(
     if !update_of.is_empty() {
         extra.push_str(&format!("update_of: {update_of}\n"));
     }
-    format!(
-        "---\nname: {name}\ndescription: {}\ntags: {tags}\nsource: {source}\n{extra}---\n{body}",
-        clean_desc(desc)
-    )
+    format!("---\nname: {name}\ndescription: {}\ntags: {tags}\nsource: {source}\n{extra}---\n{body}", clean_desc(desc))
 }
 
 fn skill_names_in(dir: &Path) -> Vec<String> {
@@ -1409,11 +1291,7 @@ fn skill_names_in(dir: &Path) -> Vec<String> {
     for e in rd.flatten() {
         let p = e.path();
         if p.is_file() {
-            if let Some(stem) = p
-                .file_name()
-                .and_then(|n| n.to_str())
-                .and_then(|s| s.strip_suffix(".md"))
-            {
+            if let Some(stem) = p.file_name().and_then(|n| n.to_str()).and_then(|s| s.strip_suffix(".md")) {
                 names.push(stem.to_string());
             }
         }
@@ -1471,8 +1349,7 @@ fn load_meta(data_dir: &Path) -> Map<String, Value> {
 }
 
 fn save_meta(data_dir: &Path, meta: &Map<String, Value>, store: &dyn Store) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(&Value::Object(meta.clone()))
-        .map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(&Value::Object(meta.clone())).map_err(|e| e.to_string())?;
     atomic_write_text(&meta_path(data_dir), &text).map_err(|e| e.to_string())?;
     let mut disabled: Vec<String> = meta
         .iter()
@@ -1480,19 +1357,12 @@ fn save_meta(data_dir: &Path, meta: &Map<String, Value>, store: &dyn Store) -> R
         .map(|(k, _)| k.clone())
         .collect();
     disabled.sort();
-    let _ = store.kv_set(
-        "skills:disabled",
-        &serde_json::to_string(&disabled).unwrap_or_else(|_| "[]".to_string()),
-    );
+    let _ = store.kv_set("skills:disabled", &serde_json::to_string(&disabled).unwrap_or_else(|_| "[]".to_string()));
     Ok(())
 }
 
 fn is_skill_disabled(meta: &Map<String, Value>, store: &dyn Store, name: &str) -> bool {
-    if let Some(b) = meta
-        .get(name)
-        .and_then(|v| v.get("disabled"))
-        .and_then(Value::as_bool)
-    {
+    if let Some(b) = meta.get(name).and_then(|v| v.get("disabled")).and_then(Value::as_bool) {
         return b;
     }
     store
@@ -1523,15 +1393,15 @@ fn read_skill_in(dir: &Path, name: &str, state: &'static str) -> Option<(SkillIn
         path
     } else {
         let nested = dir.join(name).join("SKILL.md");
-        if nested.is_file() { nested } else { return None }
+        if nested.is_file() {
+            nested
+        } else {
+            return None;
+        }
     };
     let raw = fs::read_to_string(&path).ok()?;
     let parsed = parse_skill_full(&raw, name).ok()?;
-    let source = if state == "bundled" {
-        "bundled".to_string()
-    } else {
-        skill_source(&parsed)
-    };
+    let source = if state == "bundled" { "bundled".to_string() } else { skill_source(&parsed) };
     Some((
         SkillInfo {
             name: name.to_string(),
@@ -1547,11 +1417,9 @@ fn read_skill_in(dir: &Path, name: &str, state: &'static str) -> Option<(SkillIn
 
 fn get_skill(data_dir: &Path, store: &dyn Store, name: &str) -> Option<(SkillInfo, ParsedSkill)> {
     let _ = store;
-    for (state, dir) in [
-        ("draft", drafts_dir(data_dir)),
-        ("approved", learned_dir(data_dir)),
-        ("bundled", bundled_dir(data_dir)),
-    ] {
+    for (state, dir) in
+        [("draft", drafts_dir(data_dir)), ("approved", learned_dir(data_dir)), ("bundled", bundled_dir(data_dir))]
+    {
         if let Some((info, parsed)) = read_skill_in(&dir, name, state) {
             return Some((info, parsed));
         }
@@ -1562,25 +1430,15 @@ fn get_skill(data_dir: &Path, store: &dyn Store, name: &str) -> Option<(SkillInf
 fn list_skills_text(data_dir: &Path, store: &dyn Store) -> String {
     let meta = load_meta(data_dir);
     let mut lines = Vec::new();
-    for (state, dir) in [
-        ("draft", drafts_dir(data_dir)),
-        ("approved", learned_dir(data_dir)),
-        ("bundled", bundled_dir(data_dir)),
-    ] {
+    for (state, dir) in
+        [("draft", drafts_dir(data_dir)), ("approved", learned_dir(data_dir)), ("bundled", bundled_dir(data_dir))]
+    {
         let mut seen = HashSet::new();
         for n in skill_names_in(&dir) {
             seen.insert(n.clone());
             if let Some((info, _)) = read_skill_in(&dir, &n, state) {
-                let off = if state != "draft" && is_skill_disabled(&meta, store, &n) {
-                    ", off"
-                } else {
-                    ""
-                };
-                lines.push(format!(
-                    "{} ({state}{off}): {}",
-                    info.name,
-                    clip_str(&info.description, 80)
-                ));
+                let off = if state != "draft" && is_skill_disabled(&meta, store, &n) { ", off" } else { "" };
+                lines.push(format!("{} ({state}{off}): {}", info.name, clip_str(&info.description, 80)));
             }
         }
         if let Ok(rd) = fs::read_dir(&dir) {
@@ -1593,16 +1451,8 @@ fn list_skills_text(data_dir: &Path, store: &dyn Store) -> String {
             nested.sort();
             for n in nested {
                 if let Some((info, _)) = read_skill_in(&dir, &n, state) {
-                    let off = if state != "draft" && is_skill_disabled(&meta, store, &n) {
-                        ", off"
-                    } else {
-                        ""
-                    };
-                    lines.push(format!(
-                        "{} ({state}{off}): {}",
-                        info.name,
-                        clip_str(&info.description, 80)
-                    ));
+                    let off = if state != "draft" && is_skill_disabled(&meta, store, &n) { ", off" } else { "" };
+                    lines.push(format!("{} ({state}{off}): {}", info.name, clip_str(&info.description, 80)));
                 }
             }
         }
@@ -1649,24 +1499,10 @@ fn save_provenance(data_dir: &Path, map: &BTreeMap<String, HubProv>) -> Result<(
     atomic_write_text(&hub_path(data_dir), &text).map_err(|e| e.to_string())
 }
 
-fn record_provenance(
-    data_dir: &Path,
-    name: &str,
-    index_url: &str,
-    digest: &str,
-    now_unix: f64,
-) -> Result<(), String> {
+fn record_provenance(data_dir: &Path, name: &str, index_url: &str, digest: &str, now_unix: f64) -> Result<(), String> {
     let mut map = load_provenance(data_dir);
-    let at = tz::fmt_in("UTC", now_unix, "%Y-%m-%dT%H:%M:%SZ")
-        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string());
-    map.insert(
-        name.to_string(),
-        HubProv {
-            index: index_url.to_string(),
-            digest: digest.to_string(),
-            at,
-        },
-    );
+    let at = tz::fmt_in("UTC", now_unix, "%Y-%m-%dT%H:%M:%SZ").unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string());
+    map.insert(name.to_string(), HubProv { index: index_url.to_string(), digest: digest.to_string(), at });
     save_provenance(data_dir, &map)
 }
 
@@ -1762,10 +1598,7 @@ fn ledger_delta(before: Vec<LedgerFile>, after: Vec<LedgerFile>) -> (Vec<LedgerF
     let same: HashSet<String> = {
         let bmap: BTreeMap<&str, &str> = before.iter().map(|i| (i.path.as_str(), i.sha256.as_str())).collect();
         let amap: BTreeMap<&str, &str> = after.iter().map(|i| (i.path.as_str(), i.sha256.as_str())).collect();
-        bmap.iter()
-            .filter(|(k, v)| amap.get(**k) == Some(*v))
-            .map(|(k, _)| (*k).to_string())
-            .collect()
+        bmap.iter().filter(|(k, v)| amap.get(**k) == Some(*v)).map(|(k, _)| (*k).to_string()).collect()
     };
     (
         before.into_iter().filter(|i| !same.contains(i.path.as_str())).collect(),
@@ -1832,8 +1665,7 @@ fn append_ledger_entry(
         pair
     };
     let id = crypto::random_hex(6).ok()?;
-    let ts = tz::fmt_in("UTC", now_unix, "%Y-%m-%dT%H:%M:%SZ")
-        .unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string());
+    let ts = tz::fmt_in("UTC", now_unix, "%Y-%m-%dT%H:%M:%SZ").unwrap_or_else(|_| "1970-01-01T00:00:00Z".to_string());
     let entry = LedgerEntry {
         id: id.clone(),
         ts,
@@ -1883,9 +1715,7 @@ fn get_ledger_entry(data_dir: &Path, entry_id: &str) -> Option<LedgerEntry> {
     if entry_id.is_empty() {
         return None;
     }
-    list_ledger_entries(data_dir, 0)
-        .into_iter()
-        .find(|e| e.id == entry_id)
+    list_ledger_entries(data_dir, 0).into_iter().find(|e| e.id == entry_id)
 }
 
 fn current_rel_sha(data_dir: &Path, rel: &str) -> Option<String> {
@@ -1906,17 +1736,8 @@ fn rollback_ledger_entry(data_dir: &Path, entry_id: &str, now_unix: f64) -> Resu
             return Err(format!("refusing rollback: '{}' is not a skill file here", item.path));
         }
     }
-    let after_map: BTreeMap<&str, &str> = entry
-        .after
-        .iter()
-        .map(|i| (i.path.as_str(), i.sha256.as_str()))
-        .collect();
-    let mut touched: Vec<String> = entry
-        .before
-        .iter()
-        .chain(&entry.after)
-        .map(|i| i.path.clone())
-        .collect();
+    let after_map: BTreeMap<&str, &str> = entry.after.iter().map(|i| (i.path.as_str(), i.sha256.as_str())).collect();
+    let mut touched: Vec<String> = entry.before.iter().chain(&entry.after).map(|i| i.path.clone()).collect();
     touched.sort();
     touched.dedup();
     let mut moved = Vec::new();
@@ -1925,10 +1746,7 @@ fn rollback_ledger_entry(data_dir: &Path, entry_id: &str, now_unix: f64) -> Resu
         let got = current_rel_sha(data_dir, rel);
         if want != got.as_deref() {
             let want_s = want.map(|s| &s[..s.len().min(12)]).unwrap_or("missing");
-            let got_s = got
-                .as_deref()
-                .map(|s| &s[..s.len().min(12)])
-                .unwrap_or("missing");
+            let got_s = got.as_deref().map(|s| &s[..s.len().min(12)]).unwrap_or("missing");
             moved.push(format!("{rel} (recorded {want_s}, found {got_s})"));
         }
     }
@@ -1953,14 +1771,13 @@ fn rollback_ledger_entry(data_dir: &Path, entry_id: &str, now_unix: f64) -> Resu
     for rel in &touched {
         let p = skills_root(data_dir).join(rel);
         if p.is_file() {
-            let bytes = fs::read(&p)
-                .map_err(|e| format!("refusing rollback: could not capture the current state ({e}); nothing was changed"))?;
-            let sha256 = store_blob(data_dir, &bytes)
-                .map_err(|e| format!("refusing rollback: could not capture the current state ({e}); nothing was changed"))?;
-            safety.push(LedgerFile {
-                path: rel.clone(),
-                sha256,
-            });
+            let bytes = fs::read(&p).map_err(|e| {
+                format!("refusing rollback: could not capture the current state ({e}); nothing was changed")
+            })?;
+            let sha256 = store_blob(data_dir, &bytes).map_err(|e| {
+                format!("refusing rollback: could not capture the current state ({e}); nothing was changed")
+            })?;
+            safety.push(LedgerFile { path: rel.clone(), sha256 });
         }
     }
     let Some(safety_id) = append_ledger_entry(
@@ -2034,10 +1851,7 @@ impl HubFetch for EgressHubFetch {
             allowed: Vec::new(),
             timeout: Duration::from_secs(20),
             headers: vec![
-                (
-                    "Accept".to_string(),
-                    "text/plain, text/markdown, application/json, */*;q=0.1".to_string(),
-                ),
+                ("Accept".to_string(), "text/plain, text/markdown, application/json, */*;q=0.1".to_string()),
                 ("User-Agent".to_string(), "StickSkillImport/1".to_string()),
             ],
             max_hops: 3,
@@ -2047,23 +1861,14 @@ impl HubFetch for EgressHubFetch {
         if resp.status != 200 {
             return Err(format!("the host answered {}", resp.status));
         }
-        let ctype = resp
-            .content_type()
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_ascii_lowercase();
+        let ctype = resp.content_type().split(';').next().unwrap_or("").trim().to_ascii_lowercase();
         if !allowed_types.contains(&ctype.as_str()) {
             return Err("that is not a text file".to_string());
         }
         if !resp.final_url.is_empty() && !resp.final_url.starts_with("https://") {
             return Err("redirect left https; refused".to_string());
         }
-        Ok(FetchedBytes {
-            final_url: resp.final_url,
-            body: resp.body,
-        })
+        Ok(FetchedBytes { final_url: resp.final_url, body: resp.body })
     }
 }
 
@@ -2072,18 +1877,13 @@ fn split_https_url(raw: &str) -> Result<(String, String, String), String> {
     let Some(rest) = u.strip_prefix("https://") else {
         return Err("only https urls can be imported".to_string());
     };
-    let end = rest
-        .find(|c| c == '/' || c == '?' || c == '#')
-        .unwrap_or(rest.len());
+    let end = rest.find(|c| c == '/' || c == '?' || c == '#').unwrap_or(rest.len());
     let authority = &rest[..end];
     if authority.is_empty() || authority.contains('@') {
         return Err("bad url".to_string());
     }
     let path_and_q = &rest[end..];
-    let path_only = path_and_q
-        .split(['?', '#'])
-        .next()
-        .unwrap_or("/");
+    let path_only = path_and_q.split(['?', '#']).next().unwrap_or("/");
     let (host_raw, port_opt) = if let Some(after_lb) = authority.strip_prefix('[') {
         let Some(rb) = after_lb.find(']') else {
             return Err("bad url".to_string());
@@ -2133,13 +1933,8 @@ fn check_skill_url(url: &str, policy: &Policy) -> Result<(String, String, String
     if !why.is_empty() {
         return Err(format!("blocked by the domain policy: {why}"));
     }
-    if (host == "github.com" || host == "www.github.com")
-        && (path.contains("/blob/") || path.contains("/tree/"))
-    {
-        return Err(
-            "that is a GitHub page, not the file: use the raw URL (raw.githubusercontent.com/...)"
-                .to_string(),
-        );
+    if (host == "github.com" || host == "www.github.com") && (path.contains("/blob/") || path.contains("/tree/")) {
+        return Err("that is a GitHub page, not the file: use the raw URL (raw.githubusercontent.com/...)".to_string());
     }
     Ok((authority, host, path))
 }
@@ -2155,12 +1950,8 @@ fn decode_skill_text(raw: &[u8]) -> Result<String, String> {
 }
 
 fn import_tags(foreign: &[String]) -> String {
-    let mut keep: Vec<String> = foreign
-        .iter()
-        .filter(|t| !matches!(t.as_str(), "imported" | "draft" | "curated"))
-        .take(8)
-        .cloned()
-        .collect();
+    let mut keep: Vec<String> =
+        foreign.iter().filter(|t| !matches!(t.as_str(), "imported" | "draft" | "curated")).take(8).cloned().collect();
     keep.push("imported".to_string());
     keep.push("draft".to_string());
     format!("[{}]", keep.join(", "))
@@ -2230,13 +2021,7 @@ impl SkillsAdminTool {
         nonces: Arc<ApprovalNonces>,
         broker: Option<Arc<dyn ApprovalBroker>>,
     ) -> Self {
-        Self {
-            store,
-            clock,
-            fetch,
-            nonces,
-            broker,
-        }
+        Self { store, clock, fetch, nonces, broker }
     }
 }
 
@@ -2303,10 +2088,7 @@ impl Tool for SkillsAdminTool {
                             ctx,
                             "skills_admin",
                             clean_args,
-                            format!(
-                                "undo the {} of skill {} from {}",
-                                entry.action, entry.skill, entry.ts
-                            ),
+                            format!("undo the {} of skill {} from {}", entry.action, entry.skill, entry.ts),
                             String::new(),
                         )
                         .await;
@@ -2324,15 +2106,8 @@ impl Tool for SkillsAdminTool {
                     return Ok(ToolOutput::err("error: no such skill"));
                 };
                 let body = clip_str(&info.body, 3000);
-                let shown = if info.state == "bundled" {
-                    body
-                } else {
-                    wrap_untrusted("SKILL", &body)
-                };
-                Ok(ToolOutput::ok(format!(
-                    "{}: {}\n{shown}",
-                    info.name, info.description
-                )))
+                let shown = if info.state == "bundled" { body } else { wrap_untrusted("SKILL", &body) };
+                Ok(ToolOutput::ok(format!("{}: {}\n{shown}", info.name, info.description)))
             }
             "enable" | "disable" => {
                 if name.is_empty() {
@@ -2342,9 +2117,7 @@ impl Tool for SkillsAdminTool {
                     return Ok(ToolOutput::err("error: no such skill"));
                 };
                 if info.state == "draft" {
-                    return Ok(ToolOutput::err(
-                        "error: approve a draft before turning it on or off",
-                    ));
+                    return Ok(ToolOutput::err("error: approve a draft before turning it on or off"));
                 }
                 let mut meta = load_meta(d);
                 let enable = action == "enable";
@@ -2380,14 +2153,7 @@ impl Tool for SkillsAdminTool {
                     let summary = format!("approve the skill {name} - it becomes model context");
                     return self
                         .nonces
-                        .ask_card(
-                            self.broker.as_deref(),
-                            ctx,
-                            "skills_admin",
-                            clean_args,
-                            summary,
-                            String::new(),
-                        )
+                        .ask_card(self.broker.as_deref(), ctx, "skills_admin", clean_args, summary, String::new())
                         .await;
                 }
                 // Re-gate bytes on disk at commit time.
@@ -2401,15 +2167,10 @@ impl Tool for SkillsAdminTool {
                     let old_raw = fs::read_to_string(&dst).map_err(|e| ToolError::Failed(e.to_string()))?;
                     let old = parse_skill_full(&old_raw, name).map_err(ToolError::Failed)?;
                     if old.origin != parsed.origin || skill_source(&old) != skill_source(&parsed) {
-                        return Ok(ToolOutput::err(
-                            "error: a skill with that name already exists",
-                        ));
+                        return Ok(ToolOutput::err("error: a skill with that name already exists"));
                     }
-                } else if dst.exists() || read_skill_in(&bundled_dir(d), name, "bundled").is_some()
-                {
-                    return Ok(ToolOutput::err(
-                        "error: a skill with that name already exists",
-                    ));
+                } else if dst.exists() || read_skill_in(&bundled_dir(d), name, "bundled").is_some() {
+                    return Ok(ToolOutput::err("error: a skill with that name already exists"));
                 } else if skill_names_in(&learned_dir(d)).len() >= MAX_LEARNED_SKILLS {
                     return Ok(ToolOutput::err(format!(
                         "error: limit of {MAX_LEARNED_SKILLS} learned skills reached; delete one first"
@@ -2418,11 +2179,7 @@ impl Tool for SkillsAdminTool {
                 let before = snapshot_skill(d, name).map_err(ToolError::Failed)?;
                 let mut raw = fs::read_to_string(&src).map_err(|e| ToolError::Failed(e.to_string()))?;
                 if is_update {
-                    raw = raw
-                        .lines()
-                        .filter(|ln| !ln.starts_with("update_of:"))
-                        .collect::<Vec<_>>()
-                        .join("\n");
+                    raw = raw.lines().filter(|ln| !ln.starts_with("update_of:")).collect::<Vec<_>>().join("\n");
                     if !raw.ends_with('\n') {
                         raw.push('\n');
                     }
@@ -2450,10 +2207,7 @@ impl Tool for SkillsAdminTool {
                         "error: that skill was not imported from a URL, so there is nothing to update from",
                     ));
                 };
-                if !matches!(info.state, "approved" | "draft")
-                    || info.source != "import"
-                    || info.origin.is_empty()
-                {
+                if !matches!(info.state, "approved" | "draft") || info.source != "import" || info.origin.is_empty() {
                     return Ok(ToolOutput::err(
                         "error: that skill was not imported from a URL, so there is nothing to update from",
                     ));
@@ -2516,14 +2270,7 @@ impl Tool for SkillsAdminTool {
                     let summary = format!("delete the skill {name}");
                     return self
                         .nonces
-                        .ask_card(
-                            self.broker.as_deref(),
-                            ctx,
-                            "skills_admin",
-                            clean_args,
-                            summary,
-                            String::new(),
-                        )
+                        .ask_card(self.broker.as_deref(), ctx, "skills_admin", clean_args, summary, String::new())
                         .await;
                 }
                 if !valid_skill_name(name) {
@@ -2568,21 +2315,11 @@ struct HubEntry {
 
 fn parse_hub_entry(raw: &Value, index_authority: &str) -> Option<HubEntry> {
     let obj = raw.as_object()?;
-    let name = obj
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
+    let name = obj.get("name").and_then(Value::as_str).unwrap_or("").trim().to_ascii_lowercase();
     if !valid_hub_name(&name) {
         return None;
     }
-    let digest = obj
-        .get("digest")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .to_ascii_lowercase();
+    let digest = obj.get("digest").and_then(Value::as_str).unwrap_or("").trim().to_ascii_lowercase();
     if !valid_digest(&digest) {
         return None;
     }
@@ -2608,21 +2345,9 @@ fn parse_hub_entry(raw: &Value, index_authority: &str) -> Option<HubEntry> {
                 .collect()
         })
         .unwrap_or_default();
-    let description = obj
-        .get("description")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim()
-        .chars()
-        .take(MAX_FIELD_LEN)
-        .collect();
-    Some(HubEntry {
-        name,
-        description,
-        url: url.to_string(),
-        digest,
-        tags,
-    })
+    let description =
+        obj.get("description").and_then(Value::as_str).unwrap_or("").trim().chars().take(MAX_FIELD_LEN).collect();
+    Some(HubEntry { name, description, url: url.to_string(), digest, tags })
 }
 
 fn parse_hub_index(text: &str, index_url: &str) -> Result<(Vec<HubEntry>, usize), String> {
@@ -2655,13 +2380,7 @@ fn search_hub_entries<'a>(entries: &'a [HubEntry], query: &str) -> Vec<&'a HubEn
     entries
         .iter()
         .filter(|e| {
-            let hay = format!(
-                "{} {} {}",
-                e.name,
-                e.description,
-                e.tags.join(" ")
-            )
-            .to_ascii_lowercase();
+            let hay = format!("{} {} {}", e.name, e.description, e.tags.join(" ")).to_ascii_lowercase();
             words.iter().all(|w| hay.contains(w))
         })
         .take(20)
@@ -2675,16 +2394,8 @@ pub struct SkillHubTool {
 }
 
 impl SkillHubTool {
-    pub(crate) fn new(
-        store: Arc<dyn Store>,
-        clock: Arc<dyn Clock>,
-        fetch: Arc<dyn HubFetch>,
-    ) -> Self {
-        Self {
-            store,
-            clock,
-            fetch,
-        }
+    pub(crate) fn new(store: Arc<dyn Store>, clock: Arc<dyn Clock>, fetch: Arc<dyn HubFetch>) -> Self {
+        Self { store, clock, fetch }
     }
 }
 
@@ -2736,11 +2447,8 @@ impl Tool for SkillHubTool {
             Ok(v) => v,
             Err(e) => return Ok(ToolOutput::err(format!("error: {e}"))),
         };
-        let note = if skipped > 0 {
-            format!(" ({skipped} entries in it were malformed and skipped)")
-        } else {
-            String::new()
-        };
+        let note =
+            if skipped > 0 { format!(" ({skipped} entries in it were malformed and skipped)") } else { String::new() };
 
         match action.as_str() {
             "search" => {
@@ -2750,11 +2458,8 @@ impl Tool for SkillHubTool {
                 } else {
                     hits.iter()
                         .map(|e| {
-                            let tags = if e.tags.is_empty() {
-                                String::new()
-                            } else {
-                                format!(" [{}]", e.tags.join(", "))
-                            };
+                            let tags =
+                                if e.tags.is_empty() { String::new() } else { format!(" [{}]", e.tags.join(", ")) };
                             format!("{}{tags}: {}", e.name, clip_str(&e.description, 120))
                         })
                         .collect::<Vec<_>>()
@@ -2769,8 +2474,7 @@ impl Tool for SkillHubTool {
             }
             "updates" => {
                 let prov = load_provenance(&ctx.data_dir);
-                let now_map: BTreeMap<&str, &HubEntry> =
-                    entries.iter().map(|e| (e.name.as_str(), e)).collect();
+                let now_map: BTreeMap<&str, &HubEntry> = entries.iter().map(|e| (e.name.as_str(), e)).collect();
                 let mut newer = Vec::new();
                 for (name, rec) in &prov {
                     if rec.index != index {
@@ -2793,36 +2497,22 @@ impl Tool for SkillHubTool {
                     )
                 };
                 if newer.is_empty() {
-                    return Ok(ToolOutput::ok(format!(
-                        "nothing to update from {} guides{note}{tail}",
-                        entries.len()
-                    )));
+                    return Ok(ToolOutput::ok(format!("nothing to update from {} guides{note}{tail}", entries.len())));
                 }
-                let list = newer
-                    .iter()
-                    .map(|(n, at)| format!("- {n} (installed {at})"))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                Ok(ToolOutput::ok(format!(
-                    "{} installed guide(s) have a newer version:\n{list}{tail}",
-                    newer.len()
-                )))
+                let list = newer.iter().map(|(n, at)| format!("- {n} (installed {at})")).collect::<Vec<_>>().join("\n");
+                Ok(ToolOutput::ok(format!("{} installed guide(s) have a newer version:\n{list}{tail}", newer.len())))
             }
             "install" => {
                 let name = str_arg(&args, "name").to_ascii_lowercase();
                 let Some(entry) = entries.iter().find(|e| e.name == name) else {
-                    return Ok(ToolOutput::err(format!(
-                        "error: the catalogue has no guide called '{name}'{note}"
-                    )));
+                    return Ok(ToolOutput::err(format!("error: the catalogue has no guide called '{name}'{note}")));
                 };
                 let (e_auth, e_host, e_path) = match check_skill_url(&entry.url, self.fetch.policy()) {
                     Ok(v) => v,
                     Err(e) => return Ok(ToolOutput::err(format!("error: {e}"))),
                 };
                 if e_auth != index_auth {
-                    return Ok(ToolOutput::err(
-                        "error: that entry points at another host; not fetching it",
-                    ));
+                    return Ok(ToolOutput::err("error: that entry points at another host; not fetching it"));
                 }
                 let fetched = match self.fetch.fetch(&entry.url, TEXT_TYPES).await {
                     Ok(r) => r,
@@ -2836,9 +2526,7 @@ impl Tool for SkillHubTool {
                             ));
                         }
                     } else {
-                        return Ok(ToolOutput::err(
-                            "error: that entry redirected off https; not installing it",
-                        ));
+                        return Ok(ToolOutput::err("error: that entry redirected off https; not installing it"));
                     }
                 }
                 // Digest is computed over the raw wire bytes, never re-encoded text.
@@ -2894,11 +2582,7 @@ impl ServiceSetTool {
         nonces: Arc<ApprovalNonces>,
         broker: Option<Arc<dyn ApprovalBroker>>,
     ) -> Self {
-        Self {
-            cfg_access,
-            nonces,
-            broker,
-        }
+        Self { cfg_access, nonces, broker }
     }
 }
 
@@ -2929,26 +2613,24 @@ impl Tool for ServiceSetTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if is_worker_ctx(ctx) {
-            return Ok(ToolOutput::err(
-                "error: service_set is not a tool a worker can use: nothing ran.",
-            ));
+            return Ok(ToolOutput::err("error: service_set is not a tool a worker can use: nothing ran."));
         }
         let approved = self.nonces.consume_if_valid("service_set", &args).is_some();
         let (_, clean_args) = ApprovalNonces::strip_nonce(&args);
         let svc = str_arg(&clean_args, "service");
         let on_opt = clean_args.get("enabled").and_then(Value::as_bool);
         let Some(on) = on_opt.filter(|_| matches!(svc, "shell" | "browser" | "phone" | "whatsapp")) else {
-            return Ok(ToolOutput::err(
-                "error: service is shell, browser, phone or whatsapp; enabled true or false",
-            ));
+            return Ok(ToolOutput::err("error: service is shell, browser, phone or whatsapp; enabled true or false"));
         };
         let mut numbers: Vec<String> = Vec::new();
-        for part in str_arg(&clean_args, "numbers").split([',', ';']).map(str::trim).filter(|p| !p.is_empty() && svc == "whatsapp") {
+        for part in str_arg(&clean_args, "numbers")
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|p| !p.is_empty() && svc == "whatsapp")
+        {
             let digits: String = part.chars().filter(|c| !matches!(c, '+' | ' ' | '-' | '(' | ')')).collect();
             if !(8..=15).contains(&digits.len()) || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                return Ok(ToolOutput::err(format!(
-                    "error: {part:?} is not a phone number with its country code"
-                )));
+                return Ok(ToolOutput::err(format!("error: {part:?} is not a phone number with its country code")));
             }
             numbers.push(digits);
         }
@@ -2960,14 +2642,7 @@ impl Tool for ServiceSetTool {
             }
             return self
                 .nonces
-                .ask_card(
-                    self.broker.as_deref(),
-                    ctx,
-                    "service_set",
-                    clean_args,
-                    summary,
-                    String::new(),
-                )
+                .ask_card(self.broker.as_deref(), ctx, "service_set", clean_args, summary, String::new())
                 .await;
         }
         let path = ctx.data_dir.join("services.json");
@@ -2980,8 +2655,7 @@ impl Tool for ServiceSetTool {
         if !numbers.is_empty() {
             cur.insert("whatsapp_numbers".to_string(), json!(numbers));
         }
-        let body = serde_json::to_string_pretty(&Value::Object(cur))
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let body = serde_json::to_string_pretty(&Value::Object(cur)).map_err(|e| ToolError::Failed(e.to_string()))?;
         atomic_write_text(&path, &body).map_err(|e| ToolError::Failed(e.to_string()))?;
         if svc == "browser" {
             if let Some(mut cfg) = self.cfg_access.get_config() {
@@ -2997,9 +2671,7 @@ impl Tool for ServiceSetTool {
         if svc == "shell" {
             Ok(ToolOutput::ok(format!("shell turned {word}")))
         } else {
-            Ok(ToolOutput::ok(format!(
-                "{svc} saved as {word}; it applies after the next restart"
-            )))
+            Ok(ToolOutput::ok(format!("{svc} saved as {word}; it applies after the next restart")))
         }
     }
 }
@@ -3008,8 +2680,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let broker: Arc<dyn ApprovalBroker> = Arc::new(WeakAgentOps(Arc::downgrade(shared)));
     let cfg_access: Arc<dyn ConfigAccess> = Arc::new(OwnerCfgAccess(Arc::downgrade(shared)));
     let nonces = Arc::new(ApprovalNonces::new());
-    let hub_fetch: Arc<dyn HubFetch> =
-        Arc::new(EgressHubFetch(shared.web_runtime.egress.clone()));
+    let hub_fetch: Arc<dyn HubFetch> = Arc::new(EgressHubFetch(shared.web_runtime.egress.clone()));
     let tz = shared.timezone.clone();
 
     let change: Arc<dyn Tool> = Arc::new(ChangeTool::new(
@@ -3019,11 +2690,8 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         Arc::clone(&nonces),
         Some(Arc::clone(&broker)),
     ));
-    let his_things: Arc<dyn Tool> = Arc::new(HisThingsTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&cfg_access),
-        tz,
-    ));
+    let his_things: Arc<dyn Tool> =
+        Arc::new(HisThingsTool::new(Arc::clone(&shared.store), Arc::clone(&cfg_access), tz));
     let skills_admin: Arc<dyn Tool> = Arc::new(SkillsAdminTool::new(
         Arc::clone(&shared.store),
         Arc::clone(&shared.clock),
@@ -3031,16 +2699,9 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         Arc::clone(&nonces),
         Some(Arc::clone(&broker)),
     ));
-    let skill_hub: Arc<dyn Tool> = Arc::new(SkillHubTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-        hub_fetch,
-    ));
-    let service_set: Arc<dyn Tool> = Arc::new(ServiceSetTool::new(
-        cfg_access,
-        nonces,
-        Some(broker),
-    ));
+    let skill_hub: Arc<dyn Tool> =
+        Arc::new(SkillHubTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock), hub_fetch));
+    let service_set: Arc<dyn Tool> = Arc::new(ServiceSetTool::new(cfg_access, nonces, Some(broker)));
 
     {
         let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
@@ -3057,7 +2718,6 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
 
     crate::tools_device::register(shared);
 }
-
 
 /// The lines of a passage that hold the words he asked about, not its first
 /// few hundred characters: a sandbox run asked for "sunscreen hat" in a
@@ -3110,9 +2770,7 @@ mod tests {
 
     impl CaptureBroker {
         fn new() -> Arc<Self> {
-            Arc::new(Self {
-                last: Mutex::new(None),
-            })
+            Arc::new(Self { last: Mutex::new(None) })
         }
         fn take(&self) -> ApprovalRequest {
             self.last.lock().unwrap().take().expect("expected card")
@@ -3162,7 +2820,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&dir).unwrap());
         stick_safety::secrets::configure(&dir.to_string_lossy()).unwrap();
-        stick_safety::secrets::save("OPENWEATHER_API_KEY", "FAKEKEY-owm-9f3a7c21", &["api.openweathermap.org".to_string()], None).unwrap();
+        stick_safety::secrets::save(
+            "OPENWEATHER_API_KEY",
+            "FAKEKEY-owm-9f3a7c21",
+            &["api.openweathermap.org".to_string()],
+            None,
+        )
+        .unwrap();
         let ctx = ToolContext::front(dir.clone(), 7, None, None);
         let things = HisThingsTool::new(Arc::clone(&store), Arc::new(MutexConfigAccess::default()), "UTC".to_string());
         let listed = things.call(json!({"kind": "keys"}), &ctx).await.unwrap().text;
@@ -3170,7 +2834,13 @@ mod tests {
         assert!(!listed.contains("FAKEKEY"), "a value leaked: {listed}");
 
         let broker = CaptureBroker::new();
-        let tool = ChangeTool::new(Arc::clone(&store), Arc::new(FakeClock::new(10.0)), "UTC".to_string(), Arc::new(ApprovalNonces::new()), Some(broker.clone() as Arc<dyn ApprovalBroker>));
+        let tool = ChangeTool::new(
+            Arc::clone(&store),
+            Arc::new(FakeClock::new(10.0)),
+            "UTC".to_string(),
+            Arc::new(ApprovalNonces::new()),
+            Some(broker.clone() as Arc<dyn ApprovalBroker>),
+        );
         tool.call(json!({"kind": "delete_key", "name": "openweather key"}), &ctx).await.unwrap();
         assert!(stick_safety::secrets::names().contains(&"OPENWEATHER_API_KEY".to_string()), "deleted before the tap");
         let done = tool.call(broker.take().args, &ctx).await.unwrap();
@@ -3191,9 +2861,18 @@ mod tests {
         std::fs::write(&git, "git rebase").unwrap();
         store.sent_file_add("document", "linux-disk-usage.md", disk.to_str().unwrap(), None, Some(1), 1.0).unwrap();
         store.sent_file_add("document", "git-rebase-cheatsheet.md", git.to_str().unwrap(), None, Some(2), 2.0).unwrap();
-        let tool = ChangeTool::new(Arc::clone(&store), Arc::new(FakeClock::new(10.0)), "UTC".to_string(), Arc::new(ApprovalNonces::new()), None);
+        let tool = ChangeTool::new(
+            Arc::clone(&store),
+            Arc::new(FakeClock::new(10.0)),
+            "UTC".to_string(),
+            Arc::new(ApprovalNonces::new()),
+            None,
+        );
         let ctx = ToolContext::front(dir.clone(), 7, None, None);
-        let out = tool.call(json!({"kind": "delete_file", "query": "the file you made for the disk usage list"}), &ctx).await.unwrap();
+        let out = tool
+            .call(json!({"kind": "delete_file", "query": "the file you made for the disk usage list"}), &ctx)
+            .await
+            .unwrap();
         assert!(out.ok, "{}", out.text);
         assert!(!disk.exists() && git.exists());
         assert!(std::fs::read_dir(dir.join("bin")).unwrap().count() == 1, "kept in the bin");
@@ -3217,15 +2896,8 @@ mod tests {
             if !allowed_types.contains(&self.content_type.as_str()) {
                 return Err("that is not a text file".to_string());
             }
-            let body = self
-                .pages
-                .get(url)
-                .cloned()
-                .ok_or_else(|| "the host answered 404".to_string())?;
-            Ok(FetchedBytes {
-                final_url: url.to_string(),
-                body,
-            })
+            let body = self.pages.get(url).cloned().ok_or_else(|| "the host answered 404".to_string())?;
+            Ok(FetchedBytes { final_url: url.to_string(), body })
         }
     }
 
@@ -3263,18 +2935,12 @@ mod tests {
             Some(broker.clone()),
         );
         let wctx = ToolContext::worker(dir.clone(), dir.join("out"), 7, None, 1, None, false);
-        let refused = tool
-            .call(json!({"kind": "unschedule", "query": "water filter"}), &wctx)
-            .await
-            .unwrap();
+        let refused = tool.call(json!({"kind": "unschedule", "query": "water filter"}), &wctx).await.unwrap();
         assert!(!refused.ok);
         assert!(refused.text.contains("not a tool a worker can use"));
 
         let fctx = ToolContext::front(dir.clone(), 1, None, None);
-        let card = tool
-            .call(json!({"kind": "unschedule", "query": "water filter"}), &fctx)
-            .await
-            .unwrap();
+        let card = tool.call(json!({"kind": "unschedule", "query": "water filter"}), &fctx).await.unwrap();
         assert!(card.ok);
         let req = broker.take();
         assert_eq!(store.schedules_active().unwrap().len(), 1);
@@ -3287,10 +2953,7 @@ mod tests {
         // restore asks first too and never silently overwrites
         fs::create_dir_all(dir.join("backups")).unwrap();
         fs::write(dir.join("backups").join("stick-20261201-120000.db"), b"x").unwrap();
-        let rcard = tool
-            .call(json!({"kind": "restore", "name": "20261201"}), &fctx)
-            .await
-            .unwrap();
+        let rcard = tool.call(json!({"kind": "restore", "name": "20261201"}), &fctx).await.unwrap();
         assert!(rcard.ok);
         let rreq = broker.take();
         assert!(rreq.summary.contains("stick-20261201-120000.db"));
@@ -3303,22 +2966,12 @@ mod tests {
     async fn change_restore_restores_real_snapshot_and_keeps_undo_copy() {
         let dir = tmp_dir("chg-restore");
         let sqlite = SqliteStore::open(&dir).unwrap();
-        sqlite
-            .remember(&stick_core::MemoryWriteRequest::owner_fact(
-                "before snapshot fact",
-                1_766_000_000.0,
-            ))
-            .unwrap();
+        sqlite.remember(&stick_core::MemoryWriteRequest::owner_fact("before snapshot fact", 1_766_000_000.0)).unwrap();
         let snap_name = match sqlite.take_backup_snapshot(1_766_000_000.0).unwrap() {
             stick_store::backup::SnapshotOutcome::Ok { name, .. } => name,
             other => panic!("unexpected snapshot outcome: {other:?}"),
         };
-        sqlite
-            .remember(&stick_core::MemoryWriteRequest::owner_fact(
-                "after snapshot fact",
-                1_766_000_100.0,
-            ))
-            .unwrap();
+        sqlite.remember(&stick_core::MemoryWriteRequest::owner_fact("after snapshot fact", 1_766_000_100.0)).unwrap();
         let store: Arc<dyn Store> = Arc::new(sqlite);
         let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(1_766_000_200.0));
         let broker = CaptureBroker::new();
@@ -3331,22 +2984,14 @@ mod tests {
             Some(broker.clone()),
         );
         let fctx = ToolContext::front(dir.clone(), 1, None, None);
-        let card = tool
-            .call(json!({"kind": "restore", "name": snap_name}), &fctx)
-            .await
-            .unwrap();
+        let card = tool.call(json!({"kind": "restore", "name": snap_name}), &fctx).await.unwrap();
         assert!(card.ok);
         let req = broker.take();
         let done = tool.call(req.args, &fctx).await.unwrap();
         assert!(done.ok, "restore failed: {}", done.text);
         assert!(done.text.contains("Restored from"));
         assert!(done.text.contains("before-restore"));
-        let live: Vec<String> = store
-            .memory_all_live(10)
-            .unwrap()
-            .into_iter()
-            .map(|r| r.text)
-            .collect();
+        let live: Vec<String> = store.memory_all_live(10).unwrap().into_iter().map(|r| r.text).collect();
         assert!(live.iter().any(|t| t.contains("before snapshot fact")));
         assert!(!live.iter().any(|t| t.contains("after snapshot fact")));
         let _ = fs::remove_dir_all(&dir);
@@ -3363,16 +3008,17 @@ mod tests {
         fs::create_dir_all(dir.join("backups")).unwrap();
         fs::write(dir.join("backups").join("stick-20261210-080000.db"), b"abc").unwrap();
 
-        let tool = HisThingsTool::new(
-            Arc::clone(&store),
-            Arc::new(MutexConfigAccess::default()),
-            "UTC".to_string(),
-        );
+        let tool = HisThingsTool::new(Arc::clone(&store), Arc::new(MutexConfigAccess::default()), "UTC".to_string());
         let ctx = ToolContext::front(dir.clone(), 1, None, None);
 
         assert!(tool.call(json!({"kind": "docs", "words": "refund"}), &ctx).await.unwrap().text.contains("30 days"));
         assert!(tool.call(json!({"kind": "backups"}), &ctx).await.unwrap().text.contains("stick-20261210-080000.db"));
-        assert!(tool.call(json!({"kind": "archives", "words": "restore 1"}), &ctx).await.unwrap().text.contains("only reads"));
+        assert!(tool
+            .call(json!({"kind": "archives", "words": "restore 1"}), &ctx)
+            .await
+            .unwrap()
+            .text
+            .contains("only reads"));
         assert!(tool.call(json!({"kind": "memory"}), &ctx).await.unwrap().text.contains("filter coffee"));
         assert!(tool.call(json!({"kind": "rules"}), &ctx).await.unwrap().text.contains("git status"));
         assert!(tool.call(json!({"kind": "goal"}), &ctx).await.unwrap().text.contains("Ship rust tools"));
@@ -3406,11 +3052,8 @@ mod tests {
         pages.insert(index_url.clone(), index_doc.into_bytes());
         pages.insert(format!("https://{host}/skills/pdf-fill.md"), crlf_body.into_bytes());
         pages.insert(format!("https://{host}/skills/bad-hash.md"), GOOD_SKILL.as_bytes().to_vec());
-        let fetcher: Arc<dyn HubFetch> = Arc::new(MapFetch {
-            policy: Policy::default(),
-            pages,
-            content_type: "text/plain".to_string(),
-        });
+        let fetcher: Arc<dyn HubFetch> =
+            Arc::new(MapFetch { policy: Policy::default(), pages, content_type: "text/plain".to_string() });
 
         let hub = SkillHubTool::new(Arc::clone(&store), Arc::clone(&clock), Arc::clone(&fetcher));
         let admin = SkillsAdminTool::new(
@@ -3504,7 +3147,10 @@ mod tests {
         let bok = tool.call(broker.take().args, &fctx).await.unwrap();
         assert!(bok.text.contains("next restart"));
 
-        let wcard = tool.call(json!({"service": "whatsapp", "enabled": true, "numbers": "+91 98000-00000"}), &fctx).await.unwrap();
+        let wcard = tool
+            .call(json!({"service": "whatsapp", "enabled": true, "numbers": "+91 98000-00000"}), &fctx)
+            .await
+            .unwrap();
         assert!(wcard.ok);
         let req = broker.take();
         assert!(req.summary.contains("919800000000"), "{}", req.summary);

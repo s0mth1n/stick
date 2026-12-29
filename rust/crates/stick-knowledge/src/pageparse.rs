@@ -129,20 +129,14 @@ fn minutes(h: &str, m: &str) -> Option<i64> {
 
 fn claim(text: &str) -> (Option<usize>, String) {
     match claim_re().captures(text) {
-        Some(c) => (
-            c[1].parse().ok(),
-            c[0].trim().to_string(),
-        ),
+        Some(c) => (c[1].parse().ok(), c[0].trim().to_string()),
         None => (None, String::new()),
     }
 }
 
 /// Every flight row the page prints, with the offsets each value came from.
 pub fn parse_page(text: &str) -> ParseResult {
-    let mut res = ParseResult {
-        version: VERSION.to_string(),
-        ..Default::default()
-    };
+    let mut res = ParseResult { version: VERSION.to_string(), ..Default::default() };
     if text.trim().is_empty() {
         res.unread.push((0, "the page carried no text".to_string()));
         return res;
@@ -171,10 +165,7 @@ pub fn parse_page(text: &str) -> ParseResult {
                 (m.start(), m.end(), c[1].to_string(), c[2].to_string())
             })
             .collect();
-        let prices: Vec<String> = price_re()
-            .find_iter(line)
-            .map(|m| m.as_str().to_string())
-            .collect();
+        let prices: Vec<String> = price_re().find_iter(line).map(|m| m.as_str().to_string()).collect();
         if desigs.is_empty() {
             continue;
         }
@@ -182,11 +173,7 @@ pub fn parse_page(text: &str) -> ParseResult {
             res.loose.push((lineno + 1, desigs[0].to_string()));
             continue;
         }
-        let mut row = ParsedRow {
-            line_start,
-            line_end,
-            ..Default::default()
-        };
+        let mut row = ParsedRow { line_start, line_end, ..Default::default() };
         let flight = desigs[0].to_string();
         let fp = line.find(&flight).unwrap_or(0);
         row.cells.insert(
@@ -226,12 +213,7 @@ pub fn parse_page(text: &str) -> ParseResult {
             row.prices.push(p.clone());
             row.cells.insert(
                 "price".into(),
-                Cell {
-                    field: "price".into(),
-                    text: p.clone(),
-                    start: line_start + ps,
-                    end: line_start + ps + p.len(),
-                },
+                Cell { field: "price".into(), text: p.clone(), start: line_start + ps, end: line_start + ps + p.len() },
             );
         }
         row.pair = prices.into_iter().skip(1).collect();
@@ -271,14 +253,8 @@ pub fn parse_page(text: &str) -> ParseResult {
 /// Where a cell was printed, as a short pointer the worker can quote.
 pub fn locate(text: &str, cell: &Cell, row: &ParsedRow) -> String {
     let lineno = text[..cell.start.min(text.len())].matches('\n').count() + 1;
-    let line_end = text[cell.start.min(text.len())..]
-        .find('\n')
-        .map(|i| cell.start + i)
-        .unwrap_or(text.len());
-    let line_start = text[..cell.start.min(text.len())]
-        .rfind('\n')
-        .map(|i| i + 1)
-        .unwrap_or(0);
+    let line_end = text[cell.start.min(text.len())..].find('\n').map(|i| cell.start + i).unwrap_or(text.len());
+    let line_start = text[..cell.start.min(text.len())].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let line = &text[line_start..line_end.min(text.len())];
     if cell.start < row.line_start || cell.end > row.line_end || !line.contains(&cell.text) {
         return format!(
@@ -304,10 +280,7 @@ pub fn re_extract(text: &str, row: &ParsedRow, name: &str) -> String {
             .nth(if name == "departure" { 0 } else { 1 })
             .map(|m| m.as_str().to_string())
             .unwrap_or_default(),
-        "price" => price_re()
-            .find(row_text)
-            .map(|m| m.as_str().to_string())
-            .unwrap_or_default(),
+        "price" => price_re().find(row_text).map(|m| m.as_str().to_string()).unwrap_or_default(),
         _ => row.cells.get(name).map(|c| c.text.clone()).unwrap_or_default(),
     }
 }
@@ -321,23 +294,14 @@ pub fn check_row(row: &ParsedRow, text: &str) -> Vec<String> {
             problems.push(format!("{} is outside the row", cell.text));
         }
         if !body.contains(&cell.text) {
-            problems.push(format!(
-                "the page's row line does not carry this text: {} {}",
-                name, cell.text
-            ));
+            problems.push(format!("the page's row line does not carry this text: {} {}", name, cell.text));
         }
         if body.matches(&cell.text).count() > 1 {
-            problems.push(format!(
-                "the page prints this text more than once for one flight: {}",
-                cell.text
-            ));
+            problems.push(format!("the page prints this text more than once for one flight: {}", cell.text));
         }
     }
     if row.prices.len() > 1 && row.pair.len() + 1 == row.prices.len() {
-        problems.push(format!(
-            "prices and the page does not say which is charged: {}",
-            row.prices.join(", ")
-        ));
+        problems.push(format!("prices and the page does not say which is charged: {}", row.prices.join(", ")));
     }
     if let (Some(dep), Some(arr)) = (row.cells.get("departure"), row.cells.get("arrival")) {
         let parse = |t: &str| -> Option<i64> {
@@ -362,7 +326,10 @@ pub fn check_row(row: &ParsedRow, text: &str) -> Vec<String> {
 
 fn reader_reason(problems: &[String]) -> String {
     let pairs = [
-        ("prices and the page does not say which is charged", "each flight prints more than one price and the page does not say which is charged"),
+        (
+            "prices and the page does not say which is charged",
+            "each flight prints more than one price and the page does not say which is charged",
+        ),
         ("prints this text more than once", "the same value is printed more than once for one flight"),
         ("wrong columns", "the times and the duration printed for a flight disagree"),
         ("does not carry this text", "a value could not be found again on the page"),
@@ -377,11 +344,7 @@ fn reader_reason(problems: &[String]) -> String {
             }
         }
     }
-    counts
-        .into_iter()
-        .max_by_key(|(_, n)| *n)
-        .map(|(w, _)| w.to_string())
-        .unwrap_or_default()
+    counts.into_iter().max_by_key(|(_, n)| *n).map(|(w, _)| w.to_string()).unwrap_or_default()
 }
 
 /// What to tell the reader when the page could not be read.

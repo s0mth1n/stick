@@ -58,8 +58,7 @@ pub fn pdf_loses_letters(text: &str) -> bool {
 /// Strip internal worker markers (`STATUS: DONE`, `[plan checkpoint]`, etc.).
 pub fn strip_worker_marks(text: &str) -> String {
     static STATUS_RE: OnceLock<Regex> = OnceLock::new();
-    let re = STATUS_RE
-        .get_or_init(|| Regex::new(r"(?im)^\s*STATUS\s*:\s*(?:DONE|PARTIAL|BLOCKED)\s*$").unwrap());
+    let re = STATUS_RE.get_or_init(|| Regex::new(r"(?im)^\s*STATUS\s*:\s*(?:DONE|PARTIAL|BLOCKED)\s*$").unwrap());
     let cleaned = re.replace_all(text, "");
     cleaned
         .lines()
@@ -137,11 +136,7 @@ fn assemble_pdf(objects: Vec<Vec<u8>>) -> Vec<u8> {
         out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
     }
     out.extend_from_slice(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n",
-            objects.len() + 1
-        )
-        .as_bytes(),
+        format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", objects.len() + 1).as_bytes(),
     );
     out
 }
@@ -231,11 +226,7 @@ pub fn build_pdf(title: &str, body: &str, kind: &str, sources: &[String]) -> Vec
                 y -= 14.0;
             }
         } else if allow_tables && line.contains('|') && line.split('|').count() >= 3 {
-            let cells: Vec<&str> = line
-                .trim_matches('|')
-                .split('|')
-                .map(str::trim)
-                .collect();
+            let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
             if cells.iter().all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':')) {
                 continue;
             }
@@ -317,12 +308,7 @@ pub fn build_pdf(title: &str, body: &str, kind: &str, sources: &[String]) -> Vec
     }
 
     objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
-    objects[1] = format!(
-        "<< /Type /Pages /Kids [{}] /Count {} >>",
-        kids.join(" "),
-        kids.len()
-    )
-    .into_bytes();
+    objects[1] = format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), kids.len()).into_bytes();
     objects[2] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_vec();
     objects[3] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>".to_vec();
 
@@ -330,13 +316,7 @@ pub fn build_pdf(title: &str, body: &str, kind: &str, sources: &[String]) -> Vec
 }
 
 /// Write `build_pdf` atomically to `out_path`.
-pub fn write_pdf(
-    out_path: &Path,
-    title: &str,
-    body: &str,
-    kind: &str,
-    sources: &[String],
-) -> Result<usize, String> {
+pub fn write_pdf(out_path: &Path, title: &str, body: &str, kind: &str, sources: &[String]) -> Result<usize, String> {
     let bytes = build_pdf(title, body, kind, sources);
     let len = bytes.len();
     write_bytes_atomic(out_path, &bytes)?;
@@ -400,12 +380,7 @@ pub fn build_pdf_with_images(pages: &[(Vec<u8>, u32, u32, String)]) -> Result<Ve
         objects.push(cobj);
     }
     objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>".to_vec();
-    objects[1] = format!(
-        "<< /Type /Pages /Kids [{}] /Count {} >>",
-        kids.join(" "),
-        kids.len()
-    )
-    .into_bytes();
+    objects[1] = format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), kids.len()).into_bytes();
     objects[2] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_vec();
     Ok(assemble_pdf(objects))
 }
@@ -434,7 +409,8 @@ mod script_tests {
         assert!(safe.to_lowercase().contains("namaste"), "{safe}");
         assert!(!pdf_loses_letters("नमस्ते and 🎉"));
         assert!(pdf_loses_letters("வணக்கம்"), "Tamil has no Latin form here yet");
-        let pdf = String::from_utf8_lossy(&build_pdf("T", "| a | b |\n| --- | --- |\n| 1 | 2 |", "prose", &[])).into_owned();
+        let pdf =
+            String::from_utf8_lossy(&build_pdf("T", "| a | b |\n| --- | --- |\n| 1 | 2 |", "prose", &[])).into_owned();
         assert!(!pdf.contains("---"), "the table's dash row was printed");
     }
 }

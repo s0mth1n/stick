@@ -28,11 +28,7 @@ pub struct StoreBusy {
 
 impl StoreBusy {
     pub fn new(data_dir: &Path, holder_pid: Option<u32>) -> Self {
-        Self {
-            data_dir: data_dir.to_path_buf(),
-            path: lock_path(data_dir),
-            holder_pid,
-        }
+        Self { data_dir: data_dir.to_path_buf(), path: lock_path(data_dir), holder_pid }
     }
 }
 
@@ -98,8 +94,7 @@ impl LockToken {
             if held.refs > 0 {
                 return;
             }
-            reg.remove(&self.key)
-                .and_then(|h| h.fd.map(|fd| (fd, h.inherited)))
+            reg.remove(&self.key).and_then(|h| h.fd.map(|fd| (fd, h.inherited)))
         };
         if let Some((fd, inherited)) = close_spec {
             #[cfg(unix)]
@@ -126,10 +121,7 @@ fn lock_path(data_dir: &Path) -> PathBuf {
 }
 
 fn real_key(data_dir: &Path) -> String {
-    fs::canonicalize(data_dir)
-        .unwrap_or_else(|_| data_dir.to_path_buf())
-        .to_string_lossy()
-        .into_owned()
+    fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf()).to_string_lossy().into_owned()
 }
 
 fn read_pid(path: &Path) -> Option<u32> {
@@ -171,11 +163,7 @@ fn err_name(err: &std::io::Error) -> String {
 /// The descriptor this process holds for `data_dir`, for a child to inherit.
 pub fn fd_for(data_dir: &Path) -> Option<i32> {
     let key = real_key(data_dir);
-    registry()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-        .and_then(|h| h.fd)
+    registry().lock().unwrap_or_else(|e| e.into_inner()).get(&key).and_then(|h| h.fd)
 }
 
 /// Adopt an inherited descriptor; never calls `LOCK_UN` on release.
@@ -198,16 +186,7 @@ pub fn adopt(data_dir: &Path, fd: i32) -> LockToken {
             active: true,
         };
     }
-    reg.insert(
-        key.clone(),
-        Held {
-            fd: Some(fd),
-            exclusive: true,
-            refs: 1,
-            unlocked: String::new(),
-            inherited: true,
-        },
-    );
+    reg.insert(key.clone(), Held { fd: Some(fd), exclusive: true, refs: 1, unlocked: String::new(), inherited: true });
     LockToken {
         data_dir: data_dir.to_path_buf(),
         path,
@@ -285,26 +264,14 @@ pub fn claim(data_dir: &Path, exclusive: bool) -> Result<LockToken, StoreBusy> {
 
         use std::os::unix::fs::OpenOptionsExt;
         use std::os::unix::io::IntoRawFd;
-        let file = match fs::OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .mode(0o600)
-            .open(&path)
-        {
+        let file = match fs::OpenOptions::new().create(true).read(true).write(true).mode(0o600).open(&path) {
             Ok(f) => f,
             Err(e) => {
                 let name = err_name(&e);
                 write_text(&path, &format!("unlocked {name} pid {}\n", std::process::id()));
                 reg.insert(
                     key.clone(),
-                    Held {
-                        fd: None,
-                        exclusive,
-                        refs: 1,
-                        unlocked: name.clone(),
-                        inherited: false,
-                    },
+                    Held { fd: None, exclusive, refs: 1, unlocked: name.clone(), inherited: false },
                 );
                 return Ok(LockToken {
                     data_dir: data_dir.to_path_buf(),
@@ -322,16 +289,10 @@ pub fn claim(data_dir: &Path, exclusive: bool) -> Result<LockToken, StoreBusy> {
         };
 
         let fd = file.into_raw_fd();
-        let op = if exclusive {
-            sys::LOCK_EX | sys::LOCK_NB
-        } else {
-            sys::LOCK_SH | sys::LOCK_NB
-        };
+        let op = if exclusive { sys::LOCK_EX | sys::LOCK_NB } else { sys::LOCK_SH | sys::LOCK_NB };
         if let Err(e) = sys::try_flock(fd, op) {
             let name = err_name(&e);
-            let is_busy = e.kind() == ErrorKind::WouldBlock
-                || name == "EAGAIN"
-                || name == "EWOULDBLOCK";
+            let is_busy = e.kind() == ErrorKind::WouldBlock || name == "EAGAIN" || name == "EWOULDBLOCK";
             sys::close_fd(fd);
             if is_busy {
                 if !exclusive {
@@ -351,16 +312,7 @@ pub fn claim(data_dir: &Path, exclusive: bool) -> Result<LockToken, StoreBusy> {
                 return Err(StoreBusy::new(data_dir, read_pid(&path)));
             }
             write_text(&path, &format!("unlocked {name} pid {}\n", std::process::id()));
-            reg.insert(
-                key.clone(),
-                Held {
-                    fd: None,
-                    exclusive,
-                    refs: 1,
-                    unlocked: name.clone(),
-                    inherited: false,
-                },
-            );
+            reg.insert(key.clone(), Held { fd: None, exclusive, refs: 1, unlocked: name.clone(), inherited: false });
             return Ok(LockToken {
                 data_dir: data_dir.to_path_buf(),
                 path,
@@ -378,16 +330,7 @@ pub fn claim(data_dir: &Path, exclusive: bool) -> Result<LockToken, StoreBusy> {
         if exclusive {
             write_text(&path, &format!("pid {}\n", std::process::id()));
         }
-        reg.insert(
-            key.clone(),
-            Held {
-                fd: Some(fd),
-                exclusive,
-                refs: 1,
-                unlocked: String::new(),
-                inherited: false,
-            },
-        );
+        reg.insert(key.clone(), Held { fd: Some(fd), exclusive, refs: 1, unlocked: String::new(), inherited: false });
         Ok(LockToken {
             data_dir: data_dir.to_path_buf(),
             path,
@@ -527,10 +470,7 @@ mod tests {
 
     fn temp_dir(label: &str) -> PathBuf {
         let id = SEQ.fetch_add(1, Ordering::Relaxed);
-        let p = env::temp_dir().join(format!(
-            "stick-dirlock-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let p = env::temp_dir().join(format!("stick-dirlock-{label}-{}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p

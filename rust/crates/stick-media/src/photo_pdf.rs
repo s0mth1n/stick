@@ -10,11 +10,9 @@ use std::path::Path;
 pub fn wants(text: &str) -> bool {
     let low = text.to_ascii_lowercase();
     let mentions_pdf = low.contains("pdf");
-    let mentions_photo = [
-        "photo", "image", "pic", "scan", "page", "receipt", "convert", "turn into", "make a",
-    ]
-    .iter()
-    .any(|w| low.contains(w));
+    let mentions_photo = ["photo", "image", "pic", "scan", "page", "receipt", "convert", "turn into", "make a"]
+        .iter()
+        .any(|w| low.contains(w));
     mentions_pdf && mentions_photo
 }
 

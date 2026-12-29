@@ -23,9 +23,29 @@ const PICTURE_WIDTH: u32 = 1280;
 
 /// Apps where typed text runs as commands.
 const TERMINALS: &[&str] = &[
-    "xterm", "uxterm", "gnome-terminal", "gnome-terminal-server", "konsole", "xfce4-terminal", "alacritty",
-    "kitty", "terminator", "tilix", "st-256color", "urxvt", "rxvt", "wezterm", "org.wezfurlong.wezterm", "foot",
-    "lxterminal", "mate-terminal", "qterminal", "terminology", "ptyxis", "blackbox", "cool-retro-term",
+    "xterm",
+    "uxterm",
+    "gnome-terminal",
+    "gnome-terminal-server",
+    "konsole",
+    "xfce4-terminal",
+    "alacritty",
+    "kitty",
+    "terminator",
+    "tilix",
+    "st-256color",
+    "urxvt",
+    "rxvt",
+    "wezterm",
+    "org.wezfurlong.wezterm",
+    "foot",
+    "lxterminal",
+    "mate-terminal",
+    "qterminal",
+    "terminology",
+    "ptyxis",
+    "blackbox",
+    "cool-retro-term",
 ];
 
 pub(crate) fn is_terminal(app: &str) -> bool {
@@ -43,7 +63,10 @@ pub(crate) fn always_ask_key(combo: &str) -> bool {
 }
 
 fn is_enter(combo: &str) -> bool {
-    matches!(combo.to_ascii_lowercase().trim(), "return" | "enter" | "ctrl+return" | "ctrl+enter" | "shift+return" | "shift+enter")
+    matches!(
+        combo.to_ascii_lowercase().trim(),
+        "return" | "enter" | "ctrl+return" | "ctrl+enter" | "shift+return" | "shift+enter"
+    )
 }
 
 /// A program name that can be opened: a bare name, no path and no arguments.
@@ -91,7 +114,12 @@ pub(crate) struct ComputerTool {
 }
 
 impl ComputerTool {
-    pub(crate) fn new(display: String, can_see: bool, nonces: Arc<ApprovalNonces>, broker: Arc<dyn ApprovalBroker>) -> Self {
+    pub(crate) fn new(
+        display: String,
+        can_see: bool,
+        nonces: Arc<ApprovalNonces>,
+        broker: Arc<dyn ApprovalBroker>,
+    ) -> Self {
         Self {
             display,
             can_see,
@@ -130,7 +158,9 @@ impl ComputerTool {
         *self.scale.lock().unwrap_or_else(|e| e.into_inner()) = scale;
         let list = wins
             .iter()
-            .map(|w| format!("- {} ({}), window {}", if w.title.is_empty() { "untitled" } else { &w.title }, w.app, w.id))
+            .map(|w| {
+                format!("- {} ({}), window {}", if w.title.is_empty() { "untitled" } else { &w.title }, w.app, w.id)
+            })
             .collect::<Vec<_>>()
             .join("\n");
         let pw = (f64::from(w) / scale).round();
@@ -140,7 +170,9 @@ impl ComputerTool {
             if list.is_empty() { "(none)".to_string() } else { list }
         );
         if !self.can_see {
-            return ToolOutput::ok(format!("{text}\nNone of my models can see pictures, so only the window list is here."));
+            return ToolOutput::ok(format!(
+                "{text}\nNone of my models can see pictures, so only the window list is here."
+            ));
         }
         use base64::Engine;
         let url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
@@ -192,7 +224,10 @@ impl Tool for ComputerTool {
                 let wins = self.on_screen(|d| d.windows()).await;
                 return Ok(match wins {
                     Ok(w) => ToolOutput::ok(
-                        w.iter().map(|w| format!("- {} ({}), window {}", w.title, w.app, w.id)).collect::<Vec<_>>().join("\n"),
+                        w.iter()
+                            .map(|w| format!("- {} ({}), window {}", w.title, w.app, w.id))
+                            .collect::<Vec<_>>()
+                            .join("\n"),
                     ),
                     Err(e) => ToolOutput::err(format!("error: {e}")),
                 });
@@ -234,9 +269,15 @@ impl Tool for ComputerTool {
                 .await
                 .and_then(|a| a.ok_or_else(|| "no window has the keyboard: click or focus one first".to_string())),
             "focus" => {
-                let Some(id) = window else { return Ok(ToolOutput::err("error: window (an id from the list) is needed.")) };
+                let Some(id) = window else {
+                    return Ok(ToolOutput::err("error: window (an id from the list) is needed."));
+                };
                 self.on_screen(move |d| {
-                    d.windows()?.into_iter().find(|w| w.id == id).map(|w| w.app).ok_or_else(|| format!("no open window {id}"))
+                    d.windows()?
+                        .into_iter()
+                        .find(|w| w.id == id)
+                        .map(|w| w.app)
+                        .ok_or_else(|| format!("no open window {id}"))
                 })
                 .await
             }
@@ -272,7 +313,8 @@ impl Tool for ComputerTool {
             self.grants.grant(&app);
         }
         let terminal_line = if is_terminal(&app) {
-            let pending = self.pending_line.lock().unwrap_or_else(|e| e.into_inner()).get(&app).cloned().unwrap_or_default();
+            let pending =
+                self.pending_line.lock().unwrap_or_else(|e| e.into_inner()).get(&app).cloned().unwrap_or_default();
             match action.as_str() {
                 "type" if text.contains('\n') => Some(format!("{pending}{}", text.split('\n').next().unwrap_or(""))),
                 "key" if is_enter(&key) => Some(pending),
@@ -346,9 +388,8 @@ impl Tool for ComputerTool {
 }
 
 fn open_program(program: &str, display: &str) -> Result<(), String> {
-    let found = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
-        .unwrap_or(false);
+    let found =
+        std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file())).unwrap_or(false);
     if !found {
         return Err(format!("there is no program called {program} on this computer"));
     }

@@ -8,8 +8,7 @@ use crate::cron::{cadence_words, cron_next, parse_cron_checked};
 use crate::settings;
 use crate::tools::ApprovalBroker;
 use crate::tools_approval::{
-    clip_str, format_ymd, is_worker_ctx, parse_local_day, percent_encode, str_arg, wrap_untrusted,
-    ApprovalNonces,
+    clip_str, format_ymd, is_worker_ctx, parse_local_day, percent_encode, str_arg, wrap_untrusted, ApprovalNonces,
 };
 use crate::web_tools::WebRuntime;
 use async_trait::async_trait;
@@ -21,9 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use stick_core::clock::Clock;
 use stick_core::dates::{civil_from_days, days_from_civil, days_in_month, parse_when_simple, weekday_sun0, ParsedWhen};
-use stick_core::{
-    tz, AccessMode, Channel, Config, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec,
-};
+use stick_core::{tz, AccessMode, Channel, Config, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_integrations::google::{auth::GoogleAuth, gcal};
 use stick_web::egress::GetOptions;
 use stick_web::world;
@@ -56,18 +53,22 @@ impl ConfigAccess for MutexConfigAccess {
 
 fn month_number(name: &str) -> Option<u32> {
     const FULL: [&str; 12] = [
-        "january", "february", "march", "april", "may", "june",
-        "july", "august", "september", "october", "november", "december",
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
     ];
-    const ABBR: [&str; 12] = [
-        "jan", "feb", "mar", "apr", "may", "jun",
-        "jul", "aug", "sep", "oct", "nov", "dec",
-    ];
+    const ABBR: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
     let low = name.to_ascii_lowercase();
-    FULL.iter()
-        .position(|m| *m == low)
-        .or_else(|| ABBR.iter().position(|m| *m == low))
-        .map(|i| i as u32 + 1)
+    FULL.iter().position(|m| *m == low).or_else(|| ABBR.iter().position(|m| *m == low)).map(|i| i as u32 + 1)
 }
 
 fn valid_ymd(y: i64, m: u32, d: u32) -> Option<(i64, u32, u32)> {
@@ -92,21 +93,20 @@ fn parse_world_date(text: &str) -> Result<(i64, u32, u32), String> {
     let symd = SLASH_YMD.get_or_init(|| Regex::new(r"^(\d{4})/(\d{1,2})/(\d{1,2})$").unwrap());
     let dmon = D_MON_Y.get_or_init(|| Regex::new(r"(?i)^(\d{1,2})\s+([a-z]+)\s+(\d{4})$").unwrap());
     let mond = MON_D_Y.get_or_init(|| Regex::new(r"(?i)^([a-z]+)\s+(\d{1,2})\s+(\d{4})$").unwrap());
-    let bad = || {
-        format!(
-            "error: '{text}' is not a date I can read. Give it as 2027-02-03, or 3 February 2027."
-        )
-    };
+    let bad = || format!("error: '{text}' is not a date I can read. Give it as 2027-02-03, or 3 February 2027.");
     if let Some(c) = ymd.captures(s) {
-        return valid_ymd(c[1].parse().unwrap_or(0), c[2].parse().unwrap_or(0), c[3].parse().unwrap_or(0)).ok_or_else(bad);
+        return valid_ymd(c[1].parse().unwrap_or(0), c[2].parse().unwrap_or(0), c[3].parse().unwrap_or(0))
+            .ok_or_else(bad);
     }
     for re in [dmy, sdmy] {
         if let Some(c) = re.captures(s) {
-            return valid_ymd(c[3].parse().unwrap_or(0), c[2].parse().unwrap_or(0), c[1].parse().unwrap_or(0)).ok_or_else(bad);
+            return valid_ymd(c[3].parse().unwrap_or(0), c[2].parse().unwrap_or(0), c[1].parse().unwrap_or(0))
+                .ok_or_else(bad);
         }
     }
     if let Some(c) = symd.captures(s) {
-        return valid_ymd(c[1].parse().unwrap_or(0), c[2].parse().unwrap_or(0), c[3].parse().unwrap_or(0)).ok_or_else(bad);
+        return valid_ymd(c[1].parse().unwrap_or(0), c[2].parse().unwrap_or(0), c[3].parse().unwrap_or(0))
+            .ok_or_else(bad);
     }
     if let Some(c) = dmon.captures(s) {
         let mon = month_number(&c[2]).unwrap_or(0);
@@ -120,9 +120,7 @@ fn parse_world_date(text: &str) -> Result<(i64, u32, u32), String> {
 }
 
 fn weekday_name_long(y: i64, m: u32, d: u32) -> &'static str {
-    const NAMES: [&str; 7] = [
-        "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
-    ];
+    const NAMES: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     NAMES[weekday_sun0(y, m, d) as usize % 7]
 }
 
@@ -187,9 +185,7 @@ fn date_math_str(op: &str, date: &str, date2: &str, days: i64, today_days: i64) 
                 weekday_name_long(oy, om, od)
             )
         }
-        _ => format!(
-            "error: I know three date operations: weekday, between and add. '{op_l}' is not one of them."
-        ),
+        _ => format!("error: I know three date operations: weekday, between and add. '{op_l}' is not one of them."),
     }
 }
 
@@ -324,27 +320,12 @@ impl Tool for ConvertTool {
             }
             let payload: Value = serde_json::from_slice(&resp.body)
                 .map_err(|_| ToolError::Failed("the exchange rate service sent unreadable data".to_string()))?;
-            let Some(rate) = payload
-                .get("rates")
-                .and_then(|r| r.get(&target))
-                .and_then(Value::as_f64)
-            else {
-                return Ok(ToolOutput::err(format!(
-                    "error: no published exchange rate found for {base} to {target}."
-                )));
+            let Some(rate) = payload.get("rates").and_then(|r| r.get(&target)).and_then(Value::as_f64) else {
+                return Ok(ToolOutput::err(format!("error: no published exchange rate found for {base} to {target}.")));
             };
-            let as_of = payload
-                .get("time_last_update_utc")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let as_of = payload.get("time_last_update_utc").and_then(Value::as_str).unwrap_or("");
             let short_date: String = as_of.split_whitespace().take(4).collect::<Vec<_>>().join(" ");
-            return Ok(ToolOutput::ok(world::convert_with_rate(
-                value,
-                &base,
-                &target,
-                rate,
-                &short_date,
-            )));
+            return Ok(ToolOutput::ok(world::convert_with_rate(value, &base, &target, rate, &short_date)));
         }
         Ok(ToolOutput::err(offline))
     }
@@ -393,18 +374,12 @@ impl Tool for WeatherTool {
 
         let (lat, lon, label) = match (lat_opt, lon_opt) {
             (Some(la), Some(lo)) if la.is_finite() && lo.is_finite() => {
-                let lbl = if place_in.is_empty() {
-                    format!("{la:.2}, {lo:.2}")
-                } else {
-                    place_in.to_string()
-                };
+                let lbl = if place_in.is_empty() { format!("{la:.2}, {lo:.2}") } else { place_in.to_string() };
                 (la, lo, lbl)
             }
             _ => {
                 if place_in.is_empty() {
-                    return Err(ToolError::InvalidArgs(
-                        "give a place name, or both lat and lon".to_string(),
-                    ));
+                    return Err(ToolError::InvalidArgs("give a place name, or both lat and lon".to_string()));
                 }
                 let geo_url = format!(
                     "https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=en&format=json",
@@ -433,17 +408,12 @@ impl Tool for WeatherTool {
                     .map_err(|_| ToolError::Failed("geocoding returned unreadable data".to_string()))?;
                 let results = geo.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
                 let Some(top) = results.first() else {
-                    return Ok(ToolOutput::err(format!(
-                        "error: I could not find a place called '{place_in}'."
-                    )));
+                    return Ok(ToolOutput::err(format!("error: I could not find a place called '{place_in}'.")));
                 };
-                let (Some(la), Some(lo)) = (
-                    top.get("latitude").and_then(Value::as_f64),
-                    top.get("longitude").and_then(Value::as_f64),
-                ) else {
-                    return Ok(ToolOutput::err(format!(
-                        "error: '{place_in}' had no coordinates in the response."
-                    )));
+                let (Some(la), Some(lo)) =
+                    (top.get("latitude").and_then(Value::as_f64), top.get("longitude").and_then(Value::as_f64))
+                else {
+                    return Ok(ToolOutput::err(format!("error: '{place_in}' had no coordinates in the response.")));
                 };
                 (la, lo, world::place_line(&results, place_in))
             }
@@ -466,10 +436,7 @@ impl Tool for WeatherTool {
             .await
             .map_err(|e| ToolError::Failed(format!("could not fetch the weather: {e}")))?;
         if resp.status >= 400 {
-            return Ok(ToolOutput::err(format!(
-                "error: the weather service returned HTTP {}.",
-                resp.status
-            )));
+            return Ok(ToolOutput::err(format!("error: the weather service returned HTTP {}.", resp.status)));
         }
         let payload: Value = serde_json::from_slice(&resp.body)
             .map_err(|_| ToolError::Failed("the weather service sent unreadable data".to_string()))?;
@@ -494,10 +461,8 @@ impl MapsTool {
     }
 
     async fn geocode(&self, query: &str) -> Result<(f64, f64, String), String> {
-        let url = format!(
-            "https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=1",
-            percent_encode(query)
-        );
+        let url =
+            format!("https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=1", percent_encode(query));
         let opts = GetOptions {
             allowed: vec!["nominatim.openstreetmap.org".to_string()],
             timeout: Duration::from_secs(10),
@@ -505,12 +470,8 @@ impl MapsTool {
             max_hops: 3,
             max_bytes: Some(256 * 1024),
         };
-        let resp = self
-            .web
-            .egress
-            .guarded_get(&url, &opts)
-            .await
-            .map_err(|e| format!("could not look up '{query}': {e}"))?;
+        let resp =
+            self.web.egress.guarded_get(&url, &opts).await.map_err(|e| format!("could not look up '{query}': {e}"))?;
         if resp.status >= 400 {
             return Err(format!("map lookup returned HTTP {} for '{query}'", resp.status));
         }
@@ -519,12 +480,8 @@ impl MapsTool {
         let Some(top) = val.as_array().and_then(|a| a.first()) else {
             return Err(format!("no place found matching '{query}'"));
         };
-        let parse_coord = |k: &str| {
-            top.get(k).and_then(|v| {
-                v.as_f64()
-                    .or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok()))
-            })
-        };
+        let parse_coord =
+            |k: &str| top.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok())));
         let (Some(lat), Some(lon)) = (parse_coord("lat"), parse_coord("lon")) else {
             return Err(format!("'{query}' came back without coordinates"));
         };
@@ -601,9 +558,7 @@ impl Tool for MapsTool {
                 let line = world::distance_line(&lbl1, &lbl2, straight, route_val.as_ref());
                 Ok(ToolOutput::ok(wrap_untrusted("MAP RESULT", &line)))
             }
-            other => Err(ToolError::InvalidArgs(format!(
-                "op must be geocode or distance, got '{other}'"
-            ))),
+            other => Err(ToolError::InvalidArgs(format!("op must be geocode or distance, got '{other}'"))),
         }
     }
 }
@@ -627,12 +582,7 @@ pub struct DayViewTool {
 }
 
 impl DayViewTool {
-    pub fn new(
-        store: Arc<dyn Store>,
-        clock: Arc<dyn Clock>,
-        tz: String,
-        google: Option<GoogleAuth>,
-    ) -> Self {
+    pub fn new(store: Arc<dyn Store>, clock: Arc<dyn Clock>, tz: String, google: Option<GoogleAuth>) -> Self {
         Self { store, clock, tz, google }
     }
 
@@ -705,9 +655,7 @@ impl DayViewTool {
                     let fires_at = if j.next_due >= t0 && j.next_due < t1 {
                         Some(j.next_due)
                     } else if let Some(ref expr) = j.cron {
-                        cron_next(expr, t0 - 1.0, &self.tz)
-                            .ok()
-                            .filter(|&ts| ts >= t0 && ts < t1)
+                        cron_next(expr, t0 - 1.0, &self.tz).ok().filter(|&ts| ts >= t0 && ts < t1)
                     } else {
                         None
                     };
@@ -748,11 +696,8 @@ impl DayViewTool {
                 read.push("todos");
                 if !todos.is_empty() {
                     let more = todos.len().saturating_sub(8);
-                    let mut lines: Vec<String> = todos
-                        .iter()
-                        .take(8)
-                        .map(|t| format!("- {}", clip_str(&t.text, 80)))
-                        .collect();
+                    let mut lines: Vec<String> =
+                        todos.iter().take(8).map(|t| format!("- {}", clip_str(&t.text, 80))).collect();
                     if more > 0 {
                         lines.push(format!("- and {more} more"));
                     }
@@ -771,11 +716,7 @@ impl DayViewTool {
         out.extend(blocks.iter().cloned());
         if blocks.is_empty() {
             let where_s: Vec<&str> = read.into_iter().filter(|r| *r != "todos").collect();
-            let label = if where_s.is_empty() {
-                "nothing".to_string()
-            } else {
-                where_s.join(", ")
-            };
+            let label = if where_s.is_empty() { "nothing".to_string() } else { where_s.join(", ") };
             out.push(format!("Nothing on {name} in what I read ({label})."));
         }
         if !cal_connected {
@@ -786,7 +727,6 @@ impl DayViewTool {
         }
         Ok(ToolOutput::ok(out.join("\n\n")))
     }
-
 }
 
 #[async_trait]
@@ -862,12 +802,7 @@ struct PausedScheduleMeta {
 }
 
 fn load_paused(store: &dyn Store) -> Vec<PausedScheduleMeta> {
-    store
-        .kv_get(PAUSED_SCHEDULES_KV)
-        .ok()
-        .flatten()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+    store.kv_get(PAUSED_SCHEDULES_KV).ok().flatten().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
 fn save_paused(store: &dyn Store, rows: &[PausedScheduleMeta]) {
@@ -876,7 +811,11 @@ fn save_paused(store: &dyn Store, rows: &[PausedScheduleMeta]) {
     }
 }
 
-fn parse_schedule_when(when: &str, now: f64, tz_name: &str) -> Result<(Option<i64>, Option<String>, f64, bool), String> {
+fn parse_schedule_when(
+    when: &str,
+    now: f64,
+    tz_name: &str,
+) -> Result<(Option<i64>, Option<String>, f64, bool), String> {
     let w = when.trim();
     if w.is_empty() {
         return Err("when is required".to_string());
@@ -960,22 +899,12 @@ impl Tool for ScheduleTaskTool {
             )));
         }
         if is_worker_ctx(ctx) && approved_clean.is_none() {
-            let cad = if delete_after_run {
-                "once".to_string()
-            } else {
-                cadence_words(every_secs, cron_expr.as_deref())
-            };
+            let cad =
+                if delete_after_run { "once".to_string() } else { cadence_words(every_secs, cron_expr.as_deref()) };
             let summary = format!("schedule \"{}\" ({cad})", clip_str(text, 80));
             return self
                 .nonces
-                .ask_card(
-                    self.broker.as_deref(),
-                    ctx,
-                    "schedule_task",
-                    clean_args,
-                    summary,
-                    String::new(),
-                )
+                .ask_card(self.broker.as_deref(), ctx, "schedule_task", clean_args, summary, String::new())
                 .await;
         }
         let from_worker = approved_clean.is_some();
@@ -991,11 +920,7 @@ impl Tool for ScheduleTaskTool {
                 false,
             )
             .map_err(|e| ToolError::Failed(e.to_string()))?;
-        let cad = if delete_after_run {
-            "once".to_string()
-        } else {
-            cadence_words(every_secs, cron_expr.as_deref())
-        };
+        let cad = if delete_after_run { "once".to_string() } else { cadence_words(every_secs, cron_expr.as_deref()) };
         let next_s = tz::fmt_in(&self.tz, next_due, "%a %Y-%m-%d %H:%M %Z")
             .unwrap_or_else(|_| tz::fmt_in("UTC", next_due, "%a %Y-%m-%d %H:%M UTC").unwrap_or_default());
         Ok(ToolOutput::ok(format!("Scheduled \"{text}\" ({cad}); next run {next_s}.")))
@@ -1005,9 +930,7 @@ impl Tool for ScheduleTaskTool {
 /// "7pm", "18:00": a time he names one by.
 fn named_clock(word: &str) -> Option<(u32, u32)> {
     let w = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
-    (w.ends_with("am") || w.ends_with("pm") || w.contains(':'))
-        .then(|| stick_core::dates::parse_clock_hm(w))
-        .flatten()
+    (w.ends_with("am") || w.ends_with("pm") || w.contains(':')).then(|| stick_core::dates::parse_clock_hm(w)).flatten()
 }
 
 /// Whether the words name a time of day, not only a day.
@@ -1016,7 +939,19 @@ pub(crate) fn says_a_time(when: &str) -> bool {
     low.starts_with("in ")
         || low.split_whitespace().any(|w| {
             named_clock(w).is_some()
-                || matches!(w, "at" | "am" | "pm" | "noon" | "midday" | "midnight" | "morning" | "afternoon" | "evening" | "night" | "tonight")
+                || matches!(
+                    w,
+                    "at" | "am"
+                        | "pm"
+                        | "noon"
+                        | "midday"
+                        | "midnight"
+                        | "morning"
+                        | "afternoon"
+                        | "evening"
+                        | "night"
+                        | "tonight"
+                )
         })
 }
 
@@ -1070,13 +1005,54 @@ fn sched_matches(text: &str, next_due: f64, tz_name: &str, query: &str, now: f64
         }
     }
     let stop: HashSet<&str> = [
-        "the", "one", "job", "schedule", "scheduled", "task", "check", "my",
-        "for", "and", "pause", "stop", "resume", "delete", "remove", "cancel",
-        "move", "change", "done", "reminder", "reminders", "alarm", "nudge", "ping",
-        "at", "on", "to", "about", "undo", "drop", "it", "that", "this",
+        "the",
+        "one",
+        "job",
+        "schedule",
+        "scheduled",
+        "task",
+        "check",
+        "my",
+        "for",
+        "and",
+        "pause",
+        "stop",
+        "resume",
+        "delete",
+        "remove",
+        "cancel",
+        "move",
+        "change",
+        "done",
+        "reminder",
+        "reminders",
+        "alarm",
+        "nudge",
+        "ping",
+        "at",
+        "on",
+        "to",
+        "about",
+        "undo",
+        "drop",
+        "it",
+        "that",
+        "this",
         // how often it runs is not in its text: "stop the every 2 minutes check"
-        "every", "minute", "minutes", "hour", "hours", "daily", "weekly", "day", "days",
-        "mins", "min", "hourly", "tell", "me",
+        "every",
+        "minute",
+        "minutes",
+        "hour",
+        "hours",
+        "daily",
+        "weekly",
+        "day",
+        "days",
+        "mins",
+        "min",
+        "hourly",
+        "tell",
+        "me",
     ]
     .into_iter()
     .collect();
@@ -1127,12 +1103,8 @@ impl ManageScheduleTool {
 
 /// Work he wants come back to until he says stop (VISION V63).
 fn keep_going(store: &dyn Store, action: &str, query: &str, now: f64) -> ToolOutput {
-    let active: Vec<_> = store
-        .goals_list(50)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|g| g.status == "active")
-        .collect();
+    let active: Vec<_> =
+        store.goals_list(50).unwrap_or_default().into_iter().filter(|g| g.status == "active").collect();
     if action == "goals" {
         if active.is_empty() {
             return ToolOutput::ok("Nothing is being kept at.");
@@ -1163,10 +1135,7 @@ fn keep_going(store: &dyn Store, action: &str, query: &str, now: f64) -> ToolOut
     let hits: Vec<_> = active
         .iter()
         .filter(|g| {
-            wanted
-                .split_whitespace()
-                .filter(|w| w.len() > 3)
-                .any(|w| g.text.to_lowercase().contains(w))
+            wanted.split_whitespace().filter(|w| w.len() > 3).any(|w| g.text.to_lowercase().contains(w))
                 || active.len() == 1
         })
         .collect();
@@ -1261,9 +1230,7 @@ impl Tool for ManageScheduleTool {
                 .cloned()
                 .collect();
             if hits.is_empty() {
-                return Ok(ToolOutput::err(format!(
-                    "no paused scheduled job matched '{query}'."
-                )));
+                return Ok(ToolOutput::err(format!("no paused scheduled job matched '{query}'.")));
             }
             if hits.len() > 1 {
                 let names: Vec<String> = hits.iter().map(|h| format!("\"{}\"", h.text)).collect();
@@ -1298,10 +1265,7 @@ impl Tool for ManageScheduleTool {
                     )
                     .await;
             }
-            let ok = self
-                .store
-                .schedule_set_active(target.id, true)
-                .map_err(|e| ToolError::Failed(e.to_string()))?;
+            let ok = self.store.schedule_set_active(target.id, true).map_err(|e| ToolError::Failed(e.to_string()))?;
             if !ok {
                 return Ok(ToolOutput::err(format!(
                     "could not resume \"{}\" (it may have been deleted).",
@@ -1417,7 +1381,9 @@ impl Tool for ManageScheduleTool {
             let (every, cron, next_due, once) =
                 parse_schedule_when(when, now, &self.tz).map_err(ToolError::InvalidArgs)?;
             if once {
-                return Ok(ToolOutput::err("error: change takes a repeat like 'every day at 8am'; use move for a single time."));
+                return Ok(ToolOutput::err(
+                    "error: change takes a repeat like 'every day at 8am'; use move for a single time.",
+                ));
             }
             let changed = self
                 .store
@@ -1462,10 +1428,7 @@ impl Tool for ManageScheduleTool {
                             )
                             .await;
                     }
-                    let ok = self
-                        .store
-                        .schedule_delete(target.id)
-                        .map_err(|e| ToolError::Failed(e.to_string()))?;
+                    let ok = self.store.schedule_delete(target.id).map_err(|e| ToolError::Failed(e.to_string()))?;
                     paused.retain(|p| p.id != target.id);
                     save_paused(self.store.as_ref(), &paused);
                     return if ok {
@@ -1475,9 +1438,7 @@ impl Tool for ManageScheduleTool {
                     };
                 }
             }
-            return Ok(ToolOutput::err(format!(
-                "no active scheduled job matched '{query}'."
-            )));
+            return Ok(ToolOutput::err(format!("no active scheduled job matched '{query}'.")));
         }
         if hits.len() > 1 {
             let names: Vec<String> = hits.iter().map(|h| format!("\"{}\"", h.text)).collect();
@@ -1490,10 +1451,8 @@ impl Tool for ManageScheduleTool {
 
         match action.as_str() {
             "pause" => {
-                let ok = self
-                    .store
-                    .schedule_set_active(target.id, false)
-                    .map_err(|e| ToolError::Failed(e.to_string()))?;
+                let ok =
+                    self.store.schedule_set_active(target.id, false).map_err(|e| ToolError::Failed(e.to_string()))?;
                 if !ok {
                     return Ok(ToolOutput::err("could not pause that job."));
                 }
@@ -1535,7 +1494,10 @@ impl Tool for ManageScheduleTool {
                             ctx,
                             "manage_schedule",
                             clean_args,
-                            format!("delete scheduled job \"{}\" for good (it is paused already)", clip_str(&target.text, 80)),
+                            format!(
+                                "delete scheduled job \"{}\" for good (it is paused already)",
+                                clip_str(&target.text, 80)
+                            ),
                             String::new(),
                         )
                         .await;
@@ -1548,10 +1510,7 @@ impl Tool for ManageScheduleTool {
                         }
                     )));
                 }
-                let ok = self
-                    .store
-                    .schedule_delete(target.id)
-                    .map_err(|e| ToolError::Failed(e.to_string()))?;
+                let ok = self.store.schedule_delete(target.id).map_err(|e| ToolError::Failed(e.to_string()))?;
                 if ok {
                     Ok(ToolOutput::ok(format!("Deleted \"{}\".", target.text)))
                 } else {
@@ -1572,9 +1531,7 @@ impl Tool for ManageScheduleTool {
                         )
                         .await;
                 }
-                self.store
-                    .schedule_deactivate(target.id, "done", now)
-                    .map_err(|e| ToolError::Failed(e.to_string()))?;
+                self.store.schedule_deactivate(target.id, "done", now).map_err(|e| ToolError::Failed(e.to_string()))?;
                 Ok(ToolOutput::ok(format!("Marked \"{}\" as done.", target.text)))
             }
             "move" => {
@@ -1615,9 +1572,7 @@ impl Tool for ManageScheduleTool {
                         ));
                     }
                     None => {
-                        return Ok(ToolOutput::err(format!(
-                            "error: could not read '{when}' as a time."
-                        )));
+                        return Ok(ToolOutput::err(format!("error: could not read '{when}' as a time.")));
                     }
                 };
                 self.store
@@ -1631,10 +1586,7 @@ impl Tool for ManageScheduleTool {
                     .map_err(|e| ToolError::Failed(e.to_string()))?;
                 let next_s = tz::fmt_in(&self.tz, new_ts, "%a %Y-%m-%d %H:%M %Z")
                     .unwrap_or_else(|_| tz::fmt_in("UTC", new_ts, "%a %Y-%m-%d %H:%M UTC").unwrap_or_default());
-                Ok(ToolOutput::ok(format!(
-                    "Moved \"{}\" to {next_s}.",
-                    target.text
-                )))
+                Ok(ToolOutput::ok(format!("Moved \"{}\" to {next_s}.", target.text)))
             }
             other => Err(ToolError::InvalidArgs(format!(
                 "unknown action '{other}' (expected list, pause, resume, delete, done, move or change)"
@@ -1695,9 +1647,7 @@ impl Tool for SetSettingTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if is_worker_ctx(ctx) {
-            return Ok(ToolOutput::err(
-                "refused: only the owner's chat can change settings.",
-            ));
+            return Ok(ToolOutput::err("refused: only the owner's chat can change settings."));
         }
         let approved_clean = self.nonces.consume_if_valid("set_setting", &args);
         let (_, clean_args) = ApprovalNonces::strip_nonce(&args);
@@ -1715,22 +1665,13 @@ impl Tool for SetSettingTool {
                     if let Some(card_text) = undo_card(&cfg, self.store.as_ref()) {
                         return self
                             .nonces
-                            .ask_card(
-                                self.broker.as_deref(),
-                                ctx,
-                                "set_setting",
-                                clean_args,
-                                card_text,
-                                String::new(),
-                            )
+                            .ask_card(self.broker.as_deref(), ctx, "set_setting", clean_args, card_text, String::new())
                             .await;
                     }
                 }
                 let res = settings::undo(&mut cfg, self.store.as_ref()).map_err(ToolError::Failed)?;
                 self.cfg_access.set_config(cfg);
-                Ok(ToolOutput::ok(
-                    res.get("line").and_then(Value::as_str).unwrap_or("Undone.").to_string(),
-                ))
+                Ok(ToolOutput::ok(res.get("line").and_then(Value::as_str).unwrap_or("Undone.").to_string()))
             }
             "set" => {
                 let key = str_arg(&clean_args, "key");
@@ -1748,27 +1689,15 @@ impl Tool for SetSettingTool {
                     if let Some(card_text) = settings::card_for(key, &before, &parsed) {
                         return self
                             .nonces
-                            .ask_card(
-                                self.broker.as_deref(),
-                                ctx,
-                                "set_setting",
-                                clean_args,
-                                card_text,
-                                String::new(),
-                            )
+                            .ask_card(self.broker.as_deref(), ctx, "set_setting", clean_args, card_text, String::new())
                             .await;
                     }
                 }
-                let res = settings::apply(&mut cfg, self.store.as_ref(), key, raw_val)
-                    .map_err(ToolError::Failed)?;
+                let res = settings::apply(&mut cfg, self.store.as_ref(), key, raw_val).map_err(ToolError::Failed)?;
                 self.cfg_access.set_config(cfg);
-                Ok(ToolOutput::ok(
-                    res.get("line").and_then(Value::as_str).unwrap_or("Updated.").to_string(),
-                ))
+                Ok(ToolOutput::ok(res.get("line").and_then(Value::as_str).unwrap_or("Updated.").to_string()))
             }
-            other => Err(ToolError::InvalidArgs(format!(
-                "action must be set, undo or list, got '{other}'"
-            ))),
+            other => Err(ToolError::InvalidArgs(format!("action must be set, undo or list, got '{other}'"))),
         }
     }
 }
@@ -1814,9 +1743,7 @@ impl Tool for AgentSettingsTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         if is_worker_ctx(ctx) {
-            return Ok(ToolOutput::err(
-                "refused: only the owner's chat can change agent settings.",
-            ));
+            return Ok(ToolOutput::err("refused: only the owner's chat can change agent settings."));
         }
         let action = str_arg(&args, "action").to_ascii_lowercase();
         let mut chat_obj = self
@@ -1828,14 +1755,9 @@ impl Tool for AgentSettingsTool {
             .and_then(|v| v.as_object().cloned())
             .unwrap_or_default();
         let cfg_opt = self.cfg_access.get_config();
-        let providers: Vec<String> = cfg_opt
-            .as_ref()
-            .map(|c| c.providers.iter().map(|p| p.name.clone()).collect())
-            .unwrap_or_default();
-        let (mut qs, mut qe) = cfg_opt
-            .as_ref()
-            .map(|c| (c.quiet_start, c.quiet_end))
-            .unwrap_or((23, 7));
+        let providers: Vec<String> =
+            cfg_opt.as_ref().map(|c| c.providers.iter().map(|p| p.name.clone()).collect()).unwrap_or_default();
+        let (mut qs, mut qe) = cfg_opt.as_ref().map(|c| (c.quiet_start, c.quiet_end)).unwrap_or((23, 7));
         if let Some(qh) = self
             .store
             .kv_get("quiet_hours")
@@ -1855,11 +1777,7 @@ impl Tool for AgentSettingsTool {
                 let model = chat_obj.get("model").and_then(Value::as_str).unwrap_or("auto");
                 let reasoning = chat_obj.get("reasoning_level").and_then(Value::as_str).unwrap_or("default");
                 let fast = chat_obj.get("fast").and_then(Value::as_bool).unwrap_or(false);
-                let provs = if providers.is_empty() {
-                    "(none configured)".to_string()
-                } else {
-                    providers.join(", ")
-                };
+                let provs = if providers.is_empty() { "(none configured)".to_string() } else { providers.join(", ") };
                 Ok(ToolOutput::ok(format!(
                     "model: {model}\nreasoning_level: {reasoning}\nfast: {fast}\nquiet_hours: {qs:02}:00 to {qe:02}:00\nproviders: {provs}"
                 )))
@@ -1908,12 +1826,9 @@ impl Tool for AgentSettingsTool {
                     }
                     if let Some(mut cfg) = cfg_opt {
                         if cfg.loaded_from.is_some() {
-                            if let Err(e) = settings::apply(
-                                &mut cfg,
-                                self.store.as_ref(),
-                                "quiet_hours",
-                                &format!("{nqs}-{nqe}"),
-                            ) {
+                            if let Err(e) =
+                                settings::apply(&mut cfg, self.store.as_ref(), "quiet_hours", &format!("{nqs}-{nqe}"))
+                            {
                                 return Ok(ToolOutput::err(format!("error: {e}")));
                             }
                         } else {
@@ -1931,7 +1846,9 @@ impl Tool for AgentSettingsTool {
                 // found no way to do this).
                 if let Some(z) = args.get("timezone").and_then(Value::as_str).filter(|z| !z.trim().is_empty()) {
                     let Some(mut cfg) = self.cfg_access.get_config() else {
-                        return Ok(ToolOutput::err("error: no settings are loaded here, so the time zone was not changed."));
+                        return Ok(ToolOutput::err(
+                            "error: no settings are loaded here, so the time zone was not changed.",
+                        ));
                     };
                     match settings::apply(&mut cfg, self.store.as_ref(), "timezone", z) {
                         Ok(res) => {
@@ -1952,9 +1869,7 @@ impl Tool for AgentSettingsTool {
                     .map_err(|e| ToolError::Failed(e.to_string()))?;
                 Ok(ToolOutput::ok(format!("Updated: {}.", changed.join(", "))))
             }
-            other => Err(ToolError::InvalidArgs(format!(
-                "action must be get or set, got '{other}'"
-            ))),
+            other => Err(ToolError::InvalidArgs(format!("action must be get or set, got '{other}'"))),
         }
     }
 }
@@ -2001,9 +1916,7 @@ impl Tool for GoalTool {
             ));
         }
         if ctx.chat_id < 0 {
-            return Ok(ToolOutput::err(
-                "refused: standing goals are private to the owner's own chat.",
-            ));
+            return Ok(ToolOutput::err("refused: standing goals are private to the owner's own chat."));
         }
         let action = str_arg(&args, "action").to_ascii_lowercase();
         let now = self.clock.now_unix();
@@ -2022,19 +1935,10 @@ impl Tool for GoalTool {
                     now,
                 ) {
                     Ok(v) => {
-                        let shown = v
-                            .get("goal")
-                            .and_then(|g| g.get("text"))
-                            .and_then(Value::as_str)
-                            .unwrap_or(text);
-                        let mut line = format!(
-                            "Goal noted: {shown}. I'll keep coming back to it until you tell me to stop."
-                        );
-                        if let Some(warn) = v
-                            .get("goal")
-                            .and_then(|g| g.get("warning"))
-                            .and_then(Value::as_str)
-                        {
+                        let shown = v.get("goal").and_then(|g| g.get("text")).and_then(Value::as_str).unwrap_or(text);
+                        let mut line =
+                            format!("Goal noted: {shown}. I'll keep coming back to it until you tell me to stop.");
+                        if let Some(warn) = v.get("goal").and_then(|g| g.get("warning")).and_then(Value::as_str) {
                             if !warn.is_empty() {
                                 line.push(' ');
                                 line.push_str(&cap_first(warn));
@@ -2059,11 +1963,14 @@ impl Tool for GoalTool {
                 }
                 let said = {
                     let q = str_arg(&args, "query");
-                    if !q.is_empty() { q } else { str_arg(&args, "text") }
+                    if !q.is_empty() {
+                        q
+                    } else {
+                        str_arg(&args, "text")
+                    }
                 };
                 let stop: &[&str] = &[
-                    "goal", "goals", "the", "my", "a", "that", "this", "one", "stop", "drop",
-                    "about", "to", "on", "of",
+                    "goal", "goals", "the", "my", "a", "that", "this", "one", "stop", "drop", "about", "to", "on", "of",
                 ];
                 let words: Vec<String> = said
                     .to_ascii_lowercase()
@@ -2112,8 +2019,7 @@ impl Tool for GoalTool {
 pub(crate) fn reaction_refusal(emoji: &str) -> Option<String> {
     if emoji.is_empty() {
         return Some(
-            "error: react needs one emoji; an empty one removes a reaction, which is a different act"
-                .to_string(),
+            "error: react needs one emoji; an empty one removes a reaction, which is a different act".to_string(),
         );
     }
     if emoji.chars().count() > 8 {
@@ -2122,22 +2028,13 @@ pub(crate) fn reaction_refusal(emoji: &str) -> Option<String> {
             clip_str(emoji, 12)
         ));
     }
-    if emoji
-        .chars()
-        .all(|c| c.is_ascii() && (c.is_ascii_alphanumeric() || c == ' ' || c == '\t'))
-    {
+    if emoji.chars().all(|c| c.is_ascii() && (c.is_ascii_alphanumeric() || c == ' ' || c == '\t')) {
         return Some(format!(
             "refused: '{emoji}' is text, not an emoji. A reaction is a single emoji; words belong in a message"
         ));
     }
-    if !emoji
-        .chars()
-        .any(|c| !c.is_whitespace() && !INVISIBLE_CHARS.contains(&c))
-    {
-        return Some(
-            "refused: that is not a visible emoji, so nothing would show. Send the emoji itself"
-                .to_string(),
-        );
+    if !emoji.chars().any(|c| !c.is_whitespace() && !INVISIBLE_CHARS.contains(&c)) {
+        return Some("refused: that is not a visible emoji, so nothing would show. Send the emoji itself".to_string());
     }
     None
 }
@@ -2187,9 +2084,7 @@ impl Tool for ReactTool {
         }
         match self.channel.react(ctx.chat_id, msg_id, emoji).await {
             Ok(true) => Ok(ToolOutput::ok(format!("Reacted with {emoji} on message {msg_id}."))),
-            Ok(false) => Ok(ToolOutput::err(format!(
-                "the channel declined the reaction {emoji} on message {msg_id}."
-            ))),
+            Ok(false) => Ok(ToolOutput::err(format!("the channel declined the reaction {emoji} on message {msg_id}."))),
             Err(e) => Ok(ToolOutput::err(format!("error: could not react: {e}"))),
         }
     }
@@ -2198,12 +2093,10 @@ impl Tool for ReactTool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use stick_core::clock::FakeClock;
-    use stick_core::{
-        ChannelError, InboundEvent, OutboundMessage, SendReceipt,
-    };
-    use stick_store::SqliteStore;
     use std::path::PathBuf;
+    use stick_core::clock::FakeClock;
+    use stick_core::{ChannelError, InboundEvent, OutboundMessage, SendReceipt};
+    use stick_store::SqliteStore;
 
     struct FakeChan {
         ok: bool,
@@ -2211,34 +2104,47 @@ mod tests {
 
     #[async_trait]
     impl Channel for FakeChan {
-        async fn setup(&self) -> Result<(), ChannelError> { Ok(()) }
-        async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> { Ok(vec![]) }
+        async fn setup(&self) -> Result<(), ChannelError> {
+            Ok(())
+        }
+        async fn poll(&self) -> Result<Vec<InboundEvent>, ChannelError> {
+            Ok(vec![])
+        }
         async fn send(&self, _m: &OutboundMessage) -> Result<SendReceipt, ChannelError> {
-            Ok(SendReceipt {
-                message_id: Some(1),
-                ambiguous: false,
-                chunks_sent: 1,
-                queued_tail: false,
-            })
+            Ok(SendReceipt { message_id: Some(1), ambiguous: false, chunks_sent: 1, queued_tail: false })
         }
         async fn react(&self, _chat: i64, _msg: i64, _emoji: &str) -> Result<bool, ChannelError> {
             Ok(self.ok)
         }
-        async fn answer_callback(&self, _id: &str, _t: &str) -> Result<(), ChannelError> { Ok(()) }
-        async fn edit_message(&self, _c: i64, _m: i64, _t: &str, _v: bool) -> Result<bool, ChannelError> { Ok(true) }
+        async fn answer_callback(&self, _id: &str, _t: &str) -> Result<(), ChannelError> {
+            Ok(())
+        }
+        async fn edit_message(&self, _c: i64, _m: i64, _t: &str, _v: bool) -> Result<bool, ChannelError> {
+            Ok(true)
+        }
         fn commit_offset(&self) {}
         fn rollback_offset(&self) {}
-        fn allowed_users(&self) -> Vec<i64> { vec![1] }
-        fn owner_id(&self) -> Option<i64> { Some(1) }
+        fn allowed_users(&self) -> Vec<i64> {
+            vec![1]
+        }
+        fn owner_id(&self) -> Option<i64> {
+            Some(1)
+        }
     }
 
     #[test]
     fn date_math_computes_weekday_between_and_shift() {
         let today = days_from_civil(2026, 12, 18);
         assert_eq!(date_math_str("weekday", "2026-12-18", "", 0, today), "2026-12-18 is a Friday (today).");
-        assert_eq!(date_math_str("between", "2026-12-18", "2026-12-25", 0, today), "2026-12-18 to 2026-12-25 is 7 days.");
+        assert_eq!(
+            date_math_str("between", "2026-12-18", "2026-12-25", 0, today),
+            "2026-12-18 to 2026-12-25 is 7 days."
+        );
         assert_eq!(date_math_str("add", "2026-12-18", "", 3, today), "2026-12-18 plus 3 days is 2026-12-21, a Monday.");
-        assert_eq!(date_math_str("minus", "2026-12-18", "", 2, today), "2026-12-18 plus -2 days is 2026-12-16, a Wednesday.");
+        assert_eq!(
+            date_math_str("minus", "2026-12-18", "", 2, today),
+            "2026-12-18 plus -2 days is 2026-12-16, a Wednesday."
+        );
     }
 
     #[test]
@@ -2257,9 +2163,24 @@ mod tests {
         let store: Arc<dyn Store> = Arc::new(SqliteStore::open(&tmp).unwrap());
         let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(1_766_000_000.0));
         let nonces = Arc::new(ApprovalNonces::new());
-        let _ = store.schedule_add(Some(3600), 1_766_003_600.0, "morning inbox check", None, false, "owner", "owner", false);
+        let _ = store.schedule_add(
+            Some(3600),
+            1_766_003_600.0,
+            "morning inbox check",
+            None,
+            false,
+            "owner",
+            "owner",
+            false,
+        );
 
-        let tool = ManageScheduleTool::new(Arc::clone(&store), Arc::clone(&clock), "UTC".to_string(), Arc::clone(&nonces), None);
+        let tool = ManageScheduleTool::new(
+            Arc::clone(&store),
+            Arc::clone(&clock),
+            "UTC".to_string(),
+            Arc::clone(&nonces),
+            None,
+        );
         let wctx = ToolContext::worker(tmp.clone(), tmp.join("out"), 1, None, 1, None, false);
         let out = tool.call(json!({"action": "delete", "query": "inbox"}), &wctx).await.unwrap();
         assert!(!out.ok);
@@ -2268,7 +2189,8 @@ mod tests {
         // Front delete stops it at once (paused, not deleted); deleting for
         // good waits for his tap, and with nobody to ask it is never deleted.
         let fctx = ToolContext::front(tmp.clone(), 1, None, None);
-        let out = tool.call(json!({"action": "delete", "query": "stop the every hour inbox check"}), &fctx).await.unwrap();
+        let out =
+            tool.call(json!({"action": "delete", "query": "stop the every hour inbox check"}), &fctx).await.unwrap();
         assert!(out.ok && out.text.contains("paused"), "{}", out.text);
         assert_eq!(store.schedules_active().unwrap().len(), 0, "still running after stop");
         assert_eq!(load_paused(store.as_ref()).len(), 1, "deleted without a tap");
@@ -2286,7 +2208,13 @@ mod tests {
         store.reminder_add(tomorrow_6pm, "call mom", None).unwrap();
         store.reminder_add(now + 1200.0, "laundry", None).unwrap();
         store.schedule_add(None, now + 3600.0, "stretch", Some("0 9 * * *"), false, "owner", "owner", false).unwrap();
-        let tool = ManageScheduleTool::new(Arc::clone(&store), clock, "UTC".to_string(), Arc::new(ApprovalNonces::new()), None);
+        let tool = ManageScheduleTool::new(
+            Arc::clone(&store),
+            clock,
+            "UTC".to_string(),
+            Arc::new(ApprovalNonces::new()),
+            None,
+        );
         let ctx = ToolContext::front(tmp.clone(), 1, None, None);
 
         let out = tool.call(json!({"action": "list"}), &ctx).await.unwrap();
@@ -2307,7 +2235,8 @@ mod tests {
         store.reminder_move(rows.iter().find(|r| r.text == "call mom").unwrap().id, tomorrow_6pm + 3600.0).unwrap();
 
         // A date with no hour is set for that morning, not refused.
-        let morning = crate::tools::SetReminderTool::new(Arc::clone(&store), Arc::new(FakeClock::new(now)), "UTC".to_string());
+        let morning =
+            crate::tools::SetReminderTool::new(Arc::clone(&store), Arc::new(FakeClock::new(now)), "UTC".to_string());
         for when in ["15 January 2027", "2027-01-15"] {
             let out = morning.call(json!({"text": format!("service {when}"), "when": when}), &ctx).await.unwrap();
             assert!(out.text.contains("2027-01-15 09:00"), "{}", out.text);
@@ -2317,7 +2246,8 @@ mod tests {
         }
 
         // set_reminder sets and nothing else: no copy from a cancel or a repeat.
-        let setter = crate::tools::SetReminderTool::new(Arc::clone(&store), Arc::new(FakeClock::new(now)), "UTC".to_string());
+        let setter =
+            crate::tools::SetReminderTool::new(Arc::clone(&store), Arc::new(FakeClock::new(now)), "UTC".to_string());
         let res = setter.call(json!({"op": "cancel", "text": "laundry", "when": "in 20 minutes"}), &ctx).await;
         assert!(res.unwrap_err().to_string().contains("manage_schedule"));
         let out = setter.call(json!({"text": "Laundry", "when": "in 20 minutes"}), &ctx).await.unwrap();
@@ -2328,7 +2258,8 @@ mod tests {
         // and time he names even when its text is in other words (a sandbox
         // run: "the gym reminder tomorrow at 6pm" for "Gym jaana hai").
         store.reminder_add(tomorrow_6pm - 7200.0, "Gym jaana hai", None).unwrap();
-        let out = tool.call(json!({"action": "delete", "query": "the gym reminder tomorrow at 4pm"}), &ctx).await.unwrap();
+        let out =
+            tool.call(json!({"action": "delete", "query": "the gym reminder tomorrow at 4pm"}), &ctx).await.unwrap();
         assert!(out.ok && out.text.contains("Cancelled the reminder \"Gym jaana hai\""), "{}", out.text);
         let out = tool.call(json!({"action": "delete", "query": "the gym one today"}), &ctx).await.unwrap();
         assert!(!out.ok, "a day it is not due must not match: {}", out.text);
@@ -2340,7 +2271,10 @@ mod tests {
         let out = tool.call(json!({"action": "move", "query": "12:00 mom", "when": "8pm"}), &ctx).await.unwrap();
         assert!(out.ok, "{}", out.text);
 
-        let out = tool.call(json!({"action": "change", "query": "stretch", "when": "every weekday at 9am"}), &ctx).await.unwrap();
+        let out = tool
+            .call(json!({"action": "change", "query": "stretch", "when": "every weekday at 9am"}), &ctx)
+            .await
+            .unwrap();
         assert!(out.ok && out.text.contains("every weekday at 09:00"), "{}", out.text);
         assert_eq!(store.schedules_active().unwrap()[0].cron.as_deref(), Some("0 9 * * 1-5"));
         // Moving a repeat to a new clock time keeps its days.
@@ -2366,7 +2300,11 @@ mod tests {
         assert!(week.ok && week.text.contains("pay rent"), "{}", week.text);
         assert_eq!(week.text.matches("---").count(), 6, "seven days: {}", week.text);
         let next = tool.call(json!({"day": "next week"}), &ctx).await.unwrap();
-        assert!(next.text.contains("2027-01-04") || next.text.contains("Jan 4") || next.text.contains("Monday"), "{}", next.text);
+        assert!(
+            next.text.contains("2027-01-04") || next.text.contains("Jan 4") || next.text.contains("Monday"),
+            "{}",
+            next.text
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -2392,7 +2330,8 @@ mod tests {
 
         let cfg_acc = Arc::new(MutexConfigAccess::default());
         let ag = AgentSettingsTool::new(Arc::clone(&store), cfg_acc);
-        let sout = ag.call(json!({"action": "set", "fast": true, "quiet_start": 22, "quiet_end": 6}), &ctx).await.unwrap();
+        let sout =
+            ag.call(json!({"action": "set", "fast": true, "quiet_start": 22, "quiet_end": 6}), &ctx).await.unwrap();
         assert!(sout.ok);
         let gout = ag.call(json!({"action": "get"}), &ctx).await.unwrap();
         assert!(gout.text.contains("fast: true"));

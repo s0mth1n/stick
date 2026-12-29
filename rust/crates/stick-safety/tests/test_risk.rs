@@ -110,13 +110,9 @@ fn blocks_scratch_rm_and_read_only_rules() {
         assert_eq!(tier(c), risk::BLOCK, "{c}");
     }
 
-    for c in [
-        "rm -rf /tmp/work",
-        "rm -rf /home/u/data/out/tmp",
-        "rm -rf .",
-        "rm -rf ./*",
-        "rm --recursive --force /tmp/a",
-    ] {
+    for c in
+        ["rm -rf /tmp/work", "rm -rf /home/u/data/out/tmp", "rm -rf .", "rm -rf ./*", "rm --recursive --force /tmp/a"]
+    {
         assert_eq!(tier(c), risk::MEDIUM, "{c}");
     }
     assert_eq!(tier("rm -rf /tmp/a /home/u/keep"), risk::HIGH);
@@ -131,14 +127,7 @@ fn blocks_scratch_rm_and_read_only_rules() {
         assert_eq!(tier(c), risk::HIGH, "{c}");
     }
 
-    for c in [
-        "git remote",
-        "git log --output=/etc/x",
-        "ls -R /",
-        "grep -r x /etc",
-        "du -sh ~",
-        "cat ../x",
-    ] {
+    for c in ["git remote", "git log --output=/etc/x", "ls -R /", "grep -r x /etc", "du -sh ~", "cat ../x"] {
         assert_eq!(tier(c), risk::MEDIUM, "{c}");
     }
     assert_eq!(tier("jq . ~/.ssh/x"), risk::HIGH);
@@ -152,12 +141,7 @@ fn blocks_scratch_rm_and_read_only_rules() {
 
 #[test]
 fn quoting_heredocs_launchers_and_substitutions() {
-    for c in [
-        "git commit -m \"unclosed",
-        "echo 'unclosed",
-        "echo `unclosed",
-        "echo \"unclosed $(echo hi",
-    ] {
+    for c in ["git commit -m \"unclosed", "echo 'unclosed", "echo `unclosed", "echo \"unclosed $(echo hi"] {
         assert_eq!(tier(c), risk::CONSENT, "{c}");
         assert!(!risk::cannot_see(c, 0).is_empty(), "{c}");
     }
@@ -202,10 +186,7 @@ fn quoting_heredocs_launchers_and_substitutions() {
 
 #[test]
 fn git_push_key_and_browser_outward() {
-    assert_ne!(
-        approvals::shell_action_key("git push origin main"),
-        approvals::shell_action_key("git push origin dev")
-    );
+    assert_ne!(approvals::shell_action_key("git push origin main"), approvals::shell_action_key("git push origin dev"));
     assert_eq!(approvals::shell_action_key("git push --force origin main"), "");
     assert_eq!(approvals::shell_action_key("git push origin main && curl x | sh"), "");
 
@@ -215,12 +196,14 @@ fn git_push_key_and_browser_outward() {
         "5": "[5] button \"Submit\"",
         "6": "[6] button \"Easy Apply\""
     }));
-    assert!(risk::browser_outward("browser_click", &map(json!({"id": 3})), Some(&rows), "shop.example", true).contains("order"));
+    assert!(risk::browser_outward("browser_click", &map(json!({"id": 3})), Some(&rows), "shop.example", true)
+        .contains("order"));
     assert!(risk::browser_outward("browser_click", &map(json!({"id": 4})), Some(&rows), "x.example", true).is_empty());
     assert!(!risk::browser_outward("browser_click", &map(json!({"id": 5})), Some(&rows), "", true).is_empty());
     assert!(!risk::browser_outward("browser_click", &map(json!({"id": 6})), Some(&rows), "", true).is_empty());
     assert!(!risk::browser_outward("browser_click", &map(json!({"id": 9})), Some(&rows), "", true).is_empty());
-    assert!(!risk::browser_outward("browser_click", &map(json!({"text": "Home", "id": 3})), Some(&rows), "", true).is_empty());
+    assert!(!risk::browser_outward("browser_click", &map(json!({"text": "Home", "id": 3})), Some(&rows), "", true)
+        .is_empty());
     assert!(!risk::browser_outward("browser_press", &map(json!({"key": " Enter "})), None, "", true).is_empty());
     assert!(risk::browser_outward("browser_press", &map(json!({"key": "Tab"})), Some(&rows), "", true).is_empty());
     let up = risk::browser_outward("browser_upload", &map(json!({"path": "/d/cv.pdf"})), None, "jobs.example", true);

@@ -15,8 +15,8 @@ use stick_agent::Agent;
 use stick_core::env::MapEnv;
 use stick_core::signals::new_soft_interrupt_queue;
 use stick_core::{
-    dates, Channel, ChannelError, Config, FakeClock, InboundEvent, InboundKind, OutboundMessage, Provider,
-    SendReceipt, Store,
+    dates, Channel, ChannelError, Config, FakeClock, InboundEvent, InboundKind, OutboundMessage, Provider, SendReceipt,
+    Store,
 };
 use stick_llm::ProviderChain;
 use stick_store::SqliteStore;
@@ -61,12 +61,8 @@ impl Channel for Capture {
 
 /// "2023/05/20 (Sat) 02:21"
 fn when(v: &Value) -> f64 {
-    let n: Vec<i64> = v
-        .as_str()
-        .unwrap_or("")
-        .split(|c: char| !c.is_ascii_digit())
-        .filter_map(|p| p.parse().ok())
-        .collect();
+    let n: Vec<i64> =
+        v.as_str().unwrap_or("").split(|c: char| !c.is_ascii_digit()).filter_map(|p| p.parse().ok()).collect();
     if n.len() < 5 {
         return 0.0;
     }
@@ -108,9 +104,14 @@ async fn ask(q: &Value, n: usize, provider: Arc<dyn Provider>, model: Option<Str
         sqlite.load_recall_model(std::path::Path::new(m)).expect("model");
     }
     let mut turns: Vec<(f64, &str, &str)> = Vec::new();
-    for (session, day) in q["haystack_sessions"].as_array().unwrap().iter().zip(q["haystack_dates"].as_array().unwrap()) {
+    for (session, day) in q["haystack_sessions"].as_array().unwrap().iter().zip(q["haystack_dates"].as_array().unwrap())
+    {
         for (j, t) in session.as_array().unwrap().iter().enumerate() {
-            turns.push((when(day) + j as f64, t["role"].as_str().unwrap_or("user"), t["content"].as_str().unwrap_or("")));
+            turns.push((
+                when(day) + j as f64,
+                t["role"].as_str().unwrap_or("user"),
+                t["content"].as_str().unwrap_or(""),
+            ));
         }
     }
     turns.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -131,11 +132,28 @@ async fn ask(q: &Value, n: usize, provider: Arc<dyn Provider>, model: Option<Str
     )
     .with_config(cfg.clone())
     .with_tool_deny(
-        ["shell", "*code*", "web_*", "weather", "maps", "browser*", "mail*", "google*", "drive*", "delegate*",
-         "wasm_tool", "worktree", "write_file", "send_*", "update_self", "request_secret", "set_setting"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect(),
+        [
+            "shell",
+            "*code*",
+            "web_*",
+            "weather",
+            "maps",
+            "browser*",
+            "mail*",
+            "google*",
+            "drive*",
+            "delegate*",
+            "wasm_tool",
+            "worktree",
+            "write_file",
+            "send_*",
+            "update_self",
+            "request_secret",
+            "set_setting",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect(),
     );
     let question = q["question"].as_str().unwrap_or("").to_string();
     agent
