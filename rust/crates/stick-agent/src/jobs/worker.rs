@@ -610,7 +610,8 @@ pub(crate) async fn run_worker(
             .iter()
             .filter_map(|p| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()))
             .collect();
-        final_body = format!("Here it is: {}.", names.join(", "));
+        final_body =
+            format!("Here it is: {}. I stopped there, so check that it covers everything you asked.", names.join(", "));
     }
 
     // Kept and sent as it will be read: no secret in either (VISION V71, V80).

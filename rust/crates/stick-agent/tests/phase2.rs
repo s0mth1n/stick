@@ -431,8 +431,9 @@ async fn test_v12_v13_v14_empty_done_and_promise_bounce_once_then_fallback() {
     // 1) Bare "Done" bounces once and accepts the real figure reply.
     // 2) Promise "I will check that right away." bounces once; 2nd is bare "on it"
     //    -> NOT bounced a second time, replaced with honest stopped line.
-    // 3) Worker calls a tool, returns empty twice -> bounces once, then replaces
-    //    with last tool outcome (V14) and records empty_bounce:<tid>.
+    // 3) Worker calls a tool, returns empty twice -> bounces once, then names
+    //    the file it made and that it stopped there (V14), and records
+    //    empty_bounce:<tid>.
     let provider = Arc::new(FakeProvider::scripted(vec![
         // Turn 1: front bare "Done" -> bounce -> real answer.
         ScriptAction::Reply(text_resp("Done")),
@@ -468,9 +469,11 @@ async fn test_v12_v13_v14_empty_done_and_promise_bounce_once_then_fallback() {
     assert_eq!(store.kv_get(&format!("empty_bounce:{tid}")).unwrap().as_deref(), Some("1"));
     let texts = tg.lock().unwrap().texts();
     let wreply = &texts[2];
+    // It made notes.md, which goes out with the result, so the line names the
+    // file and says it stopped there, rather than that it could not finish.
     assert!(
-        wreply.contains("The last step said: Saved notes.md") && !wreply.contains("write_file"),
-        "expected last tool outcome in stopped line, in plain words, got {wreply:?}"
+        wreply.contains("notes.md") && wreply.contains("I stopped there") && !wreply.contains("write_file"),
+        "expected the made file and where it stopped, in plain words, got {wreply:?}"
     );
 }
 
@@ -1860,7 +1863,7 @@ async fn a_job_that_made_a_file_does_not_say_it_could_not_finish() {
     assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
     let texts = tg.lock().unwrap().texts().join("\n");
     assert!(!texts.contains("couldn't finish") && !texts.contains("stopped without"), "{texts}");
-    assert!(texts.contains("sleep-tips.md"), "{texts}");
+    assert!(texts.contains("sleep-tips.md") && texts.contains("I stopped there"), "{texts}");
 }
 
 /// Seen in a sandbox run: "Anytime, I'll be here." to his "thanks, that's
