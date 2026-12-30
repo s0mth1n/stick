@@ -226,3 +226,31 @@ writer exists. nanobot and Hermes Agent leave more to the model, which suits the
 for; on a 3B model that shows as made-up results (nanobot's spreadsheet) and actions nobody asked for (nanobot's
 message after the forward). This says nothing about how they do on a strong model, where Hermes Agent in particular is
 built to shine; that run needs a key.
+
+## On a bigger hosted model: Qwen 4 35B through NVIDIA's free API
+
+From 29 to 30 December the same nine asks ran on Qwen 4 35B (a 35B mixture-of-experts model, about 3B active)
+through NVIDIA's free API, started by hand from `hosted-model.yml`, with the key in a repository secret that only the
+model client reads. Each run found something Stick's own code got wrong, and each was fixed with a test before the
+next run.
+
+| Ask | First run | Last run (30 December, everything merged) |
+|---|---|---|
+| Change of course (Goa, then Manali) | good | good: both lists, Manali built for snow and cold |
+| Weather now | good | good: live figures |
+| Read a web page | good | good: quoted it, source given |
+| Word document | good | good: a real .docx, checked and sent |
+| Spreadsheet | miss: "rows must be a list of lists" on every try | good: made, read back, total checked |
+| Its own computer | good | good: real figures, the real disk told apart from RAM disks |
+| Something it can't do | half: asked which restaurant as if it would book | good: says it can't book, offers places, a message or a script |
+| Remember in the chat | good | good: plate kept, December weather for Pune |
+| Forwarded notice | good | good: summed up, offered a reminder for Friday night |
+
+9 of 9 on the last run. What the runs turned up and fixed: the model NVIDIA had retired was told as "no model is
+reachable"; a thinking model thought on every turn and ran into the four-minute stop; the spreadsheet tool's schema
+said only "array", so a model held to it sent empty rows; "book me a table" got questions back as if it would book;
+"Goa" was looked up as Genoa; a reply could be his own question said back; and a wipe of every reminder went
+through one by one without his yes.
+
+nanobot and Hermes Agent were not run on this model: their runs are on a throwaway machine that is given no keys or
+secrets, by his rule, so the head-to-head above stays on the 3B model where all three had the same footing.
