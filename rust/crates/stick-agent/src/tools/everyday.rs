@@ -335,6 +335,51 @@ impl Tool for ConvertTool {
 
 // ---------------- weather ----------------
 
+/// Run a request again once when the connection itself failed: on GitHub a
+/// single dropped connection to the weather service turned Pune's weather
+/// into an error, and the next call worked.
+async fn once_more<T, E, F, Fut>(mut call: F) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
+{
+    match call().await {
+        Ok(v) => Ok(v),
+        Err(_) => {
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            call().await
+        }
+    }
+}
+
+/// A place looked up on OpenStreetMap, which knows smaller towns and other
+/// spellings that the weather service's own lookup lacks ("Lonavala").
+async fn osm_geocode(web: &WebRuntime, query: &str) -> Result<(f64, f64, String), String> {
+    let url = format!("https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=1", percent_encode(query));
+    let opts = GetOptions {
+        allowed: vec!["nominatim.openstreetmap.org".to_string()],
+        timeout: Duration::from_secs(10),
+        headers: vec![("User-Agent".to_string(), "stick-assistant/1.0".to_string())],
+        max_hops: 3,
+        max_bytes: Some(256 * 1024),
+    };
+    let resp = web.egress.guarded_get(&url, &opts).await.map_err(|e| format!("could not look up '{query}': {e}"))?;
+    if resp.status >= 400 {
+        return Err(format!("map lookup returned HTTP {} for '{query}'", resp.status));
+    }
+    let val: Value =
+        serde_json::from_slice(&resp.body).map_err(|_| format!("map lookup returned unreadable data for '{query}'"))?;
+    let Some(top) = val.as_array().and_then(|a| a.first()) else {
+        return Err(format!("no place found matching '{query}'"));
+    };
+    let parse_coord =
+        |k: &str| top.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok())));
+    let (Some(lat), Some(lon)) = (parse_coord("lat"), parse_coord("lon")) else {
+        return Err(format!("'{query}' came back without coordinates"));
+    };
+    Ok((lat, lon, world::place_label(top, query)))
+}
+
 pub struct WeatherTool {
     web: Arc<WebRuntime>,
     home_country: Option<String>,
@@ -403,10 +448,7 @@ impl Tool for WeatherTool {
                     max_hops: 3,
                     max_bytes: Some(256 * 1024),
                 };
-                let resp = self
-                    .web
-                    .egress
-                    .guarded_get(&geo_url, &geo_opts)
+                let resp = once_more(|| self.web.egress.guarded_get(&geo_url, &geo_opts))
                     .await
                     .map_err(|e| ToolError::Failed(format!("could not look up '{place_in}': {e}")))?;
                 if resp.status >= 400 {
@@ -418,17 +460,28 @@ impl Tool for WeatherTool {
                 let geo: Value = serde_json::from_slice(&resp.body)
                     .map_err(|_| ToolError::Failed("geocoding returned unreadable data".to_string()))?;
                 let results = geo.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
-                let Some(picked) = world::pick_place(&results, place_in, self.home_country.as_deref()) else {
-                    return Ok(ToolOutput::err(format!("error: I could not find a place called '{place_in}'.")));
-                };
-                let results = vec![picked];
-                let top = &results[0];
-                let (Some(la), Some(lo)) =
-                    (top.get("latitude").and_then(Value::as_f64), top.get("longitude").and_then(Value::as_f64))
-                else {
-                    return Ok(ToolOutput::err(format!("error: '{place_in}' had no coordinates in the response.")));
-                };
-                (la, lo, world::place_line(&results, place_in))
+                match world::pick_place(&results, place_in, self.home_country.as_deref()) {
+                    Some(picked) => {
+                        let results = vec![picked];
+                        let top = &results[0];
+                        let (Some(la), Some(lo)) =
+                            (top.get("latitude").and_then(Value::as_f64), top.get("longitude").and_then(Value::as_f64))
+                        else {
+                            return Ok(ToolOutput::err(format!(
+                                "error: '{place_in}' had no coordinates in the response."
+                            )));
+                        };
+                        (la, lo, world::place_line(&results, place_in))
+                    }
+                    // The weather service's lookup has no "Lonavala"; the map
+                    // lookup does.
+                    None => match osm_geocode(&self.web, place_in).await {
+                        Ok(found) => found,
+                        Err(_) => {
+                            return Ok(ToolOutput::err(format!("error: I could not find a place called '{place_in}'.")))
+                        }
+                    },
+                }
             }
         };
 
@@ -442,10 +495,7 @@ impl Tool for WeatherTool {
             max_hops: 3,
             max_bytes: Some(256 * 1024),
         };
-        let resp = self
-            .web
-            .egress
-            .guarded_get(&fc_url, &fc_opts)
+        let resp = once_more(|| self.web.egress.guarded_get(&fc_url, &fc_opts))
             .await
             .map_err(|e| ToolError::Failed(format!("could not fetch the weather: {e}")))?;
         if resp.status >= 400 {
@@ -474,31 +524,7 @@ impl MapsTool {
     }
 
     async fn geocode(&self, query: &str) -> Result<(f64, f64, String), String> {
-        let url =
-            format!("https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=1", percent_encode(query));
-        let opts = GetOptions {
-            allowed: vec!["nominatim.openstreetmap.org".to_string()],
-            timeout: Duration::from_secs(10),
-            headers: vec![("User-Agent".to_string(), "stick-assistant/1.0".to_string())],
-            max_hops: 3,
-            max_bytes: Some(256 * 1024),
-        };
-        let resp =
-            self.web.egress.guarded_get(&url, &opts).await.map_err(|e| format!("could not look up '{query}': {e}"))?;
-        if resp.status >= 400 {
-            return Err(format!("map lookup returned HTTP {} for '{query}'", resp.status));
-        }
-        let val: Value = serde_json::from_slice(&resp.body)
-            .map_err(|_| format!("map lookup returned unreadable data for '{query}'"))?;
-        let Some(top) = val.as_array().and_then(|a| a.first()) else {
-            return Err(format!("no place found matching '{query}'"));
-        };
-        let parse_coord =
-            |k: &str| top.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok())));
-        let (Some(lat), Some(lon)) = (parse_coord("lat"), parse_coord("lon")) else {
-            return Err(format!("'{query}' came back without coordinates"));
-        };
-        Ok((lat, lon, world::place_label(top, query)))
+        osm_geocode(&self.web, query).await
     }
 }
 
@@ -2350,5 +2376,73 @@ mod tests {
         assert!(gout.text.contains("fast: true"));
         assert!(gout.text.contains("22:00 to 06:00"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod live_weather_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_dropped_connection_is_tried_once_more() {
+        let tries = std::sync::atomic::AtomicUsize::new(0);
+        let got: Result<&str, &str> = once_more(|| {
+            let n = tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async move {
+                if n == 0 {
+                    Err("dropped")
+                } else {
+                    Ok("17 C")
+                }
+            }
+        })
+        .await;
+        assert_eq!(got, Ok("17 C"));
+        assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    /// On the hosted runs a job's weather for Manali, and a trip's weather for
+    /// Lonavala, failed while Pune worked. This asks the real service for the
+    /// places he might name, on GitHub only (STICK_LIVE_NET=1), and prints each
+    /// answer, so a place that fails shows why.
+    #[tokio::test]
+    async fn the_weather_answers_for_places_he_might_name() {
+        if std::env::var_os("STICK_LIVE_NET").is_none() {
+            eprintln!("skipped: no live network here");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("stick-live-weather-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let web =
+            Arc::new(WebRuntime::system(Arc::clone(&store), Arc::new(stick_core::clock::SystemClock), vec![], vec![]));
+        let tool = WeatherTool::new(web).with_timezone("Asia/Kolkata");
+        let ctx = ToolContext::front(dir.join("job"), 1, None, None);
+        let asks = [
+            json!({"place": "Pune"}),
+            json!({"place": "Manali"}),
+            json!({"place": "Manali, Himachal Pradesh", "days": 7}),
+            json!({"place": "Lonavala"}),
+            json!({"place": "Goa"}),
+            json!({"lat": 32.2396, "lon": 77.1887, "days": 7}),
+        ];
+        let mut failed = Vec::new();
+        for args in asks {
+            let out = tool.call(args.clone(), &ctx).await;
+            let (ok, text) = match out {
+                Ok(o) => (o.ok, o.text),
+                Err(e) => (false, format!("error: {e}")),
+            };
+            println!(
+                "WEATHER {args} -> {} {}",
+                if ok { "ok" } else { "FAILED" },
+                text.chars().take(300).collect::<String>()
+            );
+            if !ok {
+                failed.push(args.to_string());
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(failed.is_empty(), "no weather for: {failed:?}");
     }
 }

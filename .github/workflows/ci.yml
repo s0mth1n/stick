@@ -77,6 +77,12 @@ jobs:
         env:
           STICK_REAL_VISION_URL: http://127.0.0.1:11434/v1
           STICK_REAL_VISION_MODEL: qwen2.5vl:3b
+      - name: The weather service answers for places he might name
+        if: success() || failure()
+        run: cargo test --locked -p stick-agent --lib the_weather_answers_for_places -- --nocapture
+        working-directory: rust
+        env:
+          STICK_LIVE_NET: "1"
       - name: A real model browses the web in a chat by itself
         if: success() || failure()
         run: cargo test --locked -p stick-agent --test live_browser a_live_chat_with_a_real_model -- --nocapture
