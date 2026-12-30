@@ -40,6 +40,7 @@ const CORE: &[&str] = &[
     "tool_search",
     "watch",
     "watch_local",
+    "watch_mail",
     "watch_list",
     "watch_stop",
     "weather",

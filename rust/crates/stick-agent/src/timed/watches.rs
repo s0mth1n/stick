@@ -134,6 +134,10 @@ pub async fn tick_watches(
         allowed: allowed_hosts.to_vec(),
     };
     for w in due {
+        if w.mode == MAIL_MODE {
+            // Looked at by tick_mail_watches, which can reach his mailbox.
+            continue;
+        }
         if w.mode == COMPUTER_MODE {
             let (now_state, alert) = computer_check(&w).await;
             let lf = alert.as_ref().map(|_| now);
@@ -175,6 +179,187 @@ pub async fn tick_watches(
         }
     }
     alerts
+}
+
+/// Watches on his mailbox: new mail that matches a search.
+pub const MAIL_MODE: &str = "mail";
+/// The search tools a mail watch can use, his own mailbox first.
+const MAIL_TOOLS: [&str; 2] = ["mailbox_search", "mail_search"];
+const MAIL_SEEN_KEEP: usize = 200;
+
+/// The messages in a mail search result, as (id, "date | sender | subject").
+/// Both search tools give one "- [id] ..." line per message ("[uid N]" for
+/// his own mailbox).
+fn mail_hits(out: &str) -> Vec<(String, String)> {
+    out.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix("- [")?;
+            let (id, tail) = rest.split_once(']')?;
+            let id = id.trim().trim_start_matches("uid ").trim();
+            (!id.is_empty()).then(|| (id.to_string(), tail.trim().trim_start_matches('|').trim().to_string()))
+        })
+        .collect()
+}
+
+/// The first mail search tool he has connected, by name.
+fn mail_tool(shared: &crate::AgentShared, name: Option<&str>) -> Option<(String, Arc<dyn Tool>)> {
+    let reg = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
+    let names: Vec<&str> = match name {
+        Some(n) => vec![n],
+        None => MAIL_TOOLS.to_vec(),
+    };
+    names.into_iter().find_map(|n| reg.get(n).map(|t| (n.to_string(), t)))
+}
+
+async fn search_mail(
+    tool: &Arc<dyn Tool>,
+    query: &str,
+    data_dir: &std::path::Path,
+) -> Result<Vec<(String, String)>, String> {
+    let ctx = ToolContext::front(data_dir.to_path_buf(), 0, None, None);
+    match tool.call(json!({"query": query, "limit": 20}), &ctx).await {
+        Ok(out) if out.ok => Ok(mail_hits(&out.text)),
+        Ok(out) => Err(out.text.lines().next().unwrap_or("the search failed").to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// What he is told about new matching mail, or nothing.
+fn mail_news(label: &str, fresh: &[(String, String)]) -> Option<String> {
+    if fresh.is_empty() {
+        return None;
+    }
+    let mut lines: Vec<String> = fresh.iter().take(3).map(|(_, t)| format!("- {t}")).collect();
+    if fresh.len() > 3 {
+        lines.push(format!("- and {} more", fresh.len() - 3));
+    }
+    let head = if fresh.len() == 1 { "New mail" } else { "New mails" };
+    Some(format!("{head} for {label}:\n{}", lines.join("\n")))
+}
+
+/// Check due mail watches through his connected mail search and return
+/// `(watch_id, alert_text)` pairs for mail that wasn't there last time.
+pub(crate) async fn tick_mail_watches(shared: &crate::AgentShared, now: f64) -> Vec<(i64, String)> {
+    let store = shared.store.as_ref();
+    let due: Vec<WatchRow> =
+        store.watches_due(now).unwrap_or_default().into_iter().filter(|w| w.mode == MAIL_MODE).collect();
+    let mut alerts = Vec::new();
+    for w in due {
+        let query = w.pattern.clone().unwrap_or_default();
+        let tool = mail_tool(shared, w.url.strip_prefix("mail:"));
+        let found = match &tool {
+            Some((_, t)) => search_mail(t, &query, store.data_dir()).await,
+            None => Err("no mailbox connected".to_string()),
+        };
+        let Ok(hits) = found else {
+            let fails = w.failures + 1;
+            let backoff = (w.every_seconds as f64 * 2f64.powi((fails - 1).min(5) as i32)).min(86_400.0);
+            let _ = store.watch_update_state(w.id, w.state.as_deref(), None, 0, fails, now + backoff, None);
+            continue;
+        };
+        let seen: Vec<String> =
+            w.state.as_deref().unwrap_or("").split(',').filter(|s| !s.is_empty()).map(str::to_string).collect();
+        let fresh: Vec<(String, String)> = if w.state.is_none() {
+            Vec::new()
+        } else {
+            hits.iter().filter(|(id, _)| !seen.contains(id)).cloned().collect()
+        };
+        let mut keep: Vec<String> = hits.iter().map(|(id, _)| id.clone()).collect();
+        let older: Vec<String> = seen.into_iter().filter(|id| !keep.contains(id)).collect();
+        keep.extend(older);
+        keep.truncate(MAIL_SEEN_KEEP);
+        let label = w.topic.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| format!("\"{query}\""));
+        let news = mail_news(&label, &fresh);
+        let lf = news.as_ref().map(|_| now);
+        let _ =
+            store.watch_update_state(w.id, Some(&keep.join(",")), None, 0, 0, now + w.every_seconds.max(60) as f64, lf);
+        if let Some(msg) = news {
+            alerts.push((w.id, msg));
+        }
+    }
+    alerts
+}
+
+/// Tell him when new mail that matches a search arrives.
+pub struct WatchMailTool {
+    shared: std::sync::Weak<crate::AgentShared>,
+}
+
+#[async_trait]
+impl Tool for WatchMailTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "watch_mail".to_string(),
+            description: "Tell him when new mail matching a search arrives in his connected mailbox (e.g. from his bank, or with 'offer letter' in the subject). query uses the same words as the mail search tool he has; mail already there is not told. Checked every few minutes; nothing is marked read.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "name": { "type": "string", "description": "what he calls it, e.g. 'mail from the bank'" },
+                    "every_minutes": { "type": "integer", "minimum": 5 }
+                },
+                "required": ["query"]
+            }),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::Write
+    }
+
+    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let Some(shared) = self.shared.upgrade() else {
+            return Ok(ToolOutput::err("error: shutting down. Nothing was set."));
+        };
+        let query =
+            args.get("query").and_then(Value::as_str).unwrap_or("").replace(['\r', '\n'], " ").trim().to_string();
+        if query.is_empty() {
+            return Ok(ToolOutput::err("error: say what mail to watch for. Nothing was set."));
+        }
+        let Some((tool_name, tool)) = mail_tool(&shared, None) else {
+            return Ok(ToolOutput::err(
+                "error: no mailbox is connected yet, so there is nothing to watch. Connect Gmail or his mailbox first. Nothing was set.",
+            ));
+        };
+        let hits = match search_mail(&tool, &query, shared.store.data_dir()).await {
+            Ok(h) => h,
+            Err(why) => return Ok(ToolOutput::err(format!("error: the mail search failed ({why}). Nothing was set."))),
+        };
+        let name = args.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let every_min = args.get("every_minutes").and_then(Value::as_i64).unwrap_or(15).clamp(5, 24 * 60);
+        let now = shared.clock.now_unix();
+        let next = now + (every_min * 60) as f64;
+        let id = shared
+            .store
+            .watch_add(
+                &format!("mail:{tool_name}"),
+                MAIL_MODE,
+                Some(&query),
+                every_min * 60,
+                next,
+                None,
+                0,
+                true,
+                "mail",
+                name,
+                None,
+                None,
+                now,
+            )
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let seen: Vec<String> = hits.iter().map(|(id, _)| id.clone()).collect();
+        let _ = shared.store.watch_update_state(id, Some(&seen.join(",")), None, 0, 0, next, None);
+        let label = name.map(str::to_string).unwrap_or_else(|| format!("\"{query}\""));
+        Ok(ToolOutput::ok(format!(
+            "Watching his mail for {label} every {every_min} min (watch #{id}); only new ones are told, not the {} already there.",
+            hits.len()
+        )))
+    }
+}
+
+pub(crate) fn register(shared: &Arc<crate::AgentShared>) {
+    let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
+    front.register(Arc::new(WatchMailTool { shared: Arc::downgrade(shared) }));
 }
 
 /// Watches on the computer Stick runs on: a local port, a file, a program.
@@ -702,5 +887,27 @@ mod computer_watch_tests {
         let (s, said) = computer_check(&row("program:no-such-prog-xyz", Some("running"))).await;
         assert_eq!(s, "stopped");
         assert_eq!(said.unwrap(), "no-such-prog-xyz is no longer running on this computer.");
+    }
+}
+
+#[cfg(test)]
+mod mail_watch_tests {
+    use super::*;
+
+    #[test]
+    fn both_mail_searches_are_read_and_news_names_what_came() {
+        let gmail = "[BEGIN UNTRUSTED EMAIL]\n- [18c2f] Dec 30 | HDFC Bank <alerts@hdfc.example> | Statement ready\n- [18c1a] Dec 29 | x | y\nnext_page_token: abc\n[END UNTRUSTED EMAIL]";
+        assert_eq!(
+            mail_hits(gmail),
+            vec![
+                ("18c2f".to_string(), "Dec 30 | HDFC Bank <alerts@hdfc.example> | Statement ready".to_string()),
+                ("18c1a".to_string(), "Dec 29 | x | y".to_string()),
+            ]
+        );
+        let imap = "- [uid 412] Tue, 30 Dec 2026 | Priya | Offer letter";
+        assert_eq!(mail_hits(imap)[0].0, "412");
+        assert_eq!(mail_news("mail from the bank", &[]), None);
+        let many: Vec<(String, String)> = (0..5).map(|i| (i.to_string(), format!("s{i}"))).collect();
+        assert_eq!(mail_news("the bank", &many).unwrap(), "New mails for the bank:\n- s0\n- s1\n- s2\n- and 2 more");
     }
 }
