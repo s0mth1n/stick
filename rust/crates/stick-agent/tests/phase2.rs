@@ -3243,3 +3243,28 @@ async fn a_jobs_failed_call_keeps_why_it_failed() {
     assert!(!failed.is_empty(), "the job tried the file: {rows:?}");
     assert!(failed.iter().all(|r| r.detail.as_deref().unwrap_or("").contains(" -> ")), "{failed:?}");
 }
+
+/// With background jobs switched off for the chat ("delegate*" denied, as
+/// the scored runs do), a slow turn is not handed to one anyway.
+#[tokio::test]
+async fn a_slow_turn_is_not_handed_to_a_job_when_jobs_are_switched_off() {
+    let gate = InterruptSignal::new();
+    let gate_c = gate.clone();
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.background {
+            return ScriptAction::Reply(text_resp("Your answer.\nSTATUS: DONE"));
+        }
+        if req.tools.is_empty() {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        ScriptAction::Hold { gate: gate_c.clone(), started: InterruptSignal::new(), then: text_resp("late") }
+    }));
+    let (_dir, _store, tg, agent) = make_harness("slowdeny", Arc::clone(&provider)).await;
+    let agent = agent.with_turn_limits(1, 60).with_tool_deny(vec!["delegate*".to_string()]);
+    agent.process_batch(vec![msg(1, "When is my flight?")]).await;
+    agent.wait_for_workers(std::time::Duration::from_secs(10)).await;
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(texts.contains("I stopped that after"), "{texts}");
+    assert!(!provider.requests().iter().any(|r| r.background), "no job was started");
+    gate.fire();
+}
