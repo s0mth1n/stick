@@ -256,7 +256,33 @@ const WORKER_TOOL_HINTS: &str = "If you need missing access, call need_access an
 
 const HELP_REPLY: &str = "Just tell me what you need in plain words. You can ask questions, give me background jobs to work on, check what is running, add a note while a job runs, redirect or pause work, or say stop or pause everything to halt running work.";
 
-const WHAT_CAN_YOU_DO_REPLY: &str = "I am Stick, your personal assistant. Just ask in plain words:\n- Ask quick questions or follow up on documents I delivered.\n- Hand me longer or parallel jobs to run in the background while we keep talking.\n- While a job runs, ask a side question, add a correction, redirect it, check what is running, pause it, or stop it.";
+/// What he hears when he asks what Stick can do: the main things, and what
+/// his connected accounts add, read from the tools there are right now.
+fn what_can_you_do(shared: &AgentShared) -> String {
+    let has = |name: &str| shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).get(name).is_some();
+    let mut lines = vec![
+        "I'm Stick, your assistant. Ask me in plain words, for example:".to_string(),
+        "- Questions, web look-ups, the weather, places on a map.".to_string(),
+        "- Reminders, once or repeating, and a short morning brief.".to_string(),
+        "- Longer jobs in the background while we keep talking: research, Word, Excel, PowerPoint and PDF files, code. You can add to one, ask how it's going, pause it or stop it.".to_string(),
+        "- Watching a web page, a mail you're waiting for, or a port, file or program on this computer, and telling you when it changes.".to_string(),
+        "- Remembering what you tell me, and forgetting it when you ask.".to_string(),
+    ];
+    let google = has("mail_search") || has("calendar_list");
+    let mailbox = has("mailbox_search");
+    lines.push(if google {
+        "- Your Gmail and Google Calendar: finding mail, drafting replies, what's on today, free times.".to_string()
+    } else if mailbox {
+        "- Your mailbox: finding mail and drafting replies. Connect Google too and I can use your calendar.".to_string()
+    } else {
+        "- Your mail and calendar, once you connect Google.".to_string()
+    });
+    if has("home_state") {
+        lines.push("- Your smart home: lights, plugs and the thermostat.".to_string());
+    }
+    lines.push("- Anything that sends a message for you or deletes something waits for your yes first.".to_string());
+    lines.join("\n")
+}
 
 const STEER_JUDGE_PROMPT: &str = "You are deciding how a new message relates to a currently running background task.\nIs he AMENDING that task, asking for it to STOP (he wants it called off or no longer needs it), asking a separate side QUESTION, or starting NEW work?\nReply with exactly one word: AMEND, STOP, QUESTION, or NEW.";
 
@@ -3114,7 +3140,8 @@ impl Agent {
         // 4. Plain "What can you do?" answer (VISION V10).
         if is_what_can_you_do(plain_text) {
             let _ = self.shared.store.add_message(CHAT_SESSION, "user", plain_text, ev.message_id, now);
-            send_and_record(&self.shared, ev.chat_id, ev.message_id, ev.thread_id, WHAT_CAN_YOU_DO_REPLY, true).await;
+            let said = what_can_you_do(&self.shared);
+            send_and_record(&self.shared, ev.chat_id, ev.message_id, ev.thread_id, &said, true).await;
             return;
         }
 

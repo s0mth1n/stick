@@ -386,6 +386,17 @@ async fn test_v02_v10_no_commands_and_what_can_you_do() {
     let cap = tg.lock().unwrap().texts()[1].clone();
     assert!(!cap.contains('/'), "capability reply must list no commands: {cap:?}");
     assert!(cap.lines().count() >= 2);
+    // It names what he can actually ask for, and what connecting adds.
+    for part in [
+        "Reminders",
+        "morning brief",
+        "Word, Excel, PowerPoint and PDF",
+        "this computer",
+        "once you connect Google",
+        "waits for your yes",
+    ] {
+        assert!(cap.contains(part), "missing {part:?}: {cap}");
+    }
 
     // /tasks strips slash before reaching the model.
     agent.process_batch(vec![msg(3, "/tasks")]).await;
@@ -3523,4 +3534,16 @@ async fn a_reminder_for_a_calendar_event_moves_with_the_event() {
     let texts = tg.lock().unwrap().texts().join("\n");
     assert_eq!(texts.matches("is no longer on your calendar").count(), 1, "{texts}");
     assert_eq!(due_at(&store), first + 3600.0, "a gone event doesn't drop the reminder by itself");
+}
+
+/// With his Google account connected, the answer says what it adds.
+#[tokio::test]
+async fn what_he_can_ask_for_names_his_connected_calendar() {
+    let provider = Arc::new(FakeProvider::with_handler(|_req| ScriptAction::Reply(text_resp("NOTHING"))));
+    let (_dir, _store, tg, agent) = make_harness("candocal", Arc::clone(&provider)).await;
+    let agent = agent.with_front_tool(Arc::new(FakeCalendar));
+    agent.process_batch(vec![msg(1, "What can you do?")]).await;
+    let cap = tg.lock().unwrap().texts().join("\n");
+    assert!(cap.contains("Your Gmail and Google Calendar") && !cap.contains("once you connect Google"), "{cap}");
+    assert!(!cap.contains('/'), "{cap}");
 }
