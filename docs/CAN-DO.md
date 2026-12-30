@@ -35,6 +35,7 @@ comes up.
 | Jobs on a schedule, such as a weekly report | Built | |
 | Watching a page or topic and telling you when it changes | Built | |
 | Watching this computer: a local port that stops answering, a file that appears, changes or goes, a program that stops running | Built | Checked every few minutes; it only looks, it never runs anything |
+| Telling you when new mail you asked about arrives (from your bank, an offer letter) | Built | Uses Gmail or your own mailbox, whichever is connected; mail already there is not told, and nothing is marked read |
 | A short morning brief | Built | You can turn it off |
 | Checking in during the day only when something needs you | Built | Quiet hours are kept |
 | Long work in the background, split across several helpers at once | Built | |

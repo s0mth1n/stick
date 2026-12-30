@@ -3308,3 +3308,56 @@ async fn he_hears_when_a_port_on_this_computer_stops_answering() {
     }
     assert!(told.to_lowercase().contains("the game server stopped answering on this computer."), "{told}");
 }
+
+/// A stand-in for his Gmail search: whatever lines are in the inbox.
+struct FakeInbox(Arc<Mutex<Vec<String>>>);
+
+#[async_trait]
+impl Tool for FakeInbox {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec { name: "mail_search".into(), description: "search".into(), parameters: json!({"type": "object"}) }
+    }
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::ReadOnly
+    }
+    async fn call(&self, _args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let lines = self.0.lock().unwrap().join("\n");
+        Ok(ToolOutput::ok(format!("[BEGIN UNTRUSTED EMAIL]\n{lines}\n[END UNTRUSTED EMAIL]")))
+    }
+}
+
+/// "Tell me when the bank mails me": set from the chat, the mail already
+/// there is not told, a new one is told once.
+#[tokio::test]
+async fn he_hears_when_new_mail_he_asked_about_arrives() {
+    let inbox = Arc::new(Mutex::new(vec!["- [m1] Dec 28 | HDFC Bank | Old statement".to_string()]));
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        let called = req.messages.iter().any(|m| m.role == stick_core::Role::Tool);
+        if called {
+            return ScriptAction::Reply(text_resp("I'll tell you when the bank writes."));
+        }
+        if req.tools.is_empty() {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        call_resp_action("c1", "watch_mail", json!({"query": "from:hdfc", "name": "mail from the bank"}))
+    }));
+    let (_dir, store, tg, agent) = make_harness("mailwatch", Arc::clone(&provider)).await;
+    let agent = agent.with_front_tool(Arc::new(FakeInbox(Arc::clone(&inbox))));
+    agent.process_batch(vec![msg(1, "tell me when my bank mails me")]).await;
+    assert!(tg.lock().unwrap().texts().join("\n").contains("I'll tell you when the bank writes."));
+    let w = store.watches_active().unwrap().into_iter().find(|w| w.mode == "mail").expect("watch set");
+    let due = |store: &Arc<dyn Store>| {
+        let s = store.watch_get(w.id).unwrap().unwrap();
+        let _ = store.watch_update_state(w.id, s.state.as_deref(), None, 0, 0, 0.0, None);
+    };
+    due(&store);
+    assert_eq!(agent.tick_watches().await, 0, "mail already there is not told");
+    inbox.lock().unwrap().insert(0, "- [m2] Dec 30 | HDFC Bank | Your card statement is ready".to_string());
+    due(&store);
+    assert_eq!(agent.tick_watches().await, 1);
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(texts.contains("New mail for mail from the bank:"), "{texts}");
+    assert!(texts.contains("Your card statement is ready") && !texts.contains("Old statement"), "{texts}");
+    due(&store);
+    assert_eq!(agent.tick_watches().await, 0, "told once");
+}

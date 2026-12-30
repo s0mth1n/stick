@@ -171,7 +171,7 @@ impl TurnEvidence {
             }
             "web_search" => self.searched = true,
             "set_reminder" | "schedule_task" | "schedule_job" | "manage_schedule" | "watch_add" | "watch"
-            | "watch_local" => {
+            | "watch_local" | "watch_mail" => {
                 self.scheduled();
                 // "That one is already set" and "No reminder matched" change nothing
                 if !out.starts_with("That one is already set") && !out.starts_with("No ") {
@@ -1166,6 +1166,7 @@ mod honesty_tests {
             ("watch", "watch set (id 3): https://x.in/p changed (every 60min)"),
             ("watch_local", "Watching Port 8080 every 5 min (watch #4); it's answering now."),
             ("watch_add", "Watching https://x.in/p every 60 min (watch #5)."),
+            ("watch_mail", "Watching his mail for the bank every 15 min (watch #6); only new ones are told."),
         ] {
             let mut ev = TurnEvidence::default();
             ev.observe(tool, &serde_json::json!({}), true, out);

@@ -740,6 +740,7 @@ impl Agent {
             front.register(Arc::new(watches::WatchStopTool::new(Arc::clone(&shared.store))));
         }
         tools_extra::register(&shared);
+        watches::register(&shared);
 
         Self { shared }
     }
@@ -1667,6 +1668,8 @@ impl Agent {
             now,
         )
         .await;
+        let mut alerts = alerts;
+        alerts.extend(watches::tick_mail_watches(&self.shared, now).await);
         let count = alerts.len();
         for (_wid, msg) in alerts {
             let _ = autonomous_say_inner(&self.shared, &msg, "watch", None, None).await;
@@ -1985,6 +1988,8 @@ impl Agent {
                                 now,
                             )
                             .await;
+                            let mut alerts = alerts;
+                            alerts.extend(watches::tick_mail_watches(&sh, now).await);
                             for (_wid, msg) in alerts {
                                 let _ = autonomous_say_inner(&sh, &msg, "watch", None, None).await;
                             }
