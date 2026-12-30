@@ -3372,7 +3372,14 @@ impl Agent {
                 // done. Once something was changed it stops, so nothing is done
                 // twice.
                 let changed = front_changed_since(&self.shared, turn_began);
+                // Background jobs switched off for this chat stay off: the
+                // scored runs deny them, and the hand-off went round that.
+                let jobs_off = {
+                    let reg = self.shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
+                    reg.deny_match("delegate_task").is_some()
+                };
                 let handed = !changed
+                    && !jobs_off
                     && !ev.is_forwarded()
                     && delegate_inner(
                         Arc::clone(&self.shared),
