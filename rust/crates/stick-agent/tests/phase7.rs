@@ -4936,6 +4936,14 @@ async fn advice_finds_what_he_said_even_with_no_word_in_common() {
         if !seen.iter().any(|r| r.contains(fact) && r.contains("He asked for advice")) {
             missed.push(*asks);
         }
+        // On Qwen 4 35B the old line reached the model and it still opened
+        // "I don't have any notes on your food preferences": it is told the
+        // lines are his own words, and not to say there is no record.
+        assert!(
+            seen.iter()
+                .any(|r| r.contains("his own words from past chats") && r.contains("Do not say you have no record")),
+            "the look-up says the lines are his"
+        );
     }
     assert!(missed.is_empty(), "the old line did not reach the model for: {missed:?}");
 }
