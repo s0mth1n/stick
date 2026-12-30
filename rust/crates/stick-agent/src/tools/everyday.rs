@@ -335,6 +335,23 @@ impl Tool for ConvertTool {
 
 // ---------------- weather ----------------
 
+/// Run a request again once when the connection itself failed: on GitHub a
+/// single dropped connection to the weather service turned Pune's weather
+/// into an error, and the next call worked.
+async fn once_more<T, E, F, Fut>(mut call: F) -> Result<T, E>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, E>>,
+{
+    match call().await {
+        Ok(v) => Ok(v),
+        Err(_) => {
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            call().await
+        }
+    }
+}
+
 /// A place looked up on OpenStreetMap, which knows smaller towns and other
 /// spellings that the weather service's own lookup lacks ("Lonavala").
 async fn osm_geocode(web: &WebRuntime, query: &str) -> Result<(f64, f64, String), String> {
@@ -431,10 +448,7 @@ impl Tool for WeatherTool {
                     max_hops: 3,
                     max_bytes: Some(256 * 1024),
                 };
-                let resp = self
-                    .web
-                    .egress
-                    .guarded_get(&geo_url, &geo_opts)
+                let resp = once_more(|| self.web.egress.guarded_get(&geo_url, &geo_opts))
                     .await
                     .map_err(|e| ToolError::Failed(format!("could not look up '{place_in}': {e}")))?;
                 if resp.status >= 400 {
@@ -481,10 +495,7 @@ impl Tool for WeatherTool {
             max_hops: 3,
             max_bytes: Some(256 * 1024),
         };
-        let resp = self
-            .web
-            .egress
-            .guarded_get(&fc_url, &fc_opts)
+        let resp = once_more(|| self.web.egress.guarded_get(&fc_url, &fc_opts))
             .await
             .map_err(|e| ToolError::Failed(format!("could not fetch the weather: {e}")))?;
         if resp.status >= 400 {
@@ -2371,6 +2382,24 @@ mod tests {
 #[cfg(test)]
 mod live_weather_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_dropped_connection_is_tried_once_more() {
+        let tries = std::sync::atomic::AtomicUsize::new(0);
+        let got: Result<&str, &str> = once_more(|| {
+            let n = tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async move {
+                if n == 0 {
+                    Err("dropped")
+                } else {
+                    Ok("17 C")
+                }
+            }
+        })
+        .await;
+        assert_eq!(got, Ok("17 C"));
+        assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
 
     /// On the hosted runs a job's weather for Manali, and a trip's weather for
     /// Lonavala, failed while Pune worked. This asks the real service for the
