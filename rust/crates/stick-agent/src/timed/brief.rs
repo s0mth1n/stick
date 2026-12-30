@@ -199,5 +199,57 @@ pub fn render(sec: &BriefSections, cap: usize) -> String {
 }
 
 pub fn build(store: &dyn Store, tz_name: &str, open_approvals: &[(String, String)], now: f64) -> String {
-    render(&collect_sections(store, tz_name, open_approvals, now), CAP)
+    build_with(store, tz_name, open_approvals, &[], now)
+}
+
+/// The brief with today's calendar events first under Today.
+pub fn build_with(
+    store: &dyn Store,
+    tz_name: &str,
+    open_approvals: &[(String, String)],
+    calendar: &[String],
+    now: f64,
+) -> String {
+    let mut sec = collect_sections(store, tz_name, open_approvals, now);
+    let mut today = calendar.to_vec();
+    today.append(&mut sec.today);
+    sec.today = today;
+    render(&sec, CAP)
+}
+
+/// Today's events from the calendar tool's lines ("- [id] start -> end |
+/// title"), as "10:00 Standup" in his zone, or "All day: Holiday".
+pub fn calendar_lines(out: &str, tz_name: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix("- [")?;
+            let (_, rest) = rest.split_once(']')?;
+            let (when, title) = rest.split_once('|')?;
+            let start = when.trim().split(" -> ").next().unwrap_or("").trim();
+            if start.starts_with("cancelled") {
+                return None;
+            }
+            let title: String = title.trim().chars().take(60).collect();
+            let title = if title.is_empty() { "(untitled)".to_string() } else { title };
+            if start.contains('T') {
+                let at = crate::tools_google::rfc3339_to_unix(start)?;
+                let hm = tz::fmt_in(tz_name, at, "%H:%M").ok()?;
+                Some(format!("{hm} {title}"))
+            } else {
+                Some(format!("All day: {title}"))
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod calendar_brief_tests {
+    use super::*;
+
+    #[test]
+    fn todays_events_are_read_in_his_zone_and_cancelled_ones_left_out() {
+        let out = "[BEGIN UNTRUSTED CALENDAR]\n- [a1] 2026-12-30T04:30:00Z -> 2026-12-30T05:00:00Z | Standup\n- [a2] 2026-12-30 -> 2026-12-31 | Year-end holiday\n- [a3] cancelled (2026-12-30T09:00:00Z) | Dentist\nnext_page_token: x\n[END UNTRUSTED CALENDAR]";
+        assert_eq!(calendar_lines(out, "Asia/Kolkata"), vec!["10:00 Standup", "All day: Year-end holiday"]);
+        assert!(calendar_lines("No calendar events in that range.", "UTC").is_empty());
+    }
 }

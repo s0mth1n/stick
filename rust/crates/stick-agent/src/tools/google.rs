@@ -381,7 +381,7 @@ fn to_gcal_boundary(raw: &str, tz_name: &str) -> String {
     to_rfc3339(s, tz_name)
 }
 
-fn rfc3339_to_unix(raw: &str) -> Option<f64> {
+pub(crate) fn rfc3339_to_unix(raw: &str) -> Option<f64> {
     static RE: OnceLock<Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         Regex::new(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|z|[+-]\d{2}:\d{2})$").unwrap()
