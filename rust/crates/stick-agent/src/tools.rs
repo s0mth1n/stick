@@ -1713,12 +1713,13 @@ impl Tool for SetReminderTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "set_reminder".to_string(),
-            description: "Set a NEW one-shot reminder. 'when' is plain words: 'in 2 hours', 'tomorrow at 9am'. To cancel or move one he already has, use manage_schedule instead.".to_string(),
+            description: "Set a NEW one-shot reminder. 'when' is plain words: 'in 2 hours', 'tomorrow at 9am'. When it is for an event on his calendar, pass that event's id as event_id, so the reminder moves if the event does. To cancel or move one he already has, use manage_schedule instead.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "text": {"type": "string"},
-                    "when": {"type": "string"}
+                    "when": {"type": "string"},
+                    "event_id": {"type": "string", "description": "the calendar event this reminder is for, as calendar_list gave it"}
                 },
                 "required": ["text", "when"]
             }),
@@ -1732,9 +1733,9 @@ impl Tool for SetReminderTool {
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         // A cancel is not a set: a model that says what to do to an existing
         // one must not get a second reminder for its trouble.
-        let extra = args
-            .as_object()
-            .is_some_and(|m| m.keys().any(|k| !matches!(k.as_str(), "text" | "when" | "due" | "his_change")));
+        let extra = args.as_object().is_some_and(|m| {
+            m.keys().any(|k| !matches!(k.as_str(), "text" | "when" | "due" | "his_change" | "event_id"))
+        });
         if extra {
             return Err(ToolError::InvalidArgs(
                 "set_reminder only sets a new one. To cancel or move one he already has, use manage_schedule with action delete or move, and 'query' in his words".to_string(),
@@ -1808,10 +1809,15 @@ impl Tool for SetReminderTool {
                 )));
             }
         }
-        self.store.reminder_add(due, text, ctx.origin_msg).map_err(|e| ToolError::Failed(e.to_string()))?;
+        let rid = self.store.reminder_add(due, text, ctx.origin_msg).map_err(|e| ToolError::Failed(e.to_string()))?;
+        let event = args.get("event_id").and_then(Value::as_str).map(str::trim).filter(|e| !e.is_empty());
+        if let Some(eid) = event {
+            let _ = self.store.kv_set(&crate::ticks::event_link_key(rid), eid);
+        }
         let when_str = stick_core::tz::fmt_in(&self.tz, due, "%a %Y-%m-%d %H:%M %Z")
             .unwrap_or_else(|_| stick_core::tz::fmt_in("UTC", due, "%a %Y-%m-%d %H:%M UTC").unwrap());
-        Ok(ToolOutput::ok(format!("Reminder set for {when_str}: {text}")))
+        let follows = if event.is_some() { " It moves with that calendar event if the event moves." } else { "" };
+        Ok(ToolOutput::ok(format!("Reminder set for {when_str}: {text}.{follows}")))
     }
 }
 

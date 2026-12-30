@@ -3451,3 +3451,76 @@ async fn the_morning_brief_says_what_is_on_his_calendar_today() {
     let texts = tg.lock().unwrap().texts().join("\n");
     assert!(texts.contains("Today:\n- 10:00 Standup\n- 15:00 Dentist"), "{texts}");
 }
+
+/// A stand-in calendar with one event whose time the test moves.
+struct MovingEvent(Arc<Mutex<Option<String>>>);
+
+#[async_trait]
+impl Tool for MovingEvent {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec { name: "calendar_list".into(), description: "calendar".into(), parameters: json!({"type": "object"}) }
+    }
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::ReadOnly
+    }
+    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        assert_eq!(args["event_id"], "e1");
+        Ok(match self.0.lock().unwrap().clone() {
+            Some(start) => ToolOutput::ok(format!(
+                "[BEGIN UNTRUSTED CALENDAR EVENT]\nEvent: Dentist\nWhen: {start} -> 2023-11-15T05:00:00Z\nLocation: \nDescription: \nID: e1\n[END UNTRUSTED CALENDAR EVENT]"
+            )),
+            None => ToolOutput::err("Calendar read failed (HTTP 404)"),
+        })
+    }
+}
+
+/// A reminder set for a calendar event moves when the event moves, and he
+/// hears once if the event is gone.
+#[tokio::test]
+async fn a_reminder_for_a_calendar_event_moves_with_the_event() {
+    let start = Arc::new(Mutex::new(Some("2023-11-15T01:43:20Z".to_string())));
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        let called = req.messages.iter().any(|m| m.role == stick_core::Role::Tool);
+        if called {
+            return ScriptAction::Reply(text_resp("Set for 30 minutes before the dentist."));
+        }
+        if req.tools.is_empty() {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        call_resp_action(
+            "c1",
+            "set_reminder",
+            json!({"text": "Leave for the dentist", "when": "in 3 hours", "event_id": "e1"}),
+        )
+    }));
+    let (_dir, store, tg, agent) = make_harness("remevent", Arc::clone(&provider)).await;
+    let agent = agent.with_timezone("UTC").with_front_tool(Arc::new(MovingEvent(Arc::clone(&start))));
+    agent.process_batch(vec![msg(1, "remind me to leave 30 min before my dentist appointment")]).await;
+    let due_at = |store: &Arc<dyn Store>| store.reminders_upcoming(5).unwrap()[0].due;
+    let first = due_at(&store);
+    let tick = |store: Arc<dyn Store>| {
+        let _ = store.kv_set("event_recheck_ts", "0");
+    };
+    tick(Arc::clone(&store));
+    agent.tick_reminders().await;
+    assert_eq!(due_at(&store), first, "the first look only records the event's time");
+    *start.lock().unwrap() = Some("2023-11-15T02:43:20Z".to_string());
+    tick(Arc::clone(&store));
+    agent.tick_reminders().await;
+    assert_eq!(due_at(&store), first + 3600.0, "moved an hour with the event");
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(
+        texts.contains(
+            "\"Dentist\" moved to Wed 02:43, so I moved your reminder \"Leave for the dentist\" to Wed 02:13."
+        ),
+        "{texts}"
+    );
+    *start.lock().unwrap() = None;
+    for _ in 0..2 {
+        tick(Arc::clone(&store));
+        agent.tick_reminders().await;
+    }
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert_eq!(texts.matches("is no longer on your calendar").count(), 1, "{texts}");
+    assert_eq!(due_at(&store), first + 3600.0, "a gone event doesn't drop the reminder by itself");
+}
