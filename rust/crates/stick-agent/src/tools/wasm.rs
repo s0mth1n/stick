@@ -202,7 +202,7 @@ impl Tool for WasmTool {
                 "properties": {
                     "path": {"type": "string"},
                     "export": {"type": "string"},
-                    "args": {"type": "array"}
+                    "args": {"type": "array", "items": {"anyOf": [{"type": "number"}, {"type": "string"}]}}
                 },
                 "required": ["path"]
             }),
