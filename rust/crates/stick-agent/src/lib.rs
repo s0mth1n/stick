@@ -4101,6 +4101,22 @@ fn front_changed_since(shared: &AgentShared, since: f64) -> bool {
         .any(|r| r.ts >= since && r.actor == "front" && r.ok && !LOOKS_ONLY.contains(&r.action.as_str()))
 }
 
+/// The action log's row for a call, with the first words of why it failed
+/// when it did: on the hosted runs a job's weather calls failed and nothing
+/// recorded why.
+fn audit_result(shared: &AgentShared, actor: &str, name: &str, raw_args: &str, ok: bool, out_text: &str) {
+    if ok {
+        return audit_call(shared, actor, name, raw_args, ok);
+    }
+    let shown: String = if name.starts_with("mcp__") {
+        "(mcp args hidden)".to_string()
+    } else {
+        safe_redact::redact(raw_args).chars().take(120).collect()
+    };
+    let why: String = safe_redact::redact(out_text.trim()).chars().take(160).collect();
+    let _ = shared.store.audit_add(actor, name, Some(&format!("{shown} -> {why}")), ok, shared.clock.now_unix());
+}
+
 fn audit_call(shared: &AgentShared, actor: &str, name: &str, raw_args: &str, ok: bool) {
     let shown: String = if name.starts_with("mcp__") {
         "(mcp args hidden)".to_string()

@@ -3209,3 +3209,37 @@ async fn a_reply_that_only_says_his_message_back_is_asked_again() {
     let texts = tg.lock().unwrap().texts().join("\n");
     assert!(texts.contains("The Dispossessed"), "{texts}");
 }
+
+/// On the hosted runs a job's weather calls failed and the action log held
+/// only what was sent. A job's failed call now keeps the first words of why.
+#[tokio::test]
+async fn a_jobs_failed_call_keeps_why_it_failed() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.background {
+            let tried = req.messages.iter().any(|m| m.role == stick_core::Role::Tool);
+            if !tried {
+                return ScriptAction::Reply(call_resp(vec![("f", "read_file", json!({"path": "no-such-file.txt"}))]));
+            }
+            return ScriptAction::Reply(text_resp("The file was not there.\nSTATUS: DONE"));
+        }
+        if req.tools.is_empty() {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        let started = req.messages.iter().any(|m| m.role == stick_core::Role::Tool);
+        if !started {
+            return ScriptAction::Reply(call_resp(vec![(
+                "d",
+                "delegate_task",
+                json!({"title": "read a file", "brief": "Read no-such-file.txt and tell me what it says."}),
+            )]));
+        }
+        ScriptAction::Reply(text_resp("Started."))
+    }));
+    let (_dir, store, _tg, agent) = make_harness("auditwhy", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "Read no-such-file.txt in the background")]).await;
+    agent.wait_for_workers(std::time::Duration::from_secs(30)).await;
+    let rows = store.audit_list(50).unwrap();
+    let failed: Vec<_> = rows.iter().filter(|r| r.action == "read_file" && !r.ok).collect();
+    assert!(!failed.is_empty(), "the job tried the file: {rows:?}");
+    assert!(failed.iter().all(|r| r.detail.as_deref().unwrap_or("").contains(" -> ")), "{failed:?}");
+}
