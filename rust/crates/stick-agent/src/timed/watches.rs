@@ -134,6 +134,16 @@ pub async fn tick_watches(
         allowed: allowed_hosts.to_vec(),
     };
     for w in due {
+        if w.mode == COMPUTER_MODE {
+            let (now_state, alert) = computer_check(&w).await;
+            let lf = alert.as_ref().map(|_| now);
+            let _ =
+                store.watch_update_state(w.id, Some(&now_state), None, 0, 0, now + w.every_seconds.max(60) as f64, lf);
+            if let Some(msg) = alert {
+                alerts.push((w.id, msg));
+            }
+            continue;
+        }
         let page = read_page(egress, &w.url, &opts).await;
         if !page.ok {
             let fails = w.failures + 1;
@@ -165,6 +175,248 @@ pub async fn tick_watches(
         }
     }
     alerts
+}
+
+/// Watches on the computer Stick runs on: a local port, a file, a program.
+pub const COMPUTER_MODE: &str = "computer";
+
+/// What a computer watch is stored as: "port:8080", "file:/home/x/a.zip",
+/// "program:minecraft".
+fn computer_target(what: &str, target: &str) -> Result<String, String> {
+    let target = target.trim();
+    match what {
+        "port" => {
+            let (host, port) = match target.rsplit_once(':') {
+                Some((h, p)) => (h.trim_matches(|c| c == '[' || c == ']'), p),
+                None => ("localhost", target),
+            };
+            let local = matches!(host, "localhost" | "127.0.0.1" | "::1" | "") || host.starts_with("127.");
+            if !local {
+                return Err(
+                    "a port watch is for this computer only (localhost); watch a website with a page watch".into()
+                );
+            }
+            let port: u16 = port.parse().map_err(|_| format!("'{port}' is not a port number"))?;
+            if port == 0 {
+                return Err("port 0 is not a port".into());
+            }
+            Ok(format!("port:{port}"))
+        }
+        "file" => {
+            let path = if let Some(rest) = target.strip_prefix("~/") {
+                format!("{}/{rest}", std::env::var("HOME").unwrap_or_default().trim_end_matches('/'))
+            } else {
+                target.to_string()
+            };
+            if !path.starts_with('/') || path.split('/').any(|p| p == "..") {
+                return Err("give the file's full path, starting with / or ~/".into());
+            }
+            Ok(format!("file:{path}"))
+        }
+        "program" => {
+            let name = target.trim();
+            if name.is_empty() || name.len() > 64 || name.contains('/') {
+                return Err("give the program's name, as it shows in a process list".into());
+            }
+            Ok(format!("program:{name}"))
+        }
+        _ => Err("what must be port, file or program".into()),
+    }
+}
+
+/// How the watched thing stands now, in a few words that compare equal
+/// when nothing changed.
+async fn computer_state(target: &str) -> String {
+    if let Some(port) = target.strip_prefix("port:") {
+        let addr = format!("127.0.0.1:{port}");
+        let up = matches!(
+            tokio::time::timeout(Duration::from_secs(5), tokio::net::TcpStream::connect(&addr)).await,
+            Ok(Ok(_))
+        );
+        return if up { "up".into() } else { "down".into() };
+    }
+    if let Some(path) = target.strip_prefix("file:") {
+        return match std::fs::metadata(path) {
+            Ok(m) => {
+                let mtime = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(0, |d| d.as_secs());
+                format!("there {} {mtime}", m.len())
+            }
+            Err(_) => "absent".into(),
+        };
+    }
+    if let Some(name) = target.strip_prefix("program:") {
+        return if program_running(name) { "running".into() } else { "stopped".into() };
+    }
+    String::new()
+}
+
+/// Whether a process with this name runs, going by /proc.
+fn program_running(name: &str) -> bool {
+    let want = name.to_ascii_lowercase();
+    let Ok(dir) = std::fs::read_dir("/proc") else { return false };
+    dir.flatten().any(|e| {
+        let pid = e.file_name();
+        if !pid.to_string_lossy().bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        let comm = std::fs::read_to_string(e.path().join("comm")).unwrap_or_default();
+        if comm.trim().to_ascii_lowercase() == want {
+            return true;
+        }
+        let cmd = std::fs::read(e.path().join("cmdline")).unwrap_or_default();
+        cmd.split(|b| *b == 0)
+            .take(2)
+            .any(|arg| String::from_utf8_lossy(arg).rsplit('/').next().is_some_and(|b| b.to_ascii_lowercase() == want))
+    })
+}
+
+/// The sentence he gets when the state moved from `was` to `now`.
+fn computer_news(target: &str, label: &str, was: &str, now: &str) -> Option<String> {
+    if was == now {
+        return None;
+    }
+    if target.starts_with("port:") {
+        return Some(match now {
+            "down" => format!("{label} stopped answering on this computer."),
+            _ => format!("{label} is answering again on this computer."),
+        });
+    }
+    if target.starts_with("file:") {
+        let size = |s: &str| s.split(' ').nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        return Some(if now == "absent" {
+            format!("{label} is gone.")
+        } else if was == "absent" {
+            format!("{label} is there now ({}).", human_size(size(now)))
+        } else {
+            format!("{label} changed ({} to {}).", human_size(size(was)), human_size(size(now)))
+        });
+    }
+    if target.starts_with("program:") {
+        return Some(match now {
+            "stopped" => format!("{label} is no longer running on this computer."),
+            _ => format!("{label} is running again on this computer."),
+        });
+    }
+    None
+}
+
+fn human_size(n: u64) -> String {
+    match n {
+        n if n >= 1 << 30 => format!("{:.1} GB", n as f64 / (1u64 << 30) as f64),
+        n if n >= 1 << 20 => format!("{:.1} MB", n as f64 / (1u64 << 20) as f64),
+        n if n >= 1 << 10 => format!("{} KB", n >> 10),
+        n => format!("{n} bytes"),
+    }
+}
+
+fn computer_label(target: &str, topic: Option<&str>) -> String {
+    if let Some(t) = topic.filter(|t| !t.trim().is_empty()) {
+        return t.trim().to_string();
+    }
+    match target.split_once(':') {
+        Some(("port", p)) => format!("Port {p}"),
+        Some(("program", n)) => n.to_string(),
+        Some((_, rest)) => rest.to_string(),
+        None => target.to_string(),
+    }
+}
+
+/// One check of a computer watch: its state now, and what to tell him if
+/// it moved. The first check only records.
+async fn computer_check(w: &WatchRow) -> (String, Option<String>) {
+    let now = computer_state(&w.url).await;
+    let news = w
+        .state
+        .as_deref()
+        .and_then(|was| computer_news(&w.url, &computer_label(&w.url, w.topic.as_deref()), was, &now));
+    (now, news)
+}
+
+/// Watch something on the computer Stick runs on.
+pub struct WatchComputerTool {
+    store: Arc<dyn Store>,
+    clock: Arc<dyn Clock>,
+}
+
+impl WatchComputerTool {
+    pub fn new(store: Arc<dyn Store>, clock: Arc<dyn Clock>) -> Self {
+        Self { store, clock }
+    }
+}
+
+#[async_trait]
+impl Tool for WatchComputerTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "watch_computer".to_string(),
+            description: "Tell him when something on this computer changes: a local port stops or starts answering (what=port, target like 8080), a file appears, changes or goes (what=file, full path), or a program stops or starts running (what=program, its name). Checked every few minutes; nothing is run.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "what": { "type": "string", "enum": ["port", "file", "program"] },
+                    "target": { "type": "string" },
+                    "name": { "type": "string", "description": "what he calls it, e.g. 'the Minecraft server'" },
+                    "every_minutes": { "type": "integer", "minimum": 1 }
+                },
+                "required": ["what", "target"]
+            }),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::Write
+    }
+
+    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let what = args.get("what").and_then(Value::as_str).unwrap_or("").trim().to_ascii_lowercase();
+        let target = args.get("target").and_then(Value::as_str).unwrap_or("");
+        let stored = match computer_target(&what, target) {
+            Ok(t) => t,
+            Err(why) => return Ok(ToolOutput::err(format!("error: {why}. Nothing was set."))),
+        };
+        let name = args.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let every_min = args.get("every_minutes").and_then(Value::as_i64).unwrap_or(5).clamp(1, 24 * 60);
+        let now = self.clock.now_unix();
+        let state = computer_state(&stored).await;
+        let id = self
+            .store
+            .watch_add(
+                &stored,
+                COMPUTER_MODE,
+                None,
+                every_min * 60,
+                now + (every_min * 60) as f64,
+                None,
+                0,
+                true,
+                "computer",
+                name,
+                None,
+                None,
+                now,
+            )
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
+        let _ = self.store.watch_update_state(id, Some(&state), None, 0, 0, now + (every_min * 60) as f64, None);
+        let label = computer_label(&stored, name);
+        let right_now = match state.as_str() {
+            "up" => "it's answering now".to_string(),
+            "down" => "it isn't answering right now".to_string(),
+            "absent" => "it isn't there yet".to_string(),
+            "running" => "it's running now".to_string(),
+            "stopped" => "it isn't running right now".to_string(),
+            s => {
+                let n = s.split(' ').nth(1).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+                format!("it's there now ({})", human_size(n))
+            }
+        };
+        Ok(ToolOutput::ok(format!(
+            "Watching {label} every {every_min} min (watch #{id}); {right_now}. He hears when that changes."
+        )))
+    }
 }
 
 pub struct WatchAddTool {
@@ -349,5 +601,106 @@ mod wording_tests {
         assert!(nothing_matched(&store, "buses").contains("I am watching: "));
         assert_eq!(stop_matching_watches(&store, "it").len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod computer_watch_tests {
+    use super::*;
+
+    fn row(url: &str, state: Option<&str>) -> WatchRow {
+        WatchRow {
+            id: 1,
+            action: None,
+            url: url.into(),
+            mode: COMPUTER_MODE.into(),
+            pattern: None,
+            state: state.map(str::to_string),
+            failures: 0,
+            every_seconds: 300,
+            next_due: 0.0,
+            active: true,
+            cooldown_seconds: 0,
+            last_fired: 0.0,
+            fire_each: true,
+            kind: "computer".into(),
+            topic: None,
+            last_text: None,
+            last_status: 0,
+            ignore_text: None,
+            focus_text: None,
+            created: 0.0,
+        }
+    }
+
+    #[test]
+    fn only_this_computers_ports_and_full_paths_are_taken() {
+        assert_eq!(computer_target("port", "8080").unwrap(), "port:8080");
+        assert_eq!(computer_target("port", "localhost:25565").unwrap(), "port:25565");
+        assert!(computer_target("port", "example.com:443").is_err());
+        assert!(computer_target("port", "10.0.0.5:22").is_err());
+        assert!(computer_target("file", "notes.txt").is_err());
+        assert!(computer_target("file", "/home/x/../../etc/shadow").is_err());
+        assert_eq!(computer_target("program", "minecraft").unwrap(), "program:minecraft");
+        assert!(computer_target("program", "/usr/bin/x").is_err());
+    }
+
+    #[tokio::test]
+    async fn a_port_that_stops_answering_is_told_once_and_again_when_it_is_back() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let url = format!("port:{port}");
+        let (first, said) = computer_check(&row(&url, None)).await;
+        assert_eq!((first.as_str(), said), ("up", None));
+        let (same, said) = computer_check(&row(&url, Some("up"))).await;
+        assert_eq!((same.as_str(), said), ("up", None));
+        drop(listener);
+        // A process another test is starting can hold a copy of the socket
+        // for a moment, so give the close a little time to land.
+        let (mut down, mut said) = computer_check(&row(&url, Some("up"))).await;
+        for _ in 0..30 {
+            if down == "down" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            (down, said) = computer_check(&row(&url, Some("up"))).await;
+        }
+        assert_eq!(down, "down");
+        assert_eq!(said.unwrap(), format!("Port {port} stopped answering on this computer."));
+        let (_, said) = computer_check(&row(&url, Some("down"))).await;
+        assert!(said.is_none(), "said once");
+    }
+
+    #[tokio::test]
+    async fn a_file_that_appears_grows_and_goes_is_told_each_time() {
+        let dir = std::env::temp_dir().join(format!("stick-cw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("movie.mkv");
+        let url = format!("file:{}", f.display());
+        let (absent, _) = computer_check(&row(&url, None)).await;
+        assert_eq!(absent, "absent");
+        std::fs::write(&f, vec![0u8; 2048]).unwrap();
+        let (there, said) = computer_check(&row(&url, Some(&absent))).await;
+        assert!(said.unwrap().ends_with("movie.mkv is there now (2 KB)."));
+        std::fs::write(&f, vec![0u8; 3 << 20]).unwrap();
+        let (grown, said) = computer_check(&row(&url, Some(&there))).await;
+        assert!(said.unwrap().ends_with("changed (2 KB to 3.0 MB)."), "{grown}");
+        std::fs::remove_file(&f).unwrap();
+        let (_, said) = computer_check(&row(&url, Some(&grown))).await;
+        assert!(said.unwrap().ends_with("movie.mkv is gone."));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_program_is_found_by_name_and_a_missing_one_is_not() {
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let (s, _) = computer_check(&row("program:sleep", None)).await;
+        assert_eq!(s, "running");
+        child.kill().unwrap();
+        let _ = child.wait();
+        let (s, said) = computer_check(&row("program:no-such-prog-xyz", Some("running"))).await;
+        assert_eq!(s, "stopped");
+        assert_eq!(said.unwrap(), "no-such-prog-xyz is no longer running on this computer.");
     }
 }

@@ -39,6 +39,7 @@ const CORE: &[&str] = &[
     "todo",
     "tool_search",
     "watch",
+    "watch_computer",
     "watch_list",
     "watch_stop",
     "weather",

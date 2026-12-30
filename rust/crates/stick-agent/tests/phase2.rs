@@ -3268,3 +3268,43 @@ async fn a_slow_turn_is_not_handed_to_a_job_when_jobs_are_switched_off() {
     assert!(!provider.requests().iter().any(|r| r.background), "no job was started");
     gate.fire();
 }
+
+/// "Tell me if my server on port N goes down": the watch is set from the
+/// chat, and when the port stops answering he gets one plain message.
+#[tokio::test]
+async fn he_hears_when_a_port_on_this_computer_stops_answering() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        let called = req.messages.iter().any(|m| m.role == stick_core::Role::Tool);
+        if req.tools.is_empty() && !called {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        if called {
+            ScriptAction::Reply(text_resp("I'll tell you if it stops answering."))
+        } else {
+            call_resp_action(
+                "c1",
+                "watch_computer",
+                json!({"what": "port", "target": port.to_string(), "name": "the game server"}),
+            )
+        }
+    }));
+    let (_dir, store, tg, agent) = make_harness("portwatch", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "tell me if my game server goes down")]).await;
+    let reply = tg.lock().unwrap().texts().join("\n");
+    assert!(reply.contains("I'll tell you if it stops answering."), "{reply}");
+    let w = store.watches_active().unwrap().into_iter().find(|w| w.mode == "computer").expect("watch set");
+    assert_eq!(w.state.as_deref(), Some("up"));
+    drop(listener);
+    let mut told = String::new();
+    for _ in 0..30 {
+        let _ = store.watch_update_state(w.id, Some("up"), None, 0, 0, 0.0, None);
+        if agent.tick_watches().await > 0 {
+            told = tg.lock().unwrap().texts().join("\n");
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert!(told.to_lowercase().contains("the game server stopped answering on this computer."), "{told}");
+}
