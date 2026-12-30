@@ -210,6 +210,18 @@ pub(crate) async fn run_front_loop(
         messages.push(Message::system(att.note.clone()));
     }
 
+    // A job that stopped to ask him something: his message may be the answer.
+    if let Some(tid) = results::asked::latest(shared.store.as_ref(), ev.chat_id, shared.clock.now_unix()) {
+        if let Some(t) = shared.store.task_get(tid).ok().flatten() {
+            let q: String =
+                t.result.unwrap_or_default().replace(guard::ASK_MARKER, "").trim().chars().take(300).collect();
+            messages.push(Message::system(format!(
+                "The job \"{}\" (task_id {tid}) stopped to ask him: \"{q}\". If his message answers that, call resume_task with task_id {tid} and answer set to his answer, so the job goes on from where it was; don't start a new job for it.",
+                t.title
+            )));
+        }
+    }
+
     if held_since.is_some() {
         // Later talk is in the history; this is the question being answered.
         messages.push(Message::user(plain_text));

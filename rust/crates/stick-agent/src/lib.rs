@@ -518,6 +518,19 @@ impl AgentOps for WeakAgentOps {
         resume_inner(shared, task_id, chat_id, thread_id)
     }
 
+    async fn answer_task(
+        &self,
+        task_id: i64,
+        chat_id: i64,
+        thread_id: Option<i64>,
+        answer: &str,
+    ) -> Result<String, String> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err("agent is shutting down".to_string());
+        };
+        answer_inner(shared, task_id, chat_id, thread_id, answer)
+    }
+
     fn steer_task(&self, task_id: i64, note: &str) -> Result<String, String> {
         let Some(shared) = self.0.upgrade() else {
             return Err("agent is shutting down".to_string());
@@ -3194,6 +3207,19 @@ impl Agent {
             }
         }
 
+        // 6c. A reply to a job's question carries that job on with his answer.
+        if !ev.is_forwarded() && ev.reply_to_bot {
+            if let Some(tid) = results::asked::replied_to(self.shared.store.as_ref(), ev.chat_id, ev.reply_to_mid) {
+                let reply = match answer_inner(Arc::clone(&self.shared), tid, ev.chat_id, ev.thread_id, plain_text) {
+                    Ok(title) => format!("Thanks. Carrying on with {title}."),
+                    Err(e) => format!("I couldn't carry that job on: {e}."),
+                };
+                let _ = self.shared.store.add_message(CHAT_SESSION, "user", plain_text, ev.message_id, now);
+                send_and_record(&self.shared, ev.chat_id, ev.message_id, ev.thread_id, &reply, true).await;
+                return;
+            }
+        }
+
         // 7. Redirect: stops the old job and starts the new one, confirming both (VISION V26).
         let running = self.shared.store.running_tasks().unwrap_or_default();
         if !ev.is_forwarded() && !running.is_empty() {
@@ -3899,6 +3925,24 @@ fn resume_inner(
     resume_with(shared, task_id, chat_id, thread_id, "")
 }
 
+/// Carry on a job that stopped to ask him something, with his answer.
+fn answer_inner(
+    shared: Arc<AgentShared>,
+    task_id: i64,
+    chat_id: i64,
+    thread_id: Option<i64>,
+    answer: &str,
+) -> Result<String, String> {
+    let row = shared.store.task_get(task_id).map_err(|e| e.to_string())?.ok_or_else(|| "task not found".to_string())?;
+    let question = row.result.clone().unwrap_or_default().replace(guard::ASK_MARKER, "");
+    let note = if results::asked::waiting(shared.store.as_ref(), task_id) {
+        results::asked::brief_note(&question, answer)
+    } else {
+        format!("\n\nHe added: \"{}\"", answer.trim().chars().take(600).collect::<String>())
+    };
+    resume_with(shared, task_id, chat_id, thread_id, &note)
+}
+
 /// Resume a parked or blocked job, adding `note` to its brief.
 fn resume_with(
     shared: Arc<AgentShared>,
@@ -3908,7 +3952,8 @@ fn resume_with(
     note: &str,
 ) -> Result<String, String> {
     let row = shared.store.task_get(task_id).map_err(|e| e.to_string())?.ok_or_else(|| "task not found".to_string())?;
-    if !matches!(row.status.as_str(), "parked" | "blocked") {
+    let asked = results::asked::waiting(shared.store.as_ref(), task_id);
+    if !matches!(row.status.as_str(), "parked" | "blocked") && !asked {
         return Err(format!("task '{}' is {}", row.title, row.status));
     }
     shared.store.task_set_status(task_id, "running", Some("resumed")).map_err(|e| e.to_string())?;
