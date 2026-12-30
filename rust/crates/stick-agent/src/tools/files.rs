@@ -95,6 +95,7 @@ impl Tool for ReadDocumentTool {
             return Err(ToolError::InvalidArgs("path is required".to_string()));
         }
         let target = resolve_tool_path(raw, ctx, self.deny_cfg.as_ref(), true)?;
+        let (target, note) = crate::tools::existing_or_same_name(target, &ctx.work_dir, raw);
         let res =
             docread::read_document(&target, 0, docread::DEFAULT_LIMIT).map_err(|e| ToolError::Failed(e.to_string()))?;
         let bad = docread::unreadable_reason(&res.text);
@@ -112,7 +113,7 @@ impl Tool for ReadDocumentTool {
         if res.meta.more {
             head.push_str(" [truncated]");
         }
-        Ok(ToolOutput::ok(format!("{head}\n{}", wrap_untrusted("DOCUMENT", &res.text))))
+        Ok(ToolOutput::ok(format!("{note}{head}\n{}", wrap_untrusted("DOCUMENT", &res.text))))
     }
 }
 
@@ -666,5 +667,28 @@ mod tests {
         assert!(out.ok);
         assert!(out.text.contains("2 slides total"));
         let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod same_name_read_tests {
+    use super::*;
+
+    /// The name it gave is not quite the name the file was saved under.
+    #[tokio::test]
+    async fn a_file_read_back_under_the_name_it_was_asked_by_is_found() {
+        let dir = std::env::temp_dir().join(format!("stick-samename-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let work = dir.join("out").join("w1");
+        fs::create_dir_all(&work).unwrap();
+        fs::write(work.join("monthly-costs.csv"), "Category,Monthly Cost\nTotal,23000\n").unwrap();
+        let ctx = ToolContext::worker(dir.clone(), work.clone(), 1, None, 7, None, false);
+        let out = ReadDocumentTool::new(None).call(json!({"path": "monthly_costs.csv"}), &ctx).await.unwrap();
+        assert!(out.ok, "{}", out.text);
+        assert!(out.text.starts_with("(There is no monthly_costs.csv; this is monthly-costs.csv.)"), "{}", out.text);
+        assert!(out.text.contains("23000"), "{}", out.text);
+        let plain = crate::tools::ReadFileTool.call(json!({"path": "Monthly Costs.csv"}), &ctx).await.unwrap();
+        assert!(plain.text.contains("this is monthly-costs.csv") && plain.text.contains("23000"), "{}", plain.text);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

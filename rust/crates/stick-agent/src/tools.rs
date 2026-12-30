@@ -380,9 +380,10 @@ impl Tool for ReadFileTool {
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let raw_path = args.get("path").and_then(Value::as_str).unwrap_or("");
         let target = confine_to_work_dir(&ctx.work_dir, raw_path)?;
+        let (target, note) = existing_or_same_name(target, &ctx.work_dir, raw_path);
         let content =
             fs::read_to_string(&target).map_err(|_| ToolError::Failed(format!("could not read {raw_path}")))?;
-        Ok(ToolOutput::ok(content))
+        Ok(ToolOutput::ok(format!("{note}{content}")))
     }
 }
 
@@ -421,6 +422,24 @@ impl Tool for ListFilesTool {
 /// spaces and punctuation. The document tools save "Sleep Tips.docx" as
 /// sleep-tips.docx; on the free model the job then asked for the name it gave
 /// and reported the finished document as not found.
+/// `target` when it is there, else the one file in the job folder that is
+/// the named one apart from case, spaces and punctuation, with a line saying
+/// which file was read instead. Seen on Qwen 4: a job read back the
+/// spreadsheet it had just made as monthly_costs.xlsx, the file was saved as
+/// monthly-costs.xlsx, and its check of the total failed.
+pub(crate) fn existing_or_same_name(target: PathBuf, work_dir: &Path, raw: &str) -> (PathBuf, String) {
+    if target.exists() {
+        return (target, String::new());
+    }
+    match same_name_in_folder(work_dir, raw) {
+        Some(found) => {
+            let name = found.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            (found, format!("(There is no {}; this is {name}.)\n", raw.trim()))
+        }
+        None => (target, String::new()),
+    }
+}
+
 fn same_name_in_folder(work_dir: &Path, raw: &str) -> Option<PathBuf> {
     let want = Path::new(raw.trim());
     let ext = want.extension()?.to_string_lossy().to_ascii_lowercase();
