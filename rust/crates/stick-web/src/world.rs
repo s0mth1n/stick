@@ -149,6 +149,45 @@ pub fn weather_line(place: &str, payload: &Value, days: usize) -> String {
     format!("{}.", bits.join("; "))
 }
 
+/// What to ask the geocoder for, and the region he named after a comma:
+/// "Manali, Himachal Pradesh" is looked up as "Manali", since the service
+/// finds nothing for the whole phrase.
+pub fn place_query(asked: &str) -> (String, String) {
+    match asked.split_once(',') {
+        Some((name, rest)) if !name.trim().is_empty() => (name.trim().to_string(), rest.trim().to_string()),
+        _ => (asked.trim().to_string(), String::new()),
+    }
+}
+
+/// Which of the geocoder's results he means. The first result alone sent
+/// "Goa" to Genoa and a weather ask to a camp in Liberia: a result named
+/// exactly what he asked comes first, then one in the region he named, then
+/// one in his own country, and only then the service's first pick.
+pub fn pick_place(results: &[Value], asked: &str, home_country: Option<&str>) -> Option<Value> {
+    let (name, region) = place_query(asked);
+    let name = name.to_lowercase();
+    let region = region.to_lowercase();
+    let field = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_lowercase();
+    let in_region = |v: &Value| {
+        !region.is_empty()
+            && ["admin1", "admin2", "country", "country_code"].iter().any(|k| {
+                let f = field(v, k);
+                !f.is_empty() && (f.contains(&region) || region.contains(&f))
+            })
+    };
+    let at_home = |v: &Value| home_country.is_some_and(|c| field(v, "country") == c.to_lowercase());
+    let exact = |v: &Value| field(v, "name") == name;
+    let score = |v: &Value| (exact(v) as u8) * 4 + (in_region(v) as u8) * 2 + (at_home(v) as u8);
+    let mut best: Option<(u8, usize)> = None;
+    for (i, v) in results.iter().enumerate() {
+        let s = score(v);
+        if best.is_none_or(|(b, _)| s > b) {
+            best = Some((s, i));
+        }
+    }
+    best.map(|(_, i)| results[i].clone())
+}
+
 /// The name to print for a geocoded place: the service's own label, with the
 /// region so two Springfields are not the same Springfield.
 pub fn place_line(results: &[Value], asked: &str) -> String {
@@ -605,4 +644,39 @@ pub fn date_math(op: &str, date: &str, date2: &str, days: i64, today: NaiveDate)
 pub fn parse_iso_date(text: &str) -> Option<NaiveDate> {
     let head: String = text.chars().take(10).collect();
     NaiveDate::parse_from_str(&head, "%Y-%m-%d").ok()
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_place_he_means_is_picked_over_the_first_result() {
+        let goa = [
+            json!({"name": "Genoa", "admin1": "Liguria", "country": "Italy"}),
+            json!({"name": "Goa", "admin1": "Goa", "country": "India"}),
+        ];
+        assert_eq!(pick_place(&goa, "Goa", None).unwrap()["country"], "India");
+        let camp = [
+            json!({"name": "Camp", "admin1": "Grand Bassa", "country": "Liberia"}),
+            json!({"name": "Campbell Bay", "admin1": "Andaman and Nicobar", "country": "India"}),
+        ];
+        assert_eq!(pick_place(&camp, "Campbell", Some("India")).unwrap()["country"], "India");
+        let manali = [
+            json!({"name": "Manali", "admin1": "Tamil Nadu", "country": "India"}),
+            json!({"name": "Manali", "admin1": "Himachal Pradesh", "country": "India"}),
+        ];
+        assert_eq!(
+            pick_place(&manali, "Manali, Himachal Pradesh", Some("India")).unwrap()["admin1"],
+            "Himachal Pradesh"
+        );
+        assert_eq!(place_query("Manali, Himachal Pradesh"), ("Manali".to_string(), "Himachal Pradesh".to_string()));
+        // With nothing to go on, the service's own first pick stands.
+        let two = [
+            json!({"name": "Springfield", "country": "United States"}),
+            json!({"name": "Springfield", "country": "Australia"}),
+        ];
+        assert_eq!(pick_place(&two, "Springfield", None).unwrap()["country"], "United States");
+    }
 }

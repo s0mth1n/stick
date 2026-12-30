@@ -337,11 +337,19 @@ impl Tool for ConvertTool {
 
 pub struct WeatherTool {
     web: Arc<WebRuntime>,
+    home_country: Option<String>,
 }
 
 impl WeatherTool {
     pub fn new(web: Arc<WebRuntime>) -> Self {
-        Self { web }
+        Self { web, home_country: None }
+    }
+
+    /// His country, from his time zone, to break ties between places that
+    /// share a name.
+    pub fn with_timezone(mut self, tz: &str) -> Self {
+        self.home_country = stick_knowledge::prompts::country_of_zone(tz).map(str::to_string);
+        self
     }
 }
 
@@ -383,9 +391,10 @@ impl Tool for WeatherTool {
                 if place_in.is_empty() {
                     return Err(ToolError::InvalidArgs("give a place name, or both lat and lon".to_string()));
                 }
+                let (look_for, _) = world::place_query(place_in);
                 let geo_url = format!(
-                    "https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=en&format=json",
-                    percent_encode(place_in)
+                    "https://geocoding-api.open-meteo.com/v1/search?name={}&count=10&language=en&format=json",
+                    percent_encode(&look_for)
                 );
                 let geo_opts = GetOptions {
                     allowed: vec!["geocoding-api.open-meteo.com".to_string()],
@@ -409,9 +418,11 @@ impl Tool for WeatherTool {
                 let geo: Value = serde_json::from_slice(&resp.body)
                     .map_err(|_| ToolError::Failed("geocoding returned unreadable data".to_string()))?;
                 let results = geo.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
-                let Some(top) = results.first() else {
+                let Some(picked) = world::pick_place(&results, place_in, self.home_country.as_deref()) else {
                     return Ok(ToolOutput::err(format!("error: I could not find a place called '{place_in}'.")));
                 };
+                let results = vec![picked];
+                let top = &results[0];
                 let (Some(la), Some(lo)) =
                     (top.get("latitude").and_then(Value::as_f64), top.get("longitude").and_then(Value::as_f64))
                 else {
