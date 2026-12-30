@@ -411,7 +411,7 @@ pub(crate) async fn run_worker(
             };
             let audit_ok = ok && !out_text.trim().to_ascii_lowercase().starts_with("not saved");
             // The action log: what this job did, one row per call.
-            audit_call(&shared, &format!("worker#{task_id}"), name, raw_args, audit_ok);
+            audit_result(&shared, &format!("worker#{task_id}"), name, raw_args, audit_ok, &out_text);
             job_steps.push((name.to_string(), ok));
             shared.task_evidence.lock().unwrap_or_else(|e| e.into_inner()).entry(task_id).or_default().observe(
                 name,
