@@ -376,7 +376,7 @@ pub(crate) async fn run_front_loop(
                     messages.push(Message::assistant_with_tools(String::new(), vec![call]));
                     messages.push(Message::tool(
                         "prefetch2".to_string(),
-                        format!("{}\n\nHe asked for advice: shape it to what he said above about his own tastes, gear, plans and limits, and say in a few words which of them you went by. Leave out what does not bear on it.", out.text),
+                        format!("{}\n\nHe asked for advice. The lines above are his own words from past chats: shape the advice to what they say about his tastes, gear, plans and limits, and say in a few words which of them you went by. Do not say you have no record or notes of his tastes when one of these lines holds them, and ask him only for what none of them answers. Leave out what does not bear on it.", out.text),
                     ));
                 }
             }
