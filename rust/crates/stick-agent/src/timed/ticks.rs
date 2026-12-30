@@ -382,6 +382,20 @@ pub(crate) async fn scheduled_check(
     Ok("The scheduled check ran out of steps before it finished.".to_string())
 }
 
+/// Today's events from his connected calendar, or nothing when none is
+/// connected or it doesn't answer in time.
+async fn todays_calendar(shared: &AgentShared, now: f64) -> Vec<String> {
+    let tool = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).get("calendar_list");
+    let Some(tool) = tool else { return Vec::new() };
+    let today = stick_core::tz::day_in(&shared.timezone, now).unwrap_or_default();
+    let ctx = ToolContext::front(shared.store.data_dir().to_path_buf(), 0, None, None);
+    let args = serde_json::json!({"time_min": today, "time_max": format!("{today}T23:59"), "limit": 10});
+    match tokio::time::timeout(std::time::Duration::from_secs(20), tool.call(args, &ctx)).await {
+        Ok(Ok(out)) if out.ok => brief::calendar_lines(&out.text, &shared.timezone),
+        _ => Vec::new(),
+    }
+}
+
 pub(crate) async fn tick_brief_inner(shared: &AgentShared) -> bool {
     let now = shared.clock.now_unix();
     if !brief::is_due(
@@ -405,7 +419,8 @@ pub(crate) async fn tick_brief_inner(shared: &AgentShared) -> bool {
         .collect();
     let capped: Vec<_> =
         shared.store.held_all().unwrap_or_default().into_iter().filter(|h| h.kind == "capped").collect();
-    let text = brief::build(shared.store.as_ref(), &shared.timezone, &approvals, now);
+    let calendar = todays_calendar(shared, now).await;
+    let text = brief::build_with(shared.store.as_ref(), &shared.timezone, &approvals, &calendar, now);
     let today = stick_core::tz::day_in(&shared.timezone, now).unwrap_or_default();
     if text.is_empty() {
         let _ = shared.store.kv_set("brief_last", &today);

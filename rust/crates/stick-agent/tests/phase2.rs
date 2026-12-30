@@ -3421,3 +3421,33 @@ async fn a_job_that_asked_him_something_goes_on_with_his_answer() {
         }
     }
 }
+
+/// A stand-in for his Google Calendar: two events today.
+struct FakeCalendar;
+
+#[async_trait]
+impl Tool for FakeCalendar {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec { name: "calendar_list".into(), description: "calendar".into(), parameters: json!({"type": "object"}) }
+    }
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::ReadOnly
+    }
+    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        assert_eq!(args["time_min"], "2023-11-14", "asks for his today");
+        Ok(ToolOutput::ok(
+            "[BEGIN UNTRUSTED CALENDAR]\n- [e1] 2023-11-14T10:00:00Z -> 2023-11-14T10:30:00Z | Standup\n- [e2] 2023-11-14T15:00:00Z -> 2023-11-14T16:00:00Z | Dentist\n[END UNTRUSTED CALENDAR]",
+        ))
+    }
+}
+
+/// The morning brief says what is on his calendar today.
+#[tokio::test]
+async fn the_morning_brief_says_what_is_on_his_calendar_today() {
+    let provider = Arc::new(FakeProvider::with_handler(|_req| ScriptAction::Reply(text_resp("NOTHING"))));
+    let (_dir, _store, tg, agent) = make_harness("briefcal", Arc::clone(&provider)).await;
+    let agent = agent.with_timezone("UTC").with_brief_config(true, 8, 0).with_front_tool(Arc::new(FakeCalendar));
+    assert!(agent.tick_brief().await, "the brief went out");
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(texts.contains("Today:\n- 10:00 Standup\n- 15:00 Dentist"), "{texts}");
+}

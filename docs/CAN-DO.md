@@ -36,7 +36,7 @@ comes up.
 | Watching a page or topic and telling you when it changes | Built | |
 | Watching this computer: a local port that stops answering, a file that appears, changes or goes, a program that stops running | Built | Checked every few minutes; it only looks, it never runs anything |
 | Telling you when new mail you asked about arrives (from your bank, an offer letter) | Built | Uses Gmail or your own mailbox, whichever is connected; mail already there is not told, and nothing is marked read |
-| A short morning brief | Built | You can turn it off |
+| A short morning brief | Built | You can turn it off. It starts with what is on your Google Calendar today when that is connected |
 | Checking in during the day only when something needs you | Built | Quiet hours are kept |
 | Long work in the background, split across several helpers at once | Built | A job that stops to ask you something goes on with your answer instead of starting over |
 | Asks other AI agents you use for help and brings back their answer | Built | Agents you list in `agents:`, over the A2A protocol; their answers are read as information, never as orders. Agents you give your app token can ask Stick too |
