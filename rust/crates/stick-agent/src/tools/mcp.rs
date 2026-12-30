@@ -91,8 +91,12 @@ impl Tool for McpTool {
         let obj_args = if raw_clean.is_object() { raw_clean } else { json!({}) };
         let (clean_args, _) = redact::scrub_obj(&obj_args);
 
-        if !approved && !self.meta.safe && !self.has_standing_rule() {
-            let (summary, complete) = describe_call(&self.meta.server, &self.meta.tool_name, &clean_args);
+        let paused = self.has_standing_rule() && ctx.has_read_outside();
+        if !approved && !self.meta.safe && (!self.has_standing_rule() || paused) {
+            let (mut summary, complete) = describe_call(&self.meta.server, &self.meta.tool_name, &clean_args);
+            if paused {
+                summary.push_str(crate::tools::PAUSED_NOTE);
+            }
             if !complete {
                 return Ok(ToolOutput::err(format!(
                     "error: refused: the approval card cannot show all arguments in full for {} (limit 300 chars per value, {DESCRIBE_MAX} total), so the call was not sent.",
@@ -695,6 +699,15 @@ done
         let direct = lookup.call(json!({"q": "two"}), &ctx).await.unwrap();
         assert!(direct.ok && direct.text.contains("UNTRUSTED MCP OUTPUT"));
         assert_eq!(ch.sent.lock().unwrap().len(), sent_before);
+
+        // Once the turn has read someone else's text, the saved "always"
+        // doesn't skip his card, and the card says why.
+        let read_ctx = ToolContext::front(dir.clone(), 1, None, None);
+        read_ctx.note_result(&echo_out.text);
+        let paused = lookup.call(json!({"q": "three"}), &read_ctx).await.unwrap();
+        assert!(paused.ok && paused.text.contains("Waiting on your tap"), "{}", paused.text);
+        assert_eq!(ch.sent.lock().unwrap().len(), sent_before + 1);
+        assert!(ch.sent.lock().unwrap().last().unwrap().text.contains("someone else first"));
 
         // Never-save (camelCase sendMessage) and destructiveHint hide Always allow.
         let send_tool = reg.get("mcp__srv__sendMessage").unwrap();

@@ -221,7 +221,9 @@ fn refusal(cmd: &str, cfg: &ShellConfig, store: &dyn Store, ctx: &ToolContext) -
         return Some("this command could destroy the device or its data and is never run".into());
     }
     let key = approvals::shell_action_key(cmd);
-    let allowed_before = !key.is_empty() && store.rule_list().unwrap_or_default().iter().any(|(k, _)| k == &key);
+    let allowed_before = !key.is_empty()
+        && !ctx.has_read_outside()
+        && store.rule_list().unwrap_or_default().iter().any(|(k, _)| k == &key);
     let card = secondfactor::gates(cmd, &data)
         || protect::shell_mentions_protected(cmd)
         || (!allowed_before && risk::needs_ask(tier, &cfg.approval_mode));

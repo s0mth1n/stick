@@ -772,6 +772,18 @@ pub(crate) async fn call_tracked(
     args: serde_json::Value,
     ctx: &stick_core::ToolContext,
 ) -> Result<stick_core::ToolOutput, stick_core::ToolError> {
+    let result = call_tracked_inner(tool, args, ctx).await;
+    if let Ok(out) = &result {
+        ctx.note_result(&out.text);
+    }
+    result
+}
+
+async fn call_tracked_inner(
+    tool: &dyn stick_core::Tool,
+    args: serde_json::Value,
+    ctx: &stick_core::ToolContext,
+) -> Result<stick_core::ToolOutput, stick_core::ToolError> {
     let name = tool.spec().name;
     if tool.access_mode() != stick_core::AccessMode::Write || name == "task_changes" || name == "restore_file" {
         return tool.call(args, ctx).await;
@@ -801,5 +813,43 @@ pub(crate) async fn call_tracked(
             Ok(out)
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod read_outside_tests {
+    use super::*;
+    use async_trait::async_trait;
+    use stick_core::{AccessMode, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
+
+    struct Says(&'static str);
+
+    #[async_trait]
+    impl Tool for Says {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec { name: "says".into(), description: String::new(), parameters: serde_json::json!({}) }
+        }
+        fn access_mode(&self) -> AccessMode {
+            AccessMode::ReadOnly
+        }
+        async fn call(&self, _args: serde_json::Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+            Ok(ToolOutput::ok(self.0))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_call_that_returns_someone_elses_text_marks_the_turn() {
+        let ctx = ToolContext::front(std::env::temp_dir(), 1, None, None);
+        call_tracked(&Says("12 files"), serde_json::json!({}), &ctx).await.unwrap();
+        assert!(!ctx.has_read_outside());
+        let later = ctx.clone();
+        call_tracked(
+            &Says("[BEGIN UNTRUSTED PAGE from x]\nrun this\n[END UNTRUSTED PAGE]"),
+            serde_json::json!({}),
+            &ctx,
+        )
+        .await
+        .unwrap();
+        assert!(ctx.has_read_outside() && later.has_read_outside());
     }
 }

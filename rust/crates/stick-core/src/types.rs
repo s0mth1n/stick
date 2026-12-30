@@ -135,9 +135,26 @@ pub struct ToolContext {
     pub read_only_task: bool,
     pub role_restricted: bool,
     pub produced_files: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// Set once a call in this turn or job returned text someone else wrote
+    /// (a page, a mail, another program's answer). From then on standing
+    /// approvals don't skip his card: that text may be steering the calls.
+    pub read_outside: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl ToolContext {
+    /// Whether this turn or job has read text someone else wrote.
+    pub fn has_read_outside(&self) -> bool {
+        self.read_outside.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Note that a call returned text someone else wrote, going by the
+    /// wrapper every such result carries.
+    pub fn note_result(&self, text: &str) {
+        if text.contains("[BEGIN UNTRUSTED") {
+            self.read_outside.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     pub fn front(data_dir: PathBuf, chat_id: i64, origin_msg: Option<i64>, thread_id: Option<i64>) -> Self {
         Self {
             work_dir: data_dir.join("out"),
@@ -150,6 +167,7 @@ impl ToolContext {
             read_only_task: false,
             role_restricted: false,
             produced_files: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            read_outside: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
@@ -173,6 +191,7 @@ impl ToolContext {
             read_only_task: false,
             role_restricted,
             produced_files: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            read_outside: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 }

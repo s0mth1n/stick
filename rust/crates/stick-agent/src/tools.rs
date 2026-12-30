@@ -2337,6 +2337,10 @@ fn record_command(store: &dyn Store, ctx: &ToolContext, cmd: &str, outcome: &str
     crate::cmdrecord::record(store, &data_dir, cmd, outcome, detail, now);
 }
 
+/// Said on a card that a saved "always" would otherwise have skipped.
+pub(crate) const PAUSED_NOTE: &str =
+    "\n(You'd said yes to this always, but I read a page or message from someone else first, so I'm checking.)";
+
 impl ShellTool {
     async fn run(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let cmd = args.get("command").and_then(Value::as_str).unwrap_or("").trim();
@@ -2375,18 +2379,24 @@ impl ShellTool {
         } else {
             approvals::shell_action_key(cmd)
         };
-        let standing_ok = !self.ask_always
-            && !needs_factor
-            && !action_key.is_empty()
-            && self.store.rule_list().unwrap_or_default().iter().any(|(k, _)| k == &action_key);
+        let has_rule =
+            !action_key.is_empty() && self.store.rule_list().unwrap_or_default().iter().any(|(k, _)| k == &action_key);
+        // After a page or a mail was read, a saved "always" doesn't count:
+        // what was read may be the one asking for this command.
+        let paused = has_rule && ctx.has_read_outside();
+        let standing_ok = !self.ask_always && !needs_factor && has_rule && !paused;
         if !standing_ok && needs_factor {
             // A card nobody can clear is worse than a refusal that says why.
             if let Some(why) = factor_refusal(std::path::Path::new(&data_dir_s)) {
                 return Err(ToolError::Denied(why));
             }
         }
-        if !standing_ok && (self.ask_always || needs_factor || risk::needs_ask(tier, &self.cfg.approval_mode)) {
-            let summary = carddisplay::sanitize_command_for_display(&risk::plain(tier, cmd, &data_dir_s), true);
+        if !standing_ok && (self.ask_always || needs_factor || paused || risk::needs_ask(tier, &self.cfg.approval_mode))
+        {
+            let mut summary = carddisplay::sanitize_command_for_display(&risk::plain(tier, cmd, &data_dir_s), true);
+            if paused {
+                summary.push_str(PAUSED_NOTE);
+            }
             // A background job gets a card only for work inside what was asked:
             // a card for a whole-device action is one tap from doing it.
             if let Some(task) = ctx.task_id {
