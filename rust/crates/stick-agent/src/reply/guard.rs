@@ -2695,3 +2695,32 @@ mod outside_ask_tests {
         assert!(!super::only_asks_details("Here are three places with tables tonight."));
     }
 }
+
+/// A reply that is only his own message said back: Qwen 4 35B answered
+/// "What books would you recommend for my flight next week?" with that same
+/// line, word for word.
+pub(crate) fn repeats_his_words(reply: &str, his: &str) -> bool {
+    let flat = |t: &str| -> String {
+        t.to_lowercase()
+            .chars()
+            .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let (r, h) = (flat(reply), flat(his));
+    h.split_whitespace().count() >= 3 && r == h
+}
+
+#[cfg(test)]
+mod parrot_tests {
+    #[test]
+    fn a_reply_that_only_says_his_message_back_is_seen() {
+        let ask = "What books would you recommend for my flight next week?";
+        assert!(super::repeats_his_words(ask, ask));
+        assert!(super::repeats_his_words("what books would you recommend for my flight next week", ask));
+        assert!(!super::repeats_his_words("Try The Dispossessed by Le Guin.", ask));
+        assert!(!super::repeats_his_words("ok", "ok"));
+    }
+}
