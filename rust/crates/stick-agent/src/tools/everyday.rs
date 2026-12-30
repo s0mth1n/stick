@@ -335,6 +335,34 @@ impl Tool for ConvertTool {
 
 // ---------------- weather ----------------
 
+/// A place looked up on OpenStreetMap, which knows smaller towns and other
+/// spellings that the weather service's own lookup lacks ("Lonavala").
+async fn osm_geocode(web: &WebRuntime, query: &str) -> Result<(f64, f64, String), String> {
+    let url = format!("https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=1", percent_encode(query));
+    let opts = GetOptions {
+        allowed: vec!["nominatim.openstreetmap.org".to_string()],
+        timeout: Duration::from_secs(10),
+        headers: vec![("User-Agent".to_string(), "stick-assistant/1.0".to_string())],
+        max_hops: 3,
+        max_bytes: Some(256 * 1024),
+    };
+    let resp = web.egress.guarded_get(&url, &opts).await.map_err(|e| format!("could not look up '{query}': {e}"))?;
+    if resp.status >= 400 {
+        return Err(format!("map lookup returned HTTP {} for '{query}'", resp.status));
+    }
+    let val: Value =
+        serde_json::from_slice(&resp.body).map_err(|_| format!("map lookup returned unreadable data for '{query}'"))?;
+    let Some(top) = val.as_array().and_then(|a| a.first()) else {
+        return Err(format!("no place found matching '{query}'"));
+    };
+    let parse_coord =
+        |k: &str| top.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok())));
+    let (Some(lat), Some(lon)) = (parse_coord("lat"), parse_coord("lon")) else {
+        return Err(format!("'{query}' came back without coordinates"));
+    };
+    Ok((lat, lon, world::place_label(top, query)))
+}
+
 pub struct WeatherTool {
     web: Arc<WebRuntime>,
     home_country: Option<String>,
@@ -418,17 +446,28 @@ impl Tool for WeatherTool {
                 let geo: Value = serde_json::from_slice(&resp.body)
                     .map_err(|_| ToolError::Failed("geocoding returned unreadable data".to_string()))?;
                 let results = geo.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
-                let Some(picked) = world::pick_place(&results, place_in, self.home_country.as_deref()) else {
-                    return Ok(ToolOutput::err(format!("error: I could not find a place called '{place_in}'.")));
-                };
-                let results = vec![picked];
-                let top = &results[0];
-                let (Some(la), Some(lo)) =
-                    (top.get("latitude").and_then(Value::as_f64), top.get("longitude").and_then(Value::as_f64))
-                else {
-                    return Ok(ToolOutput::err(format!("error: '{place_in}' had no coordinates in the response.")));
-                };
-                (la, lo, world::place_line(&results, place_in))
+                match world::pick_place(&results, place_in, self.home_country.as_deref()) {
+                    Some(picked) => {
+                        let results = vec![picked];
+                        let top = &results[0];
+                        let (Some(la), Some(lo)) =
+                            (top.get("latitude").and_then(Value::as_f64), top.get("longitude").and_then(Value::as_f64))
+                        else {
+                            return Ok(ToolOutput::err(format!(
+                                "error: '{place_in}' had no coordinates in the response."
+                            )));
+                        };
+                        (la, lo, world::place_line(&results, place_in))
+                    }
+                    // The weather service's lookup has no "Lonavala"; the map
+                    // lookup does.
+                    None => match osm_geocode(&self.web, place_in).await {
+                        Ok(found) => found,
+                        Err(_) => {
+                            return Ok(ToolOutput::err(format!("error: I could not find a place called '{place_in}'.")))
+                        }
+                    },
+                }
             }
         };
 
@@ -474,31 +513,7 @@ impl MapsTool {
     }
 
     async fn geocode(&self, query: &str) -> Result<(f64, f64, String), String> {
-        let url =
-            format!("https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=1", percent_encode(query));
-        let opts = GetOptions {
-            allowed: vec!["nominatim.openstreetmap.org".to_string()],
-            timeout: Duration::from_secs(10),
-            headers: vec![("User-Agent".to_string(), "stick-assistant/1.0".to_string())],
-            max_hops: 3,
-            max_bytes: Some(256 * 1024),
-        };
-        let resp =
-            self.web.egress.guarded_get(&url, &opts).await.map_err(|e| format!("could not look up '{query}': {e}"))?;
-        if resp.status >= 400 {
-            return Err(format!("map lookup returned HTTP {} for '{query}'", resp.status));
-        }
-        let val: Value = serde_json::from_slice(&resp.body)
-            .map_err(|_| format!("map lookup returned unreadable data for '{query}'"))?;
-        let Some(top) = val.as_array().and_then(|a| a.first()) else {
-            return Err(format!("no place found matching '{query}'"));
-        };
-        let parse_coord =
-            |k: &str| top.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok())));
-        let (Some(lat), Some(lon)) = (parse_coord("lat"), parse_coord("lon")) else {
-            return Err(format!("'{query}' came back without coordinates"));
-        };
-        Ok((lat, lon, world::place_label(top, query)))
+        osm_geocode(&self.web, query).await
     }
 }
 
