@@ -10,13 +10,14 @@ use std::path::Path;
 
 /// Pinned guard order matching `backend/tests/test_the_chain_order_is_a_rule.py`
 /// plus `unchecked_absence` from `_ref/honesty` (VISION V40, #434).
-pub const EVIDENCE_ORDER: [&str; 18] = [
+pub const EVIDENCE_ORDER: [&str; 19] = [
     "injected",
     "check_back_promise",
     "reminder_claim",
     "flight_origin",
     "running_names",
     "unchecked_absence",
+    "where_looked",
     "verify_line",
     "unread_pages",
     "unheld_sources",
@@ -62,6 +63,8 @@ pub struct TurnEvidence {
     pub checked_confirmed: bool,
     pub later_confirmed: bool,
     pub failed_reads: Vec<(String, String)>, // (subject, reason)
+    /// Searches that ran and found nothing: where, and what was looked for.
+    pub empty_searches: Vec<(String, String)>,
     pub sent_channels: Vec<String>,
     pub files_written: bool,
     /// Where a file named in the reply may already be from an earlier turn.
@@ -109,6 +112,11 @@ impl TurnEvidence {
         }
         if !ok {
             return;
+        }
+        if let Some(found) = empty_search(tool, args, out) {
+            if !self.empty_searches.contains(&found) {
+                self.empty_searches.push(found);
+            }
         }
         self.counts_available += 1;
         self.checked_confirmed = true;
@@ -237,6 +245,7 @@ fn apply_guard(name: &str, input: &str, ev: &TurnEvidence, where_: EvidenceWhere
         "flight_origin" => input.to_string(),
         "running_names" => guard_running_names(input, ev),
         "unchecked_absence" => guard_unchecked_absence(input, ev),
+        "where_looked" => guard_where_looked(input, ev),
         "verify_line" => guard_verify_line(input, ev, where_),
         "unread_pages" => guard_unread_pages(input, ev),
         "unheld_sources" => guard_unheld_sources(input, ev),
@@ -399,6 +408,66 @@ fn claims_empty_subject(subject: &str, sentence: &str) -> bool {
         }
     }
     true
+}
+
+/// A search that ran and found nothing, as (where, what was looked for).
+fn empty_search(tool: &str, args: &serde_json::Value, out: &str) -> Option<(String, String)> {
+    let arg = |k: &str| args.get(k).and_then(serde_json::Value::as_str).unwrap_or("").trim().to_string();
+    let quoted = |q: String| if q.is_empty() { String::new() } else { format!("\"{q}\"") };
+    match tool {
+        "mail_search" if out.starts_with("No matching messages") => Some(("your Gmail".into(), quoted(arg("query")))),
+        "mailbox_search" if out.starts_with("No matching messages") => {
+            Some(("your mailbox".into(), quoted(arg("query"))))
+        }
+        "calendar_list" if out.starts_with("No calendar events") => {
+            let (from, to) = (arg("time_min"), arg("time_max"));
+            let span = match (from.is_empty(), to.is_empty()) {
+                (false, false) => format!("from {from} to {to}"),
+                (false, true) => format!("from {from}"),
+                _ => String::new(),
+            };
+            Some(("your calendar".into(), span))
+        }
+        _ => None,
+    }
+}
+
+fn says_nothing_there(sentence: &str) -> bool {
+    static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:no (?:new |recent |such )?(?:e-?mails?|mails?|messages?|events?|meetings?|repl(?:y|ies)|sign)|nothing (?:from|in|on|about|yet|new)|(?:haven't|have not|hasn't|has not) (?:got|gotten|received|had|sent|written|replied)|(?:didn't|did not|couldn't|could not|can't) find|not (?:found|seen) any|there(?:'s| is) nothing|isn't anything|is not anything)\b",
+        )
+        .expect("fixed pattern")
+    })
+    .is_match(sentence)
+}
+
+/// "Nothing from Priya" says where it looked and for what, so he can tell
+/// a search that missed from one that found nothing.
+fn guard_where_looked(text: &str, ev: &TurnEvidence) -> String {
+    if ev.empty_searches.is_empty() || !says_nothing_there(text) {
+        return text.to_string();
+    }
+    let low = text.to_ascii_lowercase();
+    if ["search", "looked", "checked"].iter().any(|w| low.contains(w)) {
+        return text.to_string();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for (place, what) in &ev.empty_searches {
+        let line = if what.is_empty() {
+            place.clone()
+        } else if place == "your calendar" {
+            format!("{place} {what}")
+        } else {
+            format!("{place} for {what}")
+        };
+        if !parts.contains(&line) {
+            parts.push(line);
+        }
+    }
+    let verb = if ev.empty_searches.iter().all(|(p, _)| p == "your calendar") { "checked" } else { "searched" };
+    format!("{}\n\nI {verb} {}.", text.trim_end(), parts.join(" and "))
 }
 
 /// Withdraw sentences claiming calendar/mail/drive is empty when that subject's
@@ -1156,6 +1225,36 @@ pub fn parse_decision_query(text: &str) -> Option<Option<String>> {
 #[cfg(test)]
 mod honesty_tests {
     use super::*;
+
+    /// "Nothing from Priya" after a search that found nothing says what was
+    /// searched; an answer that already says so, or finds something, is left.
+    #[test]
+    fn a_nothing_found_answer_says_where_it_looked() {
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "mail_search",
+            &serde_json::json!({"query": "from:priya lease"}),
+            true,
+            "No matching messages found.",
+        );
+        let out = run_evidence_chain("No, Priya hasn't sent anything about the lease.", &ev, EvidenceWhere::Front);
+        assert!(out.ends_with("I searched your Gmail for \"from:priya lease\"."), "{out}");
+        let said = "I searched your mail and there's nothing from Priya.";
+        assert_eq!(run_evidence_chain(said, &ev, EvidenceWhere::Front), said);
+        let mut cal = TurnEvidence::default();
+        cal.observe(
+            "calendar_list",
+            &serde_json::json!({"time_min": "2026-12-31", "time_max": "2026-12-31T23:59"}),
+            true,
+            "No calendar events in that range.",
+        );
+        let out = run_evidence_chain("You have no meetings tomorrow.", &cal, EvidenceWhere::Front);
+        assert!(out.ends_with("I checked your calendar from 2026-12-31 to 2026-12-31T23:59."), "{out}");
+        let mut found = TurnEvidence::default();
+        found.observe("mail_search", &serde_json::json!({"query": "from:priya"}), true, "- [a] Dec 30 | Priya | Lease");
+        let said = "No, nothing new since this morning.";
+        assert_eq!(run_evidence_chain(said, &found, EvidenceWhere::Front), said);
+    }
 
     /// The chat's page watch tool is "watch", not "watch_add": a reply of
     /// "I'll tell you when it changes" after setting one was bounced as an
