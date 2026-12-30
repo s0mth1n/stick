@@ -23,7 +23,7 @@ comes up.
 | Reads scanned pages | Built | The pages go to the picture model; without one it says it can't read the scan |
 | Reads old Word (.doc) and RTF files | Built | Password-protected old Word files are refused |
 | Asks you a question with buttons to tap instead of typing | Built | Your tap comes back as your reply |
-| Puts anything risky on a card you approve with a tap | Built | |
+| Puts anything risky on a card you approve with a tap | Built | A saved "always" doesn't skip the card once it has read a page or message someone else wrote in that turn |
 | Tells you what it's doing on a long job, and takes changes mid-way in plain words | Built | |
 
 ## Getting things done for you
