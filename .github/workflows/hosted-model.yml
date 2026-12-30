@@ -24,6 +24,9 @@ jobs:
     # (GitHub shows a job's log only once the job is over).
     strategy:
       fail-fast: false
+      # One at a time: four jobs at once ran into the free tier's rate limit,
+      # and some answers were "No model is reachable" for that reason alone.
+      max-parallel: 1
       matrix:
         test: [advice_follows, everyday_behaviour, questions_about_his_past, side_by_side]
     runs-on: ubuntu-latest

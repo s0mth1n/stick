@@ -3189,3 +3189,23 @@ async fn every_list_a_tool_takes_says_what_it_holds() {
     }
     assert!(hits.is_empty(), "lists with no items in tool specs: {hits:?}");
 }
+
+/// Seen on Qwen 4 35B through NVIDIA's API: "What books would you recommend
+/// for my flight next week?" came back as that same line. It is asked once
+/// more, and the answer goes to him instead.
+#[tokio::test]
+async fn a_reply_that_only_says_his_message_back_is_asked_again() {
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.tools.is_empty() || req.background {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        if req.messages.iter().any(|m| m.content.contains("you only wrote his message back")) {
+            return ScriptAction::Reply(text_resp("Try The Dispossessed by Ursula Le Guin."));
+        }
+        ScriptAction::Reply(text_resp("What books would you recommend for my flight next week?"))
+    }));
+    let (_dir, _store, tg, agent) = make_harness("parrot", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "What books would you recommend for my flight next week?")]).await;
+    let texts = tg.lock().unwrap().texts().join("\n");
+    assert!(texts.contains("The Dispossessed"), "{texts}");
+}

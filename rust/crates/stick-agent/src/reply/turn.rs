@@ -400,6 +400,7 @@ pub(crate) async fn run_front_loop(
     let mut retried_done_outside = false;
     let mut retried_empty = false;
     let mut retried_file = false;
+    let mut retried_parrot = false;
     // a tool that changes something ran in this turn
     let mut wrote_any = false;
     let mut salvaged = 0;
@@ -542,6 +543,19 @@ pub(crate) async fn run_front_loop(
                 messages.push(Message::assistant(resp.content));
                 messages.push(Message::user(CUT_NOTE));
                 continue;
+            }
+            // His own message said back to him is no answer.
+            if guard::repeats_his_words(&resp.content, plain_text) {
+                if !retried_parrot && step + 1 < shared.front_max_steps {
+                    retried_parrot = true;
+                    messages.push(Message::assistant(resp.content));
+                    messages.push(Message::user(
+                        "[system note: you only wrote his message back to him. Answer it.]".to_string(),
+                    ));
+                    continue;
+                }
+                final_reply = Some(EMPTY_TWICE.to_string());
+                break;
             }
             if !retried_queue_echo
                 && step + 1 < shared.front_max_steps
