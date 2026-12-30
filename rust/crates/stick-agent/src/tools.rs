@@ -80,6 +80,18 @@ pub trait AgentOps: Send + Sync {
 
     async fn resume_task(&self, task_id: i64, chat_id: i64, thread_id: Option<i64>) -> Result<String, String>;
 
+    /// Carry on a job with his answer to the question it stopped on.
+    async fn answer_task(
+        &self,
+        task_id: i64,
+        chat_id: i64,
+        thread_id: Option<i64>,
+        answer: &str,
+    ) -> Result<String, String> {
+        let _ = answer;
+        self.resume_task(task_id, chat_id, thread_id).await
+    }
+
     fn steer_task(&self, task_id: i64, note: &str) -> Result<String, String>;
 }
 
@@ -996,12 +1008,13 @@ impl Tool for ResumeTaskTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "resume_task".to_string(),
-            description: "Resume a parked or blocked job and report that it resumed.".to_string(),
+            description: "Resume a parked or blocked job, or carry on a job that stopped to ask him something: pass his answer in 'answer' so it goes on from where it was.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "task_id": {"type": "integer"},
-                    "name": {"type": "string"}
+                    "name": {"type": "string"},
+                    "answer": {"type": "string", "description": "his answer to the job's question, in his words"}
                 },
                 "required": []
             }),
@@ -1029,7 +1042,12 @@ impl Tool for ResumeTaskTool {
                 return Err(ToolError::InvalidArgs("specify which parked job to resume".to_string()));
             }
         };
-        let title = self.ops.resume_task(tid, ctx.chat_id, ctx.thread_id).await.map_err(ToolError::Failed)?;
+        let answer = args.get("answer").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty());
+        let title = match answer {
+            Some(a) => self.ops.answer_task(tid, ctx.chat_id, ctx.thread_id, a).await,
+            None => self.ops.resume_task(tid, ctx.chat_id, ctx.thread_id).await,
+        }
+        .map_err(ToolError::Failed)?;
         Ok(ToolOutput::ok(format!("Resumed {title}.")))
     }
 }

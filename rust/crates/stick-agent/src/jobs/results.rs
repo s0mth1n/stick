@@ -64,6 +64,9 @@ pub(crate) async fn deliver_task_result(shared: &AgentShared, task_id: i64) {
         let mut out = OutboundMessage::plain(chat_id, &body, task.origin_msg);
         out.thread_id = thread_id;
         if let Ok(receipt) = shared.channel.send(&out).await {
+            if let (Some(mid), true) = (receipt.message_id, task.result_kind == "question") {
+                asked::note(shared.store.as_ref(), chat_id, mid, task_id, shared.clock.now_unix());
+            }
             if receipt.message_id.is_some() || receipt.ambiguous {
                 let _ = shared.store.task_mark_delivered(task_id);
                 if receipt.message_id.is_some() {
@@ -356,5 +359,55 @@ pub(crate) async fn send_produced(
         if let Err(line) = log(&name, &path, "document", sent) {
             send_and_record(shared, chat_id, reply_to, thread_id, &format!("{line}."), true).await;
         }
+    }
+}
+
+/// A job that stopped to ask him something, so his answer can carry it on
+/// rather than start over.
+pub(crate) mod asked {
+    use stick_core::Store;
+
+    /// How long a job's question waits for his answer.
+    pub(crate) const WAIT_S: f64 = 24.0 * 3600.0;
+
+    fn last_key(chat: i64) -> String {
+        format!("job_asked_last:{chat}")
+    }
+
+    fn msg_key(chat: i64, mid: i64) -> String {
+        format!("job_asked_msg:{chat}:{mid}")
+    }
+
+    pub(crate) fn note(store: &dyn Store, chat: i64, mid: i64, task: i64, now: f64) {
+        let _ = store.kv_set(&msg_key(chat, mid), &task.to_string());
+        let _ = store.kv_set(&last_key(chat), &format!("{task} {now}"));
+    }
+
+    /// The job whose question this message replies to, if it still waits.
+    pub(crate) fn replied_to(store: &dyn Store, chat: i64, reply_to: Option<i64>) -> Option<i64> {
+        let id: i64 = store.kv_get(&msg_key(chat, reply_to?)).ok().flatten()?.trim().parse().ok()?;
+        waiting(store, id).then_some(id)
+    }
+
+    /// The job that asked him something last in this chat, if it still waits.
+    pub(crate) fn latest(store: &dyn Store, chat: i64, now: f64) -> Option<i64> {
+        let raw = store.kv_get(&last_key(chat)).ok().flatten()?;
+        let (id, at) = raw.split_once(' ')?;
+        let (id, at): (i64, f64) = (id.parse().ok()?, at.parse().ok()?);
+        (now - at <= WAIT_S && waiting(store, id)).then_some(id)
+    }
+
+    /// Whether a job ended on a question and has not been carried on since.
+    pub(crate) fn waiting(store: &dyn Store, id: i64) -> bool {
+        store.task_get(id).ok().flatten().is_some_and(|t| t.result_kind == "question" && t.status == "done")
+    }
+
+    /// What a job carried on with his answer is told.
+    pub(crate) fn brief_note(question: &str, answer: &str) -> String {
+        let q: String = question.trim().chars().take(600).collect();
+        let a: String = answer.trim().chars().take(600).collect();
+        format!(
+            "\n\nYou stopped to ask him: \"{q}\"\nHe answered: \"{a}\"\nCarry on from there with what you already have in your folder; don't ask the same thing again."
+        )
     }
 }

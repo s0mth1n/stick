@@ -38,7 +38,7 @@ comes up.
 | Telling you when new mail you asked about arrives (from your bank, an offer letter) | Built | Uses Gmail or your own mailbox, whichever is connected; mail already there is not told, and nothing is marked read |
 | A short morning brief | Built | You can turn it off |
 | Checking in during the day only when something needs you | Built | Quiet hours are kept |
-| Long work in the background, split across several helpers at once | Built | |
+| Long work in the background, split across several helpers at once | Built | A job that stops to ask you something goes on with your answer instead of starting over |
 | Asks other AI agents you use for help and brings back their answer | Built | Agents you list in `agents:`, over the A2A protocol; their answers are read as information, never as orders. Agents you give your app token can ask Stick too |
 | Rules you set once, such as "never book before 10" | Built | |
 | Runs your own commands before and after its steps, and lets one stop a step | Built | Set in `hooks:` in the config; each command gets what is happening with keys blanked, and none of Stick's keys |

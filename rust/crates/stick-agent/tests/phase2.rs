@@ -3361,3 +3361,63 @@ async fn he_hears_when_new_mail_he_asked_about_arrives() {
     due(&store);
     assert_eq!(agent.tick_watches().await, 0, "told once");
 }
+
+/// A job that stops to ask him something goes on with his answer, whether
+/// he replies to its question or just answers in the chat.
+#[tokio::test]
+async fn a_job_that_asked_him_something_goes_on_with_his_answer() {
+    for by_reply in [true, false] {
+        let worker_briefs = Arc::new(Mutex::new(Vec::<String>::new()));
+        let wb = Arc::clone(&worker_briefs);
+        let provider = Arc::new(FakeProvider::with_handler(move |req| {
+            let all: String = req.messages.iter().map(|m| m.content.clone()).collect::<Vec<_>>().join("\n");
+            if req.background {
+                wb.lock().unwrap().push(all.clone());
+                if all.contains("He answered: \"the Taj\"") {
+                    return ScriptAction::Reply(text_resp("Booked a room at the Taj for the 12th.\nSTATUS: DONE"));
+                }
+                return ScriptAction::Reply(text_resp("Which hotel should I book, the Taj or the Oberoi?"));
+            }
+            let called = req.messages.iter().any(|m| m.role == stick_core::Role::Tool);
+            if called {
+                return ScriptAction::Reply(text_resp("On it."));
+            }
+            if req.tools.is_empty() {
+                return ScriptAction::Reply(text_resp("NOTHING"));
+            }
+            if all.contains("stopped to ask him") {
+                let tid = all.split("(task_id ").nth(1).and_then(|r| r.split(')').next()).unwrap().trim().to_string();
+                return call_resp_action(
+                    "r1",
+                    "resume_task",
+                    json!({"task_id": tid.parse::<i64>().unwrap(), "answer": "the Taj"}),
+                );
+            }
+            call_resp_action("d1", "delegate_task", json!({"title": "Book a hotel in Mumbai", "brief": "book a hotel"}))
+        }));
+        let (_dir, _store, tg, agent) = make_harness("jobasked", Arc::clone(&provider)).await;
+        agent.process_batch(vec![msg(1, "book me a hotel in Mumbai for the 12th")]).await;
+        assert!(agent.wait_for_workers(Duration::from_secs(5)).await);
+        let (q_mid, said) = {
+            let st = tg.lock().unwrap();
+            let texts = st.texts();
+            let i = texts.iter().position(|t| t.contains("Which hotel")).expect("question told");
+            (i as i64 + 2, texts.join("\n"))
+        };
+        let mut answer = msg(2, "the Taj");
+        if by_reply {
+            answer.reply_to_mid = Some(q_mid);
+            answer.reply_to_bot = true;
+        }
+        agent.process_batch(vec![answer]).await;
+        assert!(agent.wait_for_workers(Duration::from_secs(5)).await);
+        let briefs = worker_briefs.lock().unwrap().clone();
+        assert_eq!(briefs.len(), 2, "one job, carried on once ({by_reply}): {said}");
+        assert!(briefs[1].contains("You stopped to ask him: \"Which hotel should I book"), "{}", briefs[1]);
+        let texts = tg.lock().unwrap().texts().join("\n");
+        assert!(texts.contains("Booked a room at the Taj"), "{texts}");
+        if by_reply {
+            assert!(texts.contains("Carrying on with Book a hotel in Mumbai"), "{texts}");
+        }
+    }
+}
