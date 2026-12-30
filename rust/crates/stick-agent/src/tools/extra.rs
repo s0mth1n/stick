@@ -109,7 +109,8 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     // Group 1: Everyday
     let date_math: Arc<dyn Tool> = Arc::new(tools_everyday::DateMathTool::new(Arc::clone(&shared.clock), tz.clone()));
     let convert: Arc<dyn Tool> = Arc::new(tools_everyday::ConvertTool::new(Arc::clone(&shared.web_runtime)));
-    let weather: Arc<dyn Tool> = Arc::new(tools_everyday::WeatherTool::new(Arc::clone(&shared.web_runtime)));
+    let weather: Arc<dyn Tool> =
+        Arc::new(tools_everyday::WeatherTool::new(Arc::clone(&shared.web_runtime)).with_timezone(&tz));
     let maps: Arc<dyn Tool> = Arc::new(tools_everyday::MapsTool::new(Arc::clone(&shared.web_runtime)));
     let day_view = Arc::new(tools_everyday::DayViewTool::new(
         Arc::clone(&shared.store),
