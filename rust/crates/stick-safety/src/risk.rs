@@ -1442,6 +1442,12 @@ fn unknown_verb(cmd: &str, depth: usize) -> bool {
     if depth > 3 {
         return true;
     }
+    // "f=$(ls out/x)": the substitution is one word here (what it runs is
+    // judged on its own), so "out/x)" is not taken for a program to run. A
+    // job's check of its own file was held for his approval over this.
+    static SUBST: OnceLock<Regex> = OnceLock::new();
+    let masked = SUBST.get_or_init(|| re(r"\$\(([^()]*(?:\([^()]*\)[^()]*)*)\)")).replace_all(cmd, "SUB").into_owned();
+    let cmd = masked.as_str();
     for (toks, _sep) in segments(cmd) {
         let mut toks = toks.clone();
         while !toks.is_empty() && var_prefix_re().is_match(&toks[0]) {
@@ -2431,5 +2437,21 @@ mod dev_null_tests {
         assert_eq!(why, "");
         let why = super::outside_the_ask("cat /etc/shadow > /dev/null", "check the file", "/data/work");
         assert!(why.contains("/etc/shadow"), "{why}");
+    }
+}
+
+#[cfg(test)]
+mod subst_verb_tests {
+    use super::*;
+
+    #[test]
+    fn a_path_inside_a_substitution_is_not_taken_for_a_program() {
+        let high = default_high_patterns();
+        assert_eq!(classify_shell("f=$(ls out/x.docx || ls x.docx); echo \"$f\"", &high, "/data"), MEDIUM);
+        assert_eq!(classify_shell("f=$(ls ./x)", &high, "/data"), MEDIUM);
+        // What a substitution runs is still judged.
+        assert_eq!(classify_shell("f=$(rm -rf /etc)", &high, "/data"), BLOCK);
+        // A program he doesn't know, run outright, still needs his look.
+        assert_eq!(classify_shell("./mystery-tool --go", &high, "/data"), CONSENT);
     }
 }
