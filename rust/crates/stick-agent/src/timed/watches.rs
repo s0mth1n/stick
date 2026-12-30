@@ -352,7 +352,7 @@ impl WatchComputerTool {
 impl Tool for WatchComputerTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
-            name: "watch_computer".to_string(),
+            name: "watch_local".to_string(),
             description: "Tell him when something on this computer changes: a local port stops or starts answering (what=port, target like 8080), a file appears, changes or goes (what=file, full path), or a program stops or starts running (what=program, its name). Checked every few minutes; nothing is run.".to_string(),
             parameters: json!({
                 "type": "object",

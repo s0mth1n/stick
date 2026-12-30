@@ -3285,7 +3285,7 @@ async fn he_hears_when_a_port_on_this_computer_stops_answering() {
         } else {
             call_resp_action(
                 "c1",
-                "watch_computer",
+                "watch_local",
                 json!({"what": "port", "target": port.to_string(), "name": "the game server"}),
             )
         }
