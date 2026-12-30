@@ -1670,6 +1670,10 @@ pub fn paths_in(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (_i, s) in pathfind(text) {
         let p = s.trim_end_matches(['.', ',', ':']).to_string();
+        // "2>/dev/null" throws output away; it touches no file of anyone's.
+        if crate::effect::discards(&p) {
+            continue;
+        }
         if !p.is_empty() && !out.contains(&p) {
             out.push(p);
         }

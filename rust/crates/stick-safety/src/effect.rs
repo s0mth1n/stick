@@ -298,6 +298,10 @@ pub fn paths(cmd: &str) -> Vec<String> {
                 j += 1;
             }
             let p: String = chars[i..j].iter().collect();
+            if discards(&p) {
+                i = j;
+                continue;
+            }
             if !seen.contains(&p) {
                 seen.insert(p.clone());
                 out.push(p);
@@ -308,6 +312,13 @@ pub fn paths(cmd: &str) -> Vec<String> {
         i += 1;
     }
     out
+}
+
+/// Places that only take output away or hand it on: "2>/dev/null" was shown
+/// to him as writing outside his folder, and a job's check of its own Word
+/// file was held for his approval because of it.
+pub fn discards(path: &str) -> bool {
+    matches!(path, "/dev/null" | "/dev/stdout" | "/dev/stderr")
 }
 
 pub(crate) fn inside(path: &str, data_dir: &str) -> bool {
@@ -754,7 +765,11 @@ pub fn describe(cmd: &str, data_dir: &str) -> Option<String> {
     if c.is_empty() {
         return None;
     }
-    let segs = split(c);
+    // What a "$(...)" runs is told on its own below; in the command around
+    // it the whole thing is one word, so "f=$(ls a)" is not read as running
+    // "a)".
+    let masked = backtick_inner_re().replace_all(&inner_paren_re().replace_all(c, "SUB"), "SUB").into_owned();
+    let segs = split(&masked);
     let mut parts: Vec<String> = Vec::new();
     let mut _piped_unknown: Option<String> = None;
     let mut prev = String::new();
@@ -834,6 +849,22 @@ pub fn describe(cmd: &str, data_dir: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// From a job checking its own Word file on Qwen 4 35B: the card said it
+    /// "runs sleep-tips.docx, which I don't recognise" and writes "outside
+    /// your folder: /dev/null". Neither was so.
+    #[test]
+    fn a_check_that_only_reads_is_not_told_as_running_a_file_or_writing_outside() {
+        let said =
+            describe("f=$(ls out/sleep-tips.docx 2>/dev/null || ls sleep-tips.docx 2>/dev/null); echo \"$f\"", "/data")
+                .unwrap();
+        assert!(!said.contains("don't recognise"), "{said}");
+        assert!(!said.contains("outside your folder"), "{said}");
+        assert_eq!(describe("echo hi 2>/dev/null", "/data").unwrap(), "prints hi");
+        assert!(crate::risk::paths_in("ls a 2>/dev/null").is_empty());
+        // A real place outside is still named.
+        assert!(describe("cp a /etc/x", "/data").unwrap().contains("/etc/x"));
+    }
 
     #[test]
     fn exact_sentences() {
