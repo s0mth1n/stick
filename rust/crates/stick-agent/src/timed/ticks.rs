@@ -48,7 +48,111 @@ pub(crate) async fn flush_held_inner(shared: &AgentShared) -> bool {
 /// Past this, a reminder or a job is late enough to say so.
 pub(crate) const LATE_AFTER_S: f64 = 600.0;
 
+/// Where a reminder set for a calendar event keeps that event's id.
+pub(crate) fn event_link_key(reminder: i64) -> String {
+    format!("reminder_event:{reminder}")
+}
+
+fn event_start_key(reminder: i64) -> String {
+    format!("reminder_event_start:{reminder}")
+}
+
+/// How often reminders tied to calendar events look at their events.
+const EVENT_RECHECK_S: f64 = 600.0;
+
+/// The start of one calendar event as the calendar tool reads it, or
+/// `Err(true)` when the event is gone or cancelled, `Err(false)` when it
+/// could not be read just now.
+async fn event_start(tool: &Arc<dyn Tool>, event_id: &str, data_dir: &std::path::Path) -> Result<(f64, String), bool> {
+    let ctx = ToolContext::front(data_dir.to_path_buf(), 0, None, None);
+    let out = match tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        tool.call(serde_json::json!({"event_id": event_id}), &ctx),
+    )
+    .await
+    {
+        Ok(Ok(o)) => o,
+        _ => return Err(false),
+    };
+    if !out.ok {
+        return Err(out.text.contains("HTTP 404") || out.text.contains("HTTP 410"));
+    }
+    let field = |name: &str| {
+        out.text.lines().find_map(|l| l.trim().strip_prefix(name).map(|v| v.trim().to_string())).unwrap_or_default()
+    };
+    let when = field("When:");
+    if when.starts_with("cancelled") {
+        return Err(true);
+    }
+    let start = when.split(" -> ").next().unwrap_or("").trim().to_string();
+    let at = if start.contains('T') { crate::tools_google::rfc3339_to_unix(&start) } else { None };
+    at.map(|a| (a, field("Event:"))).ok_or(false)
+}
+
+/// Move reminders tied to a calendar event when the event moved, and say
+/// so; say once if the event is gone. Runs every few minutes, and at once
+/// when one of them is due.
+pub(crate) async fn recheck_event_reminders(shared: &AgentShared, now: f64) {
+    let store = shared.store.as_ref();
+    let linked: Vec<(stick_core::ReminderRow, String)> = store
+        .reminders_upcoming(100)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|r| store.kv_get(&event_link_key(r.id)).ok().flatten().map(|e| (r, e)))
+        .collect();
+    if linked.is_empty() {
+        return;
+    }
+    let last: f64 = store.kv_get("event_recheck_ts").ok().flatten().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+    let one_due = linked.iter().any(|(r, _)| r.due <= now);
+    if !one_due && now - last < EVENT_RECHECK_S {
+        return;
+    }
+    let _ = store.kv_set("event_recheck_ts", &now.to_string());
+    let tool = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).get("calendar_list");
+    let Some(tool) = tool else { return };
+    for (rem, eid) in linked {
+        match event_start(&tool, &eid, store.data_dir()).await {
+            Ok((start, title)) => {
+                let seen: Option<f64> =
+                    store.kv_get(&event_start_key(rem.id)).ok().flatten().and_then(|s| s.parse().ok());
+                let _ = store.kv_set(&event_start_key(rem.id), &start.to_string());
+                let Some(was) = seen else { continue };
+                if (start - was).abs() < 60.0 {
+                    continue;
+                }
+                let new_due = rem.due + (start - was);
+                let title = if title.is_empty() { "That event".to_string() } else { format!("\"{title}\"") };
+                let at = stick_core::tz::fmt_in(&shared.timezone, start, "%a %H:%M").unwrap_or_default();
+                let line = if new_due > now + 60.0 {
+                    let _ = store.reminder_move(rem.id, new_due);
+                    let then = stick_core::tz::fmt_in(&shared.timezone, new_due, "%a %H:%M").unwrap_or_default();
+                    format!("{title} moved to {at}, so I moved your reminder \"{}\" to {then}.", rem.text)
+                } else {
+                    format!("{title} moved to {at}; your reminder \"{}\" comes now.", rem.text)
+                };
+                let _ = autonomous_say_inner(shared, &line, "reminder", rem.msg_id, None).await;
+            }
+            Err(true) => {
+                let said = format!("reminder_event_gone:{}", rem.id);
+                if store.kv_get(&said).ok().flatten().is_some() {
+                    continue;
+                }
+                let _ = store.kv_set(&said, "1");
+                let at = stick_core::tz::fmt_in(&shared.timezone, rem.due, "%a %H:%M").unwrap_or_default();
+                let line = format!(
+                    "The calendar event for your reminder \"{}\" is no longer on your calendar. I'll still remind you at {at} unless you tell me to drop it.",
+                    rem.text
+                );
+                let _ = autonomous_say_inner(shared, &line, "reminder", rem.msg_id, None).await;
+            }
+            Err(false) => {}
+        }
+    }
+}
+
 pub(crate) async fn tick_reminders_inner(shared: &AgentShared) -> usize {
+    recheck_event_reminders(shared, shared.clock.now_unix()).await;
     let now = shared.clock.now_unix();
     let due = shared.store.reminders_due(now).unwrap_or_default();
     let mut fired = 0usize;

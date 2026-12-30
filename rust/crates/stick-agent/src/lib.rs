@@ -1671,6 +1671,11 @@ impl Agent {
         tick_brief_inner(&self.shared).await
     }
 
+    /// Send the reminders that are due, after moving any whose calendar event moved.
+    pub async fn tick_reminders(&self) -> usize {
+        tick_reminders_inner(&self.shared).await
+    }
+
     /// Check due page watches and deliver any real (noise-masked) changes or rule hits.
     pub async fn tick_watches(&self) -> usize {
         let now = self.shared.clock.now_unix();

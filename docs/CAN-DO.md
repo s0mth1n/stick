@@ -30,7 +30,7 @@ comes up.
 
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
-| Reminders, once or repeating, moved or cancelled in plain words | Built | |
+| Reminders, once or repeating, moved or cancelled in plain words | Built | A reminder set for a calendar event moves when the event moves, and you hear if the event is cancelled |
 | A to-do list you can add to and tick off in chat | Built | |
 | Jobs on a schedule, such as a weekly report | Built | |
 | Watching a page or topic and telling you when it changes | Built | |
