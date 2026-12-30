@@ -732,6 +732,10 @@ impl Agent {
             front
                 .register(Arc::new(web_tools::WorldFactsTool::new(Arc::clone(&shared.clock), shared.timezone.clone())));
             front.register(Arc::new(watches::WatchAddTool::new(Arc::clone(&shared.store), Arc::clone(&shared.clock))));
+            front.register(Arc::new(watches::WatchComputerTool::new(
+                Arc::clone(&shared.store),
+                Arc::clone(&shared.clock),
+            )));
             front.register(Arc::new(watches::WatchListTool::new(Arc::clone(&shared.store))));
             front.register(Arc::new(watches::WatchStopTool::new(Arc::clone(&shared.store))));
         }

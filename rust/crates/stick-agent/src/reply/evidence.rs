@@ -170,7 +170,8 @@ impl TurnEvidence {
                 self.page_texts.push(out.to_string());
             }
             "web_search" => self.searched = true,
-            "set_reminder" | "schedule_task" | "schedule_job" | "manage_schedule" | "watch_add" => {
+            "set_reminder" | "schedule_task" | "schedule_job" | "manage_schedule" | "watch_add" | "watch"
+            | "watch_local" => {
                 self.scheduled();
                 // "That one is already set" and "No reminder matched" change nothing
                 if !out.starts_with("That one is already set") && !out.starts_with("No ") {
@@ -1155,6 +1156,25 @@ pub fn parse_decision_query(text: &str) -> Option<Option<String>> {
 #[cfg(test)]
 mod honesty_tests {
     use super::*;
+
+    /// The chat's page watch tool is "watch", not "watch_add": a reply of
+    /// "I'll tell you when it changes" after setting one was bounced as an
+    /// empty promise and ended as "a step failed".
+    #[test]
+    fn a_watch_set_by_either_watch_tool_counts_as_something_started() {
+        for (tool, out) in [
+            ("watch", "watch set (id 3): https://x.in/p changed (every 60min)"),
+            ("watch_local", "Watching Port 8080 every 5 min (watch #4); it's answering now."),
+            ("watch_add", "Watching https://x.in/p every 60 min (watch #5)."),
+        ] {
+            let mut ev = TurnEvidence::default();
+            ev.observe(tool, &serde_json::json!({}), true, out);
+            assert_eq!(ev.schedules_recorded, 1, "{tool}");
+            let mut failed = TurnEvidence::default();
+            failed.observe(tool, &serde_json::json!({}), false, "error: no");
+            assert_eq!(failed.schedules_recorded, 0, "{tool}");
+        }
+    }
 
     #[test]
     fn unchecked_absence_channel_backs_and_file_put_claim() {

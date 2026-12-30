@@ -34,6 +34,7 @@ comes up.
 | A to-do list you can add to and tick off in chat | Built | |
 | Jobs on a schedule, such as a weekly report | Built | |
 | Watching a page or topic and telling you when it changes | Built | |
+| Watching this computer: a local port that stops answering, a file that appears, changes or goes, a program that stops running | Built | Checked every few minutes; it only looks, it never runs anything |
 | A short morning brief | Built | You can turn it off |
 | Checking in during the day only when something needs you | Built | Quiet hours are kept |
 | Long work in the background, split across several helpers at once | Built | |
