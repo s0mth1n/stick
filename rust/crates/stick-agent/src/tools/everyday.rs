@@ -2352,3 +2352,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
+
+#[cfg(test)]
+mod live_weather_tests {
+    use super::*;
+
+    /// On the hosted runs a job's weather for Manali, and a trip's weather for
+    /// Lonavala, failed while Pune worked. This asks the real service for the
+    /// places he might name, on GitHub only (STICK_LIVE_NET=1), and prints each
+    /// answer, so a place that fails shows why.
+    #[tokio::test]
+    async fn the_weather_answers_for_places_he_might_name() {
+        if std::env::var_os("STICK_LIVE_NET").is_none() {
+            eprintln!("skipped: no live network here");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("stick-live-weather-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let web =
+            Arc::new(WebRuntime::system(Arc::clone(&store), Arc::new(stick_core::clock::SystemClock), vec![], vec![]));
+        let tool = WeatherTool::new(web).with_timezone("Asia/Kolkata");
+        let ctx = ToolContext::front(dir.join("job"), 1, None, None);
+        let asks = [
+            json!({"place": "Pune"}),
+            json!({"place": "Manali"}),
+            json!({"place": "Manali, Himachal Pradesh", "days": 7}),
+            json!({"place": "Lonavala"}),
+            json!({"place": "Goa"}),
+            json!({"lat": 32.2396, "lon": 77.1887, "days": 7}),
+        ];
+        let mut failed = Vec::new();
+        for args in asks {
+            let out = tool.call(args.clone(), &ctx).await;
+            let (ok, text) = match out {
+                Ok(o) => (o.ok, o.text),
+                Err(e) => (false, format!("error: {e}")),
+            };
+            println!(
+                "WEATHER {args} -> {} {}",
+                if ok { "ok" } else { "FAILED" },
+                text.chars().take(300).collect::<String>()
+            );
+            if !ok {
+                failed.push(args.to_string());
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(failed.is_empty(), "no weather for: {failed:?}");
+    }
+}
