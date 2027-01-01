@@ -100,6 +100,7 @@ struct FakeTelegramState {
     sent_messages: Vec<Value>,
     commands_set: Vec<Value>,
     callbacks_answered: Vec<Value>,
+    places_sent: Vec<Value>,
     next_mid: i64,
 }
 
@@ -143,6 +144,14 @@ async fn spawn_fake_telegram() -> (String, Arc<Mutex<FakeTelegramState>>) {
                             st.next_mid += 1;
                             let mid = st.next_mid;
                             st.sent_messages.push(body);
+                            json!({"ok": true, "result": {"message_id": mid}})
+                        }
+                        "sendVenue" | "sendLocation" => {
+                            st.next_mid += 1;
+                            let mid = st.next_mid;
+                            let mut b = body.clone();
+                            b["method"] = json!(method);
+                            st.places_sent.push(b);
                             json!({"ok": true, "result": {"message_id": mid}})
                         }
                         "answerCallbackQuery" => {
@@ -3546,4 +3555,47 @@ async fn what_he_can_ask_for_names_his_connected_calendar() {
     let cap = tg.lock().unwrap().texts().join("\n");
     assert!(cap.contains("Your Gmail and Google Calendar") && !cap.contains("once you connect Google"), "{cap}");
     assert!(!cap.contains('/'), "{cap}");
+}
+
+/// Stands in for the maps look-up: a known place, kept for a pin.
+struct FakeMaps;
+
+#[async_trait]
+impl Tool for FakeMaps {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec { name: "maps".into(), description: "where a place is".into(), parameters: json!({"type": "object"}) }
+    }
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::ReadOnly
+    }
+    async fn call(&self, _args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        stick_agent::tools::record_place(ctx, 18.5195, 73.8553, "Shaniwar Wada", "Shaniwar Peth, Pune, Maharashtra");
+        Ok(ToolOutput::ok("Shaniwar Wada, Shaniwar Peth, Pune (18.5195, 73.8553)"))
+    }
+}
+
+/// "Where is Shaniwar Wada?" gets the answer and a pin he can open in his
+/// maps app, after the reply.
+#[tokio::test]
+async fn a_place_he_asks_about_comes_with_a_map_pin() {
+    let provider = Arc::new(FakeProvider::with_handler(|req| {
+        let called = req.messages.iter().any(|m| m.role == stick_core::Role::Tool);
+        if called {
+            return ScriptAction::Reply(text_resp("It's in Shaniwar Peth, in the old city."));
+        }
+        if req.tools.is_empty() {
+            return ScriptAction::Reply(text_resp("NOTHING"));
+        }
+        call_resp_action("m1", "maps", json!({"op": "geocode", "place": "Shaniwar Wada"}))
+    }));
+    let (_dir, _store, tg, agent) = make_harness("placepin", Arc::clone(&provider)).await;
+    let agent = agent.with_front_tool(Arc::new(FakeMaps));
+    agent.process_batch(vec![msg(1, "where is Shaniwar Wada?")]).await;
+    let st = tg.lock().unwrap();
+    assert!(st.texts().join("\n").contains("Shaniwar Peth"), "{:?}", st.texts());
+    assert_eq!(st.places_sent.len(), 1, "{:?}", st.places_sent);
+    let pin = &st.places_sent[0];
+    assert_eq!(pin["method"], "sendVenue");
+    assert_eq!(pin["title"], "Shaniwar Wada");
+    assert!((pin["latitude"].as_f64().unwrap() - 18.5195).abs() < 1e-6);
 }

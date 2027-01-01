@@ -78,7 +78,7 @@ comes up.
 | Uses websites for you in a real browser | Built | Off until you turn it on. Reads and clicks inside frames and shadow parts of pages, hovers, picks from dropdowns, drags and drops, right and double clicks, closes pop-ups, uploads and downloads; all 23 hard test pages pass on a real Chromium on GitHub (see TESTED.md) |
 | Signs in to sites with your saved logins, without ever seeing them | Built | The vault fills them; you enter a new one on a secure link, never in chat |
 | Hands you its browser live so you can sign in or finish a step yourself | Built | A link shows the page as it is and takes your taps and typing; Stick keeps off it until you tap Done, and the link closes after 15 minutes. Needs the public address set, so your phone can reach it |
-| Maps, places, directions and the weather | Built | Answers in words and links; it does not draw a map |
+| Maps, places, directions and the weather | Built | Answers in words and links, and sends a map pin of a place you ask about that opens in your maps app |
 | Flight times and fares | Built | |
 
 ## Making things
