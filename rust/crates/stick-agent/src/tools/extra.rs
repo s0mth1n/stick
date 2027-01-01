@@ -76,6 +76,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
 
     let google = tools_google::detect_google(&data_dir, cfg_opt.as_ref());
     let mailbox = tools_google::detect_mailbox(&data_dir, cfg_opt.as_ref());
+    let gmail_on = google.is_connected;
 
     // His home devices, only when a hub is configured.
     let home = cfg_opt.as_ref().and_then(|cfg| {
@@ -300,6 +301,9 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         }
         // Group 3: Loopback IMAP/SMTP mailbox (ONLY when configured & loopback)
         if let Some(acct) = mailbox {
+            if !gmail_on {
+                front.register(Arc::new(tools_google::LearnWritingTool::from_mailbox(acct.clone())));
+            }
             front.register(Arc::new(tools_google::MailboxSearchTool::new(acct.clone())));
             front.register(Arc::new(tools_google::MailboxReadTool::new(acct.clone())));
             front.register(Arc::new(tools_google::MailboxSendTool::new(

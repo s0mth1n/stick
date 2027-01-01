@@ -1,4 +1,4 @@
-# Where Stick stands (30 December 2026)
+# Where Stick stands (1 January 2027)
 
 Work on Stick was paused on 30 December and picked up again on 1 January. This page says where it stands and how to pick it up after a break.
 
@@ -18,7 +18,7 @@ The full test suite passes on main, apart from one test that only passes when it
 
 ## Latest real-model results (NVIDIA's free API, run on GitHub)
 
-- **Qwen 4 35B, on 30 December's main:** everyday checks 14 of 14, questions about his past 4 of 4, advice that uses what he said before 6 of 6, and the side-by-side run passed.
+- **Qwen 4 35B, on 1 January's main:** everyday checks 13 of 14, questions about his past 4 of 4, advice that uses what he said before 6 of 6, and the side-by-side run passed. The everyday miss was Stick's own diet check misreading a curly apostrophe, and the side-by-side showed a PDF refused five times for its text coming under another field name. Both are fixed on main and not yet rerun on the hosted model.
 - **GLM 5.3 Flash, partial:** the advice run scored 5 of 6 with the look-up and 0 of 6 without it. The sixth timed out because the free tier was slow. The other three runs (everyday, past questions, side by side) were cancelled when work paused, so GLM is unmeasured there.
 
 ## Unfinished

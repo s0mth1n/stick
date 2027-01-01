@@ -2718,12 +2718,29 @@ pub(crate) fn with_writing_section(user_md: &str, section: &str) -> String {
 /// shape (never what a mail said) with what Stick knows about him, so drafts
 /// in his name sound like him.
 pub struct LearnWritingTool {
-    auth: GoogleAuth,
+    auth: Option<GoogleAuth>,
+    mailbox: Option<MailAccount>,
 }
 
 impl LearnWritingTool {
+    /// From his sent Gmail.
     pub fn new(auth: GoogleAuth) -> Self {
-        Self { auth }
+        Self { auth: Some(auth), mailbox: None }
+    }
+
+    /// From the Sent folder of his own mailbox over IMAP.
+    pub fn from_mailbox(acct: MailAccount) -> Self {
+        Self { auth: None, mailbox: Some(acct) }
+    }
+
+    async fn sent(&self) -> Result<Vec<String>, String> {
+        if let Some(auth) = &self.auth {
+            return gmail::sent_bodies(auth, gmail::DEFAULT_BASE_URL, 30).await;
+        }
+        let acct = self.mailbox.as_ref().ok_or_else(|| "no mail is connected".to_string())?;
+        let pass = resolve_password(acct, false)?;
+        let mut imap = PlainImapTransport::connect_auto(&acct.imap_host, acct.imap_port).await?;
+        stick_integrations::imap::imap_sent_bodies(&mut imap, &acct.user, &pass, 30).await
     }
 }
 
@@ -2761,7 +2778,7 @@ impl Tool for LearnWritingTool {
                 Ok(ToolOutput::ok("Forgot how he writes; drafts go back to plain defaults."))
             }
             "learn" => {
-                let bodies = match gmail::sent_bodies(&self.auth, gmail::DEFAULT_BASE_URL, 30).await {
+                let bodies = match self.sent().await {
                     Ok(b) => b,
                     Err(e) => return Ok(ToolOutput::err(format!("error: {e}"))),
                 };
