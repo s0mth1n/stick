@@ -803,6 +803,79 @@ pub async fn imap_sent_bodies(
     Ok(out)
 }
 
+/// The From, To and Cc lines of the last `limit` mails in his Sent folder,
+/// as `(header, value)` with the header in lower case. Only those header
+/// fields are fetched, never a message's text, and nothing is marked or
+/// changed: EXAMINE and BODY.PEEK.
+pub async fn imap_sent_recipients(
+    transport: &mut dyn ImapTransport,
+    user: &str,
+    password: &str,
+    limit: usize,
+) -> Result<Vec<(String, String)>, String> {
+    transport
+        .run_command("C1", &format!("LOGIN \"{}\" \"{}\"", user.replace('"', ""), password.replace('"', "")))
+        .await?;
+    let listed = transport.run_command("C2", "LIST \"\" \"*\"").await?;
+    let folder = sent_folder_from_list(&listed).ok_or_else(|| "no Sent folder found in the mailbox".to_string())?;
+    transport.run_command("C3", &format!("EXAMINE \"{}\"", folder.replace('"', ""))).await?;
+    let found = transport.run_command("C4", "SEARCH ALL").await?;
+    let ids: Vec<&str> = found
+        .iter()
+        .filter_map(|l| l.strip_prefix("* SEARCH"))
+        .flat_map(str::split_whitespace)
+        .filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    if ids.is_empty() {
+        let _ = transport.run_command("C9", "LOGOUT").await;
+        return Ok(Vec::new());
+    }
+    let newest: Vec<&str> = ids[ids.len().saturating_sub(limit.max(1))..].to_vec();
+    let lines = transport
+        .run_command("C5", &format!("FETCH {} (BODY.PEEK[HEADER.FIELDS (FROM TO CC)])", newest.join(",")))
+        .await;
+    let _ = transport.run_command("C9", "LOGOUT").await;
+    Ok(header_fields(&lines?, &["from", "to", "cc"]))
+}
+
+/// The named header fields out of a FETCH answer holding one header block
+/// per message, each a literal ended by an empty line. Folded lines are
+/// joined.
+pub fn header_fields(lines: &[String], wanted: &[&str]) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut in_block = false;
+    let mut last_wanted = false;
+    for l in lines {
+        if !in_block {
+            in_block = l.starts_with('*') && l.ends_with('}');
+            last_wanted = false;
+            continue;
+        }
+        if l.is_empty() {
+            in_block = false;
+            continue;
+        }
+        if l.starts_with(' ') || l.starts_with('\t') {
+            if last_wanted {
+                if let Some(last) = out.last_mut() {
+                    last.1.push(' ');
+                    last.1.push_str(l.trim());
+                }
+            }
+            continue;
+        }
+        last_wanted = false;
+        if let Some((name, value)) = l.split_once(':') {
+            let name = name.trim().to_ascii_lowercase();
+            if wanted.contains(&name.as_str()) {
+                out.push((name, value.trim().to_string()));
+                last_wanted = true;
+            }
+        }
+    }
+    out
+}
+
 pub async fn imap_fetch_recent(
     transport: &mut dyn ImapTransport,
     user: &str,

@@ -89,6 +89,22 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         stick_integrations::caldav::CalDav::new(acct, egress)
     });
     let gmail_on = google.is_connected;
+    // Finding a person's address by name: his CardDAV address book, and the
+    // people he wrote to in his sent Gmail or his own mailbox's Sent folder.
+    let contacts = {
+        let book = crate::tools_contacts::detect_carddav(&data_dir, cfg_opt.as_ref()).map(|acct| {
+            let egress = match cfg_opt.as_ref() {
+                Some(cfg) if !cfg.net_allow.is_empty() || !cfg.net_deny.is_empty() => {
+                    let policy =
+                        stick_web::netpolicy::Policy::new(cfg.net_allow.iter(), cfg.net_deny.iter()).with_env();
+                    stick_web::egress::Egress::system(policy).with_log(&data_dir)
+                }
+                _ => shared.web_runtime.egress.clone(),
+            };
+            stick_integrations::contacts::CardDav::new(acct, egress)
+        });
+        crate::tools_contacts::ContactsFindTool::new(book, gmail_on.then(|| google.auth.clone()), mailbox.clone())
+    };
 
     // His home devices, only when a hub is configured.
     let home = cfg_opt.as_ref().and_then(|cfg| {
@@ -310,6 +326,10 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
                 Arc::clone(&nonces),
                 Some(Arc::clone(&broker)),
             )));
+        }
+        // Looking a person up by name (ONLY when a source is there).
+        if contacts.has_source() {
+            front.register(Arc::new(contacts));
         }
         // His CalDAV calendar (ONLY when configured).
         if let Some(cal) = caldav {

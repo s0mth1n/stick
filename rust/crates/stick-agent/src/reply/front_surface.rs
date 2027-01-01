@@ -54,6 +54,7 @@ const CORE: &[&str] = &[
     "calendar_list",
     "caldav_list",
     "caldav_manage",
+    "contacts_find",
     "mail_read",
     "mail_search",
     "mailbox_read",
@@ -155,6 +156,8 @@ mod tests {
         for name in ["caldav_list", "caldav_manage"] {
             assert!(super::core(name), "{name}");
         }
+        // "mail Priya the agenda": her address is looked up before anything is drafted
+        assert!(super::core("contacts_find"));
         // a file in his own mailbox can be saved as soon as it is read
         for name in ["mailbox_read", "mailbox_attachment"] {
             assert!(super::core(name), "{name}");

@@ -451,6 +451,64 @@ mod jobs_memory_tests {
     }
 
     #[tokio::test]
+    async fn contacts_find_comes_with_any_source_and_the_send_tools_point_to_it() {
+        let agent_with = |tag: &str, file: Option<(&str, &str)>| {
+            let dir = std::env::temp_dir().join(format!("stick-contacts-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+            if let Some((name, body)) = file {
+                std::fs::write(dir.join(name), body).unwrap();
+            }
+            let agent = Agent::new(
+                20,
+                store,
+                Arc::new(SeqProvider::new(Vec::new())),
+                Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) }),
+                Arc::new(FakeClock::new(1_766_664_000.0)),
+                InterruptSignal::new(),
+                new_soft_interrupt_queue(),
+            );
+            (agent, dir)
+        };
+        let desc = |agent: &Agent, name: &str| {
+            agent.shared.front_tools.lock().unwrap().get(name).map(|t| t.spec().description).unwrap_or_default()
+        };
+
+        let (none, d0) = agent_with("none", None);
+        assert!(none.shared.front_tools.lock().unwrap().get("contacts_find").is_none());
+        assert!(!what_can_you_do(&none.shared).contains("by name"));
+
+        let (mbox, d1) = agent_with(
+            "mailbox",
+            Some(("mailbox.json", r#"{"imap_host":"127.0.0.1","smtp_host":"127.0.0.1","user":"me@example.com"}"#)),
+        );
+        assert!(mbox.shared.front_tools.lock().unwrap().get("contacts_find").is_some());
+        assert!(
+            desc(&mbox, "mailbox_send").contains("look the address up with contacts_find"),
+            "{}",
+            desc(&mbox, "mailbox_send")
+        );
+        let help = what_can_you_do(&mbox.shared);
+        assert!(help.contains("- Finding someone's email or number by name"), "{help}");
+
+        let (gm, d2) =
+            agent_with("gmail", Some(("google_token.json", r#"{"access_token":"made-up","refresh_token":"made-up"}"#)));
+        assert!(gm.shared.front_tools.lock().unwrap().get("contacts_find").is_some());
+        assert!(
+            desc(&gm, "mail_send").contains("look the address up with contacts_find"),
+            "{}",
+            desc(&gm, "mail_send")
+        );
+
+        let (book, d3) =
+            agent_with("book", Some(("carddav.json", r#"{"url":"https://dav.example.com/me/book/","user":"me"}"#)));
+        assert!(book.shared.front_tools.lock().unwrap().get("contacts_find").is_some());
+        for d in [d0, d1, d2, d3] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    #[tokio::test]
     async fn upkeep_notices_wait_for_his_first_answer() {
         let dir = std::env::temp_dir().join(format!("stick-upkeepwait-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

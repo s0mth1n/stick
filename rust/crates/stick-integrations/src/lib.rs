@@ -9,6 +9,7 @@ pub mod appapi;
 pub mod base64;
 pub mod browser;
 pub mod caldav;
+pub mod contacts;
 pub mod desktop;
 pub mod filelinks;
 pub mod google;

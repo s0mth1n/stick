@@ -65,6 +65,7 @@ comes up.
 | Drafts messages and mail you approve before they go | Built | |
 | Reads, searches and sends your mail | Built | Gmail, or any mailbox over IMAP and SMTP (Fastmail, Outlook, a work server, Proton Bridge), over checked TLS; the password only ever goes inside TLS; from your own mailbox too, mail carries copies, blind copies and files, replies stay in the thread, and a file in a mail can be saved |
 | Finds free time and puts things on your calendar | Built | Google Calendar, or any calendar over CalDAV (Fastmail, Nextcloud, iCloud, a work server) over https: read in your zone with daily and weekly repeats, and events added, moved or deleted after your tap; free-time search is Google only |
+| Finds a person's email or number by name ("mail Priya the agenda") | Built | From your address book over CardDAV (https, or this machine) and from the To and Cc lines of your last 50 sent mails (Gmail or your own mailbox); read-only, no mail text is read; up to 5 people, and when more than one fits you're asked which one |
 | Works with your Drive, Docs and Sheets | Built | |
 | Slack, Notion and other apps | Built | Through a tool server you connect; none are built in |
 | Phone calls and texts for you | Held | Left out for now: you said to leave phone out |

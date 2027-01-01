@@ -910,7 +910,7 @@ impl Tool for MailSendTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "mail_send".to_string(),
-            description: "Send an email as him. Always shown to him on an approval card before it goes, so state the recipient and the gist in your reply. For an answer to a message, pass reply_to (its id from mail_search) and the subject, threading and recipient are taken from the original. To send a draft he already has, pass draft_id and nothing else: that sends the saved draft itself, not a second composition of it. To send files, pass attach with their paths in his folder.".to_string(),
+            description: "Send an email as him. Always shown to him on an approval card before it goes, so state the recipient and the gist in your reply. For an answer to a message, pass reply_to (its id from mail_search) and the subject, threading and recipient are taken from the original. To send a draft he already has, pass draft_id and nothing else: that sends the saved draft itself, not a second composition of it. To send files, pass attach with their paths in his folder. When he names a person without giving an address, look the address up with contacts_find first; never guess one.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1330,7 +1330,7 @@ impl Tool for MailboxSendTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "mailbox_send".to_string(),
-            description: "Send an email as him from his mailbox over SMTP. Always shown to him on an approval card before it goes, so state the recipient and the gist in your reply. cc and bcc take addresses separated by commas; a bcc address gets the mail without the others seeing it. To send files, pass attach with their paths in his folder. To answer a message, pass reply_to_uid (its uid from mailbox_search or mailbox_read): the reply stays in that thread, the subject becomes Re: its subject unless you give one, and it goes to its sender unless you give to.".to_string(),
+            description: "Send an email as him from his mailbox over SMTP. Always shown to him on an approval card before it goes, so state the recipient and the gist in your reply. cc and bcc take addresses separated by commas; a bcc address gets the mail without the others seeing it. To send files, pass attach with their paths in his folder. To answer a message, pass reply_to_uid (its uid from mailbox_search or mailbox_read): the reply stays in that thread, the subject becomes Re: its subject unless you give one, and it goes to its sender unless you give to. When he names a person without giving an address, look the address up with contacts_find first; never guess one.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
