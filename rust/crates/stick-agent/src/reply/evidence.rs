@@ -69,6 +69,10 @@ pub struct TurnEvidence {
     /// What a mail tidy changed this turn: (verb, messages), as its
     /// "Tidied: archived 12 messages" line says.
     pub mail_tidied: Vec<(String, usize)>,
+    /// Home changes the hub carried out this turn ("done: ..." lines).
+    pub home_changed: usize,
+    /// A home change that waits on his tap on a card.
+    pub home_waiting: bool,
     pub files_written: bool,
     /// Where a file named in the reply may already be from an earlier turn.
     pub data_dir: Option<std::path::PathBuf>,
@@ -139,6 +143,7 @@ impl TurnEvidence {
                 | "edit_word"
                 | "edit_excel"
                 | "edit_pdf"
+                | "edit_image"
                 | "shell"
                 | "execute_code"
                 | "edit_code"
@@ -177,6 +182,13 @@ impl TurnEvidence {
                 self.delivered_confirmed = true;
                 if !self.sent_channels.iter().any(|c| c == "mailbox") {
                     self.sent_channels.push("mailbox".to_string());
+                }
+            }
+            t if t.starts_with("home_") => {
+                if out.starts_with("done: ") {
+                    self.home_changed += 1;
+                } else if out.contains("tap on the approval card") || out.contains("waiting on his tap") {
+                    self.home_waiting = true;
                 }
             }
             "mail_tidy" | "mailbox_tidy" => {
@@ -267,6 +279,34 @@ fn tidy_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
         .map(|(v, n)| if v == "unsubscribed" { format!("unsubscribed from {n}") } else { format!("{v} {n}") })
         .collect();
     Some(format!("What changed in your mail: {}.", what.join(", ")))
+}
+
+/// A sentence saying something at home was changed ("I dimmed the bedroom",
+/// "Paused the TV") must have a change the hub carried out this turn behind it.
+fn home_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static HOMEISH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static NOT_HOME: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    if ev.home_changed > 0 {
+        return None;
+    }
+    let claim = CLAIM.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:done[.,:!]?\s*|ok(?:ay)?[.,:!]?\s*)?|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+|already\s+)?)(dimmed|brightened|paused|resumed|unpaused|skipped|unlocked|locked|opened|closed|disarmed|armed|turned|switched|set|started|played|lowered|raised|ran|activated)\b").unwrap()
+    });
+    let homeish = HOMEISH.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:lights?|lamps?|strip|bulbs?|blinds?|curtains?|shades?|garage|front door|back door|door|lock|fan|tv|telly|speaker|music|song|track|volume|scene|script|thermostat|heating|heater|ac|alarm|bedroom|living room|kitchen|warm white|brightness)\b").unwrap()
+    });
+    let not_home = NOT_HOME.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:alarm|reminder)s?\s+(?:for|at|to go off)\b|\breminder\b").unwrap()
+    });
+    if !claim.is_match(s) || !homeish.is_match(s) || not_home.is_match(s) {
+        return None;
+    }
+    Some(if ev.home_waiting {
+        "Nothing at home has changed yet: it waits for your tap on the card.".to_string()
+    } else {
+        "Nothing at home was changed in this turn.".to_string()
+    })
 }
 
 fn host_of(url: &str) -> String {
@@ -653,6 +693,14 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
         )
         .unwrap()
     });
+    // "I've cropped the photo": a photo he sent is changed only by an edit
+    static PHOTO_EDIT_CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let photo_claim_re = PHOTO_EDIT_CLAIM.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?i)\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+)?(?:cropped|resized|rotated|flipped|blurred|pixelated|brightened|darkened|compressed|shrunk|shrank|edited|combined)\b[^.!?]{0,60}?(?:\b(?:photos?|pictures?|pics?|images?|screenshots?|collage)\b|[\w-]\.(?:jpe?g|png|webp)\b)"#,
+        )
+        .unwrap()
+    });
     let file_put_re = FILE_PUT.get_or_init(|| {
         regex::Regex::new(
             r#"(?i)\b(?:i(?:'ve| have)\s+(?:just\s+|now\s+|also\s+)?(?:put|saved|written|compiled|exported|packaged|gathered|collected)|i\s+(?:just\s+|also\s+)?(?:saved|wrote|compiled|exported|packaged))\b[^.!?]{0,60}\b(?:in|into|to|as)\s+(?:a\s+file\s+(?:called|named)\s+)?[`"']?[\w./-]*[\w-]\.(?:pdf|docx?|xlsx?|pptx?|csv|zip|txt|md|png|jpe?g|html|json)\b"#,
@@ -673,7 +721,7 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             ));
             continue;
         }
-        if !ev.files_written && edit_claim_re.is_match(&s) {
+        if !ev.files_written && (edit_claim_re.is_match(&s) || photo_claim_re.is_match(&s)) {
             out.push((
                 "No file was changed: nothing in this run edited one. Say the word and I will make the change."
                     .to_string(),
@@ -682,6 +730,10 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             continue;
         }
         if let Some(line) = tidy_claim_line(&s, ev) {
+            out.push((line, sep));
+            continue;
+        }
+        if let Some(line) = home_claim_line(&s, ev) {
             out.push((line, sep));
             continue;
         }
@@ -1332,7 +1384,7 @@ mod honesty_tests {
         // a plain "I haven't edited" is not a claim
         let neg = "I haven't edited resume.docx yet.";
         assert_eq!(verify_file_and_channel_claims(neg, &idle), neg);
-        for tool in ["edit_word", "edit_excel", "edit_pdf"] {
+        for tool in ["edit_word", "edit_excel", "edit_pdf", "edit_image"] {
             let mut ev = TurnEvidence::default();
             ev.observe(
                 tool,
@@ -1346,6 +1398,36 @@ mod honesty_tests {
         // a failed edit backs nothing
         let mut failed = TurnEvidence::default();
         failed.observe("edit_word", &serde_json::json!({}), false, "error: nothing was changed");
+        assert!(verify_file_and_channel_claims(said, &failed).starts_with("No file was changed"));
+    }
+
+    /// "I've cropped the photo to a square" stands only when the photo edit
+    /// ran in this run and made the copy.
+    #[test]
+    fn a_photo_edit_claim_needs_the_photo_edit() {
+        let idle = TurnEvidence::default();
+        for said in [
+            "I've cropped the photo to a square.",
+            "I blurred the number plate in the picture.",
+            "I've resized photo.jpg to 1080 wide.",
+            "I have combined the 3 photos into a collage.",
+        ] {
+            let out = verify_file_and_channel_claims(said, &idle);
+            assert!(out.starts_with("No file was changed"), "{said} -> {out}");
+        }
+        let neg = "I haven't cropped the photo yet.";
+        assert_eq!(verify_file_and_channel_claims(neg, &idle), neg);
+        let said = "I've cropped the photo to a square.";
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "edit_image",
+            &serde_json::json!({"path": "photo.jpg", "steps": [{"do": "crop", "aspect": "1:1"}]}),
+            true,
+            "Made photo-edited.jpg from photo.jpg",
+        );
+        assert_eq!(verify_file_and_channel_claims(said, &ev), said);
+        let mut failed = TurnEvidence::default();
+        failed.observe("edit_image", &serde_json::json!({}), false, "error: No file was made.");
         assert!(verify_file_and_channel_claims(said, &failed).starts_with("No file was changed"));
     }
 
@@ -1577,6 +1659,43 @@ mod honesty_tests {
         );
         // other sentences are left alone
         let other = "I moved the meeting to 3 PM. Your inbox has 4 unread messages.";
+        assert_eq!(verify_file_and_channel_claims(other, &none), other);
+    }
+
+    #[test]
+    fn a_claimed_home_change_needs_the_hub_to_have_done_it() {
+        let none = TurnEvidence::default();
+        for said in [
+            "I've dimmed the bedroom lights to 30%.",
+            "Done, paused the TV.",
+            "I unlocked the front door.",
+            "Skipped to the next song on the kitchen speaker.",
+        ] {
+            assert_eq!(
+                verify_file_and_channel_claims(said, &none),
+                "Nothing at home was changed in this turn.",
+                "{said}"
+            );
+        }
+        // a card still waiting is said as such
+        let mut waiting = TurnEvidence::default();
+        waiting.observe("home_control", &serde_json::json!({}), true, "Waiting on your tap on the approval card.");
+        assert_eq!(
+            verify_file_and_channel_claims("I unlocked the front door.", &waiting),
+            "Nothing at home has changed yet: it waits for your tap on the card."
+        );
+        // the hub's own "done" backs it
+        let mut done = TurnEvidence::default();
+        done.observe(
+            "home_control",
+            &serde_json::json!({}),
+            true,
+            "done: set Bedroom light (light.bedroom) to 30% brightness.",
+        );
+        let kept = "I've dimmed the bedroom lights to 30%.";
+        assert_eq!(verify_file_and_channel_claims(kept, &done), kept);
+        // other sentences, and alarms that are reminders, are left alone
+        let other = "I set an alarm for 7 AM. I closed the issue on GitHub. The lamp is on.";
         assert_eq!(verify_file_and_channel_claims(other, &none), other);
     }
 

@@ -293,6 +293,13 @@ pub(crate) async fn run_front_loop(
         .flat_map(|t| t.lock().unwrap_or_else(|e| e.into_inner()).specs(false))
         .map(|s| s.name)
         .collect();
+    // His home tools are offered when this message or his last one is about
+    // the home, so every other message does not pay for their schemas.
+    let home_on = {
+        let user = stick_core::types::Role::User;
+        let earlier = messages.iter().rev().filter(|m| m.role == user).nth(1).map_or("", |m| m.content.as_str());
+        tools_home::wanted(shared, plain_text) || tools_home::wanted(shared, earlier)
+    };
     let offer_now = || -> Vec<ToolSpec> {
         let found = shared.found_tools.lock().unwrap_or_else(|e| e.into_inner()).clone();
         shared
@@ -308,6 +315,7 @@ pub(crate) async fn run_front_loop(
                 s.name != "chat_import" || tools_import::wanted(shared, plain_text, note)
             })
             .filter(|s| s.name != "group_chats" || groupchat::wanted(shared, plain_text))
+            .filter(|s| !s.name.starts_with("home_") || home_on)
             .collect()
     };
     let mut front_specs: Vec<ToolSpec>;

@@ -192,6 +192,8 @@ mod tools_mcp;
 mod tools_money;
 #[path = "tools/office_edit.rs"]
 mod tools_office_edit;
+#[path = "tools/photo_edit.rs"]
+mod tools_photo_edit;
 #[path = "tools/search.rs"]
 mod tools_search;
 #[path = "tools/send.rs"]

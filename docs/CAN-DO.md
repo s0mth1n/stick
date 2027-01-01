@@ -19,6 +19,7 @@ comes up.
 | Hears your voice notes | Built | Groq or OpenAI with a key, a free speech server of your own, or nothing but its own computer with whisper.cpp installed |
 | Talks back out loud | Built | A speech service with a key, or on its own computer with espeak-ng (or Piper, for a natural voice) and ffmpeg |
 | Looks at your photos and screenshots | Built | Needs a model that can see pictures |
+| Changes a photo you send: crop (or a square), rotate, flip, resize, fit under a file size (e.g. for WhatsApp), JPG or PNG, brighter, contrast, black and white, blur the whole photo or a box, pixelate a face or number plate, or put several photos side by side or in a grid | Built | JPG and PNG only (no WebP or HEIC). Your original is never changed; you get a new copy, turned upright, with the place it was taken removed. It can't write words onto a photo yet, and it blurs only a box you (or it, looking at the photo) name: it does not find the subject by itself |
 | Watches the videos you send: a video, a round video message, or an mp4 sent as a file | Built | Needs ffmpeg on its computer, and says so plainly without it. What is said goes through the same speech to text as voice notes, and four frames spread through the video go to the picture model; up to 20 MB, as Telegram allows |
 | Uses a location or place pin you share ("weather here", "how far is the station from here") | Built | A live location is taken where it was when you shared it; its later moves are not followed |
 | Summarises a YouTube link | Built | From the video's captions; when it has none, it says so instead of guessing. Built and tested against a stand-in for YouTube only: the sandbox it was built in cannot reach YouTube |
@@ -103,7 +104,7 @@ comes up.
 | Sees and works the screen of the computer it runs on: clicks, typing, keys, windows, opening apps | Built | The first step in each app waits for your tap, and so does every line run in a terminal. Works on X11 desktops, and on Wayland desktops running niri, sway or Hyprland when grim and ydotool are installed (with the ydotool service running). Where a Wayland desktop can't say which window is under the pointer, each click waits for your tap |
 | Starts a screen of its own on a computer that has none | Built | Set the desktop display to "virtual"; needs Xvfb installed |
 | Controls your phone | Can't | Left out on purpose, by your choice |
-| Lights, plugs and the thermostat | Built | Every change waits for your tap |
+| Lights, plugs and the thermostat, scenes and scripts, blinds, fans, locks, the alarm, and the TV or speakers (play, pause, skip, volume, what's playing, Spotify through Home Assistant) | Built | Through Home Assistant. Every change waits for your tap unless you tapped "Always allow" for that device; a lock, a garage or gate and the alarm wait for your tap every time. Playing something needs a link or a spotify: address, not a name |
 
 ## Money
 

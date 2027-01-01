@@ -19,12 +19,12 @@ use stick_safety::deny;
 
 const MAX_INPUT_BYTES: u64 = 60 * 1024 * 1024;
 
-fn file_name(p: &Path) -> String {
+pub(crate) fn file_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// Open one input: the same path fence and deny list as the other file tools.
-fn open_input(
+pub(crate) fn open_input(
     raw: &str,
     ctx: &ToolContext,
     deny_cfg: Option<&deny::DenyConfig>,
@@ -67,7 +67,7 @@ fn plain_stem(name: &str) -> String {
 
 /// Where the changed copy goes: next to the original when that is inside the
 /// folder files are sent from, otherwise in that folder; never the original.
-fn output_path(original: &Path, ctx: &ToolContext, tag: &str, ext: &str) -> PathBuf {
+pub(crate) fn output_path(original: &Path, ctx: &ToolContext, tag: &str, ext: &str) -> PathBuf {
     let stem = plain_stem(&original.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default());
     let dir = match original.parent() {
         Some(d) if d.starts_with(&ctx.work_dir) => d.to_path_buf(),
@@ -82,7 +82,7 @@ fn output_path(original: &Path, ctx: &ToolContext, tag: &str, ext: &str) -> Path
     }
 }
 
-fn write_output(
+pub(crate) fn write_output(
     path: &Path,
     bytes: &[u8],
     ctx: &ToolContext,
@@ -97,7 +97,7 @@ fn write_output(
     Ok(())
 }
 
-fn report(made: &[PathBuf], original: &str, done: &[String], missed: &[String], extra: &str) -> String {
+pub(crate) fn report(made: &[PathBuf], original: &str, done: &[String], missed: &[String], extra: &str) -> String {
     let names: Vec<String> = made.iter().map(|p| file_name(p)).collect();
     let mut out = format!(
         "Made {} from {original}; {original} itself was not changed. It is sent to him with your reply.",

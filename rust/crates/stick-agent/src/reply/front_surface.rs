@@ -48,6 +48,9 @@ const CORE: &[&str] = &[
     // offered only when the message is about them (filtered by the caller)
     "chat_import",
     "group_chats",
+    "home_control",
+    "home_turn_off",
+    "home_turn_on",
     // registered only once he has connected the account or server they need
     "connect_tool_server",
     "google_connect",
@@ -61,11 +64,6 @@ const CORE: &[&str] = &[
     "mailbox_read",
     "mailbox_attachment",
     "mailbox_search",
-    "home_devices",
-    "home_set_temperature",
-    "home_state",
-    "home_turn_off",
-    "home_turn_on",
 ];
 
 /// Named in the prompt, offered in full once found.
@@ -112,6 +110,7 @@ const LATER: &[&str] = &[
     "drive_upload",
     // change a file he sent; the attachment is in his folder, which jobs can't reach
     "edit_excel",
+    "edit_image",
     "edit_pdf",
     "edit_word",
     "mail_attachment",
@@ -120,6 +119,10 @@ const LATER: &[&str] = &[
     "mail_tidy",
     "mailbox_send",
     "mailbox_tidy",
+    // his home hub: home_control reads a device and sets a thermostat too
+    "home_devices",
+    "home_set_temperature",
+    "home_state",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -159,6 +162,11 @@ mod tests {
         {
             assert!(super::core(name), "{name}");
         }
+        // "dim the bedroom": one home tool does lights, scenes, blinds, locks and media
+        assert!(super::core("home_control"));
+        for name in ["home_devices", "home_state", "home_set_temperature"] {
+            assert!(super::later(name) && offered(name), "{name}");
+        }
         // a calendar that is not Google is read and changed from the front
         for name in ["caldav_list", "caldav_manage"] {
             assert!(super::core(name), "{name}");
@@ -185,7 +193,7 @@ mod tests {
 
     #[test]
     fn a_file_he_sent_can_be_edited_from_the_chat() {
-        for name in ["edit_word", "edit_excel", "edit_pdf"] {
+        for name in ["edit_word", "edit_excel", "edit_pdf", "edit_image"] {
             assert!(super::later(name) && offered(name), "{name}");
         }
     }

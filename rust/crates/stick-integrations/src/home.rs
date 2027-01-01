@@ -17,9 +17,9 @@ const SWITCHABLE: [&str; 7] = ["light", "switch", "fan", "input_boolean", "clima
 
 /// A change that has been checked and worded but not sent.
 pub struct Change {
-    path: String,
-    body: Value,
-    label: String,
+    pub(crate) path: String,
+    pub(crate) body: Value,
+    pub(crate) label: String,
     /// "Turn on Hall light (light.hall)".
     pub says: String,
 }
@@ -27,7 +27,7 @@ pub struct Change {
 pub struct Hub {
     base: String,
     token: String,
-    entities: Vec<(String, String)>,
+    pub(crate) entities: Vec<(String, String)>,
     policy: Policy,
     client: reqwest::Client,
     down_until: Mutex<Option<Instant>>,
@@ -71,7 +71,13 @@ impl Hub {
             })
     }
 
-    async fn request(&self, post: bool, path: &str, body: Option<&Value>, label: &str) -> Result<Value, String> {
+    pub(crate) async fn request(
+        &self,
+        post: bool,
+        path: &str,
+        body: Option<&Value>,
+        label: &str,
+    ) -> Result<Value, String> {
         let url = format!("{}{path}", self.base);
         let why = self.policy.blocked(&url);
         if !why.is_empty() {
@@ -118,31 +124,7 @@ impl Hub {
     pub async fn state(&self, device: &str) -> Result<String, String> {
         let (id, label) = self.resolve(device)?;
         let data = self.request(false, &format!("/api/states/{id}"), None, &label).await?;
-        let mut state: String = data
-            .get("state")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(40)
-            .collect();
-        let attrs = data.get("attributes").cloned().unwrap_or(Value::Null);
-        if let Some(unit) =
-            attrs.get("unit_of_measurement").and_then(Value::as_str).filter(|u| !u.is_empty() && u.len() <= 8)
-        {
-            state = format!("{state} {unit}");
-        }
-        let bits: Vec<String> = ["current_temperature", "temperature", "brightness", "humidity"]
-            .iter()
-            .filter_map(|key| {
-                let value = attrs.get(*key).filter(|v| v.is_number())?;
-                Some(format!("{} {value}", key.replace('_', " ")))
-            })
-            .collect();
-        let tail = if bits.is_empty() { String::new() } else { format!(" ({})", bits.join(", ")) };
-        Ok(format!("{label} is {state}{tail}"))
+        Ok(describe(&label, &data))
     }
 
     /// Check and word a change. `degrees` is `None` to switch `on`.
@@ -178,6 +160,51 @@ impl Hub {
         }
         Ok(format!("done: {done}."))
     }
+}
+
+/// "Kitchen speaker (media_player.kitchen) is playing (volume 20%): Song by Artist".
+/// What the hub says is data: it is clipped and flattened, never followed.
+pub(crate) fn describe(label: &str, data: &Value) -> String {
+    let mut state = flat(data.get("state").and_then(Value::as_str).unwrap_or("unknown"), 40);
+    let attrs = data.get("attributes").cloned().unwrap_or(Value::Null);
+    if let Some(unit) =
+        attrs.get("unit_of_measurement").and_then(Value::as_str).filter(|u| !u.is_empty() && u.len() <= 8)
+    {
+        state = format!("{state} {unit}");
+    }
+    let mut bits: Vec<String> = ["current_temperature", "temperature", "brightness", "humidity"]
+        .iter()
+        .filter_map(|key| {
+            let value = attrs.get(*key).filter(|v| v.is_number())?;
+            Some(format!("{} {value}", key.replace('_', " ")))
+        })
+        .collect();
+    if let Some(level) = attrs.get("volume_level").and_then(Value::as_f64) {
+        bits.push(format!("volume {}%", (level * 100.0).round()));
+    }
+    let tail = if bits.is_empty() { String::new() } else { format!(" ({})", bits.join(", ")) };
+    let text = |key: &str| attrs.get(key).and_then(Value::as_str).map(|t| flat(t, 80)).filter(|t| !t.is_empty());
+    let playing = match (text("media_title"), text("media_artist")) {
+        (Some(title), Some(artist)) => format!(": {title} by {artist}"),
+        (Some(title), None) => format!(": {title}"),
+        _ => String::new(),
+    };
+    let album =
+        text("media_album_name").filter(|_| !playing.is_empty()).map(|a| format!(", from {a}")).unwrap_or_default();
+    format!("{label} is {state}{tail}{playing}{album}")
+}
+
+/// One line, no control characters, at most `max` characters.
+pub(crate) fn flat(text: &str, max: usize) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(max)
+        .collect()
 }
 
 #[cfg(test)]
