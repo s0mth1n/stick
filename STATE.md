@@ -1,6 +1,6 @@
 # Where Stick stands (30 December 2026)
 
-Work on Stick is paused. This page says where it was left and how to pick it up again.
+Work on Stick was paused on 30 December and picked up again on 1 January. This page says where it stands and how to pick it up after a break.
 
 ## What it is
 
@@ -23,7 +23,6 @@ The full test suite passes on main, apart from one test that only passes when it
 
 ## Unfinished
 
-- **Branch `skill-after-outside`, not merged.** A skill learned after reading a page or message someone else wrote waits for approval as a draft. Its own test passes, but the full suite and the GitHub jobs did not finish before the pause. Run both before merging it.
 - **Branch `where-looked`, a stale copy.** It is an earlier copy of work that is already on main as `where-looked-2`. Nothing in it needs merging.
 - **Branch `bench-recall-many`, not merged and not meant to be.** It holds a benchmark workflow that would download the LongMemEval set. That download is not allowed in this setup.
 - **Row 87 in COMPARISON (native Gemini and Bedrock) is partial.** It has only been tried against a stand-in server.
@@ -39,6 +38,5 @@ The full test suite passes on main, apart from one test that only passes when it
 ## How to pick it up again
 
 1. Build and test from `rust/`: `cargo test --locked --no-fail-fast`. Expect only the root-only failure named above when run as root.
-2. Finish `skill-after-outside`: run the full suite and the GitHub `ci` jobs (tests, real-models, live-browser, proofs, office-files), then merge it.
-3. Rerun the hosted-model checks from the Actions tab (workflow `hosted-model.yml`, model `z-ai/glm-5.3-flash`, which `both`) at a quiet hour, when the free tier answers fast.
-4. After each round, update docs/TESTED.md, docs/CAN-DO.md and PROVENANCE.md.
+2. Rerun the hosted-model checks from the Actions tab (workflow `hosted-model.yml`, model `z-ai/glm-5.3-flash`, which `both`) at a quiet hour, when the free tier answers fast.
+3. After each round, update docs/TESTED.md, docs/CAN-DO.md and PROVENANCE.md.
