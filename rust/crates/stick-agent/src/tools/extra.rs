@@ -159,6 +159,13 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         }
     }
 
+    // A recording already in his folder, heard and written up.
+    shared
+        .front_tools
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .register(Arc::new(crate::recording::TranscribeTool::new(shared)));
+
     // The screen of the computer Stick runs on, when it has one.
     let display = cfg_opt.as_ref().and_then(|cfg| {
         tools_desktop::screen_from(&cfg.desktop_display, &|k| std::env::var(k).ok(), &tools_desktop::on_path)
@@ -206,12 +213,23 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let maps: Arc<dyn Tool> = Arc::new(tools_everyday::MapsTool::new(Arc::clone(&shared.web_runtime)));
     let video_captions: Arc<dyn Tool> =
         Arc::new(crate::tools_youtube::VideoCaptionsTool::new(shared.web_runtime.egress.clone()));
-    let day_view = Arc::new(tools_everyday::DayViewTool::new(
-        Arc::clone(&shared.store),
-        Arc::clone(&shared.clock),
-        tz.clone(),
-        if google.is_connected { Some(google.auth.clone()) } else { None },
-    ));
+    let day_view = Arc::new(
+        tools_everyday::DayViewTool::new(
+            Arc::clone(&shared.store),
+            Arc::clone(&shared.clock),
+            tz.clone(),
+            if google.is_connected { Some(google.auth.clone()) } else { None },
+        )
+        .with_other_calendars({
+            // his CalDAV and Outlook calendars, as the morning brief finds them
+            let weak = Arc::downgrade(shared);
+            Arc::new(move || {
+                weak.upgrade()
+                    .map(|s| crate::ticks::calendar_tools(&s.front_tools.lock().unwrap_or_else(|e| e.into_inner())))
+                    .unwrap_or_default()
+            })
+        }),
+    );
     let schedule_task: Arc<dyn Tool> = Arc::new(tools_everyday::ScheduleTaskTool::new(
         Arc::clone(&shared.store),
         Arc::clone(&shared.clock),

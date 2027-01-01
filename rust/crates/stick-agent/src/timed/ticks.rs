@@ -486,11 +486,20 @@ pub(crate) async fn scheduled_check(
     Ok("The scheduled check ran out of steps before it finished.".to_string())
 }
 
-/// The calendar the brief reads: Google's when it is connected, else his
-/// CalDAV calendar, else his Outlook one. All list a day in the same line
-/// format.
+/// Every calendar he has connected, Google's first, then his CalDAV one,
+/// then his Outlook one. All list a day in the same line format.
+pub(crate) fn calendar_tools(tools: &ToolRegistry) -> Vec<std::sync::Arc<dyn stick_core::Tool>> {
+    ["calendar_list", "caldav_list", "outlook_calendar"].iter().filter_map(|name| tools.get(name)).collect()
+}
+
+/// The calendar the brief reads: the first of those connected.
 pub(crate) fn brief_calendar_tool(tools: &ToolRegistry) -> Option<std::sync::Arc<dyn stick_core::Tool>> {
-    tools.get("calendar_list").or_else(|| tools.get("caldav_list")).or_else(|| tools.get("outlook_calendar"))
+    calendar_tools(tools).into_iter().next()
+}
+
+/// How a calendar tool is asked for one day (`YYYY-MM-DD`) in his zone.
+pub(crate) fn calendar_day_args(day: &str, limit: u32) -> serde_json::Value {
+    serde_json::json!({"time_min": day, "time_max": format!("{day}T23:59"), "limit": limit})
 }
 
 /// Today's events from his connected calendar, or nothing when none is
@@ -500,7 +509,7 @@ async fn todays_calendar(shared: &AgentShared, now: f64) -> Vec<String> {
     let Some(tool) = tool else { return Vec::new() };
     let today = stick_core::tz::day_in(&shared.timezone, now).unwrap_or_default();
     let ctx = ToolContext::front(shared.store.data_dir().to_path_buf(), 0, None, None);
-    let args = serde_json::json!({"time_min": today, "time_max": format!("{today}T23:59"), "limit": 10});
+    let args = calendar_day_args(&today, 10);
     match tokio::time::timeout(std::time::Duration::from_secs(20), tool.call(args, &ctx)).await {
         Ok(Ok(out)) if out.ok => brief::calendar_lines(&out.text, &shared.timezone),
         _ => Vec::new(),

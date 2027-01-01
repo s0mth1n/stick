@@ -476,7 +476,7 @@ impl Config {
         let asr_model = voice_cfg.map(|m| get_str(m, "asr_model", "")).unwrap_or_default();
         let asr_prompt = voice_cfg.map(|m| get_str(m, "asr_prompt", "")).unwrap_or_default();
         let voice_max_mb = voice_cfg.map(|m| get_u64(m, "max_mb", 25)).unwrap_or(25).max(1);
-        let voice_max_seconds = voice_cfg.map(|m| get_u64(m, "max_seconds", 1800)).unwrap_or(1800).max(10);
+        let voice_max_seconds = voice_cfg.map(|m| get_u64(m, "max_seconds", 10_800)).unwrap_or(10_800).max(10);
         let tts_base_url = voice_cfg.map(|m| get_str(m, "tts_base_url", "")).unwrap_or_default();
         let tts_key_env = voice_cfg.map(|m| get_str(m, "tts_key_env", "")).unwrap_or_default();
         let tts_model = voice_cfg.map(|m| get_str(m, "tts_model", "")).unwrap_or_default();

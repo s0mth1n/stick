@@ -217,19 +217,33 @@ pub fn build_with(
     render(&sec, CAP)
 }
 
+/// An event line of any calendar tool ("- [id] start -> end | title") as
+/// its start and its title; `None` for any other line.
+fn event_parts(line: &str) -> Option<(&str, &str)> {
+    let rest = line.trim().strip_prefix("- [")?;
+    let (_, rest) = rest.split_once(']')?;
+    let (when, title) = rest.split_once('|')?;
+    Some((when.trim().split(" -> ").next().unwrap_or("").trim(), title.trim()))
+}
+
+/// Where an event line sorts among several calendars: all-day events first,
+/// then by when they start. `None` for a line that is not an event.
+pub fn event_sort_key(line: &str) -> Option<f64> {
+    let (start, _) = event_parts(line)?;
+    let start = start.strip_prefix("cancelled (").map_or(start, |s| s.trim_end_matches(')'));
+    Some(if start.contains('T') { crate::tools_google::rfc3339_to_unix(start).unwrap_or(f64::MAX) } else { f64::MIN })
+}
+
 /// Today's events from the calendar tool's lines ("- [id] start -> end |
 /// title"), as "10:00 Standup" in his zone, or "All day: Holiday".
 pub fn calendar_lines(out: &str, tz_name: &str) -> Vec<String> {
     out.lines()
         .filter_map(|line| {
-            let rest = line.trim().strip_prefix("- [")?;
-            let (_, rest) = rest.split_once(']')?;
-            let (when, title) = rest.split_once('|')?;
-            let start = when.trim().split(" -> ").next().unwrap_or("").trim();
+            let (start, title) = event_parts(line)?;
             if start.starts_with("cancelled") {
                 return None;
             }
-            let title: String = title.trim().chars().take(60).collect();
+            let title: String = title.chars().take(60).collect();
             let title = if title.is_empty() { "(untitled)".to_string() } else { title };
             if start.contains('T') {
                 let at = crate::tools_google::rfc3339_to_unix(start)?;

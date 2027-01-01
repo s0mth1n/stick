@@ -130,6 +130,8 @@ const LATER: &[&str] = &[
     // his own computer: his files in the folders he named, and the PC itself
     "pc_files",
     "pc_system",
+    // a recording already in his folder, heard and written up
+    "transcribe",
     // his home hub: home_control reads a device and sets a thermostat too
     "home_devices",
     "home_set_temperature",
@@ -226,6 +228,13 @@ mod tests {
         for name in ["pc_files", "pc_system"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
+    }
+
+    /// "transcribe the lecture in my downloads": found by a search, so no
+    /// message pays for its schema.
+    #[test]
+    fn a_recording_in_his_folder_can_be_transcribed_once_found() {
+        assert!(super::later("transcribe") && offered("transcribe") && !super::core("transcribe"));
     }
 
     #[test]

@@ -901,6 +901,83 @@ mod jobs_memory_tests {
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// Hears every clip as the same words, and counts them.
+    struct CountingEars(std::sync::atomic::AtomicUsize);
+
+    #[async_trait]
+    impl stick_media::asr::AsrTransport for CountingEars {
+        async fn post_audio(
+            &self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: Vec<u8>,
+            _: &str,
+            _: &str,
+            _: bool,
+        ) -> Result<stick_media::asr::AsrHttpResponse, String> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(stick_media::asr::AsrHttpResponse {
+                status: 200,
+                body: r#"{"text":"Chapter four is on the exam."}"#.into(),
+            })
+        }
+    }
+
+    /// "Transcribe the memo in my downloads": a recording in his folder is
+    /// heard and comes back as outside text; one outside the folders his
+    /// file tools may open is refused before anything is sent.
+    #[tokio::test]
+    async fn transcribe_hears_a_file_in_his_folder_and_nothing_outside_it() {
+        let dir = std::env::temp_dir().join(format!("stick-transcribe-{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("stick-transcribe-outside-{}", std::process::id()));
+        for d in [&dir, &outside] {
+            let _ = std::fs::remove_dir_all(d);
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::create_dir_all(dir.join("downloads")).unwrap();
+        std::fs::write(dir.join("downloads").join("memo.mp3"), b"made-up sound").unwrap();
+        std::fs::write(outside.join("other.mp3"), b"made-up sound").unwrap();
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let ears = Arc::new(CountingEars(std::sync::atomic::AtomicUsize::new(0)));
+        let agent = Agent::new(
+            20,
+            store,
+            Arc::new(SeqProvider::new(Vec::new())),
+            Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) }),
+            Arc::new(FakeClock::new(1_766_664_000.0)),
+            InterruptSignal::new(),
+            new_soft_interrupt_queue(),
+        )
+        .with_ears(Arc::clone(&ears) as Arc<dyn stick_media::asr::AsrTransport>);
+        let tool = agent.shared.front_tools.lock().unwrap().get("transcribe").expect("transcribe is not on the front");
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let out = tool.call(json!({"path": "downloads/memo.mp3"}), &ctx).await.unwrap();
+        assert!(out.ok, "{}", out.text);
+        assert!(
+            out.text.starts_with("What is said in memo.mp3, by speech to text:\n[BEGIN UNTRUSTED RECORDING"),
+            "{}",
+            out.text
+        );
+        assert!(out.text.contains("Chapter four is on the exam."), "{}", out.text);
+        assert_eq!(ears.0.load(Ordering::SeqCst), 1);
+        let escape = format!("../stick-transcribe-outside-{}/other.mp3", std::process::id());
+        assert!(dir.join(&escape).is_file(), "the way out names a real file");
+        for path in [outside.join("other.mp3").display().to_string(), escape] {
+            let refused = match tool.call(json!({ "path": path }), &ctx).await {
+                Ok(o) => !o.ok,
+                Err(_) => true,
+            };
+            assert!(refused, "{path} is outside his folder");
+        }
+        assert_eq!(ears.0.load(Ordering::SeqCst), 1, "nothing outside his folder was sent to be heard");
+        for d in [&dir, &outside] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
 }
 
 #[cfg(test)]

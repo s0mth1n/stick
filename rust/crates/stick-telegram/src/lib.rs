@@ -923,6 +923,15 @@ fn contact_card(c: &Value) -> String {
     card
 }
 
+/// Kinds of file read as a recording when sent as a document.
+fn is_audio_file(mime: &str, name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    mime.starts_with("audio/")
+        || [".m4a", ".mp3", ".wav", ".ogg", ".oga", ".opus", ".aac", ".flac", ".amr"]
+            .iter()
+            .any(|ext| low.ends_with(ext))
+}
+
 /// Kinds of file read as a video when sent as a document.
 fn is_video_file(mime: &str, name: &str) -> bool {
     let low = name.to_ascii_lowercase();
@@ -949,8 +958,9 @@ fn inbound_attachment(m: &Value) -> Option<Attachment> {
     if let Some(v) = m.get("voice") {
         return make(AttachmentKind::Voice, v, "voice.ogg");
     }
+    // A music or recording file: someone's recording, not a voice note.
     if let Some(v) = m.get("audio") {
-        return make(AttachmentKind::Voice, v, "audio.mp3");
+        return make(AttachmentKind::Audio, v, "audio.mp3");
     }
     if let Some(v) = m.get("photo").and_then(Value::as_array).and_then(|a| a.last()) {
         return make(AttachmentKind::Photo, v, "photo.jpg");
@@ -985,12 +995,14 @@ fn inbound_attachment(m: &Value) -> Option<Attachment> {
     }
     let doc = m.get("document")?;
     // A picture sent "without compression" is still a picture; an mp4 sent
-    // as a file is still a video.
+    // as a file is still a video, and an m4a or mp3 a recording.
     let mime = text(doc, "mime_type").to_ascii_lowercase();
     let kind = if mime.starts_with("image/") {
         AttachmentKind::Photo
     } else if is_video_file(&mime, &text(doc, "file_name")) {
         AttachmentKind::Video
+    } else if is_audio_file(&mime, &text(doc, "file_name")) {
+        AttachmentKind::Audio
     } else {
         AttachmentKind::Document
     };

@@ -668,19 +668,39 @@ fn format_offset_rfc3339(offset_secs: i32) -> String {
     format!("{sign}{:02}:{:02}", abs / 3600, (abs % 3600) / 60)
 }
 
+/// His calendars other than Google's (CalDAV, Outlook), looked up at each
+/// call, so one connected after start-up is read too.
+pub type OtherCalendars = Arc<dyn Fn() -> Vec<Arc<dyn Tool>> + Send + Sync>;
+
 pub struct DayViewTool {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
     tz: String,
     google: Option<GoogleAuth>,
+    others: Option<OtherCalendars>,
+}
+
+/// Which of his calendars a calendar tool reads, by its name.
+fn calendar_label(tool: &str) -> &'static str {
+    match tool {
+        "caldav_list" => "CalDAV",
+        "outlook_calendar" => "Outlook",
+        _ => "Google",
+    }
 }
 
 impl DayViewTool {
     pub fn new(store: Arc<dyn Store>, clock: Arc<dyn Clock>, tz: String, google: Option<GoogleAuth>) -> Self {
-        Self { store, clock, tz, google }
+        Self { store, clock, tz, google, others: None }
     }
 
-    async fn one_day(&self, day_arg: &str) -> Result<ToolOutput, ToolError> {
+    /// Read these calendars too, merged with Google's by time.
+    pub fn with_other_calendars(mut self, others: OtherCalendars) -> Self {
+        self.others = Some(others);
+        self
+    }
+
+    async fn one_day(&self, day_arg: &str, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let now = self.clock.now_unix();
         let Some((y, m, d)) = parse_local_day(day_arg, &self.tz, now) else {
             return Ok(ToolOutput::err(format!(
@@ -706,22 +726,49 @@ impl DayViewTool {
         };
 
         let mut blocks: Vec<String> = Vec::new();
-        let mut unreadable: Vec<&str> = Vec::new();
+        let mut unreadable: Vec<String> = Vec::new();
         let mut read: Vec<&str> = Vec::new();
-        let cal_connected = self.google.is_some();
+        let others = self.others.as_ref().map(|f| f()).unwrap_or_default();
+        let others: Vec<Arc<dyn Tool>> = others.into_iter().filter(|t| t.spec().name != "calendar_list").collect();
+        let cal_connected = self.google.is_some() || !others.is_empty();
 
+        // Each calendar's own lines, then all of them in one order.
+        let mut listed: Vec<(&'static str, String)> = Vec::new();
         if let Some(ref auth) = self.google {
             let tmin = format!("{}{}", format!("{}T00:00:00", format_ymd(y, m, d)), off0);
             let tmax = format!("{}{}", format!("{}T00:00:00", format_ymd(ny, nm, nd)), off1);
             match gcal::calendar_list(auth, gcal::DEFAULT_BASE_URL, &tmin, &tmax, 25).await {
-                Ok(text) => {
-                    read.push("calendar");
-                    if !text.starts_with("No calendar events") {
-                        blocks.push(format!("Calendar:\n{}", wrap_untrusted("CALENDAR", &text)));
-                    }
-                }
-                Err(_) => unreadable.push("your calendar"),
+                Ok(text) => listed.push(("Google", text)),
+                Err(_) => unreadable.push("your Google calendar".to_string()),
             }
+        }
+        let day = format_ymd(y, m, d);
+        for tool in &others {
+            let label = calendar_label(&tool.spec().name);
+            let args = crate::ticks::calendar_day_args(&day, 25);
+            match tokio::time::timeout(Duration::from_secs(20), tool.call(args, ctx)).await {
+                Ok(Ok(out)) if out.ok => listed.push((label, out.text)),
+                _ => unreadable.push(format!("your {label} calendar")),
+            }
+        }
+        if !listed.is_empty() {
+            read.push("calendar");
+        }
+        let several = listed.len() > 1;
+        let mut events: Vec<(f64, usize, String)> = Vec::new();
+        for (label, text) in &listed {
+            for line in text.lines() {
+                if let Some(key) = crate::brief::event_sort_key(line) {
+                    let line = line.trim();
+                    let shown = if several { format!("{line} ({label})") } else { line.to_string() };
+                    events.push((key, events.len(), shown));
+                }
+            }
+        }
+        events.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        if !events.is_empty() {
+            let lines: Vec<String> = events.into_iter().map(|(_, _, l)| l).collect();
+            blocks.push(format!("Calendar:\n{}", wrap_untrusted("CALENDAR", &lines.join("\n"))));
         }
 
         match self.store.reminders_upcoming(200) {
@@ -738,7 +785,7 @@ impl DayViewTool {
                     blocks.push(format!("Reminders:\n{}", lines.join("\n")));
                 }
             }
-            Err(_) => unreadable.push("your reminders"),
+            Err(_) => unreadable.push("your reminders".to_string()),
         }
 
         match self.store.schedules_active() {
@@ -763,7 +810,7 @@ impl DayViewTool {
                     blocks.push(format!("Scheduled jobs:\n{}", lines.join("\n")));
                 }
             }
-            Err(_) => unreadable.push("your scheduled jobs"),
+            Err(_) => unreadable.push("your scheduled jobs".to_string()),
         }
 
         match self.store.commitments_list("open") {
@@ -782,7 +829,7 @@ impl DayViewTool {
                     blocks.push(format!("Things you said you would do:\n{}", lines.join("\n")));
                 }
             }
-            Err(_) => unreadable.push("your commitments"),
+            Err(_) => unreadable.push("your commitments".to_string()),
         }
 
         match self.store.todos_open() {
@@ -798,7 +845,7 @@ impl DayViewTool {
                     blocks.push(format!("Open todos (no dates on these):\n{}", lines.join("\n")));
                 }
             }
-            Err(_) => unreadable.push("your todo list"),
+            Err(_) => unreadable.push("your todo list".to_string()),
         }
 
         let head = format!(
@@ -843,7 +890,7 @@ impl Tool for DayViewTool {
         AccessMode::ReadOnly
     }
 
-    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+    async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let day_arg = str_arg(&args, "day");
         // "help me plan my week" (a sandbox run got an error and would have
         // needed seven calls): the seven days from today, or next week's.
@@ -860,7 +907,7 @@ impl Tool for DayViewTool {
             _ => None,
         };
         let Some(first) = start_in else {
-            return self.one_day(day_arg).await;
+            return self.one_day(day_arg, ctx).await;
         };
         let zone = tz::resolve_zone(&self.tz).unwrap_or_else(|_| tz::Zone::system_or_utc());
         let l = zone.local_datetime(self.clock.now_unix());
@@ -868,7 +915,7 @@ impl Tool for DayViewTool {
         let mut days = Vec::new();
         for k in 0..7 {
             let (y, m, d) = civil_from_days(base + k);
-            let out = self.one_day(&format!("{y:04}-{m:02}-{d:02}")).await?;
+            let out = self.one_day(&format!("{y:04}-{m:02}-{d:02}"), ctx).await?;
             days.push(out.text);
         }
         Ok(ToolOutput::ok(days.join("\n\n---\n\n")))

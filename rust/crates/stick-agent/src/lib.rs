@@ -104,6 +104,8 @@ pub mod quiet;
 pub mod reacts;
 #[path = "memory/recollect.rs"]
 mod recollect;
+#[path = "jobs/recording.rs"]
+mod recording;
 #[path = "jobs/repo.rs"]
 pub mod repo;
 #[path = "reply/research.rs"]

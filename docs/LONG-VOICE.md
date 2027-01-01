@@ -113,3 +113,31 @@ has nothing to do with the audio. That is what the partial line is for - he is
 told how many parts were heard and asked for the important part in text - but
 a paid tier or a larger piece (90-120 s, which the character rate says still
 arrives whole) would make it rarer.
+
+## Since then (2027-01-02): any format, up to three hours
+
+The split above only worked on Ogg. An m4a or mp3 still went up in one piece,
+which is the case this page measured losing a quarter to a half of the words,
+and anything past 30 minutes was refused. Now:
+
+- **Any format is cut with ffmpeg** (`STICK_FFMPEG_BIN`, else the PATH) into
+  mono pieces of 75 s that run 2 s into the next, sent as Opus in Ogg (16 kHz
+  WAV where ffmpeg has no Opus). The repeated words at each seam are taken out
+  when the pieces are joined. 75 s is inside the 90-120 s the character rate
+  above says still arrives whole. An Ogg note that ffmpeg cannot read is still
+  split at its page boundaries.
+- **Without ffmpeg** an Ogg voice note keeps the page split; any other
+  recording longer than two minutes is refused with a plain line that ffmpeg
+  is needed, rather than sent whole and heard with gaps.
+- **The cap is 3 hours** (`voice.max_seconds`, default 10800) and 500 MB for
+  the file; each piece is still held to `max_mb`. A file with no length
+  given (a document) has its length read by ffmpeg first.
+- **Past 5 minutes** (10 for his own voice note) a recording is written up as
+  a background job, so the chat is free: it waits longer between tries on a
+  rate limit (2, 5 and 15 s) because a long recording is many requests, which
+  is the free-tier 429 problem above. It answers with a summary, action items
+  and decisions, says how many parts could not be heard, and sends the full
+  transcript as a .txt file, which is also indexed for the documents tool.
+
+Not measured yet against the real service: these changes are checked with
+recordings made by ffmpeg and a stand-in speech server (see TESTED.md).
