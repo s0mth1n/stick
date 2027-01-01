@@ -111,6 +111,10 @@ const LATER: &[&str] = &[
     "drive_read",
     "drive_search",
     "drive_upload",
+    // change a file he sent; the attachment is in his folder, which jobs can't reach
+    "edit_excel",
+    "edit_pdf",
+    "edit_word",
     "mail_attachment",
     "mail_draft",
     "mail_send",
@@ -171,6 +175,13 @@ mod tests {
         }
         for name in super::CORE.iter().chain(super::LATER) {
             assert!(!(super::CORE.contains(name) && super::LATER.contains(name)), "{name} is in both");
+        }
+    }
+
+    #[test]
+    fn a_file_he_sent_can_be_edited_from_the_chat() {
+        for name in ["edit_word", "edit_excel", "edit_pdf"] {
+            assert!(super::later(name) && offered(name), "{name}");
         }
     }
 

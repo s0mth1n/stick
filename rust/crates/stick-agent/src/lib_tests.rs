@@ -761,6 +761,29 @@ mod jobs_memory_tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A file he sends is changed from the chat (the attachment sits in his
+    /// folder) and from a job (in the job's own folder).
+    #[tokio::test]
+    async fn the_edit_tools_are_on_the_front_and_in_jobs() {
+        let dir = std::env::temp_dir().join(format!("stick-edittools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let agent = Agent::new(
+            20,
+            Arc::clone(&store),
+            Arc::new(SeqProvider::new(Vec::new())),
+            Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) }),
+            Arc::new(FakeClock::new(1_766_664_000.0)),
+            InterruptSignal::new(),
+            new_soft_interrupt_queue(),
+        );
+        for name in ["edit_word", "edit_excel", "edit_pdf"] {
+            assert!(agent.shared.front_tools.lock().unwrap().get(name).is_some(), "{name} is not on the front");
+            assert!(agent.shared.worker_tools.lock().unwrap().get(name).is_some(), "{name} is not in jobs");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

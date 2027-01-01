@@ -12,7 +12,7 @@ All newly ported tools live in new modules under `rust/crates/stick-agent/src/`:
 
 - `tools_approval.rs` — shared single-use, args-bound owner approval nonce helper (`ApprovalNonces`), untrusted output wrapper, RFC 3986 encoder, secret detector, and local-day parser.
 - `tools_everyday.rs` — Group 1 (10 tools).
-- `tools_files.rs` — Group 2 (6 tools).
+- `tools_files.rs` and `tools_office_edit.rs` — Group 2 (9 tools).
 - `tools_google.rs` — Group 3 (21 conditional tools).
 - `tools_money.rs` — Group 4 (9 tools).
 - `tools_skills.rs` — Group 5 (8 tools).
@@ -44,13 +44,16 @@ No changes were made to `bgjob.rs`, `doctools.rs`, `tools.rs`, outgoing message 
 | `agent_settings` | front | Reads/writes `chat_settings` KV (`model`, `reasoning_level`, `fast`) and `quiet_hours` (via `settings::apply` when `loaded_from` is set, else KV + `cfg_snapshot`). |
 | `react` | front, worker | Validates emoji per Python `_reaction_refusal` (incl. invisible Unicode), calls `channel.react`. |
 
-### Group 2 — Files & Documents (`tools_files.rs`, 6 tools)
+### Group 2 — Files & Documents (`tools_files.rs`, `tools_office_edit.rs`, 9 tools)
 | Tool | Roles | Notes |
 | --- | --- | --- |
 | `read_document` | front, worker | Path-confined + `deny::refuse`, uses `stick_media::docread::read_document` + `unreadable_reason`, wrapped untrusted. |
 | `search_files` | front, worker | Recursive case-insensitive substring walk skipping symlinks, binary/large files, `.git`/`target`/`node_modules`; reports total vs shown/omitted counts, wrapped untrusted. |
 | `documents` | front, worker | Uses `stick_media::docanswer::{passages, ground, said}`; checks optional `claims` array and reports grounded vs NOT grounded per claim with citations. |
 | `edit_document` | front, worker | Appends a slide to `.pptx` via `stick_media::docedit::edit_document_append_slide`; snapshots first via `checkpoints::snapshot` and reports rebuild note. |
+| `edit_word` | front (found by search), worker | `tools_office_edit.rs`. Changes a `.docx` via `stick_media::officeedit::edit_docx`: find-and-replace across runs (body, headers, footers, notes), add paragraphs after a matching paragraph or at the end (copying the next body paragraph's style, never a heading's), remove a paragraph. Writes a new file next to the original (or in `out/` for a chat attachment) and never the original; a change matching nothing makes no file. |
+| `edit_excel` | front (found by search), worker | `tools_office_edit.rs`. Changes one sheet of an `.xlsx` via `stick_media::officeedit::edit_xlsx`: set cells (number, text, `=` formula, empty clears), append rows with the style of the row above, add a Total row of `SUM` formulas with the sum cached. Other sheets, styles and formulas kept; recalculation on open; stale `calcChain.xml` dropped. New file, original untouched. |
+| `edit_pdf` | front (found by search), worker | `tools_office_edit.rs`. Via `stick_media::pdfedit` (lopdf): merge, extract, split, delete pages, rotate, list form fields, fill ordinary fields. Signature fields and boxes that sign, certify or agree are left for him and named. New files, originals untouched. |
 | `restore_file` | front, worker | Restores one file in `out/` from `checkpoints/index.json` + `objects/<ref>`; refuses overwriting external edits unless `force=true` (snapshots current file first). |
 | `send_download` | front, worker | Copies finished download from `data_dir/downloads/<name>` atomically into `work_dir`; rejects slashes, `..`, dotfiles, `.crdownload`, `.tmp`, escaping symlinks. |
 

@@ -188,6 +188,8 @@ mod tools_import;
 mod tools_mcp;
 #[path = "tools/money.rs"]
 mod tools_money;
+#[path = "tools/office_edit.rs"]
+mod tools_office_edit;
 #[path = "tools/search.rs"]
 mod tools_search;
 #[path = "tools/send.rs"]

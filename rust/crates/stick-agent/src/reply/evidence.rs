@@ -133,6 +133,9 @@ impl TurnEvidence {
                 | "slides"
                 | "word_document"
                 | "edit_document"
+                | "edit_word"
+                | "edit_excel"
+                | "edit_pdf"
                 | "shell"
                 | "execute_code"
                 | "edit_code"
@@ -576,6 +579,15 @@ fn file_is_there(claim: &str, data_dir: Option<&Path>) -> bool {
 pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
     static FILE_PUT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static MSG_CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static EDIT_CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    // "I've fixed the date in resume.docx": his file already exists, so only
+    // an edit made in this run backs it
+    let edit_claim_re = EDIT_CLAIM.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?i)\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+)?(?:edited|updated|changed|fixed|corrected|replaced|merged|split|rotated|filled(?:\s+in|\s+out)?|removed|deleted|added)\b[^.!?]{0,80}?[\w-]\.(?:docx?|xlsx?|pdf|pptx?)\b"#,
+        )
+        .unwrap()
+    });
     let file_put_re = FILE_PUT.get_or_init(|| {
         regex::Regex::new(
             r#"(?i)\b(?:i(?:'ve| have)\s+(?:just\s+|now\s+|also\s+)?(?:put|saved|written|compiled|exported|packaged|gathered|collected)|i\s+(?:just\s+|also\s+)?(?:saved|wrote|compiled|exported|packaged))\b[^.!?]{0,60}\b(?:in|into|to|as)\s+(?:a\s+file\s+(?:called|named)\s+)?[`"']?[\w./-]*[\w-]\.(?:pdf|docx?|xlsx?|pptx?|csv|zip|txt|md|png|jpe?g|html|json)\b"#,
@@ -592,6 +604,14 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
         if unbacked_file {
             out.push((
                 "No file was written: nothing in this run saved one. Say the word and I will build it.".to_string(),
+                sep,
+            ));
+            continue;
+        }
+        if !ev.files_written && edit_claim_re.is_match(&s) {
+            out.push((
+                "No file was changed: nothing in this run edited one. Say the word and I will make the change."
+                    .to_string(),
                 sep,
             ));
             continue;
@@ -1228,6 +1248,37 @@ pub fn parse_decision_query(text: &str) -> Option<Option<String>> {
 #[cfg(test)]
 mod honesty_tests {
     use super::*;
+
+    /// "I've fixed the date in resume.docx" stands only when an edit in this
+    /// run made the changed copy; his original being there does not back it.
+    #[test]
+    fn an_edit_claim_needs_an_edit_in_this_run() {
+        let said = "I've fixed the date in resume.docx. Anything else?";
+        let idle = TurnEvidence::default();
+        let out = verify_file_and_channel_claims(said, &idle);
+        assert!(out.starts_with("No file was changed"), "{out}");
+        assert!(out.ends_with("Anything else?"), "{out}");
+        assert!(verify_file_and_channel_claims("I merged a.pdf and b.pdf for you.", &idle)
+            .starts_with("No file was changed"));
+        // a plain "I haven't edited" is not a claim
+        let neg = "I haven't edited resume.docx yet.";
+        assert_eq!(verify_file_and_channel_claims(neg, &idle), neg);
+        for tool in ["edit_word", "edit_excel", "edit_pdf"] {
+            let mut ev = TurnEvidence::default();
+            ev.observe(
+                tool,
+                &serde_json::json!({"path": "resume.docx"}),
+                true,
+                "Made resume-edited.docx from resume.docx",
+            );
+            assert!(ev.files_written, "{tool}");
+            assert_eq!(verify_file_and_channel_claims(said, &ev), said, "{tool}");
+        }
+        // a failed edit backs nothing
+        let mut failed = TurnEvidence::default();
+        failed.observe("edit_word", &serde_json::json!({}), false, "error: nothing was changed");
+        assert!(verify_file_and_channel_claims(said, &failed).starts_with("No file was changed"));
+    }
 
     /// "I've saved it to downloads/plan.pdf" after a file was saved from his
     /// own mailbox is backed, not struck as a file that was never written.

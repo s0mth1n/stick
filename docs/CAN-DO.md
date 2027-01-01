@@ -91,6 +91,7 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Word documents, spreadsheets, slides and PDFs | Built | Checked by Microsoft's own format validator on GitHub; never opened in Microsoft Office itself |
+| Changes a Word, Excel or PDF file you already have: fix words, add or remove a paragraph, change cells, add rows and a total, merge, split, rotate or delete PDF pages, fill a PDF form | Built | Your original is never changed; you get a new copy (e.g. resume-edited.docx). A form field that signs or certifies something is left for you. Never opened in Office itself |
 | A web page you can share | Built | |
 | Pictures from a description | Built | |
 | Writing, running, reviewing and fixing code | Built | |

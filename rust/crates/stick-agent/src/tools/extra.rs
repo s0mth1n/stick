@@ -13,6 +13,7 @@ use crate::tools_google;
 use crate::tools_home;
 use crate::tools_memory;
 use crate::tools_money::{self, ToolRunner};
+use crate::tools_office_edit;
 use crate::tools_skills;
 use crate::{AgentShared, WeakAgentOps};
 use async_trait::async_trait;
@@ -182,6 +183,9 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let search_files: Arc<dyn Tool> = Arc::new(tools_files::SearchFilesTool::new(shared.deny_cfg.clone()));
     let documents: Arc<dyn Tool> = Arc::new(tools_files::DocumentsTool::new(Arc::clone(&shared.store)));
     let edit_document: Arc<dyn Tool> = Arc::new(tools_files::EditDocumentTool::new(shared.deny_cfg.clone()));
+    let edit_word: Arc<dyn Tool> = Arc::new(tools_office_edit::EditWordTool::new(shared.deny_cfg.clone()));
+    let edit_excel: Arc<dyn Tool> = Arc::new(tools_office_edit::EditExcelTool::new(shared.deny_cfg.clone()));
+    let edit_pdf: Arc<dyn Tool> = Arc::new(tools_office_edit::EditPdfTool::new(shared.deny_cfg.clone()));
     let restore_file: Arc<dyn Tool> = Arc::new(tools_files::RestoreFileTool::new(tz.clone()));
     let send_download: Arc<dyn Tool> = Arc::new(tools_files::SendDownloadTool);
 
@@ -251,6 +255,9 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         front.register(Arc::clone(&search_files));
         front.register(Arc::clone(&documents));
         front.register(Arc::clone(&edit_document));
+        front.register(Arc::clone(&edit_word));
+        front.register(Arc::clone(&edit_excel));
+        front.register(Arc::clone(&edit_pdf));
         front.register(Arc::clone(&restore_file));
         front.register(Arc::clone(&send_download));
 
@@ -393,6 +400,9 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         worker.register(search_files);
         worker.register(documents);
         worker.register(edit_document);
+        worker.register(edit_word);
+        worker.register(edit_excel);
+        worker.register(edit_pdf);
         worker.register(restore_file);
         worker.register(send_download);
 
