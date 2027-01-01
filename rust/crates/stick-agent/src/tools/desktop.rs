@@ -19,6 +19,7 @@ use crate::tools::ApprovalBroker;
 use crate::tools_approval::{looks_secret, ApprovalNonces};
 
 const GRANT_FOR: Duration = Duration::from_secs(12 * 60 * 60);
+const MAX_BATCH: usize = 8;
 /// A click whose window the desktop can't name; never granted for long.
 const UNNAMED: &str = "a window I can't name";
 const PICTURE_WIDTH: u32 = 1280;
@@ -205,18 +206,56 @@ impl Tool for ComputerTool {
                     "text": {"type": "string"},
                     "key": {"type": "string"},
                     "window": {"type": "integer"},
-                    "app": {"type": "string", "description": "For open_app: the program to open."}
+                    "app": {"type": "string", "description": "For open_app: the program to open."},
+                    "batch": {"type": "array", "items": {"type": "object"}, "description": "Instead of one action: up to 8 steps, each an object like this one without batch, run in order with one picture at the end. It stops at the first step that needs his tap or fails."}
                 },
-                "required": ["action"]
+                "required": []
             }),
         }
+    }
+
+    async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let (_, clean) = ApprovalNonces::strip_nonce(&args);
+        let Some(batch) = clean.get("batch").and_then(Value::as_array).filter(|b| !b.is_empty()).cloned() else {
+            return self.run_one(args, ctx, true).await;
+        };
+        // Several steps in one go, as Hermes Agent 1.1 plans clicks and keys
+        // together: each is checked and carded as if sent alone, the run stops
+        // at the first that waits for his tap or fails, and one picture comes
+        // back at the end.
+        if batch.len() > MAX_BATCH {
+            return Ok(ToolOutput::err(format!("error: at most {MAX_BATCH} steps in one batch.")));
+        }
+        let mut done = Vec::new();
+        for (i, step) in batch.iter().enumerate() {
+            if step.get("batch").is_some() || !step.is_object() {
+                return Ok(ToolOutput::err(format!("error: step {} is not a single step.", i + 1)));
+            }
+            let out = self.run_one(step.clone(), ctx, false).await?;
+            let went = out.ok && out.text.starts_with("Done:");
+            if !went {
+                let before = if done.is_empty() {
+                    String::new()
+                } else {
+                    format!("Steps 1-{} went: {}\n", done.len(), done.join(" "))
+                };
+                let left = batch.len() - i - 1;
+                let after = if left > 0 { format!("\n{left} later step(s) were not run.") } else { String::new() };
+                return Ok(ToolOutput { text: format!("{before}Step {}: {}{after}", i + 1, out.text), ..out });
+            }
+            done.push(out.text);
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+        Ok(self.look(format!("{}\n", done.join("\n"))).await)
     }
 
     fn access_mode(&self) -> AccessMode {
         AccessMode::Write
     }
+}
 
-    async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+impl ComputerTool {
+    async fn run_one(&self, args: Value, ctx: &ToolContext, look_after: bool) -> Result<ToolOutput, ToolError> {
         let (_, clean) = ApprovalNonces::strip_nonce(&args);
         let action = clean.get("action").and_then(Value::as_str).unwrap_or("").to_string();
         let point = self.to_screen(&clean);
@@ -240,6 +279,7 @@ impl Tool for ComputerTool {
                 let scroll = action == "scroll";
                 let done = self.on_screen(move |d| if scroll { d.scroll(x, y, steps) } else { d.move_to(x, y) }).await;
                 return Ok(match done {
+                    Ok(()) if !look_after => ToolOutput::ok(format!("Done: {action}.")),
                     Ok(()) => self.look(String::new()).await,
                     Err(e) => ToolOutput::err(format!("error: {e}")),
                 });
@@ -405,6 +445,9 @@ impl Tool for ComputerTool {
                 line.push_str(&text);
             }
         }
+        if !look_after {
+            return Ok(ToolOutput::ok(format!("Done: {step} in {app}.")));
+        }
         tokio::time::sleep(Duration::from_millis(400)).await;
         Ok(self.look(format!("Done: {step} in {app}.\n")).await)
     }
@@ -482,6 +525,96 @@ pub(crate) fn display_from(setting: &str, env_display: Option<String>) -> Option
         },
         "" => env_display.filter(|d| !d.trim().is_empty()),
         s => Some(s.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+    use crate::tools::ApprovalRequest;
+    use std::process::{Command, Stdio};
+
+    struct Cards(Mutex<Vec<ApprovalRequest>>);
+    #[async_trait]
+    impl ApprovalBroker for Cards {
+        async fn ask_approval(&self, req: ApprovalRequest) -> Result<String, String> {
+            self.0.lock().unwrap().push(req);
+            Ok("approval card sent".to_string())
+        }
+    }
+
+    struct Xvfb(std::process::Child, String);
+    impl Drop for Xvfb {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+            let n = self.1.trim_start_matches(':');
+            let _ = std::fs::remove_file(format!("/tmp/.X{n}-lock"));
+            let _ = std::fs::remove_file(format!("/tmp/.X11-unix/X{n}"));
+        }
+    }
+
+    fn xvfb() -> Option<Xvfb> {
+        if Command::new("Xvfb").arg("-help").stdout(Stdio::null()).stderr(Stdio::null()).status().is_err() {
+            eprintln!("skipped: no Xvfb here");
+            return None;
+        }
+        let start = 700 + (std::process::id() % 200);
+        let n = (start..start + 100).find(|n| !std::path::Path::new(&format!("/tmp/.X{n}-lock")).exists())?;
+        let display = format!(":{n}");
+        let child = Command::new("Xvfb")
+            .args([display.as_str(), "-screen", "0", "640x480x24", "-nolisten", "tcp", "-noreset"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        let x = Xvfb(child, display.clone());
+        for _ in 0..200 {
+            if Screen::connect(&display).is_ok() {
+                return Some(x);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("Xvfb did not start");
+    }
+
+    /// Several steps go in one call: the ones that need no tap run, the run
+    /// stops at the first that does, with a card for that step alone, and
+    /// says which steps were not run.
+    #[tokio::test]
+    async fn several_screen_steps_run_in_one_go_and_stop_at_the_first_tap() {
+        let Some(x) = xvfb() else { return };
+        let cards = Arc::new(Cards(Mutex::new(Vec::new())));
+        let tool = ComputerTool::new(x.1.clone(), false, Arc::new(ApprovalNonces::new()), cards.clone());
+        let ctx = ToolContext::front(std::env::temp_dir(), 1, None, None);
+        let out = tool
+            .call(
+                json!({"batch": [
+                    {"action": "move", "x": 10, "y": 10},
+                    {"action": "scroll", "x": 20, "y": 20, "steps": 2},
+                    {"action": "click", "x": 30, "y": 30},
+                    {"action": "type", "text": "hello"}
+                ]}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert!(out.text.contains("Steps 1-2 went: Done: move. Done: scroll."), "{}", out.text);
+        assert!(out.text.contains("Step 3:") && out.text.contains("1 later step(s) were not run"), "{}", out.text);
+        let cards = cards.0.lock().unwrap();
+        assert_eq!(cards.len(), 1, "one card, for the click alone");
+        assert_eq!(cards[0].args.get("action").and_then(Value::as_str), Some("click"));
+        assert!(cards[0].args.get("batch").is_none());
+
+        // steps that all run come back with one look at the screen
+        let all = tool
+            .call(json!({"batch": [{"action": "move", "x": 5, "y": 5}, {"action": "move", "x": 6, "y": 6}]}), &ctx)
+            .await
+            .unwrap();
+        assert!(all.ok && all.text.starts_with("Done: move.\nDone: move.\nScreen 640x480"), "{}", all.text);
+        let too_many =
+            tool.call(json!({"batch": vec![json!({"action": "move", "x": 1, "y": 1}); 9]}), &ctx).await.unwrap();
+        assert!(!too_many.ok);
     }
 }
 
