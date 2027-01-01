@@ -74,6 +74,9 @@ mod honesty_trust_tests {
         };
         assert_eq!(card_thing(&send_card), "the message to Ravi");
         assert_eq!(card_outcome(&send_card, false), "The message to Ravi will not be sent.");
+        let cal_card = PendingOwnerApproval { tool_name: "caldav_manage".to_string(), ..send_card };
+        assert_eq!(card_thing(&cal_card), "the calendar change");
+        assert_eq!(crate::cards::tool_in_words("caldav_manage"), "a calendar change");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -390,6 +393,61 @@ mod jobs_memory_tests {
         }
         drop(front);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_caldav_calendar_brings_its_tools_the_brief_and_the_help_line() {
+        let dir = std::env::temp_dir().join(format!("stick-caldavtools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        std::fs::write(
+            dir.join("caldav.json"),
+            r#"{"url":"https://dav.example.com/me/home/","user":"me@example.com"}"#,
+        )
+        .unwrap();
+        let agent = Agent::new(
+            20,
+            Arc::clone(&store),
+            Arc::new(SeqProvider::new(Vec::new())),
+            Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) }),
+            Arc::new(FakeClock::new(1_766_664_000.0)),
+            InterruptSignal::new(),
+            new_soft_interrupt_queue(),
+        );
+        {
+            let front = agent.shared.front_tools.lock().unwrap();
+            for name in ["caldav_list", "caldav_manage"] {
+                assert!(front.get(name).is_some(), "{name} is not on the front");
+            }
+            // Without Google the morning brief reads this calendar.
+            let tool = crate::ticks::brief_calendar_tool(&front).expect("the brief has no calendar");
+            assert_eq!(tool.spec().name, "caldav_list");
+        }
+        let help = what_can_you_do(&agent.shared);
+        assert!(help.contains("- Your calendar: what's on today, adding, moving or deleting events."), "{help}");
+        assert!(!help.contains("once you connect Google"), "{help}");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Plain http to another machine is never set up.
+        let dir2 = std::env::temp_dir().join(format!("stick-caldavtools-http-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir2);
+        let store2: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir2).unwrap());
+        std::fs::write(
+            dir2.join("caldav.json"),
+            r#"{"url":"http://dav.example.com/me/home/","user":"me@example.com"}"#,
+        )
+        .unwrap();
+        let agent2 = Agent::new(
+            20,
+            store2,
+            Arc::new(SeqProvider::new(Vec::new())),
+            Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) }),
+            Arc::new(FakeClock::new(1_766_664_000.0)),
+            InterruptSignal::new(),
+            new_soft_interrupt_queue(),
+        );
+        assert!(agent2.shared.front_tools.lock().unwrap().get("caldav_list").is_none());
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 
     #[tokio::test]

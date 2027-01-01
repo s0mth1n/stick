@@ -44,7 +44,7 @@ pub(crate) struct GoogleStatus {
     pub(crate) is_connected: bool,
 }
 
-fn env_map_with_cfg(cfg: Option<&Config>) -> HashMap<String, String> {
+pub(crate) fn env_map_with_cfg(cfg: Option<&Config>) -> HashMap<String, String> {
     let mut env: HashMap<String, String> = std::env::vars().collect();
     if let Some(c) = cfg {
         for (k, v) in &c.env_overrides {

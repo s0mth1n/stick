@@ -89,7 +89,7 @@ fn tool_words(name: &str) -> Option<(&'static str, &'static str)> {
         "record_decision" => ("recorded a decision", "record a decision"),
         "set_setting" => ("changed a setting", "change a setting"),
         "todo" => ("changed your to-do list", "change your to-do list"),
-        "calendar_manage" => ("changed your calendar", "change your calendar"),
+        "calendar_manage" | "caldav_manage" => ("changed your calendar", "change your calendar"),
         _ => return None,
     })
 }
@@ -403,6 +403,12 @@ pub fn previous_message(store: &SqliteStore, before_msg_id: i64) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_change_to_either_calendar_is_told_the_same_way() {
+        assert_eq!(super::tool_words("caldav_manage"), super::tool_words("calendar_manage"));
+        assert_eq!(super::tool_words("caldav_manage"), Some(("changed your calendar", "change your calendar")));
+    }
+
     #[test]
     fn the_closing_line_speaks_to_him() {
         assert!(super::TAIL.contains("what you said"));

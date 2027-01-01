@@ -52,6 +52,8 @@ const CORE: &[&str] = &[
     "connect_tool_server",
     "google_connect",
     "calendar_list",
+    "caldav_list",
+    "caldav_manage",
     "mail_read",
     "mail_search",
     "mailbox_read",
@@ -147,6 +149,10 @@ mod tests {
         for name in
             ["google_connect", "connect_tool_server", "mail_search", "calendar_list", "mailbox_search", "home_turn_on"]
         {
+            assert!(super::core(name), "{name}");
+        }
+        // a calendar that is not Google is read and changed from the front
+        for name in ["caldav_list", "caldav_manage"] {
             assert!(super::core(name), "{name}");
         }
         // a file in his own mailbox can be saved as soon as it is read

@@ -76,6 +76,18 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
 
     let google = tools_google::detect_google(&data_dir, cfg_opt.as_ref());
     let mailbox = tools_google::detect_mailbox(&data_dir, cfg_opt.as_ref());
+    // A calendar on any CalDAV server, through the same guarded web client
+    // the web tools use.
+    let caldav = crate::tools_caldav::detect_caldav(&data_dir, cfg_opt.as_ref()).map(|acct| {
+        let egress = match cfg_opt.as_ref() {
+            Some(cfg) if !cfg.net_allow.is_empty() || !cfg.net_deny.is_empty() => {
+                let policy = stick_web::netpolicy::Policy::new(cfg.net_allow.iter(), cfg.net_deny.iter()).with_env();
+                stick_web::egress::Egress::system(policy).with_log(&data_dir)
+            }
+            _ => shared.web_runtime.egress.clone(),
+        };
+        stick_integrations::caldav::CalDav::new(acct, egress)
+    });
     let gmail_on = google.is_connected;
 
     // His home devices, only when a hub is configured.
@@ -267,7 +279,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             front.register(Arc::new(tools_google::CalendarFreebusyTool::new(auth.clone(), tz.clone())));
             front.register(Arc::new(tools_google::CalendarManageTool::new(
                 auth.clone(),
-                tz,
+                tz.clone(),
                 Arc::clone(&nonces),
                 Some(Arc::clone(&broker)),
             )));
@@ -295,6 +307,21 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             )));
             front.register(Arc::new(tools_google::SheetUpdateTool::new(
                 auth,
+                Arc::clone(&nonces),
+                Some(Arc::clone(&broker)),
+            )));
+        }
+        // His CalDAV calendar (ONLY when configured).
+        if let Some(cal) = caldav {
+            front.register(Arc::new(crate::tools_caldav::CalDavListTool::new(
+                cal.clone(),
+                Arc::clone(&shared.clock),
+                tz.clone(),
+            )));
+            front.register(Arc::new(crate::tools_caldav::CalDavManageTool::new(
+                cal,
+                Arc::clone(&shared.clock),
+                tz.clone(),
                 Arc::clone(&nonces),
                 Some(Arc::clone(&broker)),
             )));

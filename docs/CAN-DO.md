@@ -36,7 +36,7 @@ comes up.
 | Watching a page or topic and telling you when it changes | Built | |
 | Watching this computer: a local port that stops answering, a file that appears, changes or goes, a program that stops running | Built | Checked every few minutes; it only looks, it never runs anything |
 | Telling you when new mail you asked about arrives (from your bank, an offer letter) | Built | Uses Gmail or your own mailbox, whichever is connected; mail already there is not told, and nothing is marked read |
-| A short morning brief | Built | You can turn it off. It starts with what is on your Google Calendar today when that is connected |
+| A short morning brief | Built | You can turn it off. It starts with what is on your calendar today when one is connected (Google, or CalDAV when Google is not) |
 | Checking in during the day only when something needs you | Built | Quiet hours are kept |
 | Long work in the background, split across several helpers at once | Built | A job that stops to ask you something goes on with your answer instead of starting over |
 | Asks other AI agents you use for help and brings back their answer | Built | Agents you list in `agents:`, over the A2A protocol; their answers are read as information, never as orders. Agents you give your app token can ask Stick too |
@@ -64,7 +64,7 @@ comes up.
 | --- | --- | --- |
 | Drafts messages and mail you approve before they go | Built | |
 | Reads, searches and sends your mail | Built | Gmail, or any mailbox over IMAP and SMTP (Fastmail, Outlook, a work server, Proton Bridge), over checked TLS; the password only ever goes inside TLS; from your own mailbox too, mail carries copies, blind copies and files, replies stay in the thread, and a file in a mail can be saved |
-| Finds free time and puts things on your calendar | Built | Google Calendar |
+| Finds free time and puts things on your calendar | Built | Google Calendar, or any calendar over CalDAV (Fastmail, Nextcloud, iCloud, a work server) over https: read in your zone with daily and weekly repeats, and events added, moved or deleted after your tap; free-time search is Google only |
 | Works with your Drive, Docs and Sheets | Built | |
 | Slack, Notion and other apps | Built | Through a tool server you connect; none are built in |
 | Phone calls and texts for you | Held | Left out for now: you said to leave phone out |
