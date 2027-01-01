@@ -3599,3 +3599,43 @@ async fn a_place_he_asks_about_comes_with_a_map_pin() {
     assert_eq!(pin["title"], "Shaniwar Wada");
     assert!((pin["latitude"].as_f64().unwrap() - 18.5195).abs() < 1e-6);
 }
+
+/// A job whose model drops out partway (every provider down for now) waits
+/// and asks the same thing again, instead of ending with the work half done,
+/// as Hermes Agent 1.1 waits through network drops.
+#[tokio::test]
+async fn a_job_waits_out_a_model_outage_and_finishes() {
+    let outages = Arc::new(Mutex::new(0usize));
+    let seen = Arc::clone(&outages);
+    let provider = Arc::new(FakeProvider::with_handler(move |req| {
+        if req.background {
+            let mut n = seen.lock().unwrap();
+            if *n < 2 {
+                *n += 1;
+                return ScriptAction::Err(ProviderError::AllDown {
+                    retry_after_secs: 1.0,
+                    provider: "p".into(),
+                    model: "m".into(),
+                    reason: "connection reset".into(),
+                    permanent: false,
+                    kind: "unavailable".into(),
+                });
+            }
+            return ScriptAction::Reply(text_resp("The three quotes are in, cheapest is Ortiz at 95.\nSTATUS: DONE"));
+        }
+        if !req.messages.iter().any(|m| m.role == stick_core::Role::Tool) {
+            return ScriptAction::Reply(call_resp(vec![(
+                "d1",
+                "delegate_task",
+                json!({"title": "Compare plumber quotes", "brief": "compare the three quotes"}),
+            )]));
+        }
+        ScriptAction::Reply(text_resp("On it."))
+    }));
+    let (_dir, _store, tg, agent) = make_harness("outage", Arc::clone(&provider)).await;
+    agent.process_batch(vec![msg(1, "compare the plumber quotes")]).await;
+    assert!(agent.wait_for_workers(Duration::from_secs(20)).await);
+    assert_eq!(*outages.lock().unwrap(), 2);
+    let said = tg.lock().unwrap().texts().join("\n");
+    assert!(said.contains("cheapest is Ortiz"), "{said}");
+}

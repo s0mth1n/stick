@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// How long a job first waits when the model's service drops out, and the
+/// longest it waits between tries.
+const OUTAGE_FIRST_WAIT: f64 = 20.0;
+const OUTAGE_MAX_WAIT: f64 = 300.0;
+
 #[allow(clippy::too_many_arguments)]
 /// Hold a new job while memory is tight. Says so once; false when the job was
 /// stopped while it waited.
@@ -215,9 +220,52 @@ pub(crate) async fn run_worker(
                 }
             }
         }
-        let Some(resp_res) = w_resp_opt else {
+        let Some(mut resp_res) = w_resp_opt else {
             break;
         };
+        // The model's service dropped out (the network, a rate limit, every
+        // provider down for now): the job waits and asks the same thing
+        // again, for as long as its own time allows, instead of ending with
+        // the work half done. A bad key, no credit or a retired model does
+        // not clear by waiting, so those end it as before.
+        let mut pause = OUTAGE_FIRST_WAIT;
+        loop {
+            let wait = match &resp_res {
+                Err(ProviderError::AllDown { permanent: false, kind, retry_after_secs, .. })
+                    if matches!(kind.as_str(), "unavailable" | "quota") =>
+                {
+                    if *retry_after_secs > 0.0 {
+                        retry_after_secs.clamp(1.0, OUTAGE_MAX_WAIT)
+                    } else {
+                        pause
+                    }
+                }
+                _ => break,
+            };
+            let left = shared.worker_timeout_s as f64 - (shared.clock.now_unix() - job_started);
+            if left <= wait + 30.0 {
+                break;
+            }
+            tokio::select! {
+                _ = worker_interrupt.notified() => {
+                    remove_worker_handle(&shared, task_id);
+                    return;
+                }
+                _ = tokio::time::sleep(std::time::Duration::from_secs_f64(wait)) => {}
+            }
+            if is_stopped() {
+                remove_worker_handle(&shared, task_id);
+                return;
+            }
+            pause = (pause * 2.0).min(OUTAGE_MAX_WAIT);
+            let req = ChatRequest {
+                messages: messages.clone(),
+                tools: worker_specs.clone(),
+                background: true,
+                ..Default::default()
+            };
+            resp_res = shared.provider.chat(&req).await;
+        }
         let resp = match resp_res {
             Ok(r) => r,
             Err(ProviderError::ContextTooLong { .. }) if !shrunk => {
