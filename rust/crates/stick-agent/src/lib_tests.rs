@@ -366,6 +366,33 @@ mod jobs_memory_tests {
     }
 
     #[tokio::test]
+    async fn his_own_mailbox_brings_the_tool_that_saves_its_files() {
+        let dir = std::env::temp_dir().join(format!("stick-mbxtools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        std::fs::write(
+            dir.join("mailbox.json"),
+            r#"{"imap_host":"127.0.0.1","smtp_host":"127.0.0.1","user":"me@example.com"}"#,
+        )
+        .unwrap();
+        let agent = Agent::new(
+            20,
+            Arc::clone(&store),
+            Arc::new(SeqProvider::new(Vec::new())),
+            Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) }),
+            Arc::new(FakeClock::new(1_766_664_000.0)),
+            InterruptSignal::new(),
+            new_soft_interrupt_queue(),
+        );
+        let front = agent.shared.front_tools.lock().unwrap();
+        for name in ["mailbox_read", "mailbox_attachment", "mailbox_send"] {
+            assert!(front.get(name).is_some(), "{name} is not on the front");
+        }
+        drop(front);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
     async fn upkeep_notices_wait_for_his_first_answer() {
         let dir = std::env::temp_dir().join(format!("stick-upkeepwait-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

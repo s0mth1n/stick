@@ -55,6 +55,7 @@ const CORE: &[&str] = &[
     "mail_read",
     "mail_search",
     "mailbox_read",
+    "mailbox_attachment",
     "mailbox_search",
     "home_devices",
     "home_set_temperature",
@@ -146,6 +147,10 @@ mod tests {
         for name in
             ["google_connect", "connect_tool_server", "mail_search", "calendar_list", "mailbox_search", "home_turn_on"]
         {
+            assert!(super::core(name), "{name}");
+        }
+        // a file in his own mailbox can be saved as soon as it is read
+        for name in ["mailbox_read", "mailbox_attachment"] {
             assert!(super::core(name), "{name}");
         }
         for name in ["update_self", "memory_export", "recipe_save", "mail_send", "drive_search", "calendar_manage"] {

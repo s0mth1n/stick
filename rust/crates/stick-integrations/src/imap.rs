@@ -165,6 +165,13 @@ pub struct DecodedEmail {
     pub subject: String,
     pub date: String,
     pub body: String,
+    /// The message's own Message-ID, angle brackets kept, for a reply's
+    /// In-Reply-To.
+    pub message_id: String,
+    /// Its References chain, for a reply's References.
+    pub references: String,
+    /// Where the sender asks for replies to go, if anywhere.
+    pub reply_to: String,
 }
 
 /// Decode a raw RFC 5322 email (headers with RFC 2047 encoded words, base64/QP,
@@ -175,6 +182,9 @@ pub fn decode_message(raw: &str) -> DecodedEmail {
     let mut to = String::new();
     let mut subject = String::new();
     let mut date = String::new();
+    let mut message_id = String::new();
+    let mut references = String::new();
+    let mut reply_to = String::new();
     let mut content_type = String::new();
     let mut cte = String::new();
     let mut unfolded: Vec<String> = Vec::new();
@@ -196,6 +206,9 @@ pub fn decode_message(raw: &str) -> DecodedEmail {
                 "to" => to = decode_rfc2047(vt),
                 "subject" => subject = decode_rfc2047(vt),
                 "date" => date = vt.to_string(),
+                "message-id" => message_id = vt.to_string(),
+                "references" => references = vt.split_whitespace().collect::<Vec<_>>().join(" "),
+                "reply-to" => reply_to = decode_rfc2047(vt),
                 "content-type" => content_type = vt.to_string(),
                 "content-transfer-encoding" => cte = vt.to_ascii_lowercase(),
                 _ => {}
@@ -232,7 +245,225 @@ pub fn decode_message(raw: &str) -> DecodedEmail {
             text.trim().to_string()
         }
     };
-    DecodedEmail { from, to, subject, date, body }
+    DecodedEmail { from, to, subject, date, body, message_id, references, reply_to }
+}
+
+/// One file attached to a mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MailFile {
+    pub name: String,
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
+fn split_part(part: &str) -> (&str, &str) {
+    if let Some(rest) = part.strip_prefix("\r\n").or_else(|| part.strip_prefix('\n')) {
+        return ("", rest);
+    }
+    part.split_once("\r\n\r\n").or_else(|| part.split_once("\n\n")).unwrap_or((part, ""))
+}
+
+fn unfold_headers(block: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for line in block.lines() {
+        if (line.starts_with(' ') || line.starts_with('\t')) && !out.is_empty() {
+            let last = out.last_mut().unwrap();
+            last.1.push(' ');
+            last.1.push_str(line.trim());
+        } else if let Some((k, v)) = line.split_once(':') {
+            out.push((k.trim().to_ascii_lowercase(), v.trim().to_string()));
+        }
+    }
+    out
+}
+
+fn percent_decode(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
+
+/// A parameter of a MIME header such as `filename` in Content-Disposition,
+/// in any of its forms: quoted, RFC 2047 words, RFC 2231 `name*=utf-8''...`
+/// and RFC 2231 continuations `name*0=`, `name*1*=`.
+fn header_param(value: &str, key: &str) -> Option<String> {
+    let mut params: Vec<(String, String)> = Vec::new();
+    let (mut cur, mut quoted) = (String::new(), false);
+    let mut pieces = Vec::new();
+    for c in value.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                cur.push(c);
+            }
+            ';' if !quoted => pieces.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    pieces.push(cur);
+    for piece in pieces.iter().skip(1) {
+        if let Some((k, v)) = piece.split_once('=') {
+            let v = v.trim();
+            let v = v.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or(v);
+            params.push((k.trim().to_ascii_lowercase(), v.replace("\\\"", "\"")));
+        }
+    }
+    let key = key.to_ascii_lowercase();
+    if let Some((_, v)) = params.iter().find(|(k, _)| *k == format!("{key}*")) {
+        let enc = v.splitn(3, '\'').nth(2).unwrap_or(v);
+        return Some(String::from_utf8_lossy(&percent_decode(enc)).into_owned());
+    }
+    let mut pieces: Vec<(usize, bool, &str)> = params
+        .iter()
+        .filter_map(|(k, v)| {
+            let rest = k.strip_prefix(&format!("{key}*"))?;
+            let (n, enc) = match rest.strip_suffix('*') {
+                Some(n) => (n, true),
+                None => (rest, false),
+            };
+            n.parse::<usize>().ok().map(|n| (n, enc, v.as_str()))
+        })
+        .collect();
+    if !pieces.is_empty() {
+        pieces.sort_by_key(|p| p.0);
+        let mut bytes = Vec::new();
+        for (n, enc, v) in pieces {
+            if enc {
+                let v = if n == 0 { v.splitn(3, '\'').nth(2).unwrap_or(v) } else { v };
+                bytes.extend(percent_decode(v));
+            } else {
+                bytes.extend_from_slice(v.as_bytes());
+            }
+        }
+        return Some(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    params.iter().find(|(k, _)| *k == key).map(|(_, v)| decode_rfc2047(v))
+}
+
+/// The files attached to a raw mail, in the order they appear, looking inside
+/// nested multiparts and forwarded messages.
+pub fn message_attachments(raw: &str) -> Vec<MailFile> {
+    let mut out = Vec::new();
+    collect_files(raw, &mut out, 0);
+    out
+}
+
+fn collect_files(part: &str, out: &mut Vec<MailFile>, depth: usize) {
+    if depth > 8 {
+        return;
+    }
+    let (hdr, body) = split_part(part);
+    let headers = unfold_headers(hdr);
+    let get = |name: &str| headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str()).unwrap_or("");
+    let ct = get("content-type");
+    let disp = get("content-disposition");
+    let cte = get("content-transfer-encoding").trim().to_ascii_lowercase();
+    let ct_low = ct.to_ascii_lowercase();
+    let is_attachment = disp.trim().to_ascii_lowercase().starts_with("attachment");
+    if ct_low.starts_with("multipart/") {
+        if let Some(boundary) = header_param(ct, "boundary").or_else(|| extract_boundary(ct)) {
+            let delim = format!("--{boundary}");
+            for sub in body.split(delim.as_str()).skip(1) {
+                if sub.starts_with("--") {
+                    break;
+                }
+                let sub = sub.strip_prefix("\r\n").or_else(|| sub.strip_prefix('\n')).unwrap_or(sub);
+                collect_files(sub, out, depth + 1);
+            }
+        }
+        return;
+    }
+    let name = header_param(disp, "filename").or_else(|| header_param(ct, "name")).unwrap_or_default();
+    if ct_low.starts_with("message/rfc822") && !is_attachment && name.is_empty() {
+        collect_files(body, out, depth + 1);
+        return;
+    }
+    if name.trim().is_empty() && !is_attachment {
+        return;
+    }
+    let body = body.strip_suffix("\r\n").or_else(|| body.strip_suffix('\n')).unwrap_or(body);
+    let data = match cte.as_str() {
+        "base64" => base64::decode(body).unwrap_or_else(|_| body.as_bytes().to_vec()),
+        "quoted-printable" => decode_quoted_printable(body),
+        _ => body.as_bytes().to_vec(),
+    };
+    let mime = ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let mime = if mime.is_empty() { "application/octet-stream".to_string() } else { mime };
+    let name = if name.trim().is_empty() { "attachment".to_string() } else { name.trim().to_string() };
+    out.push(MailFile { name, mime, data });
+}
+
+/// The message itself out of a FETCH (BODY.PEEK[]) answer: the lines of the
+/// literal, without the untagged FETCH line, the closing parenthesis and the
+/// tagged status line.
+pub fn fetched_message(lines: &[String], tag: &str) -> String {
+    let mut body: Vec<&str> = Vec::new();
+    let mut started = false;
+    for l in lines {
+        if l.starts_with(tag) && l[tag.len()..].starts_with(' ') {
+            break;
+        }
+        if !started {
+            if l.starts_with('*') && l.ends_with('}') {
+                started = true;
+            }
+            continue;
+        }
+        body.push(l);
+    }
+    if !started {
+        // No literal marker: keep the old reading of the answer.
+        return lines
+            .iter()
+            .filter(|l| !l.starts_with('*') && !l.starts_with(tag))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\r\n");
+    }
+    if let Some(last) = body.last() {
+        let t = last.trim();
+        if t.starts_with(')') || (last.starts_with(' ') && t.ends_with(')')) {
+            body.pop();
+        }
+    }
+    body.join("\r\n")
+}
+
+/// One message from `folder`, read without changing anything on the server:
+/// EXAMINE, never SELECT, and BODY.PEEK so it is not marked read.
+pub async fn imap_fetch_raw(
+    transport: &mut dyn ImapTransport,
+    user: &str,
+    password: &str,
+    folder: &str,
+    id: &str,
+) -> Result<String, String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        return Err("uid must be numeric".to_string());
+    }
+    transport
+        .run_command("R1", &format!("LOGIN \"{}\" \"{}\"", user.replace('"', ""), password.replace('"', "")))
+        .await?;
+    transport.run_command("R2", &format!("EXAMINE \"{}\"", folder.replace('"', ""))).await?;
+    let resp = transport.run_command("R3", &format!("FETCH {id} (BODY.PEEK[])")).await;
+    let _ = transport.run_command("R9", "LOGOUT").await;
+    let raw = fetched_message(&resp?, "R3");
+    if raw.trim().is_empty() {
+        return Err(format!("there is no message {id} in {folder}"));
+    }
+    Ok(raw)
 }
 
 fn extract_boundary(ct: &str) -> Option<String> {
@@ -695,6 +926,10 @@ pub struct OutMail<'a> {
     pub body: &'a str,
     /// `(file name, MIME type, bytes)`
     pub attachments: &'a [(String, String, Vec<u8>)],
+    /// For a reply: the Message-ID it answers, and the References chain, so
+    /// it stays in the same thread. Empty for a new mail.
+    pub in_reply_to: &'a str,
+    pub references: &'a str,
 }
 
 /// Approval-gated send of a full mail over SMTP, returning `(summary,
@@ -726,8 +961,16 @@ where
             rcpts.push(a.clone());
         }
     }
-    let headers_and_body =
-        crate::google::gmail::build_rfc822(mail.to, mail.cc, "", mail.subject, mail.body, None, None, mail.attachments);
+    let headers_and_body = crate::google::gmail::build_rfc822(
+        mail.to,
+        mail.cc,
+        "",
+        mail.subject,
+        mail.body,
+        Some(mail.in_reply_to).filter(|s| !s.trim().is_empty()),
+        Some(mail.references).filter(|s| !s.trim().is_empty()),
+        mail.attachments,
+    );
     let raw = format!("From: {}\r\n{headers_and_body}", from.replace(['\r', '\n'], " "));
     transport.send_mail_rcpts(from, &rcpts, &raw).await?;
     let mut said = format!("Email sent from {from} to {}", to.join(", "));
@@ -738,6 +981,9 @@ where
         said.push_str(&format!(", blind-copying {}", bcc.join(", ")));
     }
     said.push_str(&format!(" — \"{}\"", mail.subject));
+    if !mail.in_reply_to.trim().is_empty() {
+        said.push_str(", as a reply in the same thread");
+    }
     if !mail.attachments.is_empty() {
         let names: Vec<&str> = mail.attachments.iter().map(|(n, _, _)| n.as_str()).collect();
         said.push_str(&format!(", with {}", names.join(", ")));

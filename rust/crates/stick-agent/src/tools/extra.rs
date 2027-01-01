@@ -306,6 +306,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             }
             front.register(Arc::new(tools_google::MailboxSearchTool::new(acct.clone())));
             front.register(Arc::new(tools_google::MailboxReadTool::new(acct.clone())));
+            front.register(Arc::new(tools_google::MailboxAttachmentTool::new(acct.clone())));
             front.register(Arc::new(tools_google::MailboxSendTool::new(
                 acct,
                 Arc::clone(&shared.store),

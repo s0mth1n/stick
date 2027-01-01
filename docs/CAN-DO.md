@@ -63,7 +63,7 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Drafts messages and mail you approve before they go | Built | |
-| Reads, searches and sends your mail | Built | Gmail, or any mailbox over IMAP and SMTP (Fastmail, Outlook, a work server, Proton Bridge), over checked TLS; the password only ever goes inside TLS; from your own mailbox too, mail carries copies, blind copies and files |
+| Reads, searches and sends your mail | Built | Gmail, or any mailbox over IMAP and SMTP (Fastmail, Outlook, a work server, Proton Bridge), over checked TLS; the password only ever goes inside TLS; from your own mailbox too, mail carries copies, blind copies and files, replies stay in the thread, and a file in a mail can be saved |
 | Finds free time and puts things on your calendar | Built | Google Calendar |
 | Works with your Drive, Docs and Sheets | Built | |
 | Slack, Notion and other apps | Built | Through a tool server you connect; none are built in |
