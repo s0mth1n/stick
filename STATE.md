@@ -18,8 +18,9 @@ The full test suite passes on main, apart from one test that only passes when it
 
 ## Latest real-model results (NVIDIA's free API, run on GitHub)
 
-- **Qwen 4 35B, on 1 January's main:** everyday checks 13 of 14, questions about his past 4 of 4, advice that uses what he said before 6 of 6, and the side-by-side run passed. The everyday miss was Stick's own diet check misreading a curly apostrophe, and the side-by-side showed a PDF refused five times for its text coming under another field name. Both are fixed on main and not yet rerun on the hosted model.
-- **GLM 5.3 Flash, partial:** the advice run scored 5 of 6 with the look-up and 0 of 6 without it. The sixth timed out because the free tier was slow. The other three runs (everyday, past questions, side by side) were cancelled when work paused, so GLM is unmeasured there.
+- **Qwen 4 35B, on 1 January's main (morning):** everyday checks 13 of 14, questions about his past 4 of 4, advice that uses what he said before 6 of 6, and the side-by-side run passed. The everyday miss was Stick's own diet check misreading a curly apostrophe, and the side-by-side showed a PDF refused five times for its text coming under another field name. Both were fixed.
+- **Qwen 4 35B, rerun on 1 January's main (afternoon, with those fixes):** advice 5 of 6, everyday 11 of 14, past questions 3 of 4, and the side-by-side run passed, with the Manali packing list made and the diet check passing. Three everyday misses and the past-question miss were NVIDIA's free tier answering that no model was reachable, not a wrong answer. The advice miss (the model said it didn't know his book taste right after it was looked up) is now caught and asked again; that fix has not been rerun on the hosted model.
+- **GLM 5.3 Flash, partial (30 December; a full rerun was started on 1 January):** the advice run scored 5 of 6 with the look-up and 0 of 6 without it. The sixth timed out because the free tier was slow. The other three runs (everyday, past questions, side by side) were cancelled when work paused, so GLM is unmeasured there.
 
 ## Unfinished
 
