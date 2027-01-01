@@ -112,6 +112,24 @@ pub fn record_call(
     )
 }
 
+/// Adds the prompt tokens a provider read from its cache to the row
+/// `record_call` just wrote for the same call.
+pub fn record_cached(
+    store: &dyn Store,
+    provider: &ProviderConfig,
+    cached: i64,
+    task_id: Option<i64>,
+    owner: bool,
+    tz_name: &str,
+    now: f64,
+) -> Result<(), StoreError> {
+    if cached <= 0 {
+        return Ok(());
+    }
+    let day = tz::day_in(tz_name, now).unwrap_or_else(|_| tz::day_in("UTC", now).unwrap());
+    store.usage_cached_add(&day, &provider.name, task_id, owner, cached)
+}
+
 pub fn get_budget(store: &dyn Store) -> BudgetCap {
     let raw = store.kv_get("usage_budget").ok().flatten().unwrap_or_default();
     if raw.trim().is_empty() {
@@ -289,7 +307,8 @@ pub fn report(
     let b = get_budget(store);
     let mut lines = Vec::new();
     let cost_part = if t.cost > 0.0 { format!(", ${:.4}", t.cost) } else { String::new() };
-    lines.push(format!("Today ({today_str}): {} call(s), {} tokens{cost_part}", t.calls, t.tokens));
+    let cached_part = if t.cached > 0 { format!(" ({} of them read from cache)", t.cached) } else { String::new() };
+    lines.push(format!("Today ({today_str}): {} call(s), {} tokens{cached_part}{cost_part}", t.calls, t.tokens));
     if b.usd > 0.0 || b.tokens > 0 {
         let mut caps = Vec::new();
         if b.usd > 0.0 {

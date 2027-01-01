@@ -184,10 +184,14 @@ mod tools_google;
 mod tools_home;
 #[path = "tools/import.rs"]
 mod tools_import;
+#[path = "tools/mailtidy.rs"]
+mod tools_mailtidy;
 #[path = "tools/mcp.rs"]
 mod tools_mcp;
 #[path = "tools/money.rs"]
 mod tools_money;
+#[path = "tools/office_edit.rs"]
+mod tools_office_edit;
 #[path = "tools/search.rs"]
 mod tools_search;
 #[path = "tools/send.rs"]
@@ -200,6 +204,8 @@ mod tools_todo;
 mod tools_update;
 #[path = "tools/wasm.rs"]
 mod tools_wasm;
+#[path = "tools/youtube.rs"]
+mod tools_youtube;
 #[path = "reply/turnlog.rs"]
 pub mod turnlog;
 #[path = "safety/unconfined.rs"]

@@ -55,6 +55,7 @@ const CORE: &[&str] = &[
     "caldav_list",
     "caldav_manage",
     "contacts_find",
+    "contacts_save",
     "mail_read",
     "mail_search",
     "mailbox_read",
@@ -109,10 +110,16 @@ const LATER: &[&str] = &[
     "drive_read",
     "drive_search",
     "drive_upload",
+    // change a file he sent; the attachment is in his folder, which jobs can't reach
+    "edit_excel",
+    "edit_pdf",
+    "edit_word",
     "mail_attachment",
     "mail_draft",
     "mail_send",
+    "mail_tidy",
     "mailbox_send",
+    "mailbox_tidy",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -158,15 +165,28 @@ mod tests {
         }
         // "mail Priya the agenda": her address is looked up before anything is drafted
         assert!(super::core("contacts_find"));
+        // a forwarded contact card can be saved, and a video link summarised
+        assert!(super::core("contacts_save") && !super::core("video_captions"));
         // a file in his own mailbox can be saved as soon as it is read
         for name in ["mailbox_read", "mailbox_attachment"] {
             assert!(super::core(name), "{name}");
+        }
+        // "archive these newsletters" finds the tidy tools next to the mail ones
+        for name in ["mail_tidy", "mailbox_tidy"] {
+            assert!(super::later(name) && offered(name), "{name}");
         }
         for name in ["update_self", "memory_export", "recipe_save", "mail_send", "drive_search", "calendar_manage"] {
             assert!(!super::core(name) && super::later(name) && offered(name), "{name}");
         }
         for name in super::CORE.iter().chain(super::LATER) {
             assert!(!(super::CORE.contains(name) && super::LATER.contains(name)), "{name} is in both");
+        }
+    }
+
+    #[test]
+    fn a_file_he_sent_can_be_edited_from_the_chat() {
+        for name in ["edit_word", "edit_excel", "edit_pdf"] {
+            assert!(super::later(name) && offered(name), "{name}");
         }
     }
 

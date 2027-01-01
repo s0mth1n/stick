@@ -19,6 +19,9 @@ comes up.
 | Hears your voice notes | Built | Groq or OpenAI with a key, a free speech server of your own, or nothing but its own computer with whisper.cpp installed |
 | Talks back out loud | Built | A speech service with a key, or on its own computer with espeak-ng (or Piper, for a natural voice) and ffmpeg |
 | Looks at your photos and screenshots | Built | Needs a model that can see pictures |
+| Watches the videos you send: a video, a round video message, or an mp4 sent as a file | Built | Needs ffmpeg on its computer, and says so plainly without it. What is said goes through the same speech to text as voice notes, and four frames spread through the video go to the picture model; up to 20 MB, as Telegram allows |
+| Uses a location or place pin you share ("weather here", "how far is the station from here") | Built | A live location is taken where it was when you shared it; its later moves are not followed |
+| Summarises a YouTube link | Built | From the video's captions; when it has none, it says so instead of guessing. Built and tested against a stand-in for YouTube only: the sandbox it was built in cannot reach YouTube |
 | Reads the files you send: PDF, Word, Excel, PowerPoint, OpenDocument, CSV, text, zip | Built | |
 | Reads scanned pages | Built | The pages go to the picture model; without one it says it can't read the scan |
 | Reads old Word (.doc) and RTF files | Built | Password-protected old Word files are refused |
@@ -63,9 +66,10 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Drafts messages and mail you approve before they go | Built | |
-| Reads, searches and sends your mail | Built | Gmail, or any mailbox over IMAP and SMTP (Fastmail, Outlook, a work server, Proton Bridge), over checked TLS; the password only ever goes inside TLS; from your own mailbox too, mail carries copies, blind copies and files, replies stay in the thread, and a file in a mail can be saved |
+| Reads, searches and sends your mail | Built | Gmail, or any mailbox over IMAP and SMTP (Fastmail, Outlook, a work server, Proton Bridge), over checked TLS; the password only ever goes inside TLS; from your own mailbox too, mail carries copies, blind copies and files, replies stay in the thread, and a file in a mail can be saved; tidying too (mark read or unread, flag or star, label, move, archive, delete to the bin, unsubscribe), each on one card that lists what matched, changing only those after your tap; Gmail tidying needs you to connect Google again once |
 | Finds free time and puts things on your calendar | Built | Google Calendar, or any calendar over CalDAV (Fastmail, Nextcloud, iCloud, a work server) over https: read in your zone with daily and weekly repeats, and events added, moved or deleted after your tap; free-time search is Google only |
 | Finds a person's email or number by name ("mail Priya the agenda") | Built | From your address book over CardDAV (https, or this machine) and from the To and Cc lines of your last 50 sent mails (Gmail or your own mailbox); read-only, no mail text is read; up to 5 people, and when more than one fits you're asked which one |
+| Saves a contact card you forward to your address book | Built | Over CardDAV (https, or this machine), only after your tap on a card, and never over a card already there; without an address book it says it can't save one |
 | Works with your Drive, Docs and Sheets | Built | |
 | Slack, Notion and other apps | Built | Through a tool server you connect; none are built in |
 | Phone calls and texts for you | Held | Left out for now: you said to leave phone out |
@@ -87,6 +91,7 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Word documents, spreadsheets, slides and PDFs | Built | Checked by Microsoft's own format validator on GitHub; never opened in Microsoft Office itself |
+| Changes a Word, Excel or PDF file you already have: fix words, add or remove a paragraph, change cells, add rows and a total, merge, split, rotate or delete PDF pages, fill a PDF form | Built | Your original is never changed; you get a new copy (e.g. resume-edited.docx). A form field that signs or certifies something is left for you. Never opened in Office itself |
 | A web page you can share | Built | |
 | Pictures from a description | Built | |
 | Writing, running, reviewing and fixing code | Built | |

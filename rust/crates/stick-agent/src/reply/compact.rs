@@ -278,10 +278,16 @@ pub fn split_front(msgs: &[Message], window: usize) -> (Vec<Message>, Vec<Messag
     let sys_head = usize::from(msgs.first().map(|m| m.role == Role::System).unwrap_or(false));
     let ask = msgs.iter().rposition(|m| m.role == Role::User);
     let mut head = msgs[..sys_head].to_vec();
+    // The note just before his message is this turn's own (the time, what was
+    // recalled): it stays with his message and is never summed up.
+    let note = ask.filter(|&a| a > sys_head && msgs[a - 1].role == Role::System).map(|a| a - 1);
+    if let Some(n) = note {
+        head.push(msgs[n].clone());
+    }
     if let Some(a) = ask {
         head.push(msgs[a].clone());
     }
-    let pre = &msgs[sys_head..ask.unwrap_or(msgs.len())];
+    let pre = &msgs[sys_head..note.or(ask).unwrap_or(msgs.len())];
     let post = if let Some(a) = ask { &msgs[a + 1..] } else { &[] };
     let budget = ((window as f64) * TAIL_FRAC) as usize;
     let mut used = 0usize;
@@ -470,3 +476,28 @@ pub use stick_core::images::{
     decay_old_tool_images, emergency_strip_large_images, is_image_rejection_error, strip_all_images_in_values,
     IMAGE_TOKEN_COST, TOOL_IMAGE_DECAY_KEEP_BYTES, TOOL_IMAGE_DECAY_TRIGGER_BYTES,
 };
+
+#[cfg(test)]
+mod turn_note_tests {
+    use super::*;
+
+    /// The note just before his message holds this turn's time and what was
+    /// recalled for it; a fold of the older talk must keep it whole, beside
+    /// his message, and never sum it up with the rest.
+    #[test]
+    fn a_fold_keeps_the_turn_note_beside_his_message() {
+        let mut msgs = vec![Message::system("rules")];
+        for i in 0..4 {
+            msgs.push(Message::user(format!("older question {i} about the trip")));
+            msgs.push(Message::assistant(format!("older answer {i} about the trip")));
+        }
+        msgs.push(Message::system("Now, for this turn: Today is Fri 1 Jan."));
+        msgs.push(Message::user("and the train?"));
+        let (out, changed) = compact_messages(&msgs, 100, true, None);
+        assert!(changed);
+        assert_eq!(out[0].content, "rules");
+        assert_eq!(out[1].content, "Now, for this turn: Today is Fri 1 Jan.");
+        assert_eq!(out[2].content, "and the train?");
+        assert!(out[3..].iter().all(|m| !m.content.contains("Now, for this turn")), "{out:?}");
+    }
+}

@@ -13,6 +13,7 @@ use crate::tools_google;
 use crate::tools_home;
 use crate::tools_memory;
 use crate::tools_money::{self, ToolRunner};
+use crate::tools_office_edit;
 use crate::tools_skills;
 use crate::{AgentShared, WeakAgentOps};
 use async_trait::async_trait;
@@ -89,8 +90,21 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         stick_integrations::caldav::CalDav::new(acct, egress)
     });
     let gmail_on = google.is_connected;
+    // Where a one-click unsubscribe is posted from: the same guarded web
+    // client as the web tools, under his network policy.
+    let unsub_net = {
+        let egress = match cfg_opt.as_ref() {
+            Some(cfg) if !cfg.net_allow.is_empty() || !cfg.net_deny.is_empty() => {
+                let policy = stick_web::netpolicy::Policy::new(cfg.net_allow.iter(), cfg.net_deny.iter()).with_env();
+                stick_web::egress::Egress::system(policy).with_log(&data_dir)
+            }
+            _ => shared.web_runtime.egress.clone(),
+        };
+        crate::tools_mailtidy::UnsubNet::new(Some(egress))
+    };
     // Finding a person's address by name: his CardDAV address book, and the
     // people he wrote to in his sent Gmail or his own mailbox's Sent folder.
+    let address_book;
     let contacts = {
         let book = crate::tools_contacts::detect_carddav(&data_dir, cfg_opt.as_ref()).map(|acct| {
             let egress = match cfg_opt.as_ref() {
@@ -103,6 +117,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             };
             stick_integrations::contacts::CardDav::new(acct, egress)
         });
+        address_book = book.clone();
         crate::tools_contacts::ContactsFindTool::new(book, gmail_on.then(|| google.auth.clone()), mailbox.clone())
     };
 
@@ -141,6 +156,8 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let weather: Arc<dyn Tool> =
         Arc::new(tools_everyday::WeatherTool::new(Arc::clone(&shared.web_runtime)).with_timezone(&tz));
     let maps: Arc<dyn Tool> = Arc::new(tools_everyday::MapsTool::new(Arc::clone(&shared.web_runtime)));
+    let video_captions: Arc<dyn Tool> =
+        Arc::new(crate::tools_youtube::VideoCaptionsTool::new(shared.web_runtime.egress.clone()));
     let day_view = Arc::new(tools_everyday::DayViewTool::new(
         Arc::clone(&shared.store),
         Arc::clone(&shared.clock),
@@ -178,6 +195,9 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let search_files: Arc<dyn Tool> = Arc::new(tools_files::SearchFilesTool::new(shared.deny_cfg.clone()));
     let documents: Arc<dyn Tool> = Arc::new(tools_files::DocumentsTool::new(Arc::clone(&shared.store)));
     let edit_document: Arc<dyn Tool> = Arc::new(tools_files::EditDocumentTool::new(shared.deny_cfg.clone()));
+    let edit_word: Arc<dyn Tool> = Arc::new(tools_office_edit::EditWordTool::new(shared.deny_cfg.clone()));
+    let edit_excel: Arc<dyn Tool> = Arc::new(tools_office_edit::EditExcelTool::new(shared.deny_cfg.clone()));
+    let edit_pdf: Arc<dyn Tool> = Arc::new(tools_office_edit::EditPdfTool::new(shared.deny_cfg.clone()));
     let restore_file: Arc<dyn Tool> = Arc::new(tools_files::RestoreFileTool::new(tz.clone()));
     let send_download: Arc<dyn Tool> = Arc::new(tools_files::SendDownloadTool);
 
@@ -234,6 +254,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         front.register(Arc::clone(&convert));
         front.register(Arc::clone(&weather));
         front.register(Arc::clone(&maps));
+        front.register(Arc::clone(&video_captions));
         front.register(day_view);
         front.register(Arc::clone(&schedule_task));
         front.register(manage_schedule);
@@ -246,6 +267,9 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         front.register(Arc::clone(&search_files));
         front.register(Arc::clone(&documents));
         front.register(Arc::clone(&edit_document));
+        front.register(Arc::clone(&edit_word));
+        front.register(Arc::clone(&edit_excel));
+        front.register(Arc::clone(&edit_pdf));
         front.register(Arc::clone(&restore_file));
         front.register(Arc::clone(&send_download));
 
@@ -279,6 +303,12 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             front.register(Arc::new(tools_google::MailReadTool::new(auth.clone())));
             front.register(Arc::new(tools_google::MailAttachmentTool::new(auth.clone())));
             front.register(Arc::new(tools_google::MailDraftTool::new(auth.clone(), shared.deny_cfg.clone())));
+            front.register(Arc::new(crate::tools_mailtidy::MailTidyTool::new(
+                auth.clone(),
+                Arc::clone(&nonces),
+                Some(Arc::clone(&broker)),
+                unsub_net.clone(),
+            )));
             front.register(Arc::new(tools_google::MailSendTool::new(
                 auth.clone(),
                 Arc::clone(&shared.store),
@@ -331,6 +361,14 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         if contacts.has_source() {
             front.register(Arc::new(contacts));
         }
+        // Saving a person to his address book, after his tap (ONLY with one).
+        if let Some(book) = address_book {
+            front.register(Arc::new(crate::tools_contacts::ContactsSaveTool::new(
+                book,
+                Arc::clone(&nonces),
+                Some(Arc::clone(&broker)),
+            )));
+        }
         // His CalDAV calendar (ONLY when configured).
         if let Some(cal) = caldav {
             front.register(Arc::new(crate::tools_caldav::CalDavListTool::new(
@@ -354,6 +392,12 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             front.register(Arc::new(tools_google::MailboxSearchTool::new(acct.clone())));
             front.register(Arc::new(tools_google::MailboxReadTool::new(acct.clone())));
             front.register(Arc::new(tools_google::MailboxAttachmentTool::new(acct.clone())));
+            front.register(Arc::new(crate::tools_mailtidy::MailboxTidyTool::new(
+                acct.clone(),
+                Arc::clone(&nonces),
+                Some(Arc::clone(&broker)),
+                unsub_net,
+            )));
             front.register(Arc::new(tools_google::MailboxSendTool::new(
                 acct,
                 Arc::clone(&shared.store),
@@ -371,6 +415,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         worker.register(date_math);
         worker.register(convert);
         worker.register(weather);
+        worker.register(video_captions);
         worker.register(maps);
         worker.register(schedule_task);
         worker.register(react);
@@ -379,6 +424,9 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         worker.register(search_files);
         worker.register(documents);
         worker.register(edit_document);
+        worker.register(edit_word);
+        worker.register(edit_excel);
+        worker.register(edit_pdf);
         worker.register(restore_file);
         worker.register(send_download);
 

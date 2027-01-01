@@ -523,7 +523,14 @@ async fn his_voice_rules_in_soul_md_reach_the_model() {
     let model = model_state.lock().unwrap();
     let system = model.requests[0]["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("Voice (from SOUL.md):\n# Voice\nAlways sign off as Stick."), "{system}");
-    assert!(system.contains("answer in Hinglish"), "{system}");
+    // His language changes with each message, so it sits in the note just
+    // before his message, not in the system prompt.
+    let msgs = model.requests[0]["messages"].as_array().unwrap();
+    let ask = msgs.iter().rposition(|m| m["role"] == "user").unwrap();
+    let note = msgs[ask - 1]["content"].as_str().unwrap();
+    assert_eq!(msgs[ask - 1]["role"], "system");
+    assert!(note.contains("answer in Hinglish"), "{note}");
+    assert!(!system.contains("answer in Hinglish"), "{system}");
 }
 
 #[tokio::test]
@@ -535,7 +542,7 @@ async fn something_that_cannot_be_read_is_said_not_dropped() {
             "message_id": 7,
             "from": {"id": 424242, "first_name": "Owner"},
             "chat": {"id": 424242, "type": "private"},
-            "location": {"latitude": 18.5, "longitude": 73.8}
+            "sticker": {"file_id": "made-up-sticker", "emoji": "x", "width": 512, "height": 512}
         }
     })]])
     .await;
@@ -578,7 +585,8 @@ async fn something_that_cannot_be_read_is_said_not_dropped() {
     let tg = tg_state.lock().unwrap();
     assert_eq!(tg.sent_messages.len(), 1);
     let said = tg.sent_messages[0]["text"].as_str().unwrap();
-    assert!(said.contains("a location") && said.contains("cannot read"), "{said}");
+    // A location is read now (tests/telegram_inputs.rs); a sticker still is not.
+    assert!(said.contains("a sticker") && said.contains("cannot read"), "{said}");
 }
 
 /// One message from the owner against a scripted model: what was sent to him,

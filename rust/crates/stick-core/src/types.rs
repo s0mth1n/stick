@@ -252,6 +252,9 @@ pub struct Usage {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub total_tokens: u64,
+    /// Of the prompt tokens, how many the provider read from its prompt cache.
+    #[serde(default)]
+    pub cached_tokens: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -318,6 +321,11 @@ pub enum AttachmentKind {
     Document,
     Voice,
     Photo,
+    /// A video, a round video message, or a video sent as a file.
+    Video,
+    /// A contact card: no file, the card's own text rides in `note` until
+    /// the agent wraps it as data.
+    Contact,
 }
 
 /// A file the owner sent with a message. The channel names it; the agent
@@ -331,7 +339,8 @@ pub struct Attachment {
     pub size: u64,
     pub duration_s: u64,
     /// Filled by the agent: what the model is shown about the file. The
-    /// contents are data, never the owner's words.
+    /// contents are data, never the owner's words. For a contact card the
+    /// channel puts the card here as a vCard, and the agent replaces it.
     pub note: String,
     /// Filled by the agent: a picture as a data URL, metadata stripped.
     pub image: String,
@@ -777,6 +786,9 @@ pub struct UsageDayTotal {
     pub cost: f64,
     pub unpriced: i64,
     pub estimated: i64,
+    /// Prompt tokens the providers read from their prompt cache.
+    #[serde(default)]
+    pub cached: i64,
 }
 
 /// A piece of an earlier message, found again.

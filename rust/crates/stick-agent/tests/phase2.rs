@@ -266,6 +266,14 @@ fn call_resp(calls: Vec<(&str, &str, Value)>) -> ChatResponse {
     }
 }
 
+/// The note that comes just before his message in a chat request: what
+/// changes with each message (the time, what was found for it).
+fn turn_note(req: &ChatRequest) -> String {
+    let ask = req.messages.iter().rposition(|m| m.role == stick_core::Role::User).expect("his message");
+    assert!(ask > 0 && req.messages[ask - 1].role == stick_core::Role::System, "{:?}", req.messages);
+    req.messages[ask - 1].content.clone()
+}
+
 fn msg(mid: i64, text: &str) -> InboundEvent {
     InboundEvent {
         update_id: mid,
@@ -1717,7 +1725,8 @@ async fn something_said_long_ago_reaches_the_chat_prompt() {
             .unwrap();
     }
     agent.process_batch(vec![msg(1, "what is my locker code")]).await;
-    let system = asked.requests()[0].messages[0].content.clone();
+    // Found for this message, so it comes in the note just before it.
+    let system = turn_note(&asked.requests()[0]);
     assert!(system.contains("From earlier in this chat"), "{system}");
     assert!(system.contains("the gym locker code is 4471"), "{system}");
 }
@@ -1753,7 +1762,7 @@ async fn an_edited_message_is_put_to_the_model_as_an_edit() {
     let mut ev = msg(1, "make it 9 pm");
     ev.edited = true;
     agent.process_batch(vec![ev]).await;
-    let system = asked.requests()[0].messages[0].content.clone();
+    let system = turn_note(&asked.requests()[0]);
     assert!(system.contains("is an edit of one he sent earlier"), "{system}");
 }
 

@@ -99,6 +99,68 @@ pub fn check_read_only_command(cmd_line: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What the tidy path may send. Only these verbs, and after UID only these
+/// commands; a bare STORE, COPY, MOVE or EXPUNGE (which act on sequence
+/// numbers, or on every deleted message), CLOSE (which erases every deleted
+/// message), DELETE, CREATE, RENAME and APPEND are all refused.
+pub const TIDY_COMMANDS: &[&str] = &["LOGIN", "CAPABILITY", "LIST", "EXAMINE", "SELECT", "UID", "NOOP", "LOGOUT"];
+pub const TIDY_UID_COMMANDS: &[&str] = &["SEARCH", "FETCH", "STORE", "MOVE", "COPY", "EXPUNGE"];
+const TIDY_FLAGS: &[&str] = &["\\SEEN", "\\FLAGGED", "\\DELETED"];
+const TIDY_STORE_ITEMS: &[&str] = &["+FLAGS", "+FLAGS.SILENT", "-FLAGS", "-FLAGS.SILENT"];
+
+fn explicit_uid_set(set: &str) -> bool {
+    !set.is_empty() && set.split(',').all(|u| !u.is_empty() && u.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The guard for the tidy path. Changes name their messages by UID, one by
+/// one (no ranges, no `*`), a flag change adds or removes only \Seen,
+/// \Flagged or \Deleted, and EXPUNGE is only ever UID EXPUNGE of named UIDs.
+pub fn check_tidy_command(cmd_line: &str) -> Result<(), String> {
+    if cmd_line.contains(['\r', '\n']) {
+        return Err("refused a line break inside an IMAP command".to_string());
+    }
+    let mut words = cmd_line.split_whitespace();
+    let verb = words.next().unwrap_or("").to_ascii_uppercase();
+    if !TIDY_COMMANDS.contains(&verb.as_str()) {
+        return Err(format!("command '{verb}' is not allowed when tidying mail"));
+    }
+    if verb != "UID" {
+        return Ok(());
+    }
+    let sub = words.next().unwrap_or("").to_ascii_uppercase();
+    if !TIDY_UID_COMMANDS.contains(&sub.as_str()) {
+        return Err(format!("command 'UID {sub}' is not allowed when tidying mail"));
+    }
+    let set = words.next().unwrap_or("");
+    match sub.as_str() {
+        "FETCH" if cmd_line.to_ascii_uppercase().contains("BODY[") => {
+            Err("refused BODY[] without .PEEK[] when tidying mail".to_string())
+        }
+        "STORE" | "MOVE" | "COPY" | "EXPUNGE" if !explicit_uid_set(set) => {
+            Err(format!("refused UID {sub} without a list of named messages"))
+        }
+        "EXPUNGE" if words.next().is_some() => Err("refused UID EXPUNGE with more than a list of UIDs".to_string()),
+        "STORE" => {
+            let item = words.next().unwrap_or("").to_ascii_uppercase();
+            if !TIDY_STORE_ITEMS.contains(&item.as_str()) {
+                return Err(format!("refused UID STORE {item}: flags are only added or removed"));
+            }
+            let flags: String = words.collect::<Vec<_>>().join(" ");
+            let inner = flags.trim().trim_start_matches('(').trim_end_matches(')');
+            if inner.trim().is_empty() {
+                return Err("refused UID STORE with no flag".to_string());
+            }
+            for f in inner.split_whitespace() {
+                if !TIDY_FLAGS.contains(&f.to_ascii_uppercase().as_str()) {
+                    return Err(format!("refused UID STORE of flag {f}"));
+                }
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Resolve mailbox password strictly through host-scoped `stick_safety::secrets::resolve`.
 pub fn resolve_password(account: &MailAccount, for_smtp: bool) -> Result<String, String> {
     let (scheme, host) =
@@ -475,6 +537,12 @@ fn extract_boundary(ct: &str) -> Option<String> {
 #[async_trait]
 pub trait ImapTransport: Send + Sync {
     async fn run_command(&mut self, tag: &str, cmd: &str) -> Result<Vec<String>, String>;
+    /// A command on the tidy path, checked by `check_tidy_command` instead
+    /// of the read-only guard. A connection that cannot tidy refuses it.
+    async fn run_tidy_command(&mut self, tag: &str, cmd: &str) -> Result<Vec<String>, String> {
+        let _ = (tag, cmd);
+        Err("this mail connection cannot tidy mail; nothing was changed".to_string())
+    }
 }
 
 #[async_trait]
@@ -537,6 +605,17 @@ impl PlainImapTransport {
 impl ImapTransport for PlainImapTransport {
     async fn run_command(&mut self, tag: &str, cmd: &str) -> Result<Vec<String>, String> {
         check_read_only_command(cmd)?;
+        self.send_line(tag, cmd).await
+    }
+
+    async fn run_tidy_command(&mut self, tag: &str, cmd: &str) -> Result<Vec<String>, String> {
+        check_tidy_command(cmd)?;
+        self.send_line(tag, cmd).await
+    }
+}
+
+impl PlainImapTransport {
+    async fn send_line(&mut self, tag: &str, cmd: &str) -> Result<Vec<String>, String> {
         let line = format!("{tag} {cmd}\r\n");
         self.writer.write_all(line.as_bytes()).await.map_err(|e| format!("imap write failed: {e}"))?;
         self.writer.flush().await.map_err(|e| format!("imap flush failed: {e}"))?;
@@ -732,29 +811,66 @@ impl SmtpTransport for PlainSmtpTransport {
 /// The folder that holds the mail he sent: the one his server marks `\Sent`
 /// (RFC 6154), else the first with a usual name for it.
 pub fn sent_folder_from_list(lines: &[String]) -> Option<String> {
+    special_folder_from_list(
+        lines,
+        "\\sent",
+        &["sent", "sent items", "sent messages", "sent mail", "[gmail]/sent mail", "inbox.sent"],
+    )
+}
+
+/// The folder his server marks `\Archive` (RFC 6154), else the first with a
+/// usual name for one.
+pub fn archive_folder_from_list(lines: &[String]) -> Option<String> {
+    special_folder_from_list(lines, "\\archive", &["archive", "archives", "[gmail]/all mail", "inbox.archive"])
+}
+
+/// The folder his server marks `\Trash` (RFC 6154), else the first with a
+/// usual name for one.
+pub fn trash_folder_from_list(lines: &[String]) -> Option<String> {
+    special_folder_from_list(
+        lines,
+        "\\trash",
+        &["trash", "deleted items", "deleted messages", "bin", "[gmail]/trash", "[gmail]/bin", "inbox.trash"],
+    )
+}
+
+/// Every selectable folder name in a LIST answer.
+pub fn folders_from_list(lines: &[String]) -> Vec<String> {
+    lines.iter().filter_map(|l| list_entry(l)).filter(|(f, _)| !f.contains("\\noselect")).map(|(_, n)| n).collect()
+}
+
+/// `(flags in lower case, name)` of one `* LIST` line.
+fn list_entry(ln: &str) -> Option<(String, String)> {
+    let rest = ln.strip_prefix("* LIST ")?;
+    let close = rest.find(')')?;
+    let flags = rest[..close].to_ascii_lowercase();
+    // after the flags: the delimiter ("/" or NIL), then the name
+    let after = rest[close + 1..].trim_start();
+    let after = if let Some(a) = after.strip_prefix("NIL") {
+        a
+    } else if after.starts_with('"') {
+        after[1..].find('"').map(|i| &after[i + 2..]).unwrap_or("")
+    } else {
+        after
+    };
+    let name = after.trim().trim_matches('"').to_string();
+    if name.is_empty() {
+        return None;
+    }
+    Some((flags, name))
+}
+
+fn special_folder_from_list(lines: &[String], flag: &str, usual: &[&str]) -> Option<String> {
     let mut named = None;
     for ln in lines {
-        let Some(rest) = ln.strip_prefix("* LIST ") else { continue };
-        let Some(close) = rest.find(')') else { continue };
-        let flags = rest[..close].to_ascii_lowercase();
-        // after the flags: the delimiter ("/" or NIL), then the name
-        let after = rest[close + 1..].trim_start();
-        let after = if let Some(a) = after.strip_prefix("NIL") {
-            a
-        } else if after.starts_with('"') {
-            after[1..].find('"').map(|i| &after[i + 2..]).unwrap_or("")
-        } else {
-            after
-        };
-        let name = after.trim().trim_matches('"').to_string();
-        if name.is_empty() || flags.contains("\\noselect") {
+        let Some((flags, name)) = list_entry(ln) else { continue };
+        if flags.contains("\\noselect") {
             continue;
         }
-        if flags.contains("\\sent") {
+        if flags.trim_start_matches('(').split_whitespace().any(|f| f == flag) {
             return Some(name);
         }
         let low = name.to_ascii_lowercase();
-        let usual = ["sent", "sent items", "sent messages", "sent mail", "[gmail]/sent mail", "inbox.sent"];
         if named.is_none() && usual.contains(&low.as_str()) {
             named = Some(name);
         }
@@ -1078,4 +1194,440 @@ where
     F: FnOnce() -> bool,
 {
     send_gated_code(transport, from, to, subject, body, approved).await.map(|(msg, _)| msg)
+}
+
+// ---------------- tidying his mailbox ----------------
+
+/// At most this many messages on one tidy card.
+pub const TIDY_MAX: usize = 500;
+/// Moves and deletes go to the server this many at a time.
+pub const TIDY_BATCH: usize = 50;
+
+/// What a tidy does to the messages on the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TidyAction {
+    Read,
+    Unread,
+    Flag,
+    Move,
+    Archive,
+    Delete,
+}
+
+impl TidyAction {
+    pub fn parse(word: &str) -> Option<Self> {
+        Some(match word.trim().to_ascii_lowercase().replace([' ', '-'], "_").as_str() {
+            "read" | "mark_read" | "seen" => Self::Read,
+            "unread" | "mark_unread" | "unseen" => Self::Unread,
+            "flag" | "star" | "flagged" => Self::Flag,
+            "move" => Self::Move,
+            "archive" => Self::Archive,
+            "delete" | "trash" => Self::Delete,
+            _ => return None,
+        })
+    }
+
+    /// Whether the messages leave the folder.
+    pub fn moves(self) -> bool {
+        matches!(self, Self::Move | Self::Archive | Self::Delete)
+    }
+}
+
+/// How the messages to tidy were named.
+#[derive(Debug, Clone)]
+pub enum TidyPick {
+    /// IMAP SEARCH words, as mailbox_search takes them.
+    Query(String),
+    /// The numbers mailbox_search printed (message numbers in the folder).
+    Numbers(Vec<u32>),
+}
+
+/// The headers of one message that a tidy card and an unsubscribe need.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TidyHeaders {
+    pub uid: String,
+    pub from: String,
+    pub subject: String,
+    pub list_unsubscribe: String,
+    pub list_unsubscribe_post: String,
+}
+
+/// What a tidy search found, before anything changes.
+#[derive(Debug, Clone, Default)]
+pub struct TidyFound {
+    pub uidvalidity: String,
+    /// The UIDs to act on, oldest first, at most `TIDY_MAX` (the newest).
+    pub uids: Vec<String>,
+    /// How many matched in all.
+    pub total: usize,
+    /// Headers of the newest few, newest first.
+    pub newest: Vec<TidyHeaders>,
+    pub folders: Vec<String>,
+    pub archive: Option<String>,
+    pub trash: Option<String>,
+}
+
+/// What a tidy changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TidyDone {
+    /// Messages changed.
+    pub changed: usize,
+    /// Carded messages no longer in the folder.
+    pub gone: usize,
+    /// Copied away and marked \Deleted, but left in the folder, because the
+    /// server offers neither MOVE nor UIDPLUS.
+    pub left_marked: usize,
+}
+
+fn quoted(s: &str) -> String {
+    format!("\"{}\"", s.replace(['"', '\r', '\n'], ""))
+}
+
+fn login_line(user: &str, password: &str) -> String {
+    format!("LOGIN \"{}\" \"{}\"", user.replace('"', ""), password.replace('"', ""))
+}
+
+/// The `[UIDVALIDITY n]` of an EXAMINE or SELECT answer.
+pub fn uidvalidity_of(lines: &[String]) -> Option<String> {
+    lines.iter().find_map(|l| {
+        let up = l.to_ascii_uppercase();
+        let at = up.find("[UIDVALIDITY ")?;
+        let rest = &l[at + 13..];
+        let n: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        (!n.is_empty()).then_some(n)
+    })
+}
+
+fn search_numbers(lines: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("* SEARCH"))
+        .flat_map(str::split_whitespace)
+        .filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()))
+        .map(ToString::to_string)
+        .collect();
+    out.sort_by_key(|u| u.parse::<u64>().unwrap_or(0));
+    out.dedup();
+    out
+}
+
+fn capabilities(lines: &[String]) -> Vec<String> {
+    lines
+        .iter()
+        .filter_map(|l| l.strip_prefix("* CAPABILITY"))
+        .flat_map(str::split_whitespace)
+        .map(str::to_ascii_uppercase)
+        .collect()
+}
+
+fn uid_in(line: &str) -> Option<String> {
+    let up = line.to_ascii_uppercase();
+    let mut from = 0;
+    while let Some(i) = up[from..].find("UID ") {
+        let at = from + i;
+        let before_ok = at == 0 || !up.as_bytes()[at - 1].is_ascii_alphanumeric();
+        let n: String = line[at + 4..].chars().take_while(char::is_ascii_digit).collect();
+        if before_ok && !n.is_empty() {
+            return Some(n);
+        }
+        from = at + 4;
+    }
+    None
+}
+
+/// Header blocks of a `UID FETCH ... BODY.PEEK[HEADER.FIELDS (...)]` answer,
+/// one per message, with the UID each came under. Folded lines are joined.
+pub fn fetched_header_blocks(lines: &[String]) -> Vec<(String, Vec<(String, String)>)> {
+    let mut out: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let mut in_block = false;
+    let mut waiting_uid = false;
+    for l in lines {
+        if !in_block {
+            if l.starts_with('*') && l.ends_with('}') && l.to_ascii_uppercase().contains(" FETCH ") {
+                let uid = uid_in(l);
+                waiting_uid = uid.is_none();
+                out.push((uid.unwrap_or_default(), Vec::new()));
+                in_block = true;
+            } else if waiting_uid {
+                // the UID can come after the literal: ` UID 42)`
+                if let (Some(uid), Some(last)) = (uid_in(l), out.last_mut()) {
+                    last.0 = uid;
+                }
+                waiting_uid = false;
+            }
+            continue;
+        }
+        if l.is_empty() {
+            in_block = false;
+            continue;
+        }
+        let Some(last) = out.last_mut() else { continue };
+        if l.starts_with(' ') || l.starts_with('\t') {
+            if let Some(h) = last.1.last_mut() {
+                h.1.push(' ');
+                h.1.push_str(l.trim());
+            }
+            continue;
+        }
+        if let Some((name, value)) = l.split_once(':') {
+            last.1.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
+        }
+    }
+    out.retain(|(uid, _)| !uid.is_empty());
+    out
+}
+
+fn headers_of(uid: &str, fields: &[(String, String)]) -> TidyHeaders {
+    let get = |n: &str| fields.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone()).unwrap_or_default();
+    TidyHeaders {
+        uid: uid.to_string(),
+        from: decode_rfc2047(&get("from")),
+        subject: decode_rfc2047(&get("subject")),
+        list_unsubscribe: get("list-unsubscribe"),
+        list_unsubscribe_post: get("list-unsubscribe-post"),
+    }
+}
+
+async fn tidy_fetch_headers(t: &mut dyn ImapTransport, tag: &str, uids: &[String]) -> Result<Vec<TidyHeaders>, String> {
+    if uids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let lines = t
+        .run_tidy_command(
+            tag,
+            &format!(
+                "UID FETCH {} (UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST)])",
+                uids.join(",")
+            ),
+        )
+        .await?;
+    let blocks = fetched_header_blocks(&lines);
+    // newest (highest UID) first
+    let mut out: Vec<TidyHeaders> =
+        uids.iter().filter_map(|u| blocks.iter().find(|(b, _)| b == u).map(|(_, f)| headers_of(u, f))).collect();
+    out.reverse();
+    Ok(out)
+}
+
+/// Finds what a tidy would touch, without changing anything: the folder is
+/// opened with EXAMINE, the messages are found by UID SEARCH and only the
+/// headers of the newest `sample` are read, with BODY.PEEK.
+pub async fn imap_tidy_find(
+    t: &mut dyn ImapTransport,
+    user: &str,
+    password: &str,
+    folder: &str,
+    pick: &TidyPick,
+    sample: usize,
+) -> Result<TidyFound, String> {
+    t.run_tidy_command("T1", &login_line(user, password)).await?;
+    let listed = t.run_tidy_command("T2", "LIST \"\" \"*\"").await?;
+    let opened = t.run_tidy_command("T3", &format!("EXAMINE {}", quoted(folder))).await?;
+    let search = match pick {
+        TidyPick::Query(q) => {
+            let q = q.replace(['\r', '\n'], " ");
+            let q = if q.trim().is_empty() { "ALL".to_string() } else { q.trim().to_string() };
+            format!("UID SEARCH {q}")
+        }
+        TidyPick::Numbers(n) if n.is_empty() => return Err("no message numbers were given".to_string()),
+        // A bare number set in SEARCH is message numbers; UID SEARCH answers
+        // with the UIDs of those messages, which stay put while he decides.
+        TidyPick::Numbers(n) => {
+            format!("UID SEARCH {}", n.iter().map(ToString::to_string).collect::<Vec<_>>().join(","))
+        }
+    };
+    let found = search_numbers(&t.run_tidy_command("T4", &search).await?);
+    let total = found.len();
+    let uids: Vec<String> = found[total.saturating_sub(TIDY_MAX)..].to_vec();
+    let newest: Vec<String> = uids[uids.len().saturating_sub(sample)..].to_vec();
+    let newest = tidy_fetch_headers(t, "T5", &newest).await;
+    let _ = t.run_tidy_command("T9", "LOGOUT").await;
+    Ok(TidyFound {
+        uidvalidity: uidvalidity_of(&opened).unwrap_or_default(),
+        uids,
+        total,
+        newest: newest?,
+        folders: folders_from_list(&listed),
+        archive: archive_folder_from_list(&listed),
+        trash: trash_folder_from_list(&listed),
+    })
+}
+
+/// The headers of messages he already saw on a card, read again without
+/// changing anything, after checking the folder's UIDs still mean the same
+/// messages.
+pub async fn imap_tidy_headers(
+    t: &mut dyn ImapTransport,
+    user: &str,
+    password: &str,
+    folder: &str,
+    uidvalidity: &str,
+    uids: &[String],
+) -> Result<Vec<TidyHeaders>, String> {
+    t.run_tidy_command("H1", &login_line(user, password)).await?;
+    let opened = t.run_tidy_command("H2", &format!("EXAMINE {}", quoted(folder))).await?;
+    if uidvalidity_of(&opened).unwrap_or_default() != uidvalidity {
+        let _ = t.run_tidy_command("H9", "LOGOUT").await;
+        return Err(format!("{folder} was renumbered on the server since the card"));
+    }
+    let out = tidy_fetch_headers(t, "H3", uids).await;
+    let _ = t.run_tidy_command("H9", "LOGOUT").await;
+    out
+}
+
+/// Does `action` to exactly the carded `uids` and nothing else. The folder
+/// is opened with SELECT only here; its UIDVALIDITY must still be the one
+/// on the card. Moves go `TIDY_BATCH` at a time by UID MOVE, or by UID COPY
+/// and \Deleted on the originals where MOVE is not offered, erased by UID
+/// EXPUNGE of those UIDs only when UIDPLUS is offered. Never a bare
+/// EXPUNGE, never CLOSE.
+#[allow(clippy::too_many_arguments)]
+pub async fn imap_tidy_apply(
+    t: &mut dyn ImapTransport,
+    user: &str,
+    password: &str,
+    folder: &str,
+    uidvalidity: &str,
+    uids: &[String],
+    action: TidyAction,
+    target: Option<&str>,
+) -> Result<TidyDone, String> {
+    if uids.is_empty() || !explicit_uid_set(&uids.join(",")) {
+        return Err("the card named no messages".to_string());
+    }
+    let target = match (action.moves(), target.map(str::trim)) {
+        (true, Some(f)) if !f.is_empty() => Some(f),
+        (true, _) => return Err("there is no folder to move them to".to_string()),
+        (false, _) => None,
+    };
+    t.run_tidy_command("U1", &login_line(user, password)).await?;
+    let caps = capabilities(&t.run_tidy_command("U2", "CAPABILITY").await?);
+    let opened = t.run_tidy_command("U3", &format!("SELECT {}", quoted(folder))).await?;
+    if uidvalidity.is_empty() || uidvalidity_of(&opened).unwrap_or_default() != uidvalidity {
+        let _ = t.run_tidy_command("U9", "LOGOUT").await;
+        return Err(format!("{folder} was renumbered on the server since the card, so nothing was changed"));
+    }
+    let present = search_numbers(&t.run_tidy_command("U4", &format!("UID SEARCH UID {}", uids.join(","))).await?);
+    let present: Vec<String> = uids.iter().filter(|u| present.contains(u)).cloned().collect();
+    let mut done = TidyDone { gone: uids.len() - present.len(), ..TidyDone::default() };
+    let has_move = caps.iter().any(|c| c == "MOVE");
+    let has_uidplus = caps.iter().any(|c| c == "UIDPLUS");
+    let mut n = 0usize;
+    let mut result = Ok(());
+    for batch in present.chunks(TIDY_BATCH) {
+        let set = batch.join(",");
+        let mut tag = || {
+            n += 1;
+            format!("U{}", 10 + n)
+        };
+        let step: Result<(), String> = async {
+            match (action, target) {
+                (TidyAction::Read, _) => {
+                    t.run_tidy_command(&tag(), &format!("UID STORE {set} +FLAGS.SILENT (\\Seen)")).await?;
+                }
+                (TidyAction::Unread, _) => {
+                    t.run_tidy_command(&tag(), &format!("UID STORE {set} -FLAGS.SILENT (\\Seen)")).await?;
+                }
+                (TidyAction::Flag, _) => {
+                    t.run_tidy_command(&tag(), &format!("UID STORE {set} +FLAGS.SILENT (\\Flagged)")).await?;
+                }
+                (_, Some(to)) if has_move => {
+                    t.run_tidy_command(&tag(), &format!("UID MOVE {set} {}", quoted(to))).await?;
+                }
+                (_, Some(to)) => {
+                    t.run_tidy_command(&tag(), &format!("UID COPY {set} {}", quoted(to))).await?;
+                    t.run_tidy_command(&tag(), &format!("UID STORE {set} +FLAGS.SILENT (\\Deleted)")).await?;
+                    if has_uidplus {
+                        t.run_tidy_command(&tag(), &format!("UID EXPUNGE {set}")).await?;
+                    } else {
+                        done.left_marked += batch.len();
+                    }
+                }
+                (_, None) => return Err("there is no folder to move them to".to_string()),
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(e) = step {
+            result = Err(e);
+            break;
+        }
+        done.changed += batch.len();
+    }
+    let _ = t.run_tidy_command("U9", "LOGOUT").await;
+    match result {
+        Ok(()) => Ok(done),
+        Err(e) if done.changed > 0 => {
+            Err(format!("{e} (after {} of {} messages were already done)", done.changed, present.len()))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// What a List-Unsubscribe header offers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unsubscribe {
+    /// An https address to POST to, only when List-Unsubscribe-Post asks for
+    /// one-click (RFC 8058).
+    pub one_click: Option<String>,
+    /// An https page to visit by hand; never opened.
+    pub web_only: Option<String>,
+    pub mailto: Option<String>,
+}
+
+/// Reads List-Unsubscribe (RFC 2369) and List-Unsubscribe-Post (RFC 8058).
+/// Only the `<...>` entries of the header count; an address with spaces or
+/// control characters in it is ignored. `allow_http` is for tests only.
+pub fn parse_list_unsubscribe(value: &str, post: &str, allow_http: bool) -> Unsubscribe {
+    let one_click_asked = post.to_ascii_lowercase().replace(' ', "").contains("list-unsubscribe=one-click");
+    let mut out = Unsubscribe::default();
+    let mut rest = value;
+    while let Some(open) = rest.find('<') {
+        let Some(close) = rest[open..].find('>') else { break };
+        let entry = rest[open + 1..open + close].trim();
+        rest = &rest[open + close + 1..];
+        if entry.is_empty() || entry.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            continue;
+        }
+        let low = entry.to_ascii_lowercase();
+        let web = low.starts_with("https://") || (allow_http && low.starts_with("http://"));
+        if web {
+            if one_click_asked && out.one_click.is_none() {
+                out.one_click = Some(entry.to_string());
+            } else if out.web_only.is_none() {
+                out.web_only = Some(entry.to_string());
+            }
+        } else if low.starts_with("mailto:") && out.mailto.is_none() {
+            out.mailto = Some(entry.to_string());
+        }
+    }
+    out
+}
+
+/// `(address, subject, body)` of a `mailto:` unsubscribe entry. The subject
+/// and body default to "unsubscribe"; a body is kept short.
+pub fn parse_mailto(entry: &str) -> Option<(String, String, String)> {
+    let rest = entry.get(7..).filter(|_| entry.to_ascii_lowercase().starts_with("mailto:"))?;
+    let (addr, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let addr = String::from_utf8_lossy(&percent_decode(addr)).trim().to_string();
+    let addrs = bare_addresses(&addr).ok()?;
+    let [one] = addrs.as_slice() else { return None };
+    let mut subject = String::new();
+    let mut body = String::new();
+    for pair in query.split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        let v = String::from_utf8_lossy(&percent_decode(v)).replace(['\r', '\n'], " ");
+        match k.to_ascii_lowercase().as_str() {
+            "subject" => subject = v.trim().chars().take(120).collect(),
+            "body" => body = v.trim().chars().take(300).collect(),
+            _ => {}
+        }
+    }
+    if subject.is_empty() {
+        subject = "unsubscribe".to_string();
+    }
+    if body.is_empty() {
+        body = "unsubscribe".to_string();
+    }
+    Some((one.clone(), subject, body))
 }

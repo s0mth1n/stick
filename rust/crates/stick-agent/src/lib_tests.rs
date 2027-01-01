@@ -77,6 +77,30 @@ mod honesty_trust_tests {
         let cal_card = PendingOwnerApproval { tool_name: "caldav_manage".to_string(), ..send_card };
         assert_eq!(card_thing(&cal_card), "the calendar change");
         assert_eq!(crate::cards::tool_in_words("caldav_manage"), "a calendar change");
+        assert_eq!(crate::cards::tool_in_words("contacts_save"), "a contact to save");
+        // a tap on a mail tidy card says what happens to his mail
+        for name in ["mail_tidy", "mailbox_tidy"] {
+            let tidy_card = PendingOwnerApproval {
+                asked_at: 0.0,
+                task_id: None,
+                chat_id: 1,
+                thread_id: None,
+                card_mid: None,
+                to_target: String::new(),
+                tool_name: name.to_string(),
+                args: json!({}),
+                summary: "Archive 3 messages".to_string(),
+                command: String::new(),
+                action_key: String::new(),
+                risk_tier: "consent".to_string(),
+                needs_factor: false,
+                gate_id: None,
+                is_handback: false,
+            };
+            assert_eq!(card_outcome(&tidy_card, true), "Tidying your mail now.");
+            assert_eq!(card_outcome(&tidy_card, false), "Your mail stays as it is.");
+            assert_eq!(crate::cards::tool_in_words(name), "a change to your mail");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -491,8 +515,15 @@ mod jobs_memory_tests {
         let help = what_can_you_do(&mbox.shared);
         assert!(help.contains("- Finding someone's email or number by name"), "{help}");
 
+        // tidying comes with the mail side it tidies, and only with it
+        assert!(mbox.shared.front_tools.lock().unwrap().get("mailbox_tidy").is_some());
+        assert!(mbox.shared.front_tools.lock().unwrap().get("mail_tidy").is_none());
+        assert!(none.shared.front_tools.lock().unwrap().get("mailbox_tidy").is_none());
+
         let (gm, d2) =
             agent_with("gmail", Some(("google_token.json", r#"{"access_token":"made-up","refresh_token":"made-up"}"#)));
+        assert!(gm.shared.front_tools.lock().unwrap().get("mail_tidy").is_some());
+        assert!(gm.shared.front_tools.lock().unwrap().get("mailbox_tidy").is_none());
         assert!(gm.shared.front_tools.lock().unwrap().get("contacts_find").is_some());
         assert!(
             desc(&gm, "mail_send").contains("look the address up with contacts_find"),
@@ -503,6 +534,11 @@ mod jobs_memory_tests {
         let (book, d3) =
             agent_with("book", Some(("carddav.json", r#"{"url":"https://dav.example.com/me/book/","user":"me"}"#)));
         assert!(book.shared.front_tools.lock().unwrap().get("contacts_find").is_some());
+        // Saving a person needs an address book; sent mail alone offers none.
+        assert!(book.shared.front_tools.lock().unwrap().get("contacts_save").is_some());
+        assert!(mbox.shared.front_tools.lock().unwrap().get("contacts_save").is_none());
+        assert!(none.shared.front_tools.lock().unwrap().get("contacts_save").is_none());
+        assert!(crate::front_surface::core("contacts_save"));
         for d in [d0, d1, d2, d3] {
             let _ = std::fs::remove_dir_all(&d);
         }
@@ -753,6 +789,29 @@ mod jobs_memory_tests {
         });
         assert!(saw_neg_refusal);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file he sends is changed from the chat (the attachment sits in his
+    /// folder) and from a job (in the job's own folder).
+    #[tokio::test]
+    async fn the_edit_tools_are_on_the_front_and_in_jobs() {
+        let dir = std::env::temp_dir().join(format!("stick-edittools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let agent = Agent::new(
+            20,
+            Arc::clone(&store),
+            Arc::new(SeqProvider::new(Vec::new())),
+            Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) }),
+            Arc::new(FakeClock::new(1_766_664_000.0)),
+            InterruptSignal::new(),
+            new_soft_interrupt_queue(),
+        );
+        for name in ["edit_word", "edit_excel", "edit_pdf"] {
+            assert!(agent.shared.front_tools.lock().unwrap().get(name).is_some(), "{name} is not on the front");
+            assert!(agent.shared.worker_tools.lock().unwrap().get(name).is_some(), "{name} is not in jobs");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

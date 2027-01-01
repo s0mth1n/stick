@@ -409,6 +409,11 @@ impl Channel for TelegramClient {
                 self.remember_chat(from_id, chat_id, owner_id == Some(from_id));
             }
 
+            // A live location sends its moves as edits: it was taken once,
+            // where it was when shared, and its moves are not followed.
+            if edited && m.get("location").is_some() {
+                continue;
+            }
             let mut text = m.get("text").or_else(|| m.get("caption")).and_then(Value::as_str).unwrap_or("").to_string();
             let rtm = m.get("reply_to_message").unwrap_or(&Value::Null);
             let reply_to_bot = rtm.pointer("/from/is_bot").and_then(Value::as_bool).unwrap_or(false);
@@ -433,6 +438,11 @@ impl Channel for TelegramClient {
                 }
             });
 
+            if text.is_empty() {
+                if let Some(line) = place_line(m, fwd.is_some()) {
+                    text = line;
+                }
+            }
             let attachment = inbound_attachment(m);
             // Said rather than dropped. A service notice has none of these.
             let unreadable = (chat_type == "private" && !edited && text.is_empty() && attachment.is_none())
@@ -847,16 +857,78 @@ pub fn classify_send_error(error: &str) -> (&'static str, Option<f64>) {
 }
 
 /// The file a message carries, if any. Nothing is downloaded here.
-const UNREADABLE: &[(&str, &str)] = &[
-    ("video", "a video"),
-    ("video_note", "a video message"),
-    ("sticker", "a sticker"),
-    ("venue", "a place"),
-    ("location", "a location"),
-    ("contact", "a contact card"),
-    ("poll", "a poll"),
-    ("dice", "a dice throw"),
-];
+const UNREADABLE: &[(&str, &str)] = &[("sticker", "a sticker"), ("poll", "a poll"), ("dice", "a dice throw")];
+
+/// Names and addresses a shared place carries, kept to one short line.
+fn one_line(raw: &str, max: usize) -> String {
+    let flat: String =
+        raw.chars().map(|c| if c.is_control() || c == '[' || c == ']' { ' ' } else { c }).collect::<String>();
+    let flat = flat.split_whitespace().collect::<Vec<_>>().join(" ");
+    flat.chars().take(max).collect()
+}
+
+/// A pin or a place shared in the chat, as words the model can use ("near
+/// me", "weather here"). A live location is taken where it was when shared;
+/// its later moves are not followed.
+pub fn place_line(m: &Value, forwarded: bool) -> Option<String> {
+    let venue = m.get("venue");
+    let loc = venue.and_then(|v| v.get("location")).or_else(|| m.get("location"))?;
+    let lat = loc.get("latitude").and_then(Value::as_f64)?;
+    let lon = loc.get("longitude").and_then(Value::as_f64)?;
+    if !(lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0) {
+        return None;
+    }
+    let at = format!("{lat:.5}, {lon:.5}");
+    let who = if forwarded { "A location was forwarded to him" } else { "He shared a location" };
+    if let Some(v) = venue {
+        let title = one_line(v.get("title").and_then(Value::as_str).unwrap_or(""), 100);
+        let address = one_line(v.get("address").and_then(Value::as_str).unwrap_or(""), 160);
+        let named = [title, address].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+        let who = if forwarded { "A place was forwarded to him" } else { "He shared a place" };
+        return Some(if named.is_empty() { format!("[{who}: {at}]") } else { format!("[{who}: {named} ({at})]") });
+    }
+    if loc.get("live_period").is_some() && !forwarded {
+        return Some(format!(
+            "[He shared his live location: {at} (where he was when he shared it; later moves are not followed)]"
+        ));
+    }
+    Some(format!("[{who}: {at}]"))
+}
+
+fn vcard_text(value: &str) -> String {
+    value.replace('\\', "\\\\").replace(',', "\\,").replace(';', "\\;").replace(['\r', '\n'], " ")
+}
+
+/// A contact card as a vCard: the one the card carries, or one made from its
+/// name and number.
+fn contact_card(c: &Value) -> String {
+    let given = c.get("vcard").and_then(Value::as_str).unwrap_or("");
+    if given.to_ascii_uppercase().contains("BEGIN:VCARD") {
+        return given.chars().take(8_000).collect();
+    }
+    let first = c.get("first_name").and_then(Value::as_str).unwrap_or("").trim();
+    let last = c.get("last_name").and_then(Value::as_str).unwrap_or("").trim();
+    let phone = c.get("phone_number").and_then(Value::as_str).unwrap_or("").trim();
+    let full = [first, last].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+    let mut card = format!(
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{}\r\nN:{};{};;;\r\n",
+        vcard_text(&full),
+        vcard_text(last),
+        vcard_text(first)
+    );
+    if !phone.is_empty() {
+        card.push_str(&format!("TEL:{}\r\n", vcard_text(phone)));
+    }
+    card.push_str("END:VCARD\r\n");
+    card
+}
+
+/// Kinds of file read as a video when sent as a document.
+fn is_video_file(mime: &str, name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    mime.starts_with("video/")
+        || [".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp"].iter().any(|ext| low.ends_with(ext))
+}
 
 fn inbound_attachment(m: &Value) -> Option<Attachment> {
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or("").to_string();
@@ -883,9 +955,44 @@ fn inbound_attachment(m: &Value) -> Option<Attachment> {
     if let Some(v) = m.get("photo").and_then(Value::as_array).and_then(|a| a.last()) {
         return make(AttachmentKind::Photo, v, "photo.jpg");
     }
+    // A round video message has no name or type of its own.
+    for (key, fallback) in [("video", "video.mp4"), ("video_note", "video_note.mp4")] {
+        if let Some(v) = m.get(key) {
+            return make(AttachmentKind::Video, v, fallback).map(|mut a| {
+                if a.mime.is_empty() {
+                    a.mime = "video/mp4".to_string();
+                }
+                a
+            });
+        }
+    }
+    if let Some(c) = m.get("contact") {
+        let name = [text(c, "first_name"), text(c, "last_name")]
+            .into_iter()
+            .filter(|s| !s.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        return Some(Attachment {
+            kind: AttachmentKind::Contact,
+            file_id: String::new(),
+            name: if name.trim().is_empty() { "contact".to_string() } else { one_line(&name, 100) },
+            mime: "text/vcard".to_string(),
+            size: 0,
+            duration_s: 0,
+            note: contact_card(c),
+            image: String::new(),
+        });
+    }
     let doc = m.get("document")?;
-    // A picture sent "without compression" is still a picture.
-    let kind =
-        if text(doc, "mime_type").starts_with("image/") { AttachmentKind::Photo } else { AttachmentKind::Document };
+    // A picture sent "without compression" is still a picture; an mp4 sent
+    // as a file is still a video.
+    let mime = text(doc, "mime_type").to_ascii_lowercase();
+    let kind = if mime.starts_with("image/") {
+        AttachmentKind::Photo
+    } else if is_video_file(&mime, &text(doc, "file_name")) {
+        AttachmentKind::Video
+    } else {
+        AttachmentKind::Document
+    };
     make(kind, doc, "file")
 }

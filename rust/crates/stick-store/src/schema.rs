@@ -523,6 +523,7 @@ CREATE TABLE IF NOT EXISTS usage (
   cost REAL NOT NULL DEFAULT 0,
   unpriced INTEGER NOT NULL DEFAULT 0,
   estimated INTEGER NOT NULL DEFAULT 0,
+  cached INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, provider, task_id, owner)
 );
 
