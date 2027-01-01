@@ -33,8 +33,8 @@ use stick_core::{tz, AccessMode, Config, Store, Tool, ToolContext, ToolError, To
 use stick_integrations::google::auth::{strip_code, GoogleAuth, GoogleConfig, TokenRecord};
 use stick_integrations::google::{gcal, gdocs, gdrive, gmail, gsheets};
 use stick_integrations::imap::{
-    decode_message, is_loopback_host, resolve_password, send_gated_code, ImapTransport, MailAccount,
-    PlainImapTransport, PlainSmtpTransport,
+    bare_addresses, decode_message, is_loopback_host, resolve_password, send_gated_mail, ImapTransport, MailAccount,
+    OutMail, PlainImapTransport, PlainSmtpTransport,
 };
 use stick_safety::{crypto, deny};
 
@@ -1228,6 +1228,7 @@ pub struct MailboxSendTool {
     acct: MailAccount,
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
+    deny_cfg: Option<deny::DenyConfig>,
     nonces: Arc<ApprovalNonces>,
     broker: Option<Arc<dyn ApprovalBroker>>,
 }
@@ -1237,10 +1238,11 @@ impl MailboxSendTool {
         acct: MailAccount,
         store: Arc<dyn Store>,
         clock: Arc<dyn Clock>,
+        deny_cfg: Option<deny::DenyConfig>,
         nonces: Arc<ApprovalNonces>,
         broker: Option<Arc<dyn ApprovalBroker>>,
     ) -> Self {
-        Self { acct, store, clock, nonces, broker }
+        Self { acct, store, clock, deny_cfg, nonces, broker }
     }
 }
 
@@ -1249,7 +1251,7 @@ impl Tool for MailboxSendTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "mailbox_send".to_string(),
-            description: "Send an email as him from his mailbox over SMTP. Always shown to him on an approval card before it goes, so state the recipient and the gist in your reply.".to_string(),
+            description: "Send an email as him from his mailbox over SMTP. Always shown to him on an approval card before it goes, so state the recipient and the gist in your reply. cc and bcc take addresses separated by commas; a bcc address gets the mail without the others seeing it. To send files, pass attach with their paths in his folder.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1257,7 +1259,8 @@ impl Tool for MailboxSendTool {
                     "subject": {"type": "string"},
                     "body": {"type": "string"},
                     "cc": {"type": "string"},
-                    "bcc": {"type": "string"}
+                    "bcc": {"type": "string"},
+                    "attach": {"type": "array", "items": {"type": "string"}}
                 },
                 "required": ["to", "body"]
             }),
@@ -1279,13 +1282,17 @@ impl Tool for MailboxSendTool {
         if to.is_empty() {
             return Err(ToolError::InvalidArgs("to is required".to_string()));
         }
-        if !cc.is_empty() || !bcc.is_empty() {
-            return Ok(ToolOutput::err(
-                "error: mailbox_send over SMTP does not support cc or bcc yet; send separate messages or omit cc/bcc so nothing is silently dropped.",
-            ));
+        // Every address is checked before the card, so what he approves is
+        // exactly who gets it.
+        for (field, list) in [("to", to), ("cc", cc), ("bcc", bcc)] {
+            if let Err(e) = bare_addresses(list) {
+                return Ok(ToolOutput::err(format!("error: in {field}, {e}.")));
+            }
         }
+        let attach_list = attach_paths_arg(&clean_args);
+        let attachments = read_attach_files(&attach_list, ctx, self.deny_cfg.as_ref())?;
         if approved_clean.is_none() {
-            let summary = format_send_card(to, cc, bcc, subject, body, "", &[]);
+            let summary = format_send_card(to, cc, bcc, subject, body, "", &attach_list);
             return self
                 .nonces
                 .ask_card(self.broker.as_deref(), ctx, "mailbox_send", clean_args, summary, String::new())
@@ -1302,12 +1309,14 @@ impl Tool for MailboxSendTool {
             .await
             .map_err(ToolError::Failed)?
             .with_login(&self.acct.user, &pass);
-        match send_gated_code(&mut smtp, &self.acct.user, to, subject, body, || true).await {
+        let mail = OutMail { to, cc, bcc, subject, body, attachments: &attachments };
+        let rcpt = [to, cc, bcc].iter().map(|l| bare_addresses(l).map(|v| v.len()).unwrap_or(0)).sum::<usize>();
+        match send_gated_mail(&mut smtp, &self.acct.user, &mail, || true).await {
             Ok((msg, code)) => {
                 let ev = if code > 0 {
-                    format!("channel=mailbox smtp={code} rcpt=1 no-id")
+                    format!("channel=mailbox smtp={code} rcpt={rcpt} no-id")
                 } else {
-                    "channel=mailbox smtp accepted rcpt=1 no-id".to_string()
+                    format!("channel=mailbox smtp accepted rcpt={rcpt} no-id")
                 };
                 record_send_audit(self.store.as_ref(), ctx, "send_accepted", &ev, self.clock.now_unix());
                 Ok(ToolOutput::ok(msg))
@@ -2586,6 +2595,7 @@ impl Tool for SheetUpdateTool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::ApprovalRequest;
 
     #[test]
     fn google_detection_respects_token_and_client_credentials() {
@@ -2683,6 +2693,113 @@ mod tests {
         assert!(card.contains("copying c@example.com"), "{card}");
         assert!(card.contains("150 more characters"), "{card}");
         assert!(card.contains("with 1 file(s): report.pdf"), "{card}");
+    }
+
+    struct KeepCard(std::sync::Mutex<Option<ApprovalRequest>>);
+
+    #[async_trait]
+    impl ApprovalBroker for KeepCard {
+        async fn ask_approval(&self, req: ApprovalRequest) -> Result<String, String> {
+            *self.0.lock().unwrap() = Some(req);
+            Ok("card sent".to_string())
+        }
+    }
+
+    /// A made-up mail server on loopback that records each line it is told.
+    async fn smtp_recorder() -> (u16, tokio::task::JoinHandle<Vec<String>>) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let h = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (r, mut w) = sock.into_split();
+            let mut r = BufReader::new(r);
+            let mut log = Vec::new();
+            w.write_all(b"220 fake\r\n").await.unwrap();
+            let mut in_data = false;
+            loop {
+                let mut line = String::new();
+                if r.read_line(&mut line).await.unwrap_or(0) == 0 {
+                    break;
+                }
+                let l = line.trim_end().to_string();
+                log.push(l.clone());
+                if in_data {
+                    if l == "." {
+                        in_data = false;
+                        w.write_all(b"250 queued\r\n").await.unwrap();
+                    }
+                    continue;
+                }
+                if l.starts_with("DATA") {
+                    in_data = true;
+                    w.write_all(b"354 go\r\n").await.unwrap();
+                } else if l.starts_with("QUIT") {
+                    w.write_all(b"221 bye\r\n").await.unwrap();
+                    break;
+                } else {
+                    w.write_all(b"250 ok\r\n").await.unwrap();
+                }
+            }
+            log
+        });
+        (port, h)
+    }
+
+    #[tokio::test]
+    async fn mailbox_send_carries_copies_blind_copies_and_a_file_after_his_tap() {
+        let tmp = std::env::temp_dir().join(format!("stick-gg-mbx-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("agenda.txt"), "made-up agenda").unwrap();
+        let (port, server) = smtp_recorder().await;
+        let acct = MailAccount {
+            imap_host: "127.0.0.1".to_string(),
+            imap_port: 1,
+            smtp_host: "127.0.0.1".to_string(),
+            smtp_port: port,
+            user: "me@example.com".to_string(),
+            folder: "INBOX".to_string(),
+            secret_name: "stick_test_no_such_secret".to_string(),
+        };
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&tmp).unwrap());
+        let clock: Arc<dyn Clock> = Arc::new(stick_core::clock::SystemClock);
+        let nonces = Arc::new(ApprovalNonces::new());
+        let broker = Arc::new(KeepCard(std::sync::Mutex::new(None)));
+        let tool =
+            MailboxSendTool::new(acct, store, clock, None, nonces, Some(broker.clone() as Arc<dyn ApprovalBroker>));
+        let ctx = ToolContext::front(tmp.clone(), 1, None, None);
+        let args = json!({
+            "to": "asha@example.com",
+            "cc": "ravi@example.org",
+            "bcc": "hidden@example.net",
+            "subject": "Agenda",
+            "body": "Agenda attached.",
+            "attach": ["agenda.txt"]
+        });
+        let first = tool.call(args, &ctx).await.unwrap();
+        assert!(first.ok, "{}", first.text);
+        let card = broker.0.lock().unwrap().clone().expect("no approval card");
+        assert!(card.summary.contains("copying ravi@example.org"), "{}", card.summary);
+        assert!(card.summary.contains("blind-copying hidden@example.net"), "{}", card.summary);
+        assert!(card.summary.contains("agenda.txt"), "{}", card.summary);
+
+        let sent = tool.call(card.args.clone(), &ctx).await.unwrap();
+        assert!(sent.ok, "{}", sent.text);
+        let log = server.await.unwrap();
+        let rcpt: Vec<&String> = log.iter().filter(|l| l.starts_with("RCPT")).collect();
+        assert_eq!(rcpt, ["RCPT TO:<asha@example.com>", "RCPT TO:<ravi@example.org>", "RCPT TO:<hidden@example.net>"]);
+        let data = log.join("\n");
+        assert!(data.contains("Cc: ravi@example.org"), "{data}");
+        assert!(!data.to_ascii_lowercase().contains("bcc:"), "blind copy written in the mail: {data}");
+        assert!(data.contains("filename=\"agenda.txt\""), "{data}");
+
+        // A list with something that is not an address is refused before any card.
+        *broker.0.lock().unwrap() = None;
+        let bad = tool.call(json!({"to": "asha@example.com", "cc": "ravi", "body": "x"}), &ctx).await.unwrap();
+        assert!(!bad.ok && bad.text.contains("in cc"), "{}", bad.text);
+        assert!(broker.0.lock().unwrap().is_none());
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
 

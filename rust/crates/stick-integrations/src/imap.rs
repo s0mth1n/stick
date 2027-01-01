@@ -249,6 +249,14 @@ pub trait ImapTransport: Send + Sync {
 #[async_trait]
 pub trait SmtpTransport: Send + Sync {
     async fn send_mail(&mut self, from: &str, to: &str, raw_msg: &str) -> Result<(), String>;
+    /// One message to every address in `rcpts`, each its own RCPT TO, so a
+    /// blind copy reaches its reader without being written in the headers.
+    async fn send_mail_rcpts(&mut self, from: &str, rcpts: &[String], raw_msg: &str) -> Result<(), String> {
+        match rcpts {
+            [one] => self.send_mail(from, one, raw_msg).await,
+            _ => Err("this mail connection takes one recipient at a time; nothing was sent".to_string()),
+        }
+    }
     fn last_noop_code(&self) -> u16 {
         0
     }
@@ -434,6 +442,13 @@ impl PlainSmtpTransport {
 #[async_trait]
 impl SmtpTransport for PlainSmtpTransport {
     async fn send_mail(&mut self, from: &str, to: &str, raw_msg: &str) -> Result<(), String> {
+        self.send_mail_rcpts(from, &[to.to_string()], raw_msg).await
+    }
+
+    async fn send_mail_rcpts(&mut self, from: &str, rcpts: &[String], raw_msg: &str) -> Result<(), String> {
+        if rcpts.is_empty() {
+            return Err("no recipient; nothing was sent".to_string());
+        }
         let ehlo = self.cmd("EHLO stick.local").await?;
         if let Some((user, pass)) = self.login.clone() {
             if ehlo.to_ascii_uppercase().contains("AUTH") {
@@ -448,9 +463,15 @@ impl SmtpTransport for PlainSmtpTransport {
         if !mf.starts_with('2') {
             return Err(format!("smtp MAIL FROM rejected: {mf}"));
         }
-        let rt = self.cmd(&format!("RCPT TO:<{to}>")).await?;
-        if !rt.starts_with('2') {
-            return Err(format!("smtp RCPT TO rejected: {rt}"));
+        for to in rcpts {
+            let rt = self.cmd(&format!("RCPT TO:<{to}>")).await?;
+            if !rt.starts_with('2') {
+                // Nothing goes to anyone when one address is refused: the
+                // message he approved named them all.
+                let _ = self.cmd("RSET").await;
+                let _ = self.cmd("QUIT").await;
+                return Err(format!("smtp RCPT TO <{to}> rejected, so nothing was sent: {}", rt.trim()));
+            }
         }
         let dt = self.cmd("DATA").await?;
         if !dt.starts_with("354") {
@@ -617,6 +638,112 @@ where
     );
     transport.send_mail(from, to, &raw).await?;
     Ok((format!("Email sent from {from} to {to} — \"{subject}\"."), transport.last_noop_code()))
+}
+
+/// The bare addresses in a header-style list such as
+/// `"Rao, Asha" <asha@example.com>, ravi@example.org`. Anything that is not
+/// one address is refused, so no one is silently left off.
+pub fn bare_addresses(list: &str) -> Result<Vec<String>, String> {
+    let mut parts = Vec::new();
+    let (mut cur, mut quoted, mut angle) = (String::new(), false, false);
+    for c in list.chars() {
+        match c {
+            '"' if !angle => quoted = !quoted,
+            '<' if !quoted => angle = true,
+            '>' if !quoted => angle = false,
+            ',' | ';' if !quoted && !angle => {
+                parts.push(std::mem::take(&mut cur));
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+    }
+    parts.push(cur);
+    let mut out: Vec<String> = Vec::new();
+    for part in parts {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let addr = match (part.rfind('<'), part.rfind('>')) {
+            (Some(a), Some(b)) if a < b => part[a + 1..b].trim(),
+            (None, None) => part,
+            _ => return Err(format!("\"{part}\" is not an email address, so nothing was sent")),
+        };
+        let ok = addr.matches('@').count() == 1
+            && !addr.starts_with('@')
+            && !addr.ends_with('@')
+            && addr.split('@').nth(1).is_some_and(|d| d.contains('.') && !d.starts_with('.') && !d.ends_with('.'))
+            && !addr.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"' | ',' | ';'));
+        if !ok {
+            return Err(format!("\"{part}\" is not an email address, so nothing was sent"));
+        }
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(addr)) {
+            out.push(addr.to_string());
+        }
+    }
+    Ok(out)
+}
+
+/// A mail from his own mailbox: copies, blind copies and files.
+pub struct OutMail<'a> {
+    pub to: &'a str,
+    pub cc: &'a str,
+    pub bcc: &'a str,
+    pub subject: &'a str,
+    pub body: &'a str,
+    /// `(file name, MIME type, bytes)`
+    pub attachments: &'a [(String, String, Vec<u8>)],
+}
+
+/// Approval-gated send of a full mail over SMTP, returning `(summary,
+/// smtp_noop_code)`. Every address in To, Cc and Bcc gets its own RCPT TO;
+/// the Bcc addresses are never written into the message itself, so the other
+/// readers can't see them. `approved` MUST return `true` before anything
+/// touches SMTP.
+pub async fn send_gated_mail<F>(
+    transport: &mut dyn SmtpTransport,
+    from: &str,
+    mail: &OutMail<'_>,
+    approved: F,
+) -> Result<(String, u16), String>
+where
+    F: FnOnce() -> bool,
+{
+    if !approved() {
+        return Err("Email send cancelled: owner approval is required.".to_string());
+    }
+    let to = bare_addresses(mail.to)?;
+    if to.is_empty() {
+        return Err("no recipient in To; nothing was sent".to_string());
+    }
+    let cc = bare_addresses(mail.cc)?;
+    let bcc = bare_addresses(mail.bcc)?;
+    let mut rcpts: Vec<String> = Vec::new();
+    for a in to.iter().chain(cc.iter()).chain(bcc.iter()) {
+        if !rcpts.iter().any(|r| r.eq_ignore_ascii_case(a)) {
+            rcpts.push(a.clone());
+        }
+    }
+    let headers_and_body =
+        crate::google::gmail::build_rfc822(mail.to, mail.cc, "", mail.subject, mail.body, None, None, mail.attachments);
+    let raw = format!("From: {}\r\n{headers_and_body}", from.replace(['\r', '\n'], " "));
+    transport.send_mail_rcpts(from, &rcpts, &raw).await?;
+    let mut said = format!("Email sent from {from} to {}", to.join(", "));
+    if !cc.is_empty() {
+        said.push_str(&format!(", copying {}", cc.join(", ")));
+    }
+    if !bcc.is_empty() {
+        said.push_str(&format!(", blind-copying {}", bcc.join(", ")));
+    }
+    said.push_str(&format!(" — \"{}\"", mail.subject));
+    if !mail.attachments.is_empty() {
+        let names: Vec<&str> = mail.attachments.iter().map(|(n, _, _)| n.as_str()).collect();
+        said.push_str(&format!(", with {}", names.join(", ")));
+    }
+    said.push('.');
+    Ok((said, transport.last_noop_code()))
 }
 
 /// Approval-gated send helper: `approved` MUST return `true` before anything touches SMTP.
