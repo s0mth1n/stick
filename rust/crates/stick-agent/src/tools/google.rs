@@ -171,7 +171,7 @@ fn header_of(msg: &Value, name: &str) -> String {
 
 const CARD_BODY_MAX: usize = 700;
 
-fn format_send_card(
+pub(crate) fn format_send_card(
     to: &str,
     cc: &str,
     bcc: &str,
@@ -219,7 +219,7 @@ fn format_send_card(
     what
 }
 
-fn attach_paths_arg(args: &Value) -> Vec<String> {
+pub(crate) fn attach_paths_arg(args: &Value) -> Vec<String> {
     match args.get("attach") {
         Some(Value::Array(arr)) => {
             arr.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
@@ -229,7 +229,7 @@ fn attach_paths_arg(args: &Value) -> Vec<String> {
     }
 }
 
-fn read_attach_files(
+pub(crate) fn read_attach_files(
     paths: &[String],
     ctx: &ToolContext,
     deny_cfg: Option<&deny::DenyConfig>,
@@ -275,7 +275,7 @@ fn read_attach_files(
     Ok(out)
 }
 
-fn record_send_audit(store: &dyn Store, ctx: &ToolContext, action: &str, detail: &str, now: f64) {
+pub(crate) fn record_send_audit(store: &dyn Store, ctx: &ToolContext, action: &str, detail: &str, now: f64) {
     let actor = match ctx.task_id {
         Some(tid) => format!("worker#{tid}"),
         None => "front".to_string(),

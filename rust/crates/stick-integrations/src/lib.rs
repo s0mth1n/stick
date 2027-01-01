@@ -22,5 +22,6 @@ pub mod mcp;
 pub mod mcp_auth;
 pub mod mcp_oauth;
 pub mod mcpserve;
+pub mod microsoft;
 pub mod otlp;
 pub mod wayland;

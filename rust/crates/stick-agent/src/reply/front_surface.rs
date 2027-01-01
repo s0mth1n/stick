@@ -119,6 +119,14 @@ const LATER: &[&str] = &[
     "mail_tidy",
     "mailbox_send",
     "mailbox_tidy",
+    // his Microsoft account: connecting, then his Outlook mail and calendar
+    "outlook_calendar",
+    "outlook_calendar_manage",
+    "outlook_connect",
+    "outlook_read",
+    "outlook_search",
+    "outlook_send",
+    "outlook_tidy",
     // his home hub: home_control reads a device and sets a thermostat too
     "home_devices",
     "home_set_temperature",
@@ -188,6 +196,23 @@ mod tests {
         }
         for name in super::CORE.iter().chain(super::LATER) {
             assert!(!(super::CORE.contains(name) && super::LATER.contains(name)), "{name} is in both");
+        }
+    }
+
+    /// Outlook is found by a search, so the schemas every message pays for
+    /// stay where they were.
+    #[test]
+    fn outlook_waits_to_be_found() {
+        for name in [
+            "outlook_connect",
+            "outlook_search",
+            "outlook_read",
+            "outlook_send",
+            "outlook_tidy",
+            "outlook_calendar",
+            "outlook_calendar_manage",
+        ] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
     }
 

@@ -89,6 +89,27 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         };
         stick_integrations::caldav::CalDav::new(acct, egress)
     });
+    // His Microsoft account (Outlook mail, calendar, contacts), through the
+    // same guarded web client.
+    let outlook = {
+        let egress = match cfg_opt.as_ref() {
+            Some(cfg) if !cfg.net_allow.is_empty() || !cfg.net_deny.is_empty() => {
+                let policy = stick_web::netpolicy::Policy::new(cfg.net_allow.iter(), cfg.net_deny.iter()).with_env();
+                stick_web::egress::Egress::system(policy).with_log(&data_dir)
+            }
+            _ => shared.web_runtime.egress.clone(),
+        };
+        crate::tools_outlook::detect_outlook(&data_dir, cfg_opt.as_ref(), egress)
+    };
+    let outlook_kit = crate::tools_outlook::OutlookKit {
+        ms: outlook.clone(),
+        store: Arc::clone(&shared.store),
+        clock: Arc::clone(&shared.clock),
+        tz: tz.clone(),
+        deny_cfg: shared.deny_cfg.clone(),
+        nonces: Arc::clone(&nonces),
+        broker: Some(Arc::clone(&broker)),
+    };
     let gmail_on = google.is_connected;
     // Where a one-click unsubscribe is posted from: the same guarded web
     // client as the web tools, under his network policy.
@@ -119,6 +140,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         });
         address_book = book.clone();
         crate::tools_contacts::ContactsFindTool::new(book, gmail_on.then(|| google.auth.clone()), mailbox.clone())
+            .with_outlook(outlook.is_connected().then(|| outlook.clone()))
     };
 
     // His home devices, only when a hub is configured.
@@ -358,6 +380,18 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
                 Arc::clone(&nonces),
                 Some(Arc::clone(&broker)),
             )));
+        }
+        // His Microsoft account: connecting is always offered; the mail and
+        // calendar tools come on once he is connected, at start or the
+        // moment the sign-in finishes.
+        {
+            let on_connected = crate::tools_outlook::registering_hook(Arc::downgrade(shared), outlook_kit.clone());
+            front.register(Arc::new(crate::tools_outlook::OutlookConnectTool::new(outlook.clone(), on_connected)));
+            if outlook.is_connected() {
+                for t in outlook_kit.connected_tools() {
+                    front.register(t);
+                }
+            }
         }
         // Looking a person up by name (ONLY when a source is there).
         if contacts.has_source() {

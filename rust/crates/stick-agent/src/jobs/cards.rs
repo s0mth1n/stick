@@ -573,9 +573,9 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
     match name {
         "shell" | "run_code" | "code_exec" => "a command to run",
         "send_person" => "a message to send",
-        "mail_send" | "mailbox_send" => "an email to send",
-        "mail_tidy" | "mailbox_tidy" => "a change to your mail",
-        "calendar_manage" | "caldav_manage" => "a calendar change",
+        "mail_send" | "mailbox_send" | "outlook_send" => "an email to send",
+        "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => "a change to your mail",
+        "calendar_manage" | "caldav_manage" | "outlook_calendar_manage" => "a calendar change",
         "contacts_save" => "a contact to save",
         "drive_upload" => "a file to upload",
         n if n.starts_with("browser") => "a step in the browser",
@@ -586,8 +586,8 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
 pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
     let to = item.to_target.trim();
     match item.tool_name.as_str() {
-        "calendar_manage" | "caldav_manage" => "the calendar change".to_string(),
-        "mail_tidy" | "mailbox_tidy" => "the mail tidy".to_string(),
+        "calendar_manage" | "caldav_manage" | "outlook_calendar_manage" => "the calendar change".to_string(),
+        "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => "the mail tidy".to_string(),
         "generate_password" => "the password change".to_string(),
         "send_person" => {
             if to.is_empty() {
@@ -596,7 +596,7 @@ pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
                 format!("the message to {to}")
             }
         }
-        "mail_send" | "mailbox_send" => {
+        "mail_send" | "mailbox_send" | "outlook_send" => {
             if to.is_empty() {
                 "the email".to_string()
             } else {

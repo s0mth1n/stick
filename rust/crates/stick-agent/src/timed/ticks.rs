@@ -487,9 +487,10 @@ pub(crate) async fn scheduled_check(
 }
 
 /// The calendar the brief reads: Google's when it is connected, else his
-/// CalDAV calendar. Both list a day in the same line format.
+/// CalDAV calendar, else his Outlook one. All list a day in the same line
+/// format.
 pub(crate) fn brief_calendar_tool(tools: &ToolRegistry) -> Option<std::sync::Arc<dyn stick_core::Tool>> {
-    tools.get("calendar_list").or_else(|| tools.get("caldav_list"))
+    tools.get("calendar_list").or_else(|| tools.get("caldav_list")).or_else(|| tools.get("outlook_calendar"))
 }
 
 /// Today's events from his connected calendar, or nothing when none is

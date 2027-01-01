@@ -57,6 +57,17 @@ net:
 #   folder: INBOX
 #   secret: MAILBOX_APP_PASSWORD
 
+# His Microsoft account (Outlook.com or Microsoft 365 mail, calendar and
+# contacts). Stick ships no Microsoft app: he registers his own at
+# entra.microsoft.com (App registrations > New registration; turn on "Allow
+# public client flows"; delegated Graph permissions offline_access,
+# Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, Contacts.Read) and puts its
+# Application (client) ID here or in stick.env. No secret or password. Then he
+# says "connect my Outlook" and types the code Stick shows at Microsoft's page.
+# env:
+#   STICK_MS_CLIENT_ID: 00000000-0000-0000-0000-000000000000
+#   STICK_MS_TENANT: common    # or consumers (personal only), or his work tenant
+
 services:
   app_api: true                 # local API on loopback; approval and file links use it
   # app_dashboard: false        # read-only page at /dashboard over the app's

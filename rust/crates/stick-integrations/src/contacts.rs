@@ -293,7 +293,7 @@ pub fn merge(mut book: Vec<Person>, sent: Vec<Person>) -> Vec<Person> {
         });
         match known {
             Some((p, i)) => {
-                p.emails[i].source = format!("{FROM_BOOK}, {FROM_SENT}");
+                p.emails[i].source = format!("{}, {FROM_SENT}", p.emails[i].source);
                 p.times_written += s.times_written;
             }
             None => book.push(s),
