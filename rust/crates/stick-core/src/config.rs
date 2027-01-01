@@ -203,6 +203,10 @@ pub struct Config {
     /// Wayland desktop, "virtual" starts a screen of its own on a computer
     /// that has none, and "off" turns computer control off.
     pub desktop_display: String,
+    /// Folders on his computer the file tool may reach (`pc.folders`, such as
+    /// ~/Documents). Empty leaves his own files out of reach: there is no
+    /// default, and never the whole home folder by itself.
+    pub pc_folders: Vec<String>,
     pub home_token_env: String,
     pub home_entities: Vec<(String, String)>,
     pub app_api: bool,
@@ -538,6 +542,14 @@ impl Config {
                 .unwrap_or("")
                 .trim()
                 .to_string(),
+            pc_folders: obj
+                .get("pc")
+                .and_then(|p| p.get("folders"))
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+                })
+                .unwrap_or_default(),
             home_base_url: obj
                 .get("home")
                 .and_then(|h| h.get("base_url"))
@@ -928,6 +940,18 @@ fn absolutize(p: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::env::MapEnv;
+
+    /// His own folders are reached only when named; nothing is open by default.
+    #[test]
+    fn his_computer_folders_are_only_the_ones_named() {
+        let env = MapEnv::from_pairs([("KEY_A", "secret-key-a-12345"), ("STICK_TG_TOKEN", "123456:ABCDEF")]);
+        let base = "telegram:\n  enabled: true\n  token_env: STICK_TG_TOKEN\n  allowed_users: [111]\npaths:\n  data: /tmp/stick-cfg-pc\nproviders:\n  - name: nim\n    base_url: https://example.com/v1\n    api_key_envs: [KEY_A]\n    model: m1\n";
+        let none = Config::parse_str(base, false, &env).expect("valid config");
+        assert!(none.pc_folders.is_empty());
+        let yaml = format!("{base}pc:\n  folders: [~/Documents, \"~/Downloads\", \"  \"]\n");
+        let cfg = Config::parse_str(&yaml, false, &env).expect("valid config");
+        assert_eq!(cfg.pc_folders, vec!["~/Documents".to_string(), "~/Downloads".to_string()]);
+    }
 
     #[test]
     fn parses_yaml_with_string_flags_and_key_expansion() {

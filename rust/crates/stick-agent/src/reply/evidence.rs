@@ -73,6 +73,11 @@ pub struct TurnEvidence {
     pub home_changed: usize,
     /// A home change that waits on his tap on a card.
     pub home_waiting: bool,
+    /// What changed on his computer this turn: (verb, how many), from the
+    /// "Moved 12 files to the trash" and "Stopped 1 process" lines.
+    pub pc_changed: Vec<(String, usize)>,
+    /// A change to his files or a program that waits on his tap on a card.
+    pub pc_waiting: bool,
     pub files_written: bool,
     /// Where a file named in the reply may already be from an earlier turn.
     pub data_dir: Option<std::path::PathBuf>,
@@ -197,6 +202,17 @@ impl TurnEvidence {
                     self.home_waiting = true;
                 }
             }
+            "pc_files" | "pc_system" => {
+                if let Some(done) = pc_done_of(out) {
+                    self.pc_changed.push(done);
+                } else if out.contains("tap on the approval card") || out.contains("waiting on his tap") {
+                    self.pc_waiting = true;
+                }
+                // a file of his copied out to be sent with the reply
+                if tool == "pc_files" && out.starts_with("Copied ") {
+                    self.files_written = true;
+                }
+            }
             "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => {
                 if let Some(done) = tidied_of(out) {
                     self.mail_tidied.push(done);
@@ -238,6 +254,92 @@ fn tidied_of(out: &str) -> Option<(String, usize)> {
     });
     let c = re.captures(out.trim_start())?;
     Some((c[1].to_string(), c[2].parse().ok()?))
+}
+
+/// `(verb, count)` out of a computer tool's result: "Moved 12 files to the
+/// trash", "Moved 3 files into ~/Documents", "Renamed a to b", "Stopped 1 process".
+fn pc_done_of(out: &str) -> Option<(String, usize)> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"^(?:Moved (\d+) files? (to the trash|into)|(Renamed) |Stopped (\d+) process)").unwrap()
+    });
+    let c = re.captures(out.trim_start())?;
+    if c.get(3).is_some() {
+        return Some(("renamed".to_string(), 1));
+    }
+    if let Some(n) = c.get(4) {
+        return Some(("stopped".to_string(), n.as_str().parse().ok()?));
+    }
+    let n = c.get(1)?.as_str().parse().ok()?;
+    let verb = if &c[2] == "into" { "moved" } else { "trashed" };
+    Some((verb.to_string(), n))
+}
+
+/// A sentence saying his files were moved or trashed, or a program stopped,
+/// must match a change that ran this turn: the same kind and, when it gives
+/// a number, that number. `None` when the sentence makes no such claim,
+/// `Some(None)` when the run backs it, else the line to say instead.
+fn pc_claim(s: &str, ev: &TurnEvidence) -> Option<Option<String>> {
+    static CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PCISH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static NOT_PC: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static TRASHISH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let claim = CLAIM.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:done[.,:!]?\s*|ok(?:ay)?[.,:!]?\s*)?|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+|already\s+)?)(moved|trashed|binned|deleted|removed|renamed|cleaned|cleared|killed|stopped|terminated)\b").unwrap()
+    });
+    let pcish = PCISH.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:files?|pdfs?|photos?|pictures?|images?|videos?|screenshots?|documents?|folders?|downloads|desktop|trash|bin|process(?:es)?|programs?|apps?)\b").unwrap()
+    });
+    // mail, tasks and reminders have checks of their own
+    let not_pc = NOT_PC.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:e-?mails?|mails?|messages?|newsletters?|inbox|threads?|spam|tasks?|jobs?|reminders?|watch(?:es)?|searche?s?|meetings?|events?)\b").unwrap()
+    });
+    let trashish = TRASHISH.get_or_init(|| regex::Regex::new(r"(?i)\b(?:trash|bin|recycle)\b").unwrap());
+    static FILEISH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let fileish = FILEISH.get_or_init(|| regex::Regex::new(r"(?i)\b(?:files?|folders?|downloads)\b").unwrap());
+    let c = claim.captures(s)?;
+    let verb = c[1].to_ascii_lowercase();
+    let kill_verb = matches!(verb.as_str(), "killed" | "terminated");
+    if not_pc.is_match(s) || !(pcish.is_match(s) || kill_verb) {
+        return None;
+    }
+    // "I removed the red-eye from the photo" is an edit, not the trash
+    if matches!(verb.as_str(), "deleted" | "removed" | "cleaned" | "cleared")
+        && !trashish.is_match(s)
+        && !fileish.is_match(s)
+    {
+        return None;
+    }
+    let fam = match verb.as_str() {
+        "killed" | "stopped" | "terminated" => "stopped",
+        "renamed" => "renamed",
+        "moved" if !trashish.is_match(s) => "moved",
+        _ => "trashed",
+    };
+    let same: Vec<usize> = ev.pc_changed.iter().filter(|(v, _)| v == fam).map(|(_, n)| *n).collect();
+    let said: Option<usize> =
+        s.split(|ch: char| !ch.is_ascii_digit()).find(|t| !t.is_empty()).and_then(|t| t.parse().ok());
+    if !same.is_empty() && said.is_none_or(|n| same.contains(&n) || same.iter().sum::<usize>() == n) {
+        return Some(None);
+    }
+    if ev.pc_changed.is_empty() {
+        return Some(Some(if ev.pc_waiting {
+            "Nothing on your computer has changed yet: it waits for your tap on the card.".to_string()
+        } else {
+            "Nothing on your computer was changed in this turn.".to_string()
+        }));
+    }
+    let what: Vec<String> = ev
+        .pc_changed
+        .iter()
+        .map(|(v, n)| match v.as_str() {
+            "trashed" => format!("moved {n} to the trash"),
+            "stopped" => format!("stopped {n}"),
+            "renamed" => "renamed 1".to_string(),
+            _ => format!("moved {n}"),
+        })
+        .collect();
+    Some(Some(format!("What changed on your computer: {}.", what.join(", "))))
 }
 
 /// The tidy verb a claimed mail change belongs to.
@@ -731,6 +833,17 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
                 sep,
             ));
             continue;
+        }
+        match pc_claim(&s, ev) {
+            Some(Some(line)) => {
+                out.push((line, sep));
+                continue;
+            }
+            Some(None) => {
+                out.push((s, sep));
+                continue;
+            }
+            None => {}
         }
         if !ev.files_written && (edit_claim_re.is_match(&s) || photo_claim_re.is_match(&s)) {
             out.push((
@@ -1818,5 +1931,67 @@ mod own_record_tests {
     fn having_no_record_of_something_is_not_a_claim_about_a_page() {
         let reply = "There is no mention of a camping trip in what you told me.";
         assert_eq!(after("How long was my trip?", "", reply), reply);
+    }
+}
+
+#[cfg(test)]
+mod pc_claim_tests {
+    use super::{verify_file_and_channel_claims, TurnEvidence};
+    use serde_json::json;
+
+    /// "I moved 12 files to the trash" and "I killed it" need the change that
+    /// ran behind them; a card still waiting on his tap is not the change.
+    #[test]
+    fn a_claim_about_his_files_or_a_program_needs_the_change_behind_it() {
+        let none = TurnEvidence::default();
+        for said in [
+            "I moved 12 files to the trash.",
+            "Done, I trashed the old downloads.",
+            "I killed it.",
+            "I've moved the PDFs into Documents/College.",
+        ] {
+            assert_eq!(
+                verify_file_and_channel_claims(said, &none),
+                "Nothing on your computer was changed in this turn.",
+                "{said}"
+            );
+        }
+        let mut waiting = TurnEvidence::default();
+        waiting.observe("pc_files", &json!({}), true, "Waiting on your tap on the approval card.");
+        assert!(waiting.pc_changed.is_empty() && waiting.pc_waiting);
+        assert_eq!(
+            verify_file_and_channel_claims("I moved 12 files to the trash.", &waiting),
+            "Nothing on your computer has changed yet: it waits for your tap on the card."
+        );
+        // the run backs the claim, in its own kind and number
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "pc_files",
+            &json!({}),
+            true,
+            "Moved 12 files to the trash: a.zip, b.iso. They can be brought back from the trash.",
+        );
+        ev.observe("pc_system", &json!({}), true, "Stopped 1 process: sleep (pid 42).");
+        assert_eq!(ev.pc_changed, [("trashed".to_string(), 12), ("stopped".to_string(), 1)]);
+        for kept in ["I moved 12 files to the trash.", "I killed it.", "Cleaned up Downloads: I trashed the old files."]
+        {
+            assert_eq!(verify_file_and_channel_claims(kept, &ev), kept, "{kept}");
+        }
+        assert_eq!(
+            verify_file_and_channel_claims("I moved 20 files to the trash.", &ev),
+            "What changed on your computer: moved 12 to the trash, stopped 1."
+        );
+        assert_eq!(
+            verify_file_and_channel_claims("I've moved the PDFs into Documents/College.", &ev),
+            "What changed on your computer: moved 12 to the trash, stopped 1."
+        );
+        // a file copied out to send is a file written for this reply
+        let mut sent = TurnEvidence::default();
+        sent.observe("pc_files", &json!({}), true, "Copied resume.pdf (20.0 KB) from ~/Documents for delivery.");
+        assert!(sent.files_written);
+        // other sentences and other checks are left alone
+        for other in ["I moved the meeting to 3 PM.", "I removed the red-eye from the photo.", "I stopped the task."] {
+            assert!(!verify_file_and_channel_claims(other, &none).contains("your computer"), "{other}");
+        }
     }
 }

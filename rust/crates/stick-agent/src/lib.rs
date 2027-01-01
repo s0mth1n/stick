@@ -194,6 +194,8 @@ mod tools_money;
 mod tools_office_edit;
 #[path = "tools/outlook.rs"]
 mod tools_outlook;
+#[path = "tools/pc.rs"]
+mod tools_pc;
 #[path = "tools/photo_edit.rs"]
 mod tools_photo_edit;
 #[path = "tools/search.rs"]

@@ -127,6 +127,9 @@ const LATER: &[&str] = &[
     "outlook_search",
     "outlook_send",
     "outlook_tidy",
+    // his own computer: his files in the folders he named, and the PC itself
+    "pc_files",
+    "pc_system",
     // his home hub: home_control reads a device and sets a thermostat too
     "home_devices",
     "home_set_temperature",
@@ -212,6 +215,15 @@ mod tests {
             "outlook_calendar",
             "outlook_calendar_manage",
         ] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "send me resume.pdf from my laptop", "what's using the CPU": found by a
+    /// search, so the tools sent with every message stay under their cap.
+    #[test]
+    fn his_computer_tools_wait_to_be_found() {
+        for name in ["pc_files", "pc_system"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
     }

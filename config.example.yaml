@@ -290,6 +290,16 @@ paths:
   # a path; a tool call that names one is refused with the reason.
   deny: []
 
+# HIS OWN FILES (off unless set): the folders on this computer Stick may
+# find, list, send, move, rename and put in the trash ("send me resume.pdf",
+# "clean up Downloads"). Only these folders and what is inside them; links
+# leading out of them, ~/.ssh, keyrings, browser profiles, .env files and this
+# app's own secrets stay out of reach. Moving, renaming and the trash wait for
+# your tap on a card; nothing is ever deleted.
+pc:
+  folders: []
+  # folders: [~/Documents, ~/Downloads, ~/Pictures]
+
 timezone: Asia/Calcutta
 
 jobs_poll_s: 60
