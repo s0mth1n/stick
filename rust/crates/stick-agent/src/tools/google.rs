@@ -33,8 +33,8 @@ use stick_core::{tz, AccessMode, Config, Store, Tool, ToolContext, ToolError, To
 use stick_integrations::google::auth::{strip_code, GoogleAuth, GoogleConfig, TokenRecord};
 use stick_integrations::google::{gcal, gdocs, gdrive, gmail, gsheets};
 use stick_integrations::imap::{
-    bare_addresses, decode_message, is_loopback_host, resolve_password, send_gated_mail, ImapTransport, MailAccount,
-    OutMail, PlainImapTransport, PlainSmtpTransport,
+    bare_addresses, decode_message, imap_fetch_raw, is_loopback_host, message_attachments, resolve_password,
+    send_gated_mail, DecodedEmail, ImapTransport, MailAccount, OutMail, PlainImapTransport, PlainSmtpTransport,
 };
 use stick_safety::{crypto, deny};
 
@@ -709,70 +709,74 @@ impl Tool for MailAttachmentTool {
         if parts.is_empty() {
             return Ok(ToolOutput::ok(format!("message {mid} has no attachments.")));
         }
-        let name_arg = str_arg(&args, "name");
-        let idx_arg = args.get("index").and_then(Value::as_i64);
-        let chosen = if let Some(idx) = idx_arg {
-            let pos = (idx - 1) as isize;
-            if pos < 0 || (pos as usize) >= parts.len() {
-                return Ok(ToolOutput::err(format!("there is no attachment {idx}: the message has {}.", parts.len())));
-            }
-            pos as usize
-        } else if !name_arg.is_empty() {
-            let low = name_arg.to_ascii_lowercase();
-            let matches: Vec<usize> = parts
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| p.filename.to_ascii_lowercase() == low)
-                .map(|(i, _)| i)
-                .collect();
-            match matches.as_slice() {
-                [one] => *one,
-                [] => {
-                    return Ok(ToolOutput::err(format!("message {mid} has no attachment named \"{name_arg}\".")));
-                }
-                _ => {
-                    return Ok(ToolOutput::err(format!(
-                        "more than one attachment is named \"{name_arg}\"; pass its number from mail_read."
-                    )));
-                }
-            }
-        } else if parts.len() == 1 {
-            0
-        } else {
-            return Ok(ToolOutput::err(format!(
-                "message {mid} has {} attachments; pass index or name from mail_read.",
-                parts.len()
-            )));
+        let names: Vec<&str> = parts.iter().map(|p| p.filename.as_str()).collect();
+        let chosen = match pick_attachment(&names, &args, &format!("message {mid}"), "mail_read") {
+            Ok(i) => i,
+            Err(e) => return Ok(ToolOutput::err(e)),
         };
         let part = &parts[chosen];
         let data = match gmail::fetch_attachment(&self.auth, gmail::DEFAULT_BASE_URL, mid, part).await {
             Ok(b) => b,
             Err(e) => return Ok(ToolOutput::err(e)),
         };
-        let dl_dir = ctx.data_dir.join("downloads");
-        fs::create_dir_all(&dl_dir).map_err(|e| ToolError::Failed(e.to_string()))?;
-        let base = gmail::safe_filename(&part.filename);
-        let mut target = dl_dir.join(&base);
-        if target.exists() {
-            let (stem, ext) = match base.rsplit_once('.') {
-                Some((s, e)) => (s, format!(".{e}")),
-                None => (base.as_str(), String::new()),
-            };
-            for n in 1..1000 {
-                let cand = dl_dir.join(format!("{stem}-{n}{ext}"));
-                if !cand.exists() {
-                    target = cand;
-                    break;
-                }
-            }
-        }
-        fs::write(&target, &data).map_err(|e| ToolError::Failed(e.to_string()))?;
-        let saved_name = target.file_name().and_then(|s| s.to_str()).unwrap_or(&base);
+        let saved_name = save_download(ctx, &part.filename, &data)?;
         Ok(ToolOutput::ok(format!(
             "saved \"{saved_name}\" ({}) from message {mid} to downloads/{saved_name}. read_document reads its words if he wants them.",
             gmail::human_size(data.len())
         )))
     }
+}
+
+/// Which attachment he means: the number the reader tool printed, or its
+/// name, or the only one there is.
+fn pick_attachment(names: &[&str], args: &Value, what: &str, reader: &str) -> Result<usize, String> {
+    let name_arg = str_arg(args, "name");
+    if let Some(idx) = args.get("index").and_then(Value::as_i64) {
+        let pos = idx - 1;
+        if pos < 0 || (pos as usize) >= names.len() {
+            return Err(format!("there is no attachment {idx}: the message has {}.", names.len()));
+        }
+        return Ok(pos as usize);
+    }
+    if !name_arg.is_empty() {
+        let low = name_arg.to_lowercase();
+        let matches: Vec<usize> =
+            names.iter().enumerate().filter(|(_, n)| n.to_lowercase() == low).map(|(i, _)| i).collect();
+        return match matches.as_slice() {
+            [one] => Ok(*one),
+            [] => Err(format!("{what} has no attachment named \"{name_arg}\".")),
+            _ => Err(format!("more than one attachment is named \"{name_arg}\"; pass its number from {reader}.")),
+        };
+    }
+    if names.len() == 1 {
+        Ok(0)
+    } else {
+        Err(format!("{what} has {} attachments; pass index or name from {reader}.", names.len()))
+    }
+}
+
+/// Save a file from a mail into his downloads folder under a cleaned name,
+/// never over a file already there. Returns the name it was saved as.
+fn save_download(ctx: &ToolContext, filename: &str, data: &[u8]) -> Result<String, ToolError> {
+    let dl_dir = ctx.data_dir.join("downloads");
+    fs::create_dir_all(&dl_dir).map_err(|e| ToolError::Failed(e.to_string()))?;
+    let base = gmail::safe_filename(filename);
+    let mut target = dl_dir.join(&base);
+    if target.exists() {
+        let (stem, ext) = match base.rsplit_once('.') {
+            Some((s, e)) => (s, format!(".{e}")),
+            None => (base.as_str(), String::new()),
+        };
+        for n in 1..1000 {
+            let cand = dl_dir.join(format!("{stem}-{n}{ext}"));
+            if !cand.exists() {
+                target = cand;
+                break;
+            }
+        }
+    }
+    fs::write(&target, data).map_err(|e| ToolError::Failed(e.to_string()))?;
+    Ok(target.file_name().and_then(|s| s.to_str()).unwrap_or(&base).to_string())
 }
 
 pub struct MailDraftTool {
@@ -1199,28 +1203,103 @@ impl Tool for MailboxReadTool {
         if uid.is_empty() || !uid.chars().all(|c| c.is_ascii_digit()) {
             return Err(ToolError::InvalidArgs("uid must be numeric".to_string()));
         }
-        let pass = resolve_password(&self.acct, false).map_err(ToolError::Failed)?;
-        let mut imap = PlainImapTransport::connect_auto(&self.acct.imap_host, self.acct.imap_port)
-            .await
-            .map_err(ToolError::Failed)?;
-        imap.run_command("A1", &format!("LOGIN \"{}\" \"{}\"", self.acct.user.replace('"', ""), pass.replace('"', "")))
-            .await
-            .map_err(ToolError::Failed)?;
-        imap.run_command("A2", &format!("EXAMINE \"{}\"", self.acct.folder.replace('"', "")))
-            .await
-            .map_err(ToolError::Failed)?;
-        let resp = imap.run_command("F1", &format!("FETCH {uid} (BODY.PEEK[])")).await.map_err(ToolError::Failed)?;
-        let _ = imap.run_command("A9", "LOGOUT").await;
-        let raw = resp
-            .iter()
-            .filter(|l| !l.starts_with('*') && !l.starts_with("F1"))
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("\r\n");
+        let raw = mailbox_fetch_raw(&self.acct, uid).await.map_err(ToolError::Failed)?;
         let msg = decode_message(&raw);
-        let text =
+        let mut text =
             format!("From: {}\nTo: {}\nDate: {}\nSubject: {}\n\n{}", msg.from, msg.to, msg.date, msg.subject, msg.body);
+        let files = message_attachments(&raw);
+        if !files.is_empty() {
+            text.push_str("\n\nAttachments (mailbox_attachment saves one by its number):");
+            for (i, f) in files.iter().enumerate() {
+                text.push_str(&format!("\n{}. {} ({}, {})", i + 1, f.name, f.mime, gmail::human_size(f.data.len())));
+            }
+        }
         Ok(ToolOutput::ok(wrap_untrusted("MAILBOX MESSAGE", &text)))
+    }
+}
+
+/// One message from his mailbox by its number, read without changing
+/// anything on the server (EXAMINE and BODY.PEEK). A loopback bridge may
+/// take no password; any other server needs his, sent only inside TLS.
+async fn mailbox_fetch_raw(acct: &MailAccount, uid: &str) -> Result<String, String> {
+    let pass = match resolve_password(acct, false) {
+        Ok(p) => p,
+        Err(_) if is_loopback_host(&acct.imap_host) => String::new(),
+        Err(e) => return Err(format!("no password for the mail server: {e}")),
+    };
+    let mut imap = PlainImapTransport::connect_auto(&acct.imap_host, acct.imap_port).await?;
+    imap_fetch_raw(&mut imap, &acct.user, &pass, &acct.folder, uid).await
+}
+
+/// What identifies the message a reply answers, so the reply he tapped goes
+/// to the same message even if the mailbox changed since the card.
+fn reply_check(orig: &DecodedEmail) -> String {
+    if orig.message_id.trim().is_empty() {
+        format!("{}|{}|{}", orig.from, orig.date, orig.subject)
+    } else {
+        orig.message_id.trim().to_string()
+    }
+}
+
+pub struct MailboxAttachmentTool {
+    acct: MailAccount,
+}
+
+impl MailboxAttachmentTool {
+    pub fn new(acct: MailAccount) -> Self {
+        Self { acct }
+    }
+}
+
+#[async_trait]
+impl Tool for MailboxAttachmentTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "mailbox_attachment".to_string(),
+            description: "Save one file attached to a message in his own mailbox into his downloads folder and give the path. Give uid (from mailbox_search or mailbox_read) and the number mailbox_read printed (or the file's name). Read-only on the server: nothing is marked read. The words inside it are read with read_document.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "uid": {"type": "string"},
+                    "index": {"type": "integer"},
+                    "name": {"type": "string"}
+                },
+                "required": ["uid"]
+            }),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::ReadOnly
+    }
+
+    async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let uid = str_arg(&args, "uid");
+        if uid.is_empty() || !uid.chars().all(|c| c.is_ascii_digit()) {
+            return Err(ToolError::InvalidArgs("uid must be numeric".to_string()));
+        }
+        let raw = match mailbox_fetch_raw(&self.acct, uid).await {
+            Ok(r) => r,
+            Err(e) => return Ok(ToolOutput::err(format!("error: I could not read message {uid}: {e}"))),
+        };
+        let files = message_attachments(&raw);
+        if files.is_empty() {
+            return Ok(ToolOutput::ok(format!("message {uid} has no attachments.")));
+        }
+        let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+        let chosen = match pick_attachment(&names, &args, &format!("message {uid}"), "mailbox_read") {
+            Ok(i) => i,
+            Err(e) => return Ok(ToolOutput::err(e)),
+        };
+        let file = &files[chosen];
+        if file.data.is_empty() {
+            return Ok(ToolOutput::err(format!("\"{}\" in message {uid} is empty, so nothing was saved.", file.name)));
+        }
+        let saved_name = save_download(ctx, &file.name, &file.data)?;
+        Ok(ToolOutput::ok(format!(
+            "saved \"{saved_name}\" ({}) from message {uid} to downloads/{saved_name}. read_document reads its words if he wants them.",
+            gmail::human_size(file.data.len())
+        )))
     }
 }
 
@@ -1251,7 +1330,7 @@ impl Tool for MailboxSendTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "mailbox_send".to_string(),
-            description: "Send an email as him from his mailbox over SMTP. Always shown to him on an approval card before it goes, so state the recipient and the gist in your reply. cc and bcc take addresses separated by commas; a bcc address gets the mail without the others seeing it. To send files, pass attach with their paths in his folder.".to_string(),
+            description: "Send an email as him from his mailbox over SMTP. Always shown to him on an approval card before it goes, so state the recipient and the gist in your reply. cc and bcc take addresses separated by commas; a bcc address gets the mail without the others seeing it. To send files, pass attach with their paths in his folder. To answer a message, pass reply_to_uid (its uid from mailbox_search or mailbox_read): the reply stays in that thread, the subject becomes Re: its subject unless you give one, and it goes to its sender unless you give to.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1260,9 +1339,10 @@ impl Tool for MailboxSendTool {
                     "body": {"type": "string"},
                     "cc": {"type": "string"},
                     "bcc": {"type": "string"},
-                    "attach": {"type": "array", "items": {"type": "string"}}
+                    "attach": {"type": "array", "items": {"type": "string"}},
+                    "reply_to_uid": {"type": "string"}
                 },
-                "required": ["to", "body"]
+                "required": ["body"]
             }),
         }
     }
@@ -1273,14 +1353,65 @@ impl Tool for MailboxSendTool {
 
     async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let approved_clean = self.nonces.consume_if_valid("mailbox_send", &args);
-        let (_, clean_args) = ApprovalNonces::strip_nonce(&args);
-        let to = str_arg(&clean_args, "to");
-        let subject = str_arg(&clean_args, "subject");
-        let cc = str_arg(&clean_args, "cc");
-        let bcc = str_arg(&clean_args, "bcc");
-        let body = clean_args.get("body").and_then(Value::as_str).unwrap_or("");
+        let (_, mut clean_args) = ApprovalNonces::strip_nonce(&args);
+        let reply_uid = str_arg(&clean_args, "reply_to_uid").to_string();
+        let mut to = str_arg(&clean_args, "to").to_string();
+        let mut subject = str_arg(&clean_args, "subject").to_string();
+        let (mut irt, mut refs, mut reply_about) = (String::new(), String::new(), None::<String>);
+        let mut asked_elsewhere = None::<String>;
+        if !reply_uid.is_empty() {
+            if !reply_uid.chars().all(|c| c.is_ascii_digit()) {
+                return Err(ToolError::InvalidArgs("reply_to_uid must be numeric".to_string()));
+            }
+            // Read the message he is answering, read-only, for its thread.
+            let raw = match mailbox_fetch_raw(&self.acct, &reply_uid).await {
+                Ok(r) => r,
+                Err(e) => {
+                    return Ok(ToolOutput::err(format!(
+                        "error: I could not read message {reply_uid} to answer it ({e}), so nothing was sent."
+                    )));
+                }
+            };
+            let orig = decode_message(&raw);
+            let check = reply_check(&orig);
+            if approved_clean.is_some() && str_arg(&clean_args, "reply_check") != check {
+                return Ok(ToolOutput::err(format!(
+                    "error: message {reply_uid} in his mailbox is not the one he saw on the card any more, so nothing was sent."
+                )));
+            }
+            if to.trim().is_empty() {
+                let sender = if orig.reply_to.trim().is_empty() { &orig.from } else { &orig.reply_to };
+                to = match bare_addresses(sender) {
+                    Ok(v) => v.join(", "),
+                    Err(e) => return Ok(ToolOutput::err(format!("error: the sender of message {reply_uid}: {e}."))),
+                };
+                let from = bare_addresses(&orig.from).unwrap_or_default().join(", ");
+                if !from.eq_ignore_ascii_case(&to) {
+                    asked_elsewhere = Some(from);
+                }
+            }
+            if subject.trim().is_empty() {
+                subject = gmail::reply_subject(&orig.subject);
+            }
+            irt = orig.message_id.trim().to_string();
+            refs = gmail::id_chain(&orig.references, &irt);
+            reply_about = Some(orig.subject.trim().to_string());
+            if let Value::Object(m) = &mut clean_args {
+                m.insert("to".to_string(), json!(to));
+                m.insert("subject".to_string(), json!(subject));
+                m.insert("reply_check".to_string(), json!(check));
+            }
+        } else if let Value::Object(m) = &mut clean_args {
+            m.remove("reply_check");
+        }
+        let (to, subject) = (to.as_str(), subject.as_str());
+        let cc = str_arg(&clean_args, "cc").to_string();
+        let bcc = str_arg(&clean_args, "bcc").to_string();
+        let (cc, bcc) = (cc.as_str(), bcc.as_str());
+        let body = clean_args.get("body").and_then(Value::as_str).unwrap_or("").to_string();
+        let body = body.as_str();
         if to.is_empty() {
-            return Err(ToolError::InvalidArgs("to is required".to_string()));
+            return Err(ToolError::InvalidArgs("to (or reply_to_uid) is required".to_string()));
         }
         // Every address is checked before the card, so what he approves is
         // exactly who gets it.
@@ -1292,7 +1423,22 @@ impl Tool for MailboxSendTool {
         let attach_list = attach_paths_arg(&clean_args);
         let attachments = read_attach_files(&attach_list, ctx, self.deny_cfg.as_ref())?;
         if approved_clean.is_none() {
-            let summary = format_send_card(to, cc, bcc, subject, body, "", &attach_list);
+            let mut summary = format_send_card(to, cc, bcc, subject, body, "", &attach_list);
+            if let Some(about) = &reply_about {
+                let about = if about.is_empty() { "(no subject)" } else { about.as_str() };
+                if irt.is_empty() {
+                    summary.push_str(&format!(
+                        "\n(it is a reply to \"{about}\", which has no Message-ID, so mail apps may not put it in that thread)"
+                    ));
+                } else {
+                    summary.push_str(&format!("\n(it is a reply to \"{about}\" and stays in that thread)"));
+                }
+            }
+            if let Some(from) = &asked_elsewhere {
+                summary.push_str(&format!(
+                    "\n(the message came from {from} but asks for replies to go to {to}, so that is where this goes)"
+                ));
+            }
             return self
                 .nonces
                 .ask_card(self.broker.as_deref(), ctx, "mailbox_send", clean_args, summary, String::new())
@@ -1309,7 +1455,8 @@ impl Tool for MailboxSendTool {
             .await
             .map_err(ToolError::Failed)?
             .with_login(&self.acct.user, &pass);
-        let mail = OutMail { to, cc, bcc, subject, body, attachments: &attachments };
+        let mail =
+            OutMail { to, cc, bcc, subject, body, attachments: &attachments, in_reply_to: &irt, references: &refs };
         let rcpt = [to, cc, bcc].iter().map(|l| bare_addresses(l).map(|v| v.len()).unwrap_or(0)).sum::<usize>();
         match send_gated_mail(&mut smtp, &self.acct.user, &mail, || true).await {
             Ok((msg, code)) => {
@@ -2799,6 +2946,152 @@ mod tests {
         let bad = tool.call(json!({"to": "asha@example.com", "cc": "ravi", "body": "x"}), &ctx).await.unwrap();
         assert!(!bad.ok && bad.text.contains("in cc"), "{}", bad.text);
         assert!(broker.0.lock().unwrap().is_none());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    type Shared<T> = Arc<std::sync::Mutex<T>>;
+
+    /// A made-up IMAP server on loopback that serves `raw` as message 1 on
+    /// every connection and keeps each command it was sent.
+    async fn imap_serving(raw: Shared<String>) -> (u16, Shared<Vec<String>>) {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let log: Shared<Vec<String>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let keep = Arc::clone(&log);
+        tokio::spawn(async move {
+            while let Ok((sock, _)) = listener.accept().await {
+                let (r, mut w) = sock.into_split();
+                let mut r = BufReader::new(r);
+                let _ = w.write_all(b"* OK fake\r\n").await;
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        break;
+                    }
+                    let line = line.trim_end().to_string();
+                    let (tag, cmd) = line.split_once(' ').unwrap_or((line.as_str(), ""));
+                    keep.lock().unwrap().push(cmd.to_string());
+                    let reply = if cmd.starts_with("FETCH") {
+                        let m = raw.lock().unwrap().clone();
+                        format!("* 1 FETCH (BODY[] {{{}}}\r\n{m})\r\n{tag} OK done\r\n", m.len())
+                    } else {
+                        format!("{tag} OK done\r\n")
+                    };
+                    let _ = w.write_all(reply.as_bytes()).await;
+                    if cmd.starts_with("LOGOUT") {
+                        break;
+                    }
+                }
+            }
+        });
+        (port, log)
+    }
+
+    fn loopback_account(imap_port: u16, smtp_port: u16) -> MailAccount {
+        MailAccount {
+            imap_host: "127.0.0.1".to_string(),
+            imap_port,
+            smtp_host: "127.0.0.1".to_string(),
+            smtp_port,
+            user: "me@example.com".to_string(),
+            folder: "INBOX".to_string(),
+            secret_name: "stick_test_no_such_secret".to_string(),
+        }
+    }
+
+    const VENUE_MAIL: &str = "From: Asha Rao <asha@example.com>\r\nReply-To: events@example.org\r\nTo: me@example.com\r\nSubject: Venue for Friday\r\nMessage-ID: <venue-2@example.com>\r\nReferences: <venue-1@example.com>\r\nContent-Type: multipart/mixed; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nWhich hall works?\r\n--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"plan.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nbWFkZS11cCBwbGFu\r\n--b\r\nContent-Type: text/csv; name=\"../../seats.csv\"\r\n\r\nrow,seat\r\n--b--\r\n";
+
+    #[tokio::test]
+    async fn mailbox_send_replies_in_the_thread_after_his_tap() {
+        let tmp = std::env::temp_dir().join(format!("stick-gg-mbx-re-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let raw = Arc::new(std::sync::Mutex::new(VENUE_MAIL.to_string()));
+        let (imap_port, imap_log) = imap_serving(Arc::clone(&raw)).await;
+        let (smtp_port, server) = smtp_recorder().await;
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&tmp).unwrap());
+        let clock: Arc<dyn Clock> = Arc::new(stick_core::clock::SystemClock);
+        let broker = Arc::new(KeepCard(std::sync::Mutex::new(None)));
+        let tool = MailboxSendTool::new(
+            loopback_account(imap_port, smtp_port),
+            store,
+            clock,
+            None,
+            Arc::new(ApprovalNonces::new()),
+            Some(broker.clone() as Arc<dyn ApprovalBroker>),
+        );
+        let ctx = ToolContext::front(tmp.clone(), 1, None, None);
+
+        let first = tool.call(json!({"reply_to_uid": "1", "body": "Hall B works."}), &ctx).await.unwrap();
+        assert!(first.ok, "{}", first.text);
+        let card = broker.0.lock().unwrap().clone().expect("no approval card");
+        assert!(card.summary.contains("it is a reply to \"Venue for Friday\""), "{}", card.summary);
+        assert!(card.summary.contains("subject \"Re: Venue for Friday\""), "{}", card.summary);
+        // It goes where the sender asked replies to go, shown on the card.
+        assert!(card.summary.contains("to events@example.org"), "{}", card.summary);
+        assert!(
+            card.summary.contains("came from asha@example.com but asks for replies to go to events@example.org"),
+            "{}",
+            card.summary
+        );
+
+        let sent = tool.call(card.args.clone(), &ctx).await.unwrap();
+        assert!(sent.ok, "{}", sent.text);
+        let log = server.await.unwrap();
+        let data = log.join("\n");
+        assert!(data.contains("In-Reply-To: <venue-2@example.com>"), "{data}");
+        assert!(data.contains("References: <venue-1@example.com> <venue-2@example.com>"), "{data}");
+        assert!(data.contains("Subject: Re: Venue for Friday"), "{data}");
+        assert!(log.iter().any(|l| l == "RCPT TO:<events@example.org>"), "{data}");
+        // Reading the message changed nothing on the server.
+        let asked = imap_log.lock().unwrap().clone();
+        assert!(asked.iter().any(|c| c == "EXAMINE \"INBOX\""), "{asked:?}");
+        assert!(asked.iter().all(|c| !c.starts_with("SELECT") && !c.contains("BODY[]")), "{asked:?}");
+
+        // If message 1 is another mail by the time he taps, nothing goes.
+        *broker.0.lock().unwrap() = None;
+        tool.call(json!({"reply_to_uid": "1", "to": "asha@example.com", "body": "Hall C."}), &ctx).await.unwrap();
+        let card = broker.0.lock().unwrap().clone().expect("no second card");
+        *raw.lock().unwrap() = VENUE_MAIL.replace("<venue-2@example.com>", "<other@example.com>");
+        let stale = tool.call(card.args.clone(), &ctx).await.unwrap();
+        assert!(!stale.ok && stale.text.contains("not the one he saw"), "{}", stale.text);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn mailbox_attachment_saves_one_file_and_mailbox_read_lists_them() {
+        let tmp = std::env::temp_dir().join(format!("stick-gg-mbx-att-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let raw = Arc::new(std::sync::Mutex::new(VENUE_MAIL.to_string()));
+        let (imap_port, imap_log) = imap_serving(raw).await;
+        let acct = loopback_account(imap_port, 1);
+        let ctx = ToolContext::front(tmp.clone(), 1, None, None);
+
+        let read = MailboxReadTool::new(acct.clone()).call(json!({"uid": "1"}), &ctx).await.unwrap();
+        assert!(read.text.contains("1. plan.pdf (application/pdf, 12 bytes)"), "{}", read.text);
+        assert!(read.text.contains("2. ../../seats.csv (text/csv"), "{}", read.text);
+
+        let tool = MailboxAttachmentTool::new(acct);
+        let saved = tool.call(json!({"uid": "1", "index": 1}), &ctx).await.unwrap();
+        assert!(saved.ok && saved.text.contains("downloads/plan.pdf"), "{}", saved.text);
+        assert_eq!(fs::read(tmp.join("downloads/plan.pdf")).unwrap(), b"made-up plan");
+        // A second save never writes over the first.
+        let again = tool.call(json!({"uid": "1", "name": "PLAN.pdf"}), &ctx).await.unwrap();
+        assert!(again.text.contains("downloads/plan-1.pdf"), "{}", again.text);
+        // A sender's folder names are dropped: it lands in downloads only.
+        let csv = tool.call(json!({"uid": "1", "index": 2}), &ctx).await.unwrap();
+        assert!(csv.text.contains("downloads/seats.csv"), "{}", csv.text);
+        assert_eq!(fs::read(tmp.join("downloads/seats.csv")).unwrap(), b"row,seat");
+        let none = tool.call(json!({"uid": "1", "index": 3}), &ctx).await.unwrap();
+        assert!(!none.ok && none.text.contains("the message has 2"), "{}", none.text);
+        let which = tool.call(json!({"uid": "1"}), &ctx).await.unwrap();
+        assert!(!which.ok && which.text.contains("has 2 attachments"), "{}", which.text);
+
+        let asked = imap_log.lock().unwrap().clone();
+        assert!(asked.iter().all(|c| !c.starts_with("SELECT") && !c.contains("BODY[]")), "{asked:?}");
+        assert!(asked.iter().filter(|c| c.starts_with("FETCH")).all(|c| c == "FETCH 1 (BODY.PEEK[])"), "{asked:?}");
         let _ = fs::remove_dir_all(&tmp);
     }
 }

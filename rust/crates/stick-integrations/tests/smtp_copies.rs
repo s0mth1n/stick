@@ -46,6 +46,8 @@ async fn copies_and_blind_copies_each_get_the_mail_and_the_blind_copy_stays_hidd
         subject: "Plan",
         body: "See the notes.",
         attachments: &files,
+        in_reply_to: "",
+        references: "",
     };
     let (said, _) = send_gated_mail(&mut t, "me@example.com", &mail, || true).await.unwrap();
     assert_eq!(t.rcpts, vec!["asha@example.com", "ravi@example.org", "hidden@example.net"]);
@@ -60,8 +62,16 @@ async fn copies_and_blind_copies_each_get_the_mail_and_the_blind_copy_stays_hidd
 #[tokio::test]
 async fn nothing_is_sent_without_approval_or_with_a_bad_address() {
     let mut t = Capture::default();
-    let mail =
-        OutMail { to: "asha@example.com", cc: "not an address", bcc: "", subject: "", body: "x", attachments: &[] };
+    let mail = OutMail {
+        to: "asha@example.com",
+        cc: "not an address",
+        bcc: "",
+        subject: "",
+        body: "x",
+        attachments: &[],
+        in_reply_to: "",
+        references: "",
+    };
     assert!(send_gated_mail(&mut t, "me@example.com", &mail, || true).await.is_err());
     let ok = OutMail { cc: "", ..mail };
     assert!(send_gated_mail(&mut t, "me@example.com", &ok, || false).await.is_err());
@@ -125,6 +135,8 @@ async fn the_real_connection_names_every_reader_and_stops_when_one_is_refused() 
         subject: "Hi",
         body: "Hello",
         attachments: &[],
+        in_reply_to: "",
+        references: "",
     };
     send_gated_mail(&mut smtp, "me@example.com", &mail, || true).await.unwrap();
     let log = h.await.unwrap();

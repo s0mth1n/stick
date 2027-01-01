@@ -147,6 +147,7 @@ impl TurnEvidence {
                 | "memory_export"
                 | "image_generate"
                 | "mail_attachment"
+                | "mailbox_attachment"
                 | "send_download"
         ) {
             self.files_written = true;
@@ -1225,6 +1226,22 @@ pub fn parse_decision_query(text: &str) -> Option<Option<String>> {
 #[cfg(test)]
 mod honesty_tests {
     use super::*;
+
+    /// "I've saved it to downloads/plan.pdf" after a file was saved from his
+    /// own mailbox is backed, not struck as a file that was never written.
+    #[test]
+    fn a_file_saved_from_his_mailbox_backs_a_saved_claim() {
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "mailbox_attachment",
+            &serde_json::json!({"uid": "1", "index": 1}),
+            true,
+            "saved \"plan.pdf\" (12 bytes) from message 1 to downloads/plan.pdf.",
+        );
+        assert!(ev.files_written);
+        let said = "I've saved it to downloads/plan.pdf for you.";
+        assert_eq!(verify_file_and_channel_claims(said, &ev), said);
+    }
 
     /// "Nothing from Priya" after a search that found nothing says what was
     /// searched; an answer that already says so, or finds something, is left.
