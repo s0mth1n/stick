@@ -4947,3 +4947,59 @@ async fn advice_finds_what_he_said_even_with_no_word_in_common() {
     }
     assert!(missed.is_empty(), "the old line did not reach the model for: {missed:?}");
 }
+
+/// Answers advice as if it knew nothing of him the first time, and from his
+/// words once told again.
+struct Forgetful(std::sync::Mutex<usize>);
+
+#[async_trait]
+impl Provider for Forgetful {
+    fn name(&self) -> &str {
+        "forgetful"
+    }
+    fn model(&self) -> &str {
+        "forgetful"
+    }
+    async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        *self.0.lock().unwrap() += 1;
+        let told_again = req.messages.iter().any(|m| m.content.contains("Read them again"));
+        let content = if told_again {
+            "You only read science fiction, so take Exhalation by Ted Chiang."
+        } else {
+            "I don't know your specific book preferences yet. What genres do you enjoy?"
+        };
+        Ok(ChatResponse { content: content.to_string(), ..ChatResponse::default() })
+    }
+}
+
+/// Seen from Qwen 4 35B: advice that says it knows nothing of his tastes
+/// right after his own words on them were looked up is asked for once more.
+#[tokio::test]
+async fn advice_that_forgets_what_was_just_looked_up_is_asked_again() {
+    let dir = TempDir::new("advice-again");
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let day = 1_766_000_000.0;
+    store
+        .add_message(
+            "chat",
+            "user",
+            "I only read science fiction, especially Ursula Le Guin and Ted Chiang.",
+            None,
+            day,
+        )
+        .unwrap();
+    let model = Arc::new(Forgetful(std::sync::Mutex::new(0)));
+    let channel = Arc::new(FakeChannel::new(42));
+    let agent = Agent::new(
+        10,
+        Arc::clone(&store) as Arc<dyn Store>,
+        Arc::clone(&model) as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(FakeClock::new(day + 86_400.0 * 30.0)) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    );
+    agent.process_batch(vec![owner_says(1, "What books would you recommend for my flight next week?")]).await;
+    let said = channel.sent_texts().join("\n");
+    assert!(said.contains("Ted Chiang") && !said.contains("don't know your"), "{said}");
+}
