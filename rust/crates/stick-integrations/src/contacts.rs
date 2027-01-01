@@ -463,6 +463,44 @@ pub fn parse_multistatus(xml: &str) -> Vec<String> {
         .collect()
 }
 
+fn vcard_value(text: &str) -> String {
+    text.trim()
+        .replace('\\', "\\\\")
+        .replace(',', "\\,")
+        .replace(';', "\\;")
+        .replace("\r\n", "\\n")
+        .replace(['\r', '\n'], "\\n")
+}
+
+/// A new vCard 3.0 for one person. The name is split at its last space into
+/// given and family name; every value is escaped, so nothing in it can add a
+/// line of its own.
+pub fn new_vcard(uid: &str, name: &str, phones: &[String], emails: &[String], org: &str) -> String {
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (given, family) = match name.rsplit_once(' ') {
+        Some((g, f)) => (g, f),
+        None => (name.as_str(), ""),
+    };
+    let mut card = format!(
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:{}\r\nFN:{}\r\nN:{};{};;;\r\n",
+        vcard_value(uid),
+        vcard_value(&name),
+        vcard_value(family),
+        vcard_value(given)
+    );
+    for p in phones.iter().map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        card.push_str(&format!("TEL;TYPE=CELL:{}\r\n", vcard_value(p)));
+    }
+    for e in emails.iter().map(|e| e.trim()).filter(|e| !e.is_empty()) {
+        card.push_str(&format!("EMAIL;TYPE=INTERNET:{}\r\n", vcard_value(e)));
+    }
+    if !org.trim().is_empty() {
+        card.push_str(&format!("ORG:{}\r\n", vcard_value(org)));
+    }
+    card.push_str("END:VCARD\r\n");
+    card
+}
+
 /// An address book collection reached through the guarded web client.
 #[derive(Clone)]
 pub struct CardDav {
@@ -494,6 +532,49 @@ impl CardDav {
                 "no password is saved for the address book on {host}: save it as the secret \"{}\" for that host",
                 self.account.secret_name
             )),
+        }
+    }
+
+    /// Write one new card at `id` (a plain file name ending `.vcf`), only if
+    /// nothing is at that address yet (`If-None-Match: *`).
+    pub async fn put_new(&self, id: &str, vcard: &str) -> Result<(), String> {
+        let ok_id = id.ends_with(".vcf")
+            && id.len() <= 100
+            && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-@".contains(c))
+            && !id.starts_with('.');
+        if !ok_id {
+            return Err(format!("{id:?} is not a card name I make"));
+        }
+        let url = format!("{}{id}", self.account.url);
+        let mut headers = vec![
+            ("Content-Type".to_string(), "text/vcard; charset=utf-8".to_string()),
+            ("If-None-Match".to_string(), "*".to_string()),
+        ];
+        if let Some(a) = self.auth_header(&url)? {
+            headers.push(("Authorization".to_string(), a));
+        }
+        let opts = GetOptions {
+            allowed: vec![host_of(&url)],
+            timeout: Duration::from_secs(15),
+            headers,
+            // A redirect would carry the sign-in to an address he never named.
+            max_hops: 0,
+            max_bytes: Some(MAX_BODY),
+        };
+        let r = self
+            .egress
+            .guarded_request("PUT", &url, Some(vcard.as_bytes().to_vec()), &opts)
+            .await
+            .map_err(|e| format!("{}, so nothing was saved", e.text))?;
+        match r.status {
+            200..=299 => Ok(()),
+            401 | 403 => Err(format!("the address book server refused the sign-in ({}), so nothing was saved", r.status)),
+            412 => Err("a card with that name is already there (412), so nothing was saved".to_string()),
+            300..=399 => Err(format!(
+                "the address book server sent me elsewhere ({}); the address book address may be wrong, so nothing was saved",
+                r.status
+            )),
+            s => Err(format!("the address book server answered {s}, so nothing was saved")),
         }
     }
 
@@ -537,6 +618,32 @@ mod tests {
     use super::*;
 
     const CARDS: &str = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Priya Nair\r\nN:Nair;Priya;;;\r\nNICKNAME:Pri\r\nitem1.EMAIL;TYPE=INTERNET:priya.nair@example.com\r\nTEL;TYPE=CELL:+91 90000 11111\r\nORG:Made Up Labs;Research\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:4.0\r\nN:Menon;Priya;K;;\r\nEMAIL:pk.menon@example.org\r\nTEL;VALUE=uri:tel:+91-90000-22222\r\nEND:VCARD\r\nBEGIN:VCARD\r\nFN:Ravi\\, the plumber\r\nNICKNAME:Fixit,Ravi P\r\nTEL:+1 555 0100\r\nEND:VCARD\r\n";
+
+    #[test]
+    fn a_new_card_reads_back_whole_and_no_value_can_add_a_line() {
+        let card = new_vcard(
+            "abc123@stick",
+            "  Asha   Verma ",
+            &["+91 90000 33333".to_string(), " ".to_string()],
+            &["asha.v@example.com".to_string()],
+            "Made Up Co; Ltd",
+        );
+        assert!(
+            card.starts_with("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:abc123@stick\r\nFN:Asha Verma\r\nN:Verma;Asha;;;\r\n"),
+            "{card}"
+        );
+        assert!(card.contains("ORG:Made Up Co\\; Ltd\r\n"), "{card}");
+        let back = parse_vcards(&card);
+        assert_eq!(back.len(), 1);
+        assert_eq!(back[0].name, "Asha Verma");
+        let values = |f: &[Found]| f.iter().map(|x| x.value.clone()).collect::<Vec<_>>();
+        assert_eq!(values(&back[0].phones), vec!["+91 90000 33333".to_string()]);
+        assert_eq!(values(&back[0].emails), vec!["asha.v@example.com".to_string()]);
+        // A value with a line break in it stays one line.
+        let sly = new_vcard("u", "Ravi\r\nEMAIL:x@example.net", &[], &[], "Made Up\r\nEMAIL:y@example.net");
+        assert_eq!(sly.matches("\r\nEMAIL").count(), 0, "{sly}");
+        assert_eq!(parse_vcards(&sly)[0].emails.len(), 0);
+    }
 
     #[test]
     fn vcards_give_names_nicknames_orgs_emails_and_numbers() {

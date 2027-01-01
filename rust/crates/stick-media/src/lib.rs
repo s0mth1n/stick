@@ -20,5 +20,6 @@ pub mod slidewrite;
 pub mod translit;
 pub mod tts;
 pub mod unreadable;
+pub mod video;
 pub mod vision;
 pub mod zip_pure;

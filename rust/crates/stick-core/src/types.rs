@@ -321,6 +321,11 @@ pub enum AttachmentKind {
     Document,
     Voice,
     Photo,
+    /// A video, a round video message, or a video sent as a file.
+    Video,
+    /// A contact card: no file, the card's own text rides in `note` until
+    /// the agent wraps it as data.
+    Contact,
 }
 
 /// A file the owner sent with a message. The channel names it; the agent
@@ -334,7 +339,8 @@ pub struct Attachment {
     pub size: u64,
     pub duration_s: u64,
     /// Filled by the agent: what the model is shown about the file. The
-    /// contents are data, never the owner's words.
+    /// contents are data, never the owner's words. For a contact card the
+    /// channel puts the card here as a vCard, and the agent replaces it.
     pub note: String,
     /// Filled by the agent: a picture as a data URL, metadata stripped.
     pub image: String,

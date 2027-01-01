@@ -179,6 +179,8 @@ impl TurnEvidence {
                 self.page_texts.push(out.to_string());
             }
             "web_search" => self.searched = true,
+            // A person written to his address book after his tap.
+            "contacts_save" if out.starts_with("Saved ") => self.saved_confirmed = true,
             "set_reminder" | "schedule_task" | "schedule_job" | "manage_schedule" | "watch_add" | "watch"
             | "watch_local" | "watch_mail" => {
                 self.scheduled();
@@ -1241,6 +1243,29 @@ mod honesty_tests {
         assert!(ev.files_written);
         let said = "I've saved it to downloads/plan.pdf for you.";
         assert_eq!(verify_file_and_channel_claims(said, &ev), said);
+    }
+
+    /// "Saved Asha to your address book" stands only after the save itself
+    /// said so; a card waiting for his tap, or a refused save, backs nothing.
+    #[test]
+    fn a_saved_contact_backs_a_saved_claim_and_a_waiting_card_does_not() {
+        let said = "I saved Asha Verma to your address book.";
+        let args = serde_json::json!({"name": "Asha Verma", "phones": ["+91 90000 33333"]});
+        let mut waiting = TurnEvidence::default();
+        waiting.observe("contacts_save", &args, true, "Approval card sent: save \"Asha Verma\" ...");
+        let (kept, dropped) = verify_result_claims(said, &waiting);
+        assert!(kept.is_empty() && dropped == vec![ResultWord::Saved], "{kept}");
+        let mut refused = TurnEvidence::default();
+        refused.observe("contacts_save", &args, false, "Saved nothing: the server answered 500");
+        assert!(!refused.saved_confirmed);
+        let mut done = TurnEvidence::default();
+        done.observe(
+            "contacts_save",
+            &args,
+            true,
+            "Saved \"Asha Verma\" (phone +91 90000 33333) to your address book on dav.example.com.",
+        );
+        assert_eq!(verify_result_claims(said, &done).0, said);
     }
 
     /// "Nothing from Priya" after a search that found nothing says what was

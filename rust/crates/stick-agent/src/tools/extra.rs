@@ -91,6 +91,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let gmail_on = google.is_connected;
     // Finding a person's address by name: his CardDAV address book, and the
     // people he wrote to in his sent Gmail or his own mailbox's Sent folder.
+    let address_book;
     let contacts = {
         let book = crate::tools_contacts::detect_carddav(&data_dir, cfg_opt.as_ref()).map(|acct| {
             let egress = match cfg_opt.as_ref() {
@@ -103,6 +104,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             };
             stick_integrations::contacts::CardDav::new(acct, egress)
         });
+        address_book = book.clone();
         crate::tools_contacts::ContactsFindTool::new(book, gmail_on.then(|| google.auth.clone()), mailbox.clone())
     };
 
@@ -141,6 +143,8 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let weather: Arc<dyn Tool> =
         Arc::new(tools_everyday::WeatherTool::new(Arc::clone(&shared.web_runtime)).with_timezone(&tz));
     let maps: Arc<dyn Tool> = Arc::new(tools_everyday::MapsTool::new(Arc::clone(&shared.web_runtime)));
+    let video_captions: Arc<dyn Tool> =
+        Arc::new(crate::tools_youtube::VideoCaptionsTool::new(shared.web_runtime.egress.clone()));
     let day_view = Arc::new(tools_everyday::DayViewTool::new(
         Arc::clone(&shared.store),
         Arc::clone(&shared.clock),
@@ -234,6 +238,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         front.register(Arc::clone(&convert));
         front.register(Arc::clone(&weather));
         front.register(Arc::clone(&maps));
+        front.register(Arc::clone(&video_captions));
         front.register(day_view);
         front.register(Arc::clone(&schedule_task));
         front.register(manage_schedule);
@@ -331,6 +336,14 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         if contacts.has_source() {
             front.register(Arc::new(contacts));
         }
+        // Saving a person to his address book, after his tap (ONLY with one).
+        if let Some(book) = address_book {
+            front.register(Arc::new(crate::tools_contacts::ContactsSaveTool::new(
+                book,
+                Arc::clone(&nonces),
+                Some(Arc::clone(&broker)),
+            )));
+        }
         // His CalDAV calendar (ONLY when configured).
         if let Some(cal) = caldav {
             front.register(Arc::new(crate::tools_caldav::CalDavListTool::new(
@@ -371,6 +384,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         worker.register(date_math);
         worker.register(convert);
         worker.register(weather);
+        worker.register(video_captions);
         worker.register(maps);
         worker.register(schedule_task);
         worker.register(react);

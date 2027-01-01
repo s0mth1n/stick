@@ -575,6 +575,7 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
         "send_person" => "a message to send",
         "mail_send" | "mailbox_send" => "an email to send",
         "calendar_manage" | "caldav_manage" => "a calendar change",
+        "contacts_save" => "a contact to save",
         "drive_upload" => "a file to upload",
         n if n.starts_with("browser") => "a step in the browser",
         _ => "one more step",

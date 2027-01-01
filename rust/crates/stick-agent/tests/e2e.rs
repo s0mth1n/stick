@@ -542,7 +542,7 @@ async fn something_that_cannot_be_read_is_said_not_dropped() {
             "message_id": 7,
             "from": {"id": 424242, "first_name": "Owner"},
             "chat": {"id": 424242, "type": "private"},
-            "location": {"latitude": 18.5, "longitude": 73.8}
+            "sticker": {"file_id": "made-up-sticker", "emoji": "x", "width": 512, "height": 512}
         }
     })]])
     .await;
@@ -585,7 +585,8 @@ async fn something_that_cannot_be_read_is_said_not_dropped() {
     let tg = tg_state.lock().unwrap();
     assert_eq!(tg.sent_messages.len(), 1);
     let said = tg.sent_messages[0]["text"].as_str().unwrap();
-    assert!(said.contains("a location") && said.contains("cannot read"), "{said}");
+    // A location is read now (tests/telegram_inputs.rs); a sticker still is not.
+    assert!(said.contains("a sticker") && said.contains("cannot read"), "{said}");
 }
 
 /// One message from the owner against a scripted model: what was sent to him,

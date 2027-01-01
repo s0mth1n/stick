@@ -528,7 +528,7 @@ pub async fn transcribe_bytes(
 /// The whisper.cpp programs Stick looks for, newest name first.
 const LOCAL_WHISPER: &[&str] = &["whisper-cli", "whisper-cpp", "whisper"];
 
-fn on_path(name: &str, env: &HashMap<String, String>) -> Option<std::path::PathBuf> {
+pub fn on_path(name: &str, env: &HashMap<String, String>) -> Option<std::path::PathBuf> {
     if name.contains('/') {
         let p = std::path::PathBuf::from(name);
         return p.is_file().then_some(p);

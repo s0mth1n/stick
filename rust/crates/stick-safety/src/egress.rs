@@ -22,8 +22,17 @@ use crate::netpolicy;
 use crate::pathutil;
 use crate::redact::{hold_placeholders, redact_credentials};
 
-pub const OUTBOUND: &[&str] =
-    &["web_fetch", "web_search", "web_research", "mail_send", "calendar_manage", "caldav_manage", "mail_draft"];
+pub const OUTBOUND: &[&str] = &[
+    "web_fetch",
+    "web_search",
+    "web_research",
+    "mail_send",
+    "calendar_manage",
+    "caldav_manage",
+    "contacts_save",
+    "video_captions",
+    "mail_draft",
+];
 pub const OUTBOUND_PREFIXES: &[&str] = &["browser_", "phone_", "mcp__"];
 pub const FILE_OUT: &[&str] = &["drive_upload", "mail_send", "mail_draft", "mailbox_send"];
 const FILE_ARG_KEYS: &[&str] =

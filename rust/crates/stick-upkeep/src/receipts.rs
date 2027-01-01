@@ -90,6 +90,8 @@ fn tool_words(name: &str) -> Option<(&'static str, &'static str)> {
         "set_setting" => ("changed a setting", "change a setting"),
         "todo" => ("changed your to-do list", "change your to-do list"),
         "calendar_manage" | "caldav_manage" => ("changed your calendar", "change your calendar"),
+        "contacts_save" => ("saved a contact", "save a contact"),
+        "video_captions" => ("read a video's captions", "read a video's captions"),
         _ => return None,
     })
 }
@@ -407,6 +409,8 @@ mod tests {
     fn a_change_to_either_calendar_is_told_the_same_way() {
         assert_eq!(super::tool_words("caldav_manage"), super::tool_words("calendar_manage"));
         assert_eq!(super::tool_words("caldav_manage"), Some(("changed your calendar", "change your calendar")));
+        assert_eq!(super::tool_words("contacts_save"), Some(("saved a contact", "save a contact")));
+        assert_eq!(super::tool_words("video_captions"), Some(("read a video's captions", "read a video's captions")));
     }
 
     #[test]

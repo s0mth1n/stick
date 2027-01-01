@@ -200,6 +200,8 @@ mod tools_todo;
 mod tools_update;
 #[path = "tools/wasm.rs"]
 mod tools_wasm;
+#[path = "tools/youtube.rs"]
+mod tools_youtube;
 #[path = "reply/turnlog.rs"]
 pub mod turnlog;
 #[path = "safety/unconfined.rs"]

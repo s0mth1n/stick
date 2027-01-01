@@ -77,6 +77,7 @@ mod honesty_trust_tests {
         let cal_card = PendingOwnerApproval { tool_name: "caldav_manage".to_string(), ..send_card };
         assert_eq!(card_thing(&cal_card), "the calendar change");
         assert_eq!(crate::cards::tool_in_words("caldav_manage"), "a calendar change");
+        assert_eq!(crate::cards::tool_in_words("contacts_save"), "a contact to save");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -503,6 +504,11 @@ mod jobs_memory_tests {
         let (book, d3) =
             agent_with("book", Some(("carddav.json", r#"{"url":"https://dav.example.com/me/book/","user":"me"}"#)));
         assert!(book.shared.front_tools.lock().unwrap().get("contacts_find").is_some());
+        // Saving a person needs an address book; sent mail alone offers none.
+        assert!(book.shared.front_tools.lock().unwrap().get("contacts_save").is_some());
+        assert!(mbox.shared.front_tools.lock().unwrap().get("contacts_save").is_none());
+        assert!(none.shared.front_tools.lock().unwrap().get("contacts_save").is_none());
+        assert!(crate::front_surface::core("contacts_save"));
         for d in [d0, d1, d2, d3] {
             let _ = std::fs::remove_dir_all(&d);
         }

@@ -352,9 +352,50 @@ where
     }
 }
 
+/// "18.5204, 73.8567" (a pin he shared, as the turn names it) read as a
+/// latitude and longitude; anything else is a place name.
+pub(crate) fn coords_in(text: &str) -> Option<(f64, f64)> {
+    let t = text.trim().trim_start_matches('(').trim_end_matches(')');
+    let (a, b) = t.split_once(',')?;
+    let num = |s: &str| -> Option<f64> {
+        let s = s.trim();
+        (!s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.' || c == '-' || c == '+'))
+            .then(|| s.parse::<f64>().ok())
+            .flatten()
+    };
+    let (lat, lon) = (num(a)?, num(b)?);
+    (lat.is_finite() && lon.is_finite() && lat.abs() <= 90.0 && lon.abs() <= 180.0).then_some((lat, lon))
+}
+
+/// The name of the place at a pin, from OpenStreetMap; `None` when it cannot
+/// be had, and the pin is then named by its numbers.
+async fn osm_reverse(web: &WebRuntime, lat: f64, lon: f64) -> Option<String> {
+    let url = format!("https://nominatim.openstreetmap.org/reverse?lat={lat:.6}&lon={lon:.6}&format=jsonv2&zoom=16");
+    let opts = GetOptions {
+        allowed: vec!["nominatim.openstreetmap.org".to_string()],
+        timeout: Duration::from_secs(10),
+        headers: vec![("User-Agent".to_string(), "stick-assistant/1.0".to_string())],
+        max_hops: 3,
+        max_bytes: Some(256 * 1024),
+    };
+    let resp = web.egress.guarded_get(&url, &opts).await.ok()?;
+    if resp.status >= 400 {
+        return None;
+    }
+    let val: Value = serde_json::from_slice(&resp.body).ok()?;
+    let name = val.get("display_name").and_then(Value::as_str)?.trim();
+    (!name.is_empty()).then(|| format!("{} ({lat:.5}, {lon:.5})", name.chars().take(200).collect::<String>()))
+}
+
 /// A place looked up on OpenStreetMap, which knows smaller towns and other
-/// spellings that the weather service's own lookup lacks ("Lonavala").
+/// spellings that the weather service's own lookup lacks ("Lonavala"). A
+/// pin's numbers are taken as they are.
 async fn osm_geocode(web: &WebRuntime, query: &str) -> Result<(f64, f64, String), String> {
+    if let Some((lat, lon)) = coords_in(query) {
+        // No comma: a label is cut at its first one when it is shown.
+        let label = osm_reverse(web, lat, lon).await.unwrap_or_else(|| format!("the pin at {lat:.5} {lon:.5}"));
+        return Ok((lat, lon, label));
+    }
     let url = format!("https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=1", percent_encode(query));
     let opts = GetOptions {
         allowed: vec!["nominatim.openstreetmap.org".to_string()],
@@ -403,7 +444,7 @@ impl Tool for WeatherTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "weather".to_string(),
-            description: "The forecast for a place, now and up to 7 days: give a place name, or lat and lon. Use this instead of answering weather from memory.".to_string(),
+            description: "The forecast for a place, now and up to 7 days: give a place name, or lat and lon (or place as \"lat, lon\", such as a location he shared, for \"weather here\"). Use this instead of answering weather from memory.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -424,12 +465,18 @@ impl Tool for WeatherTool {
     async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let days = args.get("days").and_then(Value::as_u64).unwrap_or(1).clamp(1, 7) as usize;
         let place_in = str_arg(&args, "place");
-        let lat_opt = args.get("lat").and_then(Value::as_f64);
-        let lon_opt = args.get("lon").and_then(Value::as_f64);
+        // A pin he shared comes as "lat, lon" in place as often as in lat and lon.
+        let pin = coords_in(place_in);
+        let lat_opt = args.get("lat").and_then(Value::as_f64).or(pin.map(|p| p.0));
+        let lon_opt = args.get("lon").and_then(Value::as_f64).or(pin.map(|p| p.1));
 
         let (lat, lon, label) = match (lat_opt, lon_opt) {
             (Some(la), Some(lo)) if la.is_finite() && lo.is_finite() => {
-                let lbl = if place_in.is_empty() { format!("{la:.2}, {lo:.2}") } else { place_in.to_string() };
+                let lbl = if place_in.is_empty() || pin.is_some() {
+                    format!("{la:.2}, {lo:.2}")
+                } else {
+                    place_in.to_string()
+                };
                 (la, lo, lbl)
             }
             _ => {
@@ -533,7 +580,7 @@ impl Tool for MapsTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "maps".to_string(),
-            description: "Where a place is, and how far two places are: 'where is Koregaon Park', 'how far is Pune from Mumbai'. Keyless; the road figure is driving distance and says so when it could not be read.".to_string(),
+            description: "Where a place is, and how far two places are: 'where is Koregaon Park', 'how far is Pune from Mumbai'. A place may be \"lat, lon\", such as a location he shared, for 'how far is the station from here' or 'where am I'. Keyless; the road figure is driving distance and says so when it could not be read.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -2401,6 +2448,82 @@ mod tests {
         assert!(gout.text.contains("fast: true"));
         assert!(gout.text.contains("22:00 to 06:00"));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
+
+#[cfg(test)]
+mod shared_pin_tests {
+    use super::*;
+    use stick_web::egress::{Egress, StaticResolver};
+    use stick_web::netpolicy::Policy;
+    use stick_web::search::{SearchChain, SearchConfig};
+
+    /// A web client that reaches nothing: any lookup it is asked for fails.
+    fn offline_web(dir: &std::path::Path) -> Arc<WebRuntime> {
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(dir).unwrap());
+        let egress = Egress::new(
+            Policy::default(),
+            Arc::new(StaticResolver::new(Vec::<(String, Vec<std::net::IpAddr>)>::new())),
+        );
+        let chain = SearchChain::new(SearchConfig::default(), egress.clone());
+        Arc::new(WebRuntime::with_components(
+            store,
+            Arc::new(stick_core::clock::FakeClock::new(1_700_000_000.0)),
+            egress,
+            chain,
+            Vec::new(),
+            Vec::new(),
+        ))
+    }
+
+    #[test]
+    fn a_shared_pin_is_read_as_numbers_and_a_place_name_is_not() {
+        assert_eq!(coords_in("18.52040, 73.85670"), Some((18.5204, 73.8567)));
+        assert_eq!(coords_in("(-33.8688,151.2093)"), Some((-33.8688, 151.2093)));
+        assert_eq!(coords_in("Pune, India"), None);
+        assert_eq!(coords_in("91.0, 10.0"), None);
+        assert_eq!(coords_in("18.5"), None);
+    }
+
+    /// "Weather here" after he shared a pin asks the forecast for the pin
+    /// itself: no place-name lookup happens first.
+    #[tokio::test]
+    async fn weather_for_a_shared_pin_skips_the_place_lookup() {
+        let dir = std::env::temp_dir().join(format!("stick-pin-weather-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let tool = WeatherTool::new(offline_web(&dir));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let got = tool.call(json!({"place": "18.52040, 73.85670"}), &ctx).await;
+        let said = match got {
+            Ok(o) => o.text,
+            Err(e) => e.to_string(),
+        };
+        assert!(said.contains("could not fetch the weather"), "{said}");
+        assert!(!said.contains("look up"), "{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "How far is that from here": both ends given as pins are measured
+    /// without a lookup, as the crow flies when no road answer comes.
+    #[tokio::test]
+    async fn distance_from_a_shared_pin_needs_no_place_lookup() {
+        let dir = std::env::temp_dir().join(format!("stick-pin-maps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let tool = MapsTool::new(offline_web(&dir));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let out = tool
+            .call(json!({"op": "distance", "from": "18.52040, 73.85670", "to": "18.53000, 73.84700"}), &ctx)
+            .await
+            .unwrap();
+        assert!(out.ok, "{}", out.text);
+        assert!(
+            out.text.contains("the pin at 18.52040 73.85670 to the pin at 18.53000 73.84700: 1.5 km as the crow flies"),
+            "{}",
+            out.text
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
