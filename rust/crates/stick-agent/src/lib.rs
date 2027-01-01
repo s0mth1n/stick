@@ -172,6 +172,8 @@ mod together;
 mod tools_caldav;
 #[path = "tools/choice.rs"]
 mod tools_choice;
+#[path = "tools/contacts.rs"]
+mod tools_contacts;
 #[path = "tools/desktop.rs"]
 mod tools_desktop;
 #[path = "tools/files.rs"]
@@ -286,6 +288,12 @@ fn what_can_you_do(shared: &AgentShared) -> String {
     });
     if google && caldav {
         lines.push("- Your other calendar too: what's on it, adding, moving or deleting events.".to_string());
+    }
+    if has("contacts_find") {
+        lines.push(
+            "- Finding someone's email or number by name, from your address book and the people you've written to."
+                .to_string(),
+        );
     }
     if has("home_state") {
         lines.push("- Your smart home: lights, plugs and the thermostat.".to_string());

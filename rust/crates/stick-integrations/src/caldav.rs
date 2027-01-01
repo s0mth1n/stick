@@ -45,7 +45,7 @@ pub fn host_of(url: &str) -> String {
     url::Url::parse(url.trim()).ok().and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase())).unwrap_or_default()
 }
 
-fn is_loopback(host: &str) -> bool {
+pub(crate) fn is_loopback(host: &str) -> bool {
     let h = host.trim_start_matches('[').trim_end_matches(']');
     h == "localhost" || h.parse::<std::net::IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
 }
@@ -671,7 +671,7 @@ pub struct Resource {
     pub data: String,
 }
 
-fn xml_text(raw: &str) -> String {
+pub(crate) fn xml_text(raw: &str) -> String {
     let t = raw.trim();
     if let Some(inner) = t.strip_prefix("<![CDATA[").and_then(|r| r.strip_suffix("]]>")) {
         return inner.to_string();

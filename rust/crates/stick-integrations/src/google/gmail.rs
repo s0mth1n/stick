@@ -541,3 +541,54 @@ pub async fn sent_bodies(auth: &GoogleAuth, base_url: &str, limit: usize) -> Res
     }
     Ok(out)
 }
+
+/// The From, To and Cc lines of the last `limit` mails he sent, as
+/// `(header, value)` with the header in lower case. Only those headers are
+/// asked for (`format=metadata`), never a message's text.
+pub async fn sent_recipients(auth: &GoogleAuth, base_url: &str, limit: usize) -> Result<Vec<(String, String)>, String> {
+    let base = base_url.trim_end_matches('/').to_string();
+    let url = format!("{base}/messages?q=in%3Asent&maxResults={}", limit.clamp(1, 100));
+    let (status, body) = auth.call("GET", &url, None, Duration::from_secs(12)).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("Gmail search failed (HTTP {status})"));
+    }
+    let ids: Vec<String> = body
+        .get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.get("id").and_then(Value::as_str))
+        .filter(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(String::from)
+        .collect();
+    let mut out = Vec::new();
+    // A few at a time, so fifty mails take a few round trips, not fifty.
+    for chunk in ids.chunks(10) {
+        let mut set = tokio::task::JoinSet::new();
+        for (i, id) in chunk.iter().enumerate() {
+            let (auth, detail) = (
+                auth.clone(),
+                format!(
+                    "{base}/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Cc"
+                ),
+            );
+            set.spawn(async move { (i, auth.call("GET", &detail, None, Duration::from_secs(12)).await) });
+        }
+        let mut got: Vec<(usize, Value)> = Vec::new();
+        while let Some(done) = set.join_next().await {
+            if let Ok((i, Ok((200..=299, d)))) = done {
+                got.push((i, d));
+            }
+        }
+        got.sort_by_key(|(i, _)| *i);
+        for (_, d) in got {
+            for h in d.get("payload").and_then(|p| p.get("headers")).and_then(Value::as_array).into_iter().flatten() {
+                let name = h.get("name").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+                if matches!(name.as_str(), "from" | "to" | "cc") {
+                    out.push((name, h.get("value").and_then(Value::as_str).unwrap_or("").to_string()));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
