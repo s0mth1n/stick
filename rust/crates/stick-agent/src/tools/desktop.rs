@@ -13,12 +13,14 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use stick_core::{AccessMode, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
-use stick_integrations::desktop::Desktop;
+use stick_integrations::wayland::Screen;
 
 use crate::tools::ApprovalBroker;
 use crate::tools_approval::{looks_secret, ApprovalNonces};
 
 const GRANT_FOR: Duration = Duration::from_secs(12 * 60 * 60);
+/// A click whose window the desktop can't name; never granted for long.
+const UNNAMED: &str = "a window I can't name";
 const PICTURE_WIDTH: u32 = 1280;
 
 /// Apps where typed text runs as commands.
@@ -133,10 +135,10 @@ impl ComputerTool {
 
     async fn on_screen<T: Send + 'static>(
         &self,
-        f: impl FnOnce(&Desktop) -> Result<T, String> + Send + 'static,
+        f: impl FnOnce(&Screen) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
         let display = self.display.clone();
-        tokio::task::spawn_blocking(move || Desktop::connect(&display).and_then(|d| f(&d)))
+        tokio::task::spawn_blocking(move || Screen::connect(&display).and_then(|d| f(&d)))
             .await
             .map_err(|e| e.to_string())?
     }
@@ -262,7 +264,18 @@ impl Tool for ComputerTool {
         let app = match action.as_str() {
             "click" | "double_click" | "right_click" => {
                 let Some((x, y)) = point else { return Ok(ToolOutput::err("error: x and y are needed.")) };
-                self.on_screen(move |d| Ok(d.app_at(x, y).unwrap_or_else(|| "desktop".to_string()))).await
+                // Where the desktop can't say which window is under a point,
+                // each click waits for his tap.
+                self.on_screen(move |d| {
+                    Ok(d.app_at(x, y).unwrap_or_else(|| {
+                        if d.knows_places() {
+                            "desktop".to_string()
+                        } else {
+                            UNNAMED.to_string()
+                        }
+                    }))
+                })
+                .await
             }
             "type" | "key" => self
                 .on_screen(|d| Ok(d.focused_app()))
@@ -323,7 +336,7 @@ impl Tool for ComputerTool {
         } else {
             None
         };
-        let every_time = terminal_line.is_some() || (action == "key" && always_ask_key(&key));
+        let every_time = waits_each_time(&app, terminal_line.is_some(), &action, &key);
         if !approved && (every_time || !self.grants.allows(&app)) {
             let mut card_args = clean.clone();
             if let Value::Object(m) = &mut card_args {
@@ -334,6 +347,16 @@ impl Tool for ComputerTool {
                     format!("Run this in {app}: {}?", stick_safety::redact::redact(line.trim())),
                     format!("Run in {app}: {}", stick_safety::redact::redact(line.trim())),
                 ),
+                None if app == UNNAMED => {
+                    let (x, y) = point.unwrap_or_default();
+                    (
+                        format!(
+                            "{} at {x}, {y} on your screen? I can't tell which window is there.",
+                            step_title(&step)
+                        ),
+                        format!("{} at {x}, {y}, in a window I can't name", step_title(&step)),
+                    )
+                }
                 None if every_time => (format!("Press {key} in {app}?"), format!("Press {key} in {app}")),
                 None => (
                     format!("Let me use {app} on your computer for 12 hours? First step: {step}."),
@@ -387,15 +410,30 @@ impl Tool for ComputerTool {
     }
 }
 
+/// Steps that wait for his tap every time, whatever he let Stick use: a line
+/// run in a terminal, keys that delete for good or end his session, and a
+/// click where the desktop can't say which window is under it.
+pub(crate) fn waits_each_time(app: &str, runs_a_line: bool, action: &str, key: &str) -> bool {
+    runs_a_line || (action == "key" && always_ask_key(key)) || app == UNNAMED
+}
+
+fn step_title(step: &str) -> String {
+    let mut c = step.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
 fn open_program(program: &str, display: &str) -> Result<(), String> {
     let found =
         std::env::var_os("PATH").map(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file())).unwrap_or(false);
     if !found {
         return Err(format!("there is no program called {program} on this computer"));
     }
-    std::process::Command::new(program)
-        .env("DISPLAY", display)
-        .stdin(std::process::Stdio::null())
+    let mut cmd = std::process::Command::new(program);
+    // A Wayland app finds the desktop from Stick's own environment.
+    if !display.starts_with("wayland:") {
+        cmd.env("DISPLAY", display);
+    }
+    cmd.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
@@ -406,6 +444,32 @@ fn open_program(program: &str, display: &str) -> Result<(), String> {
 /// The screen to work, from the setting or the environment; `None` when
 /// there is none or he turned it off. "virtual" starts a screen of Stick's
 /// own, for a computer that has none.
+/// The screen to work, as `display_from`, but a Wayland desktop (niri, sway
+/// or Hyprland) is worked as itself when `grim` and `ydotool` are there to
+/// do it, not only through its X11 apps.
+pub(crate) fn screen_from(
+    setting: &str,
+    env: &dyn Fn(&str) -> Option<String>,
+    has_program: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    use stick_integrations::wayland::{wayland_name, Compositor};
+    let wayland = || {
+        let on = env("WAYLAND_DISPLAY").is_some_and(|w| !w.trim().is_empty());
+        Compositor::from_env(env).filter(|_| on).map(|c| wayland_name(c).to_string())
+    };
+    match setting.trim() {
+        "wayland" => wayland(),
+        "" => wayland()
+            .filter(|_| has_program("grim") && has_program("ydotool"))
+            .or_else(|| display_from("", env("DISPLAY"))),
+        s => display_from(s, env("DISPLAY")),
+    }
+}
+
+pub(crate) fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+}
+
 pub(crate) fn display_from(setting: &str, env_display: Option<String>) -> Option<String> {
     match setting.trim() {
         "off" | "false" | "no" => None,
@@ -418,6 +482,47 @@ pub(crate) fn display_from(setting: &str, env_display: Option<String>) -> Option
         },
         "" => env_display.filter(|d| !d.trim().is_empty()),
         s => Some(s.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod wayland_choice_tests {
+    use super::*;
+
+    /// On a Wayland desktop with grim and ydotool, the desktop itself is
+    /// worked; without them, or off Wayland, the X11 display is used as before.
+    #[test]
+    fn a_wayland_desktop_is_worked_as_itself_when_its_tools_are_there() {
+        let wl = |k: &str| match k {
+            "WAYLAND_DISPLAY" => Some("wayland-1".to_string()),
+            "NIRI_SOCKET" => Some("/run/user/1000/niri.sock".to_string()),
+            "DISPLAY" => Some(":0".to_string()),
+            _ => None,
+        };
+        let all = |_: &str| true;
+        let none = |_: &str| false;
+        assert_eq!(screen_from("", &wl, &all).as_deref(), Some("wayland:niri"));
+        assert_eq!(screen_from("", &wl, &none).as_deref(), Some(":0"));
+        assert_eq!(screen_from("wayland", &wl, &none).as_deref(), Some("wayland:niri"));
+        assert_eq!(screen_from(":3", &wl, &all).as_deref(), Some(":3"));
+        assert_eq!(screen_from("off", &wl, &all), None);
+        let x11 = |k: &str| if k == "DISPLAY" { Some(":0".to_string()) } else { None };
+        assert_eq!(screen_from("", &x11, &all).as_deref(), Some(":0"));
+        let sway = |k: &str| match k {
+            "WAYLAND_DISPLAY" => Some("wayland-0".to_string()),
+            "SWAYSOCK" => Some("/run/sway.sock".to_string()),
+            _ => None,
+        };
+        assert_eq!(screen_from("", &sway, &all).as_deref(), Some("wayland:sway"));
+    }
+
+    /// A click the desktop can't trace to a window waits for his tap each
+    /// time, even after he let Stick use that unnamed window once.
+    #[test]
+    fn a_click_on_a_window_that_cant_be_named_always_waits() {
+        assert!(waits_each_time(UNNAMED, false, "click", ""));
+        assert!(!waits_each_time("firefox", false, "click", ""));
+        assert!(waits_each_time("firefox", false, "key", "super+l"));
     }
 }
 

@@ -95,9 +95,9 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     }
 
     // The screen of the computer Stick runs on, when it has one.
-    let display = cfg_opt
-        .as_ref()
-        .and_then(|cfg| tools_desktop::display_from(&cfg.desktop_display, std::env::var("DISPLAY").ok()));
+    let display = cfg_opt.as_ref().and_then(|cfg| {
+        tools_desktop::screen_from(&cfg.desktop_display, &|k| std::env::var(k).ok(), &tools_desktop::on_path)
+    });
     if let Some(display) = display {
         let can_see = cfg_opt.as_ref().is_some_and(|c| c.providers.iter().any(|p| p.vision));
         let tool: Arc<dyn Tool> =

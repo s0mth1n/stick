@@ -93,19 +93,7 @@ impl Desktop {
     /// The screen as PNG bytes, shrunk to at most `max_width` across, with the
     /// factor that turns picture pixels back into screen pixels.
     pub fn screenshot_png(&self, max_width: u32) -> Result<(Vec<u8>, f64), String> {
-        let shot = self.screenshot()?;
-        let (pic, scale) = if shot.width() > max_width {
-            let s = f64::from(shot.width()) / f64::from(max_width);
-            let h = (f64::from(shot.height()) / s).round() as u32;
-            (image::imageops::resize(&shot, max_width, h.max(1), image::imageops::FilterType::Triangle), s)
-        } else {
-            (shot, 1.0)
-        };
-        let mut bytes = Vec::new();
-        image::DynamicImage::ImageRgb8(pic)
-            .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
-            .map_err(err)?;
-        Ok((bytes, scale))
+        png_of(self.screenshot()?, max_width)
     }
 
     fn flush(&self) -> Result<(), String> {
@@ -359,6 +347,21 @@ impl Desktop {
 /// Start a screen of Stick's own (Xvfb, 1280x800) on a computer that has
 /// none, and give its name, such as ":601". The screen lives as long as
 /// Stick does. Fails plainly when Xvfb is not installed.
+/// A screen picture as PNG bytes, shrunk to at most `max_width` across, with
+/// the factor that turns picture pixels back into screen pixels.
+pub fn png_of(shot: image::RgbImage, max_width: u32) -> Result<(Vec<u8>, f64), String> {
+    let (pic, scale) = if shot.width() > max_width {
+        let s = f64::from(shot.width()) / f64::from(max_width);
+        let h = (f64::from(shot.height()) / s).round() as u32;
+        (image::imageops::resize(&shot, max_width, h.max(1), image::imageops::FilterType::Triangle), s)
+    } else {
+        (shot, 1.0)
+    };
+    let mut bytes = Vec::new();
+    image::DynamicImage::ImageRgb8(pic).write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png).map_err(err)?;
+    Ok((bytes, scale))
+}
+
 pub fn start_virtual() -> Result<String, String> {
     use std::process::{Command, Stdio};
     static SCREEN: std::sync::OnceLock<std::sync::Mutex<Option<(std::process::Child, String)>>> =

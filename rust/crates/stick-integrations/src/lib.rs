@@ -20,3 +20,4 @@ pub mod mcp_auth;
 pub mod mcp_oauth;
 pub mod mcpserve;
 pub mod otlp;
+pub mod wayland;
