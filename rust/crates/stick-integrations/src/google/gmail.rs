@@ -592,3 +592,163 @@ pub async fn sent_recipients(auth: &GoogleAuth, base_url: &str, limit: usize) ->
     }
     Ok(out)
 }
+
+// ---------------- tidying his Gmail ----------------
+
+/// The error a tidy call returns when the token lacks the gmail.modify scope.
+pub const NEEDS_MODIFY: &str =
+    "the Google connection does not allow changing mail (it needs the gmail.modify permission)";
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn scope_refusal(status: u16, body: &Value) -> bool {
+    if status != 403 {
+        return false;
+    }
+    let text = body.to_string().to_ascii_lowercase();
+    text.contains("access_token_scope_insufficient")
+        || text.contains("insufficientpermissions")
+        || text.contains("insufficient authentication scopes")
+        || text.contains("insufficient permission")
+}
+
+/// The ids of every message matching a Gmail search, newest first, at most
+/// `cap` of them, and how many matched before the cap. Reads only.
+pub async fn tidy_find(
+    auth: &GoogleAuth,
+    base_url: &str,
+    query: &str,
+    cap: usize,
+) -> Result<(Vec<String>, usize), String> {
+    let base = base_url.trim_end_matches('/');
+    let q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    let mut ids: Vec<String> = Vec::new();
+    let mut page = String::new();
+    let mut more = false;
+    for _ in 0..20 {
+        let mut url = format!("{base}/messages?q={q}&maxResults=500");
+        if !page.is_empty() {
+            url.push_str(&format!(
+                "&pageToken={}",
+                url::form_urlencoded::byte_serialize(page.as_bytes()).collect::<String>()
+            ));
+        }
+        let (status, body) = auth.call("GET", &url, None, Duration::from_secs(15)).await?;
+        if !(200..300).contains(&status) {
+            return Err(format!("Gmail search failed (HTTP {status})"));
+        }
+        for m in body.get("messages").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(id) = m.get("id").and_then(Value::as_str).filter(|i| valid_id(i)) {
+                if !ids.iter().any(|x| x == id) {
+                    ids.push(id.to_string());
+                }
+            }
+        }
+        match body.get("nextPageToken").and_then(Value::as_str) {
+            Some(t) if !t.is_empty() && ids.len() <= cap => page = t.to_string(),
+            Some(t) if !t.is_empty() => {
+                more = true;
+                break;
+            }
+            _ => break,
+        }
+    }
+    let total = ids.len();
+    ids.truncate(cap);
+    // A search cut short at the cap says so by counting one more than shown.
+    Ok((ids, if more { total.max(cap + 1) } else { total }))
+}
+
+/// `(from, subject, list-unsubscribe, list-unsubscribe-post)` of one
+/// message, from its headers only.
+pub async fn tidy_headers(
+    auth: &GoogleAuth,
+    base_url: &str,
+    id: &str,
+) -> Result<(String, String, String, String), String> {
+    if !valid_id(id) {
+        return Err(format!("{id:?} is not a Gmail message id"));
+    }
+    let base = base_url.trim_end_matches('/');
+    let url = format!(
+        "{base}/messages/{id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=List-Unsubscribe&metadataHeaders=List-Unsubscribe-Post"
+    );
+    let (status, d) = auth.call("GET", &url, None, Duration::from_secs(12)).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("Gmail read failed (HTTP {status})"));
+    }
+    Ok((
+        header_of(&d, "From"),
+        header_of(&d, "Subject"),
+        header_of(&d, "List-Unsubscribe"),
+        header_of(&d, "List-Unsubscribe-Post"),
+    ))
+}
+
+/// The id of his label named `name` (any case), if he has one.
+pub async fn find_label(auth: &GoogleAuth, base_url: &str, name: &str) -> Result<Option<String>, String> {
+    let base = base_url.trim_end_matches('/');
+    let (status, body) = auth.call("GET", &format!("{base}/labels"), None, Duration::from_secs(12)).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("Gmail labels could not be read (HTTP {status})"));
+    }
+    let want = name.trim().to_lowercase();
+    Ok(body.get("labels").and_then(Value::as_array).into_iter().flatten().find_map(|l| {
+        let n = l.get("name").and_then(Value::as_str)?;
+        (n.to_lowercase() == want).then(|| l.get("id").and_then(Value::as_str).unwrap_or("").to_string())
+    }))
+}
+
+/// Makes a label named `name` and gives its id.
+pub async fn create_label(auth: &GoogleAuth, base_url: &str, name: &str) -> Result<String, String> {
+    let base = base_url.trim_end_matches('/');
+    let body = json!({"name": name.trim(), "labelListVisibility": "labelShow", "messageListVisibility": "show"});
+    let (status, made) = auth.call("POST", &format!("{base}/labels"), Some(&body), Duration::from_secs(12)).await?;
+    if scope_refusal(status, &made) {
+        return Err(NEEDS_MODIFY.to_string());
+    }
+    if !(200..300).contains(&status) {
+        return Err(format!("Gmail would not make the label (HTTP {status})"));
+    }
+    made.get("id").and_then(Value::as_str).map(ToString::to_string).ok_or_else(|| "Gmail made no label id".to_string())
+}
+
+/// Adds and removes labels on exactly `ids` with messages.batchModify, at
+/// most `batch` per request. Returns how many were changed; on a failure
+/// part way, the error says how many were already done.
+pub async fn batch_modify(
+    auth: &GoogleAuth,
+    base_url: &str,
+    ids: &[String],
+    add: &[String],
+    remove: &[String],
+    batch: usize,
+) -> Result<usize, String> {
+    let base = base_url.trim_end_matches('/');
+    if ids.iter().any(|i| !valid_id(i)) {
+        return Err("a message id on the card is not a Gmail id".to_string());
+    }
+    let mut done = 0usize;
+    for chunk in ids.chunks(batch.clamp(1, 1000)) {
+        let body = json!({"ids": chunk, "addLabelIds": add, "removeLabelIds": remove});
+        let (status, answer) = auth
+            .call("POST", &format!("{base}/messages/batchModify"), Some(&body), Duration::from_secs(20))
+            .await
+            .map_err(|e| if done > 0 { format!("{e} (after {done} were already done)") } else { e })?;
+        if scope_refusal(status, &answer) {
+            return Err(if done > 0 {
+                format!("{NEEDS_MODIFY} (after {done} were already done)")
+            } else {
+                NEEDS_MODIFY.to_string()
+            });
+        }
+        if !(200..300).contains(&status) {
+            let e = format!("Gmail refused the change (HTTP {status})");
+            return Err(if done > 0 { format!("{e} after {done} were already done") } else { e });
+        }
+        done += chunk.len();
+    }
+    Ok(done)
+}

@@ -574,6 +574,7 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
         "shell" | "run_code" | "code_exec" => "a command to run",
         "send_person" => "a message to send",
         "mail_send" | "mailbox_send" => "an email to send",
+        "mail_tidy" | "mailbox_tidy" => "a change to your mail",
         "calendar_manage" | "caldav_manage" => "a calendar change",
         "contacts_save" => "a contact to save",
         "drive_upload" => "a file to upload",
@@ -586,6 +587,7 @@ pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
     let to = item.to_target.trim();
     match item.tool_name.as_str() {
         "calendar_manage" | "caldav_manage" => "the calendar change".to_string(),
+        "mail_tidy" | "mailbox_tidy" => "the mail tidy".to_string(),
         "generate_password" => "the password change".to_string(),
         "send_person" => {
             if to.is_empty() {
@@ -638,6 +640,13 @@ pub(crate) fn card_outcome(item: &PendingOwnerApproval, granted: bool) -> String
                 "Making the calendar change.".to_string()
             } else {
                 "The calendar stays as it is.".to_string()
+            }
+        }
+        "the mail tidy" => {
+            if granted {
+                "Tidying your mail now.".to_string()
+            } else {
+                "Your mail stays as it is.".to_string()
             }
         }
         "the password change" => {

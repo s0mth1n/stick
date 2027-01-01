@@ -27,7 +27,13 @@ pub const READ_SCOPES: &[&str] = &[
     "https://www.googleapis.com/auth/spreadsheets.readonly",
 ];
 
+/// Marks, labels, archives and moves mail to the bin (never erases it).
+pub const MODIFY_SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
+/// The full-mail scope also covers tidying.
+pub const FULL_MAIL_SCOPE: &str = "https://mail.google.com/";
+
 pub const WRITE_SCOPES: &[&str] = &[
+    MODIFY_SCOPE,
     "https://www.googleapis.com/auth/gmail.send",
     "https://www.googleapis.com/auth/gmail.compose",
     "https://www.googleapis.com/auth/calendar.events",
@@ -156,6 +162,37 @@ impl GoogleAuth {
         }
     }
 
+    /// The consent page a new connection opens: every read and write scope
+    /// Stick uses, tidying included, with offline access so it keeps working.
+    pub fn consent_url(&self, state: &str) -> String {
+        let enc = |s: &str| url::form_urlencoded::byte_serialize(s.as_bytes()).collect::<String>();
+        let scopes: Vec<&str> = READ_SCOPES.iter().chain(WRITE_SCOPES).copied().collect();
+        format!(
+            "{}?client_id={}&redirect_uri={}&response_type=code&access_type=offline&prompt=consent&scope={}&state={}",
+            self.cfg.auth_url,
+            enc(&self.cfg.client_id),
+            enc(&self.cfg.redirect_uri),
+            enc(&scopes.join(" ")),
+            enc(state)
+        )
+    }
+
+    /// The scopes the saved token carries, as Google reported them; empty
+    /// when it never said.
+    pub async fn granted_scopes(&self) -> Vec<String> {
+        self.token.lock().await.as_ref().map(|t| t.scopes.clone()).unwrap_or_default()
+    }
+
+    /// Whether the token allows tidying mail: `Some(false)` when its scopes
+    /// are known and lack it, `None` when they are not known.
+    pub async fn may_tidy_mail(&self) -> Option<bool> {
+        let scopes = self.granted_scopes().await;
+        if scopes.is_empty() {
+            return None;
+        }
+        Some(scopes.iter().any(|s| s == MODIFY_SCOPE || s == FULL_MAIL_SCOPE))
+    }
+
     pub fn write_refusal(&self, action: &str) -> Option<String> {
         if self.cfg.write_enabled {
             None
@@ -228,12 +265,13 @@ impl GoogleAuth {
         if cur.expires_at > now_unix() + 60.0 || cur.refresh_token.is_empty() {
             return Ok(cur.access_token);
         }
-        let refreshed = self.refresh_locked(&cur.refresh_token).await?;
+        let refreshed = self.refresh_locked(&cur).await?;
         *g = Some(refreshed.clone());
         Ok(refreshed.access_token)
     }
 
-    async fn refresh_locked(&self, refresh_token: &str) -> Result<TokenRecord, String> {
+    async fn refresh_locked(&self, cur: &TokenRecord) -> Result<TokenRecord, String> {
+        let refresh_token = cur.refresh_token.as_str();
         let form = format!(
             "refresh_token={}&client_id={}&client_secret={}&grant_type=refresh_token",
             url::form_urlencoded::byte_serialize(refresh_token.as_bytes()).collect::<String>(),
@@ -262,7 +300,14 @@ impl GoogleAuth {
             access_token,
             refresh_token: refresh_token.to_string(),
             expires_at: now_unix() + expires_in,
-            scopes: Vec::new(),
+            // Google names the scopes on a refresh too; when it does not,
+            // the grant is unchanged, so what was known is kept.
+            scopes: body
+                .get("scope")
+                .and_then(Value::as_str)
+                .map(|s| s.split_whitespace().map(ToString::to_string).collect::<Vec<_>>())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| cur.scopes.clone()),
         };
         self.save_token(&rec);
         Ok(rec)
@@ -334,7 +379,7 @@ impl GoogleAuth {
                 let mut g = self.token.lock().await;
                 if let Some(cur) = g.clone() {
                     if !cur.refresh_token.is_empty() {
-                        if let Ok(new_tok) = self.refresh_locked(&cur.refresh_token).await {
+                        if let Ok(new_tok) = self.refresh_locked(&cur).await {
                             *g = Some(new_tok);
                             continue;
                         }
@@ -350,5 +395,81 @@ impl GoogleAuth {
             let bytes = resp.bytes().await.map_err(|e| format!("google body read failed: {e}"))?.to_vec();
             return Ok((status, bytes));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// A made-up token endpoint on loopback answering every request with `body`.
+    async fn token_server(body: &'static str) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(reply.as_bytes()).await;
+            }
+        });
+        format!("http://127.0.0.1:{port}/token")
+    }
+
+    fn auth_with(token_url: String, scopes: &[&str]) -> GoogleAuth {
+        let dir = std::env::temp_dir().join(format!("stick-gauth-{}-{}", std::process::id(), scopes.len()));
+        let auth = GoogleAuth::new(GoogleConfig {
+            client_id: "cid-made-up".into(),
+            client_secret: "csec-made-up".into(),
+            token_path: dir.join("google_token.json"),
+            token_url,
+            auth_url: "https://accounts.example.com/auth".into(),
+            redirect_uri: DEFAULT_REDIRECT_URI.into(),
+            write_enabled: true,
+            policy: Policy::default(),
+        });
+        auth.set_token_for_test(TokenRecord {
+            access_token: "old-made-up".into(),
+            refresh_token: "ref-made-up".into(),
+            expires_at: 0.0,
+            scopes: scopes.iter().map(|s| s.to_string()).collect(),
+        });
+        auth
+    }
+
+    #[test]
+    fn a_new_connection_asks_for_tidying_too() {
+        let auth = auth_with("http://127.0.0.1:1/token".into(), &[]);
+        let url = auth.consent_url("st1");
+        assert!(url.starts_with("https://accounts.example.com/auth?client_id=cid-made-up&"), "{url}");
+        assert!(url.contains("access_type=offline") && url.contains("state=st1"), "{url}");
+        assert!(url.contains("gmail.modify"), "{url}");
+        assert!(url.contains("gmail.readonly") && url.contains("gmail.send"), "{url}");
+    }
+
+    #[tokio::test]
+    async fn a_refresh_keeps_what_is_known_of_the_grant() {
+        let read = "https://www.googleapis.com/auth/gmail.readonly";
+        // Google left the scope out: the grant is unchanged, so it is kept.
+        let auth = auth_with(token_server(r#"{"access_token":"new-made-up","expires_in":3600}"#).await, &[read]);
+        assert_eq!(auth.require().await.unwrap(), "new-made-up");
+        assert_eq!(auth.granted_scopes().await, [read]);
+        assert_eq!(auth.may_tidy_mail().await, Some(false));
+        // Google named them: they replace what was known.
+        let auth = auth_with(
+            token_server(r#"{"access_token":"n2","expires_in":3600,"scope":"https://www.googleapis.com/auth/gmail.modify openid"}"#)
+                .await,
+            &[read, "x", "y"],
+        );
+        auth.require().await.unwrap();
+        assert_eq!(auth.granted_scopes().await, [MODIFY_SCOPE, "openid"]);
+        assert_eq!(auth.may_tidy_mail().await, Some(true));
+        // Never told: not known either way.
+        assert_eq!(auth_with("http://127.0.0.1:1/token".into(), &[]).may_tidy_mail().await, None);
     }
 }

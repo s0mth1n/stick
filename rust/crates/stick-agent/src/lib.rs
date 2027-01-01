@@ -184,6 +184,8 @@ mod tools_google;
 mod tools_home;
 #[path = "tools/import.rs"]
 mod tools_import;
+#[path = "tools/mailtidy.rs"]
+mod tools_mailtidy;
 #[path = "tools/mcp.rs"]
 mod tools_mcp;
 #[path = "tools/money.rs"]

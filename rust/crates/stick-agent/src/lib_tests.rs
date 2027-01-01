@@ -78,6 +78,29 @@ mod honesty_trust_tests {
         assert_eq!(card_thing(&cal_card), "the calendar change");
         assert_eq!(crate::cards::tool_in_words("caldav_manage"), "a calendar change");
         assert_eq!(crate::cards::tool_in_words("contacts_save"), "a contact to save");
+        // a tap on a mail tidy card says what happens to his mail
+        for name in ["mail_tidy", "mailbox_tidy"] {
+            let tidy_card = PendingOwnerApproval {
+                asked_at: 0.0,
+                task_id: None,
+                chat_id: 1,
+                thread_id: None,
+                card_mid: None,
+                to_target: String::new(),
+                tool_name: name.to_string(),
+                args: json!({}),
+                summary: "Archive 3 messages".to_string(),
+                command: String::new(),
+                action_key: String::new(),
+                risk_tier: "consent".to_string(),
+                needs_factor: false,
+                gate_id: None,
+                is_handback: false,
+            };
+            assert_eq!(card_outcome(&tidy_card, true), "Tidying your mail now.");
+            assert_eq!(card_outcome(&tidy_card, false), "Your mail stays as it is.");
+            assert_eq!(crate::cards::tool_in_words(name), "a change to your mail");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
@@ -492,8 +515,15 @@ mod jobs_memory_tests {
         let help = what_can_you_do(&mbox.shared);
         assert!(help.contains("- Finding someone's email or number by name"), "{help}");
 
+        // tidying comes with the mail side it tidies, and only with it
+        assert!(mbox.shared.front_tools.lock().unwrap().get("mailbox_tidy").is_some());
+        assert!(mbox.shared.front_tools.lock().unwrap().get("mail_tidy").is_none());
+        assert!(none.shared.front_tools.lock().unwrap().get("mailbox_tidy").is_none());
+
         let (gm, d2) =
             agent_with("gmail", Some(("google_token.json", r#"{"access_token":"made-up","refresh_token":"made-up"}"#)));
+        assert!(gm.shared.front_tools.lock().unwrap().get("mail_tidy").is_some());
+        assert!(gm.shared.front_tools.lock().unwrap().get("mailbox_tidy").is_none());
         assert!(gm.shared.front_tools.lock().unwrap().get("contacts_find").is_some());
         assert!(
             desc(&gm, "mail_send").contains("look the address up with contacts_find"),

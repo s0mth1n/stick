@@ -32,6 +32,9 @@ pub const OUTBOUND: &[&str] = &[
     "contacts_save",
     "video_captions",
     "mail_draft",
+    // an unsubscribe posts to a list's address or mails it
+    "mail_tidy",
+    "mailbox_tidy",
 ];
 pub const OUTBOUND_PREFIXES: &[&str] = &["browser_", "phone_", "mcp__"];
 pub const FILE_OUT: &[&str] = &["drive_upload", "mail_send", "mail_draft", "mailbox_send"];
@@ -855,5 +858,14 @@ mod tests {
         )
         .is_some());
         assert!(inspect("mail_send", &json!({"to": "a@example.com", "body": "I read stick.env"}), Some(&cfg)).is_none());
+        // an unsubscribe goes out: its args are inspected like any send
+        for name in ["mail_tidy", "mailbox_tidy"] {
+            assert!(is_outbound(name), "{name}");
+            let leaked = json!({"action": "unsubscribe", "query": format!("from:x {leak_key}")});
+            assert!(inspect(name, &leaked, None).is_some(), "{name}");
+            let plain =
+                json!({"action": "unsubscribe", "query": "from:news@example.com", "unsub_to": "lists.example.com"});
+            assert!(inspect(name, &plain, None).is_none(), "{name}");
+        }
     }
 }

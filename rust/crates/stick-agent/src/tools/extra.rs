@@ -90,6 +90,18 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         stick_integrations::caldav::CalDav::new(acct, egress)
     });
     let gmail_on = google.is_connected;
+    // Where a one-click unsubscribe is posted from: the same guarded web
+    // client as the web tools, under his network policy.
+    let unsub_net = {
+        let egress = match cfg_opt.as_ref() {
+            Some(cfg) if !cfg.net_allow.is_empty() || !cfg.net_deny.is_empty() => {
+                let policy = stick_web::netpolicy::Policy::new(cfg.net_allow.iter(), cfg.net_deny.iter()).with_env();
+                stick_web::egress::Egress::system(policy).with_log(&data_dir)
+            }
+            _ => shared.web_runtime.egress.clone(),
+        };
+        crate::tools_mailtidy::UnsubNet::new(Some(egress))
+    };
     // Finding a person's address by name: his CardDAV address book, and the
     // people he wrote to in his sent Gmail or his own mailbox's Sent folder.
     let address_book;
@@ -291,6 +303,12 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             front.register(Arc::new(tools_google::MailReadTool::new(auth.clone())));
             front.register(Arc::new(tools_google::MailAttachmentTool::new(auth.clone())));
             front.register(Arc::new(tools_google::MailDraftTool::new(auth.clone(), shared.deny_cfg.clone())));
+            front.register(Arc::new(crate::tools_mailtidy::MailTidyTool::new(
+                auth.clone(),
+                Arc::clone(&nonces),
+                Some(Arc::clone(&broker)),
+                unsub_net.clone(),
+            )));
             front.register(Arc::new(tools_google::MailSendTool::new(
                 auth.clone(),
                 Arc::clone(&shared.store),
@@ -374,6 +392,12 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
             front.register(Arc::new(tools_google::MailboxSearchTool::new(acct.clone())));
             front.register(Arc::new(tools_google::MailboxReadTool::new(acct.clone())));
             front.register(Arc::new(tools_google::MailboxAttachmentTool::new(acct.clone())));
+            front.register(Arc::new(crate::tools_mailtidy::MailboxTidyTool::new(
+                acct.clone(),
+                Arc::clone(&nonces),
+                Some(Arc::clone(&broker)),
+                unsub_net,
+            )));
             front.register(Arc::new(tools_google::MailboxSendTool::new(
                 acct,
                 Arc::clone(&shared.store),

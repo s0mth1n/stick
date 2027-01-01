@@ -117,7 +117,9 @@ const LATER: &[&str] = &[
     "mail_attachment",
     "mail_draft",
     "mail_send",
+    "mail_tidy",
     "mailbox_send",
+    "mailbox_tidy",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -168,6 +170,10 @@ mod tests {
         // a file in his own mailbox can be saved as soon as it is read
         for name in ["mailbox_read", "mailbox_attachment"] {
             assert!(super::core(name), "{name}");
+        }
+        // "archive these newsletters" finds the tidy tools next to the mail ones
+        for name in ["mail_tidy", "mailbox_tidy"] {
+            assert!(super::later(name) && offered(name), "{name}");
         }
         for name in ["update_self", "memory_export", "recipe_save", "mail_send", "drive_search", "calendar_manage"] {
             assert!(!super::core(name) && super::later(name) && offered(name), "{name}");

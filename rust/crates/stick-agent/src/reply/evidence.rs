@@ -66,6 +66,9 @@ pub struct TurnEvidence {
     /// Searches that ran and found nothing: where, and what was looked for.
     pub empty_searches: Vec<(String, String)>,
     pub sent_channels: Vec<String>,
+    /// What a mail tidy changed this turn: (verb, messages), as its
+    /// "Tidied: archived 12 messages" line says.
+    pub mail_tidied: Vec<(String, usize)>,
     pub files_written: bool,
     /// Where a file named in the reply may already be from an earlier turn.
     pub data_dir: Option<std::path::PathBuf>,
@@ -176,6 +179,11 @@ impl TurnEvidence {
                     self.sent_channels.push("mailbox".to_string());
                 }
             }
+            "mail_tidy" | "mailbox_tidy" => {
+                if let Some(done) = tidied_of(out) {
+                    self.mail_tidied.push(done);
+                }
+            }
             "web_fetch" | "web_research" => {
                 self.fetched_ok = true;
                 self.searched |= tool == "web_research";
@@ -202,6 +210,63 @@ impl TurnEvidence {
         self.reminders_recorded += 1;
         self.schedules_recorded += 1;
     }
+}
+
+/// `(verb, count)` out of a tidy tool's "Tidied: archived 12 messages" line.
+fn tidied_of(out: &str) -> Option<(String, usize)> {
+    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        regex::Regex::new(r"^Tidied: (marked|flagged|moved|archived|deleted|labelled|unsubscribed)\D*?(\d+)").unwrap()
+    });
+    let c = re.captures(out.trim_start())?;
+    Some((c[1].to_string(), c[2].parse().ok()?))
+}
+
+/// The tidy verb a claimed mail change belongs to.
+fn tidy_family(word: &str) -> &'static str {
+    match word.to_ascii_lowercase().as_str() {
+        "archived" => "archived",
+        "deleted" | "trashed" | "binned" | "removed" => "deleted",
+        "moved" | "filed" => "moved",
+        "labelled" | "labeled" | "tagged" => "labelled",
+        "flagged" | "starred" => "flagged",
+        "unsubscribed" => "unsubscribed",
+        _ => "marked",
+    }
+}
+
+/// A sentence saying his mail was tidied must match a tidy that ran this
+/// turn: the same kind of change and, when it gives a number, that number.
+fn tidy_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static MAILISH: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let claim = CLAIM.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:done[.,:!]?\s*)?|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+|already\s+)?)(archived|deleted|trashed|binned|moved|filed|labell?ed|tagged|marked|flagged|starred|unsubscribed)\b").unwrap()
+    });
+    let mailish = MAILISH.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:e-?mails?|mails?|messages?|newsletters?|promos?|promotions?|inbox|unsubscribed|mailing lists?|senders?|threads?|receipts|spam|as\s+(?:un)?read)\b").unwrap()
+    });
+    let c = claim.captures(s)?;
+    if !mailish.is_match(s) {
+        return None;
+    }
+    let fam = tidy_family(&c[1]);
+    let same: Vec<usize> = ev.mail_tidied.iter().filter(|(v, _)| v == fam).map(|(_, n)| *n).collect();
+    let said: Option<usize> =
+        s.split(|ch: char| !ch.is_ascii_digit()).find(|t| !t.is_empty()).and_then(|t| t.parse().ok());
+    let backed = !same.is_empty() && said.is_none_or(|n| same.contains(&n) || same.iter().sum::<usize>() == n);
+    if backed {
+        return None;
+    }
+    if ev.mail_tidied.is_empty() {
+        return Some("Nothing in your mail was changed in this turn.".to_string());
+    }
+    let what: Vec<String> = ev
+        .mail_tidied
+        .iter()
+        .map(|(v, n)| if v == "unsubscribed" { format!("unsubscribed from {n}") } else { format!("{v} {n}") })
+        .collect();
+    Some(format!("What changed in your mail: {}.", what.join(", ")))
 }
 
 fn host_of(url: &str) -> String {
@@ -614,6 +679,10 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
                     .to_string(),
                 sep,
             ));
+            continue;
+        }
+        if let Some(line) = tidy_claim_line(&s, ev) {
+            out.push((line, sep));
             continue;
         }
         if msg_claim_re.is_match(&s) {
@@ -1466,6 +1535,51 @@ mod honesty_tests {
     /// with no way to send mail, it answered "I've sent an email to your
     /// landlord". A send of "an email" names its channel as much as
     /// "emailed" does, so with nothing sent the claim is withdrawn.
+    /// "Archived 12 newsletters" stands only on a tidy that did that.
+    #[test]
+    fn a_claimed_mail_tidy_must_match_what_the_tidy_did() {
+        let none = TurnEvidence::default();
+        for said in [
+            "I've archived the 12 newsletters.",
+            "Archived 12 newsletters from your inbox.",
+            "Done, I unsubscribed you from the Weekly Digest mailing list.",
+            "I marked everything from Priya as read.",
+        ] {
+            assert_eq!(
+                verify_file_and_channel_claims(said, &none),
+                "Nothing in your mail was changed in this turn.",
+                "{said}"
+            );
+        }
+        // a tap that did it backs the claim, in its own words and number
+        let mut ev = TurnEvidence::default();
+        ev.observe("mail_tidy", &serde_json::json!({}), false, "error: the card named no messages");
+        ev.observe("mailbox_tidy", &serde_json::json!({}), true, "card sent");
+        assert!(ev.mail_tidied.is_empty());
+        ev.observe(
+            "mailbox_tidy",
+            &serde_json::json!({}),
+            true,
+            "Tidied: archived 12 messages from INBOX to \"Archive\". That is 12 of the 12 on the card.",
+        );
+        assert_eq!(ev.mail_tidied, [("archived".to_string(), 12)]);
+        let kept = "I've archived the 12 newsletters.";
+        assert_eq!(verify_file_and_channel_claims(kept, &ev), kept);
+        assert_eq!(verify_file_and_channel_claims("Archived them all.", &ev), "Archived them all.");
+        // a wrong number or a different change is put right from the run
+        assert_eq!(
+            verify_file_and_channel_claims("I've archived 20 newsletters.", &ev),
+            "What changed in your mail: archived 12."
+        );
+        assert_eq!(
+            verify_file_and_channel_claims("I deleted the promos from this week.", &ev),
+            "What changed in your mail: archived 12."
+        );
+        // other sentences are left alone
+        let other = "I moved the meeting to 3 PM. Your inbox has 4 unread messages.";
+        assert_eq!(verify_file_and_channel_claims(other, &none), other);
+    }
+
     #[test]
     fn a_claimed_email_with_nothing_sent_is_withdrawn() {
         let ev = TurnEvidence::default();
