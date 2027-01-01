@@ -2724,3 +2724,56 @@ mod parrot_tests {
         assert!(!super::repeats_his_words("ok", "ok"));
     }
 }
+
+/// A reply that says it knows nothing of his tastes or situation: "I don't
+/// know your book preferences yet", "No preferences on file", "What kind of
+/// books are you into?" with nothing else.
+pub(crate) fn claims_no_knowledge_of_him(reply: &str) -> bool {
+    let low = reply.to_lowercase().replace('\u{2019}', "'");
+    const SAYS: &[&str] = &[
+        "don't know your",
+        "do not know your",
+        "don't have your",
+        "do not have your",
+        "no preferences on file",
+        "no preferences saved",
+        "don't have any information about your",
+        "haven't told me",
+        "have not told me",
+        "not sure what you like",
+        "don't know what you like",
+        "don't know much about your",
+        "i don't have any details",
+        "no record of your",
+    ];
+    if SAYS.iter().any(|p| low.contains(p)) {
+        return true;
+    }
+    // only a question back, asking for the taste itself
+    let short = low.trim().chars().count() < 160 && low.trim_end().ends_with('?');
+    short
+        && ["what kind of", "what genre", "what genres", "what style", "what are you into", "what do you usually"]
+            .iter()
+            .any(|p| low.contains(p))
+}
+
+#[cfg(test)]
+mod no_knowledge_tests {
+    #[test]
+    fn a_reply_that_says_it_knows_nothing_of_him_is_seen() {
+        for r in [
+            "I don't know your specific book preferences yet. What genres or authors do you usually enjoy?",
+            "No preferences on file. What are you in the mood for?",
+            "What kind of books are you into? Fiction, nonfiction, something specific?",
+            "I don\u{2019}t know your taste in music yet.",
+        ] {
+            assert!(super::claims_no_knowledge_of_him(r), "{r}");
+        }
+        for r in [
+            "You only read science fiction, so try The Dispossessed by Ursula Le Guin and Exhalation by Ted Chiang.",
+            "Bhandardara is easy with a toddler and a dog. Want me to check the weather there?",
+        ] {
+            assert!(!super::claims_no_knowledge_of_him(r), "{r}");
+        }
+    }
+}

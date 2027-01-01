@@ -359,6 +359,7 @@ pub(crate) async fn run_front_loop(
     // answering rather than leave it to the model.
     // STICK_ADVICE_LOOKUP_OFF turns this look-up off, only so that its effect
     // can be measured with and without it on a real model.
+    let mut advice_lines = false;
     if !had_link
         && !ev.is_forwarded()
         && recollect::asks_for_advice(plain_text)
@@ -384,6 +385,7 @@ pub(crate) async fn run_front_loop(
                     };
                     turn_ev.observe("history_search", &args, true, &out.text);
                     tools_called.push("history_search".to_string());
+                    advice_lines = true;
                     any_tool_ok = true;
                     messages.push(Message::assistant_with_tools(String::new(), vec![call]));
                     messages.push(Message::tool(
@@ -407,6 +409,7 @@ pub(crate) async fn run_front_loop(
     // An acting tool was refused because the turn is only a forward.
     let mut refused_forward = false;
     let mut retried_food = false;
+    let mut retried_advice = false;
     let mut retried_promise = false;
     let mut retried_outside = false;
     let mut retried_done_outside = false;
@@ -586,6 +589,20 @@ pub(crate) async fn run_front_loop(
             if refused_forward && guard::claims_done_somewhere(&resp.content) {
                 final_reply = Some(FORWARD_NOTHING_DONE.to_string());
                 break;
+            }
+            // Advice that says it knows nothing of his tastes when his own
+            // past words on them were just looked up is asked for again, once
+            // (seen from Qwen 4 35B: "I don't know your book preferences yet"
+            // after he had said he only reads science fiction).
+            if advice_lines
+                && !retried_advice
+                && step + 1 < shared.front_max_steps
+                && guard::claims_no_knowledge_of_him(&resp.content)
+            {
+                retried_advice = true;
+                messages.push(Message::assistant(resp.content));
+                messages.push(Message::user(ADVICE_AGAIN_NOTE.to_string()));
+                continue;
             }
             // A food his own words rule out is not offered to him.
             let ruled = foodcheck::ruled_out(
@@ -1232,6 +1249,10 @@ pub(crate) fn move_the_reminder_he_just_set(shared: &AgentShared, ev: &InboundEv
     let at = stick_core::tz::fmt_in(tz, due, "%a %H:%M").unwrap_or_default();
     Some(format!("Moved your reminder to {at}: {}.", r.text))
 }
+
+/// Said when advice claims to know nothing of him though his past words
+/// on it were looked up this turn.
+const ADVICE_AGAIN_NOTE: &str = "[system note: the history_search result above holds his own past words on this. Read them again and give the advice shaped by them, saying in a few words which you went by. Ask him only for what none of them answers.]";
 
 const ASK_LOG_KEY: &str = "ask_log";
 const ASK_FIRST_KEY: &str = "ask_first";
