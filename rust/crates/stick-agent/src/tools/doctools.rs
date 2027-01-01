@@ -140,6 +140,39 @@ fn plain_rows(v: &Value) -> Vec<Vec<String>> {
     }
 }
 
+/// The text of a document. Models often send it as `content`, `text` or
+/// `markdown` instead of `body`, or as a list of lines; all are taken.
+fn body_text(args: &Value) -> String {
+    for key in ["body", "content", "text", "markdown"] {
+        match args.get(key) {
+            Some(Value::String(s)) if !s.trim().is_empty() => return s.clone(),
+            Some(Value::Array(items)) => {
+                let lines: Vec<String> = items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| if l.trim_start().starts_with(['-', '#', '*']) { l.to_string() } else { format!("- {l}") })
+                    .collect();
+                if !lines.is_empty() {
+                    return lines.join("\n");
+                }
+            }
+            _ => {}
+        }
+    }
+    String::new()
+}
+
+/// "body is required", with the names that did come, so the next try can be
+/// put right instead of repeated.
+fn body_missing(args: &Value) -> String {
+    let keys: Vec<&str> = args.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+    format!(
+        "body is required: put the whole text of the document in body as one string. This call sent only: {}",
+        if keys.is_empty() { "nothing".to_string() } else { keys.join(", ") }
+    )
+}
+
 #[async_trait]
 impl Tool for DocTool {
     fn spec(&self) -> ToolSpec {
@@ -225,7 +258,8 @@ impl Tool for DocTool {
         let path = match self.kind {
             Kind::Pdf => {
                 let mut title = str_arg(&args, "title").to_string();
-                let body_in = str_arg(&args, "body");
+                let body_owned = body_text(&args);
+                let body_in = body_owned.as_str();
                 let sources: Vec<String> = args
                     .get("sources")
                     .and_then(Value::as_array)
@@ -330,7 +364,7 @@ impl Tool for DocTool {
                     }
                 };
                 if final_body.trim().is_empty() {
-                    return Err(invalid("body is required"));
+                    return Err(invalid(&body_missing(&args)));
                 }
                 let new_rows: Vec<Value> = self
                     .store
@@ -508,9 +542,10 @@ impl Tool for DocTool {
                 path
             }
             Kind::Word => {
-                let body = str_arg(&args, "body");
+                let body_owned = body_text(&args);
+                let body = body_owned.as_str();
                 if body.is_empty() {
-                    return Err(invalid("body is required"));
+                    return Err(invalid(&body_missing(&args)));
                 }
                 let title = str_arg(&args, "title");
                 let path = target(ctx, &args, "docx")?;
@@ -571,6 +606,49 @@ mod word_tests {
             plain.call(json!({"path": "tips.docx", "content": "Keep the same bedtime."}), &ctx).await.unwrap();
         assert!(!refused.ok && refused.text.contains("word_document"), "{}", refused.text);
         assert!(!ctx.work_dir.join("tips.docx").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Seen from Qwen 4 35B on NVIDIA: a packing-list PDF sent five times
+    /// with its text under another name than body, failing each time. The
+    /// text is taken from content, text or markdown too, and when none came
+    /// the refusal names what did.
+    #[tokio::test]
+    async fn a_document_sent_with_its_text_under_another_name_is_still_made() {
+        let dir = std::env::temp_dir().join(format!("stick-doc-alias-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let tools =
+            DocTool::all(tts::TtsConfig::default(), store, Arc::new(stick_core::clock::SystemClock), "UTC".to_string());
+        let pdf = tools.iter().find(|t| t.spec().name == "pdf").expect("a PDF writer");
+        let word = tools.iter().find(|t| t.spec().name == "word_document").expect("a Word writer");
+        let ctx = ToolContext::front(dir.join("job"), 1, None, None);
+        let out = pdf
+            .call(
+                json!({"title": "Manali packing list", "kind": "prose", "filename": "manali",
+                       "content": "## Warm layers\n- Down jacket\n- Thermals\n## Feet\n- Waterproof boots"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert!(out.ok, "{}", out.text);
+        let out = word
+            .call(json!({"title": "Sleep tips", "text": ["Same bedtime", "No screens after ten"]}), &ctx)
+            .await
+            .unwrap();
+        assert!(out.ok, "{}", out.text);
+        let made: Vec<String> = std::fs::read_dir(&ctx.work_dir)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.path().extension().map(|x| x.to_string_lossy().to_string()))
+            .collect();
+        assert!(made.iter().any(|x| x == "pdf") && made.iter().any(|x| x == "docx"), "{made:?}");
+        let err = pdf.call(json!({"title": "Empty", "kind": "prose", "date": "Jan"}), &ctx).await.err().unwrap();
+        let said = format!("{err:?}");
+        assert!(
+            said.contains("sent only: title, kind, date") || said.contains("sent only: date, kind, title"),
+            "{said}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
