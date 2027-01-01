@@ -38,7 +38,6 @@ const CORE: &[&str] = &[
     "task_status",
     "todo",
     "tool_search",
-    "video_captions",
     "watch",
     "watch_local",
     "watch_mail",
@@ -165,7 +164,7 @@ mod tests {
         // "mail Priya the agenda": her address is looked up before anything is drafted
         assert!(super::core("contacts_find"));
         // a forwarded contact card can be saved, and a video link summarised
-        assert!(super::core("contacts_save") && super::core("video_captions"));
+        assert!(super::core("contacts_save") && !super::core("video_captions"));
         // a file in his own mailbox can be saved as soon as it is read
         for name in ["mailbox_read", "mailbox_attachment"] {
             assert!(super::core(name), "{name}");

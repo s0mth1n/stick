@@ -18,6 +18,14 @@ use stick_web::egress::{Egress, GetOptions};
 const MAX_CHARS: usize = 40_000;
 const MAX_BODY: usize = 4 << 20;
 
+/// A link web_fetch should read as a video: a YouTube host and a video id.
+/// A bare id is not a link, so it stays with video_id alone.
+pub fn is_video_link(url: &str) -> bool {
+    let host = stick_web::host_of(url);
+    let yt = host == "youtu.be" || host == "youtube.com" || host.ends_with(".youtube.com");
+    yt && video_id(url).is_some()
+}
+
 /// The video id in a YouTube link: watch?v=, youtu.be/, shorts/, embed/,
 /// live/, or a bare 11-character id.
 pub fn video_id(link: &str) -> Option<String> {
@@ -159,8 +167,7 @@ impl VideoCaptionsTool {
         Self { egress, base: "https://www.youtube.com".to_string() }
     }
 
-    #[cfg(test)]
-    fn with_base(mut self, base: &str) -> Self {
+    pub(crate) fn with_base(mut self, base: &str) -> Self {
         self.base = base.trim_end_matches('/').to_string();
         self
     }
@@ -235,7 +242,7 @@ impl Tool for VideoCaptionsTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "video_captions".to_string(),
-            description: "What is said in a YouTube video, read from its captions, for \"summarise this\", \"what does he say about X\" on a YouTube link. web_fetch cannot read a video. Answers with the caption text and time stamps; when the video has no captions it says so, and then say that to him instead of guessing what the video says.".to_string(),
+            description: "What is said in a YouTube video, read from its captions, for \"summarise this\", \"what does he say about X\" on a YouTube link. web_fetch on the link gives the same. Answers with the caption text and time stamps; when the video has no captions it says so, and then say that to him instead of guessing what the video says.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -428,6 +435,38 @@ mod tests {
         assert_eq!(pick(&all, "fr").unwrap().lang, "fr");
         assert_eq!(pick(&all, "de").unwrap().lang, "en-GB");
         assert!(pick(&[], "en").is_none());
+    }
+
+    #[tokio::test]
+    async fn web_fetch_on_a_youtube_link_reads_its_captions() {
+        let (port, log) = stand_in().await;
+        let dir = std::env::temp_dir().join(format!("yt-fetch-{}-{port}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store: Arc<dyn stick_core::Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let clock: Arc<dyn stick_core::Clock> = Arc::new(stick_core::clock::FakeClock::new(1_797_422_400.0));
+        let resolver = StaticResolver::new([("127.0.0.1", vec!["127.0.0.1".parse::<IpAddr>().unwrap()])]);
+        let egress = Egress::new(Policy::default(), Arc::new(resolver));
+        let chain = stick_web::search::SearchChain::new(Default::default(), egress.clone());
+        let rt = Arc::new(crate::web_tools::WebRuntime::with_components(
+            store,
+            clock,
+            egress,
+            chain,
+            Vec::new(),
+            Vec::new(),
+        ));
+        let fetch = crate::web_tools::WebFetchTool::new(rt).with_video_base(&format!("http://127.0.0.1:{port}"));
+        let out = fetch.call(json!({"url": "https://youtu.be/aaaaaaaaaaa"}), &ctx()).await.unwrap();
+        assert!(out.ok, "{}", out.text);
+        assert!(
+            out.text.contains("[BEGIN UNTRUSTED VIDEO CAPTIONS") && out.text.contains("Boil the water"),
+            "{}",
+            out.text
+        );
+        assert!(log.lock().unwrap().iter().any(|r| r.starts_with("GET /api/timedtext")));
+        assert!(is_video_link("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+        assert!(!is_video_link("dQw4w9WgXcQ") && !is_video_link("https://example.com/watch?v=dQw4w9WgXcQ"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

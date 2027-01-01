@@ -311,11 +311,19 @@ impl Tool for WebSearchTool {
 
 pub struct WebFetchTool {
     rt: Arc<WebRuntime>,
+    /// Where a YouTube link's captions are read from; a stand-in in tests.
+    video_base: Option<String>,
 }
 
 impl WebFetchTool {
     pub fn new(rt: Arc<WebRuntime>) -> Self {
-        Self { rt }
+        Self { rt, video_base: None }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_video_base(mut self, base: &str) -> Self {
+        self.video_base = Some(base.to_string());
+        self
     }
 }
 
@@ -324,7 +332,7 @@ impl Tool for WebFetchTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "web_fetch".to_string(),
-            description: "Read a web page through the SSRF/DNS-pinned egress guard. Preserves line breaks by default so flight/price tables can be parsed cell by cell with parse_page_rows; set readable=true for article extraction.".to_string(),
+            description: "Read a web page through the SSRF/DNS-pinned egress guard. Preserves line breaks by default so flight/price tables can be parsed cell by cell with parse_page_rows; set readable=true for article extraction. A YouTube link gives the video's captions.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -346,6 +354,15 @@ impl Tool for WebFetchTool {
             args.get("url").and_then(Value::as_str).ok_or_else(|| ToolError::InvalidArgs("missing url".to_string()))?;
         let question = args.get("question").and_then(Value::as_str).unwrap_or("");
         let readable = args.get("readable").and_then(Value::as_bool).unwrap_or(false);
+        // A video page's HTML says nothing of what is said in the video, so a
+        // YouTube link is read from its captions instead.
+        if crate::tools_youtube::is_video_link(url) {
+            let mut captions = crate::tools_youtube::VideoCaptionsTool::new(self.rt.egress.clone());
+            if let Some(base) = &self.video_base {
+                captions = captions.with_base(base);
+            }
+            return captions.call(json!({"url": url}), ctx).await;
+        }
         let page = self.rt.fetch_with_readable(url, readable).await;
         if !page.ok {
             crate::tables::mark_unusable(self.rt.store.as_ref(), ctx.task_id, url, &page.reason);
