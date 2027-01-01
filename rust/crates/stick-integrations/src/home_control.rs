@@ -610,6 +610,11 @@ mod tests {
                 let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
                 let body = if req.starts_with("POST ") {
                     let sent = req.split("\r\n\r\n").nth(1).unwrap_or("");
+                    // Keys sorted, so the record reads the same whether or not
+                    // the build keeps JSON keys in insertion order.
+                    let sent = serde_json::from_str::<std::collections::BTreeMap<String, serde_json::Value>>(sent)
+                        .map(|m| serde_json::to_string(&m).unwrap())
+                        .unwrap_or_else(|_| sent.to_string());
                     log.lock().unwrap().push(format!("{path} {sent}"));
                     "[]".to_string()
                 } else if path == "/api/states" {
