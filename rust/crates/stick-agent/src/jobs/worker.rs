@@ -115,13 +115,14 @@ pub(crate) async fn run_worker(
     let skill_ctx = stick_knowledge::curator::context_for(shared.store.as_ref(), &brief, 3);
     let guides = tools_skills::guides_for(shared.store.data_dir(), &format!("{title} {brief}"));
     let his = recollect::rules_and_pinned(shared.store.as_ref());
-    let context = if his.is_empty() {
-        format!("{WORKER_TOOL_HINTS}\n\n{guides}\n\n{skill_ctx}")
+    // What every job shares comes first, this job's own parts after.
+    let common = if his.is_empty() {
+        format!("{WORKER_TOOL_HINTS}\n{}", voice_block(&shared))
     } else {
-        format!("{WORKER_TOOL_HINTS}\n\n{his}\n\n{guides}\n\n{skill_ctx}")
+        format!("{WORKER_TOOL_HINTS}\n\n{his}\n{}", voice_block(&shared))
     };
-    let mut worker_sys = stick_knowledge::prompts::worker_system(&brief, context.trim_end());
-    worker_sys.push_str(&voice_block(&shared));
+    let own = format!("{guides}\n\n{skill_ctx}");
+    let worker_sys = stick_knowledge::prompts::worker_system_split(&brief, &common, &own);
     let mut messages = vec![Message::system(worker_sys), Message::user(format!("Task: {title}\nBrief: {brief}"))];
     {
         let mut all = shared.task_evidence.lock().unwrap_or_else(|e| e.into_inner());

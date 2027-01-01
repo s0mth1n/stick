@@ -1350,6 +1350,17 @@ impl Store for SqliteStore {
         )
     }
 
+    fn usage_cached_add(
+        &self,
+        day: &str,
+        provider: &str,
+        task_id: Option<i64>,
+        owner: bool,
+        cached: i64,
+    ) -> Result<(), StoreError> {
+        self.usage_cached_add_impl(day, provider, task_id, owner, cached)
+    }
+
     fn usage_day_total(&self, day: &str) -> Result<UsageDayTotal, StoreError> {
         self.usage_day_total_impl(day)
     }

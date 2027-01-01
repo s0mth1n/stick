@@ -523,7 +523,14 @@ async fn his_voice_rules_in_soul_md_reach_the_model() {
     let model = model_state.lock().unwrap();
     let system = model.requests[0]["messages"][0]["content"].as_str().unwrap();
     assert!(system.contains("Voice (from SOUL.md):\n# Voice\nAlways sign off as Stick."), "{system}");
-    assert!(system.contains("answer in Hinglish"), "{system}");
+    // His language changes with each message, so it sits in the note just
+    // before his message, not in the system prompt.
+    let msgs = model.requests[0]["messages"].as_array().unwrap();
+    let ask = msgs.iter().rposition(|m| m["role"] == "user").unwrap();
+    let note = msgs[ask - 1]["content"].as_str().unwrap();
+    assert_eq!(msgs[ask - 1]["role"], "system");
+    assert!(note.contains("answer in Hinglish"), "{note}");
+    assert!(!system.contains("answer in Hinglish"), "{system}");
 }
 
 #[tokio::test]

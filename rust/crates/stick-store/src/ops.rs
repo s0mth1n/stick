@@ -583,6 +583,26 @@ impl SqliteStore {
         })
     }
 
+    pub(crate) fn usage_cached_add_impl(
+        &self,
+        day: &str,
+        provider: &str,
+        task_id: Option<i64>,
+        owner: bool,
+        cached: i64,
+    ) -> Result<(), StoreError> {
+        let tid = task_id.unwrap_or(0);
+        let own = if owner { 1i64 } else { 0i64 };
+        self.with_conn(|c| {
+            c.execute(
+                "UPDATE usage SET cached=cached+? WHERE day=? AND provider=? AND task_id=? AND owner=?",
+                params![cached.max(0), day, provider, tid, own],
+            )
+            .map(|_| ())
+            .map_err(|e| StoreError::Sqlite(e.to_string()))
+        })
+    }
+
     pub(crate) fn usage_day_total_impl(&self, day: &str) -> Result<UsageDayTotal, StoreError> {
         self.usage_span_total_impl(day, day)
     }
@@ -591,7 +611,8 @@ impl SqliteStore {
         self.with_conn(|c| {
             c.query_row(
                 "SELECT COALESCE(SUM(calls),0), COALESCE(SUM(prompt),0), COALESCE(SUM(completion),0), \
-                 COALESCE(SUM(cost),0.0), COALESCE(SUM(unpriced),0), COALESCE(SUM(estimated),0) \
+                 COALESCE(SUM(cost),0.0), COALESCE(SUM(unpriced),0), COALESCE(SUM(estimated),0), \
+                 COALESCE(SUM(cached),0) \
                  FROM usage WHERE day >= ? AND day <= ?",
                 params![start_day, end_day],
                 |r| {
@@ -606,6 +627,7 @@ impl SqliteStore {
                         cost: (cost * 1_000_000.0).round() / 1_000_000.0,
                         unpriced: r.get(4)?,
                         estimated: r.get(5)?,
+                        cached: r.get(6)?,
                     })
                 },
             )

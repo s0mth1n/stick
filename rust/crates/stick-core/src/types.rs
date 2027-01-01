@@ -252,6 +252,9 @@ pub struct Usage {
     pub prompt_tokens: u64,
     pub completion_tokens: u64,
     pub total_tokens: u64,
+    /// Of the prompt tokens, how many the provider read from its prompt cache.
+    #[serde(default)]
+    pub cached_tokens: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -777,6 +780,9 @@ pub struct UsageDayTotal {
     pub cost: f64,
     pub unpriced: i64,
     pub estimated: i64,
+    /// Prompt tokens the providers read from their prompt cache.
+    #[serde(default)]
+    pub cached: i64,
 }
 
 /// A piece of an earlier message, found again.

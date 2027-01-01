@@ -516,6 +516,19 @@ pub trait Store: Send + Sync {
         let _ = (day, provider, task_id, owner, prompt, completion, cost, unpriced, estimated, prune_before_day);
         Ok(())
     }
+    /// Adds prompt tokens a provider read from its cache to a usage row
+    /// already recorded for this call.
+    fn usage_cached_add(
+        &self,
+        day: &str,
+        provider: &str,
+        task_id: Option<i64>,
+        owner: bool,
+        cached: i64,
+    ) -> Result<(), StoreError> {
+        let _ = (day, provider, task_id, owner, cached);
+        Ok(())
+    }
     fn usage_day_total(&self, day: &str) -> Result<UsageDayTotal, StoreError> {
         let _ = day;
         Ok(UsageDayTotal::default())

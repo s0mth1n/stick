@@ -370,6 +370,17 @@ impl ProviderChain {
             self.clock.now_unix(),
             None,
         );
+        if !estimated {
+            let _ = stick_store::usage::record_cached(
+                store.as_ref(),
+                p,
+                out.usage.cached_tokens as i64,
+                None,
+                !req.background,
+                &self.timezone,
+                self.clock.now_unix(),
+            );
+        }
     }
 
     /// Whether any provider could take a request right now.
@@ -1327,7 +1338,15 @@ fn parse_usage(val: Option<&Value>) -> Usage {
     let prompt_tokens = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
     let completion_tokens = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
     let total_tokens = u.get("total_tokens").and_then(Value::as_u64).unwrap_or(prompt_tokens + completion_tokens);
-    Usage { prompt_tokens, completion_tokens, total_tokens }
+    // OpenAI and most servers copying it: prompt_tokens_details.cached_tokens;
+    // DeepSeek: prompt_cache_hit_tokens.
+    let cached_tokens = u
+        .get("prompt_tokens_details")
+        .and_then(|d| d.get("cached_tokens"))
+        .and_then(Value::as_u64)
+        .or_else(|| u.get("prompt_cache_hit_tokens").and_then(Value::as_u64))
+        .unwrap_or(0);
+    Usage { prompt_tokens, completion_tokens, total_tokens, cached_tokens }
 }
 
 fn parse_retry_after_headers(headers: &HeaderMap, now: f64) -> f64 {
@@ -2338,5 +2357,51 @@ mod window_cut_tests {
         assert!(store2.kv_get(WINDOW_CUT_KEY).unwrap().is_some());
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir2);
+    }
+}
+
+#[cfg(test)]
+mod cached_usage_tests {
+    use super::*;
+
+    /// What a provider read from its prompt cache is read from its answer,
+    /// in OpenAI's shape and in DeepSeek's, kept with the day's usage and
+    /// shown where the usage is reported.
+    #[test]
+    fn cached_prompt_tokens_are_read_kept_and_shown() {
+        let openai = json!({"prompt_tokens": 1200, "completion_tokens": 30, "total_tokens": 1230,
+            "prompt_tokens_details": {"cached_tokens": 1024}});
+        assert_eq!(parse_usage(Some(&openai)).cached_tokens, 1024);
+        let deepseek = json!({"prompt_tokens": 900, "completion_tokens": 10, "prompt_cache_hit_tokens": 640,
+            "prompt_cache_miss_tokens": 260});
+        assert_eq!(parse_usage(Some(&deepseek)).cached_tokens, 640);
+        let plain = json!({"prompt_tokens": 50, "completion_tokens": 5});
+        assert_eq!(parse_usage(Some(&plain)).cached_tokens, 0);
+
+        let dir = std::env::temp_dir().join(format!("stick-cached-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let clock = Arc::new(stick_core::clock::FakeClock::new(1_767_225_600.0));
+        let chain =
+            ProviderChain::new(Vec::new(), BTreeMap::new(), Arc::new(OsEnv), clock.clone(), Some(Arc::clone(&store)))
+                .unwrap();
+        let p: ProviderConfig = stick_core::Config::parse_str(
+            "providers:\n  - name: a\n    base_url: http://127.0.0.1:1/v1\n    model: m\nservices:\n  app_api: true\n",
+            false,
+            &OsEnv,
+        )
+        .unwrap()
+        .providers
+        .remove(0);
+        let mut out = ChatResponse { content: "ok".to_string(), ..Default::default() };
+        out.usage = parse_usage(Some(&openai));
+        chain.record_usage(&p, &ChatRequest::default(), &out);
+        chain.record_usage(&p, &ChatRequest::default(), &out);
+        let day = stick_core::tz::day_in("UTC", clock.now_unix()).unwrap();
+        let total = store.usage_day_total(&day).unwrap();
+        assert_eq!((total.calls, total.prompt, total.cached), (2, 2400, 2048));
+        let report = stick_store::usage::report(store.as_ref(), &[p], "UTC", clock.now_unix(), None);
+        assert!(report.contains("2048 of them read from cache"), "{report}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

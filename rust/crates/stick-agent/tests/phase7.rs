@@ -1081,8 +1081,15 @@ async fn the_front_prompt_carries_the_rules_the_date_and_his_notes() {
     let offered = seen.iter().map(|r| r.tools.len()).max().unwrap_or(0);
     let schema = seen.iter().map(|r| serde_json::to_string(&r.tools).map(|t| t.len()).unwrap_or(0)).max().unwrap_or(0);
     assert!(offered < 40 && schema < 16_000, "{offered} tools, {schema} chars");
-    for part in ["Hard rules:", "Now, for this turn:", "He likes his tea black.", "Current jobs:"] {
+    for part in ["Hard rules:", "He likes his tea black."] {
         assert!(system.contains(part), "missing {part:?} in {system}");
+    }
+    // The date and the jobs change with every message, so they sit in the
+    // note just before his message rather than in the system prompt.
+    let front = seen.iter().find(|r| !r.tools.is_empty()).expect("a front request");
+    let all: String = front.messages.iter().map(|m| m.content.as_str()).collect::<Vec<_>>().join("\n");
+    for part in ["Now, for this turn:", "Current jobs:"] {
+        assert!(all.contains(part), "missing {part:?} in {all}");
     }
     let _ = fs::remove_dir_all(&tmp);
 }
@@ -1748,8 +1755,15 @@ async fn a_note_comes_in_when_the_message_touches_it() {
             "seen-1"
         }
         async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
-            let system = req.messages.first().map(|m| m.content.clone()).unwrap_or_default();
-            self.0.lock().unwrap().push(system);
+            // The matching note is this message's own, so it comes in the
+            // system note just before his message; every system part is kept.
+            let system: Vec<&str> = req
+                .messages
+                .iter()
+                .filter(|m| m.role == stick_core::Role::System)
+                .map(|m| m.content.as_str())
+                .collect();
+            self.0.lock().unwrap().push(system.join("\n"));
             Ok(ChatResponse { content: "Noted.".to_string(), ..ChatResponse::default() })
         }
     }
@@ -2472,7 +2486,8 @@ async fn a_second_request_that_needs_a_tool_does_not_wait_for_the_long_one() {
             "{:?}",
             req.messages
         );
-        assert!(req.messages[0].content.contains("being worked on separately"));
+        let ask = req.messages.iter().rposition(|m| m.role == stick_core::types::Role::User).unwrap();
+        assert!(req.messages[ask - 1].content.contains("being worked on separately"));
     }
 }
 
@@ -5002,4 +5017,112 @@ async fn advice_that_forgets_what_was_just_looked_up_is_asked_again() {
     agent.process_batch(vec![owner_says(1, "What books would you recommend for my flight next week?")]).await;
     let said = channel.sent_texts().join("\n");
     assert!(said.contains("Ted Chiang") && !said.contains("don't know your"), "{said}");
+}
+
+/// Providers bill less and answer sooner when a request starts with the same
+/// text as the one before. Two messages a minute apart, one of them touching
+/// a note about a person, must start with the same system prompt and offer the
+/// same tools, byte for byte; what changes (the time, the matching note) sits
+/// in a note just before his message.
+#[tokio::test]
+async fn two_messages_in_a_row_start_with_the_same_prompt_and_tools() {
+    let tmp = TempDir::new("cacheprefix");
+    stick_knowledge::memfiles::write(tmp.path(), "user", "He likes his tea black.", None).unwrap();
+    fs::write(tmp.path().join("PEOPLE.md"), "# People\n- Meera prefers calls before noon\n").unwrap();
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(tmp.path()).unwrap());
+    let id = stick_knowledge::people::ensure(store.as_ref(), "Ravi", Some("brother"), 1.0).unwrap();
+    stick_knowledge::people::add_fact(store.as_ref(), id, "lives in Delhi", "about", None, 1.0).unwrap();
+    let provider = Arc::new(Recording(Mutex::new(Vec::new())));
+    let clock = Arc::new(FakeClock::new(1_766_700_000.0));
+    let agent = Agent::new(
+        20,
+        Arc::clone(&store),
+        Arc::clone(&provider) as Arc<dyn Provider>,
+        Arc::new(FakeChannel::new(42)) as Arc<dyn Channel>,
+        clock.clone() as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_timezone("UTC")
+    .with_config(minimal_config(tmp.path()));
+    agent.handle_app_message("should I call Meera now", Some(1)).await;
+    clock.advance(Duration::from_secs(60));
+    agent.handle_app_message("what should I have for dinner tonight", Some(2)).await;
+    let seen = provider.0.lock().unwrap();
+    let fronts: Vec<&ChatRequest> = seen.iter().filter(|r| !r.tools.is_empty() && !r.background).collect();
+    assert!(fronts.len() >= 2, "{} front requests", fronts.len());
+    let (one, two) = (fronts[0], fronts[fronts.len() - 1]);
+    assert_eq!(one.messages[0].role, stick_core::Role::System);
+    assert_eq!(one.messages[0].content, two.messages[0].content, "the system prompt changed between messages");
+    assert_eq!(
+        serde_json::to_string(&one.tools).unwrap(),
+        serde_json::to_string(&two.tools).unwrap(),
+        "the tools changed between messages"
+    );
+    let system = &one.messages[0].content;
+    for part in ["Hard rules:", "He likes his tea black.", "Ravi (brother)"] {
+        assert!(system.contains(part), "missing {part:?} in {system}");
+    }
+    assert!(!system.contains("Now, for this turn:"), "{system}");
+    // The same stable system messages lead both requests (the turn's own
+    // note, just before his message, aside).
+    let lead = |r: &ChatRequest| -> Vec<String> {
+        let ask = r.messages.iter().rposition(|m| m.role == stick_core::Role::User).unwrap_or(0);
+        r.messages[..ask.saturating_sub(1)]
+            .iter()
+            .take_while(|m| m.role == stick_core::Role::System)
+            .map(|m| m.content.clone())
+            .collect()
+    };
+    assert_eq!(lead(one), lead(two));
+    // The turn's own note comes right before his message and carries the
+    // time, which moved a minute, and the note that matched his words.
+    let note_of = |r: &ChatRequest| -> String {
+        let ask = r.messages.iter().rposition(|m| m.role == stick_core::Role::User).expect("his message");
+        assert!(ask > 0 && r.messages[ask - 1].role == stick_core::Role::System, "{:?}", r.messages);
+        r.messages[ask - 1].content.clone()
+    };
+    let (n1, n2) = (note_of(one), note_of(two));
+    assert!(n1.contains("Now, for this turn:") && n2.contains("Now, for this turn:"), "{n1}\n---\n{n2}");
+    assert!(n1.contains("Meera prefers calls before noon"), "{n1}");
+    assert!(!n2.contains("Meera prefers calls"), "{n2}");
+    assert_ne!(n1, n2);
+    assert!(two.messages.last().is_some_and(|m| m.content.contains("dinner tonight")));
+}
+
+/// Two jobs with different briefs start with the same text up to the brief:
+/// the rules, the tool hints and the voice come first, the brief after.
+#[tokio::test]
+async fn two_jobs_share_their_prompt_up_to_the_brief() {
+    let tmp = TempDir::new("cachejobs");
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(tmp.path()).unwrap());
+    let provider = Arc::new(Recording(Mutex::new(Vec::new())));
+    let agent = Agent::new(
+        20,
+        Arc::clone(&store),
+        Arc::clone(&provider) as Arc<dyn Provider>,
+        Arc::new(FakeChannel::new(42)) as Arc<dyn Channel>,
+        Arc::new(FakeClock::new(1_766_700_000.0)) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_timezone("UTC");
+    agent.delegate_task_direct("Laptops", "compare three laptops under 60k", None, 42, None, false).unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    agent.delegate_task_direct("Trains", "find a morning train from Pune to Mumbai", None, 42, None, false).unwrap();
+    assert!(agent.wait_for_workers(Duration::from_secs(10)).await);
+    let seen = provider.0.lock().unwrap();
+    let sys_for = |needle: &str| -> String {
+        seen.iter()
+            .filter(|r| r.background)
+            .map(|r| r.messages[0].content.clone())
+            .find(|s| s.contains(needle))
+            .unwrap_or_else(|| panic!("no job prompt with {needle}"))
+    };
+    let (a, b) = (sys_for("three laptops"), sys_for("morning train"));
+    let shared = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+    let brief_at = a.find("Task brief:").expect("brief heading");
+    assert!(shared > brief_at, "the two job prompts part at byte {shared}, before the brief at {brief_at}");
+    let voice_at = a.find("Voice (from SOUL.md)").expect("voice block");
+    assert!(voice_at < brief_at, "{a}");
 }

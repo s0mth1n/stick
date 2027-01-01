@@ -318,7 +318,12 @@ impl Claude {
             content,
             tool_calls,
             truncated: matches!(stop, "max_tokens" | "model_context_window_exceeded"),
-            usage: Usage { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion },
+            usage: Usage {
+                prompt_tokens: prompt,
+                completion_tokens: completion,
+                total_tokens: prompt + completion,
+                cached_tokens: count("cache_read_input_tokens"),
+            },
             reasoning: (!thought.is_empty()).then_some(thought),
             provider: p.name.clone(),
             model: message["model"].as_str().unwrap_or(&p.model).to_string(),
@@ -622,6 +627,8 @@ mod tests {
         assert_eq!(first.tool_calls[0].function.name, "weather");
         assert_eq!(first.tool_calls[0].function.arguments, r#"{"town":"Pune"}"#);
         assert_eq!(first.usage.prompt_tokens, 100);
+        // What Claude read from its prompt cache is kept apart.
+        assert_eq!(first.usage.cached_tokens, 90);
 
         let mut step = Message::assistant("");
         step.tool_calls = first.tool_calls.clone();

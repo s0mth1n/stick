@@ -176,6 +176,19 @@ pub fn front_system(cfg: &Config, lang_clause: &str, tools: &[String]) -> String
     format!("{rules}\n{}", capabilities(cfg, tools))
 }
 
+/// A job's system prompt with what every job shares first (the rules, the
+/// tool hints, his standing rules, the voice) and its own brief after, so
+/// jobs started minutes apart begin with the same text a provider can reuse.
+pub fn worker_system_split(brief: &str, shared: &str, own: &str) -> String {
+    let rules = WORKER.replace("Task brief:\n{brief}\n", "");
+    let mut out = format!("{rules}{}\n\nTask brief:\n{brief}\n", shared.trim());
+    if !own.trim().is_empty() {
+        out.push_str("\n\n");
+        out.push_str(own.trim());
+    }
+    out
+}
+
 pub fn worker_system(brief: &str, context: &str) -> String {
     let base = WORKER.replace("{brief}", brief);
     if context.is_empty() {
