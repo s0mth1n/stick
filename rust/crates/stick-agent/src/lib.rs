@@ -192,6 +192,8 @@ mod tools_mcp;
 mod tools_money;
 #[path = "tools/office_edit.rs"]
 mod tools_office_edit;
+#[path = "tools/outlook.rs"]
+mod tools_outlook;
 #[path = "tools/photo_edit.rs"]
 mod tools_photo_edit;
 #[path = "tools/search.rs"]
@@ -283,6 +285,7 @@ fn what_can_you_do(shared: &AgentShared) -> String {
     let google = has("mail_search") || has("calendar_list");
     let mailbox = has("mailbox_search");
     let caldav = has("caldav_list");
+    let outlook = has("outlook_search");
     lines.push(if google {
         "- Your Gmail and Google Calendar: finding mail, drafting replies, what's on today, free times.".to_string()
     } else if mailbox && caldav {
@@ -291,9 +294,14 @@ fn what_can_you_do(shared: &AgentShared) -> String {
         "- Your mailbox: finding mail and drafting replies. Connect Google too and I can use your calendar.".to_string()
     } else if caldav {
         "- Your calendar: what's on today, adding, moving or deleting events. Connect Google too and I can use your mail.".to_string()
+    } else if outlook {
+        "- Your Outlook mail and calendar: finding and answering mail, what's on today, adding, moving or cancelling events.".to_string()
     } else {
-        "- Your mail and calendar, once you connect Google.".to_string()
+        "- Your mail and calendar, once you connect Google or Outlook.".to_string()
     });
+    if outlook && (google || mailbox || caldav) {
+        lines.push("- Your Outlook mail and calendar too.".to_string());
+    }
     if google && caldav {
         lines.push("- Your other calendar too: what's on it, adding, moving or deleting events.".to_string());
     }

@@ -45,12 +45,12 @@ pub(crate) fn detect_caldav(data_dir: &Path, cfg: Option<&Config>) -> Option<Cal
     CalDavAccount::new(&url, &user, &pick("STICK_CALDAV_SECRET", "secret_name"))
 }
 
-fn zone_of(name: &str) -> Zone {
+pub(crate) fn zone_of(name: &str) -> Zone {
     tz::resolve_zone(name).unwrap_or_else(|_| Zone::utc())
 }
 
 /// `2027-01-08` (a whole day), `2027-01-08T09:00` (his zone) or RFC 3339.
-fn parse_when(raw: &str, zone: &Zone) -> Option<Moment> {
+pub(crate) fn parse_when(raw: &str, zone: &Zone) -> Option<Moment> {
     let s = raw.trim();
     if let Some(t) = rfc3339_to_unix(s) {
         return Some(Moment::At(t));
@@ -74,7 +74,7 @@ fn parse_when(raw: &str, zone: &Zone) -> Option<Moment> {
     }
 }
 
-fn rfc3339_in(zone: &Zone, t: f64) -> String {
+pub(crate) fn rfc3339_in(zone: &Zone, t: f64) -> String {
     let l = zone.local_datetime(t);
     let off = l.offset_secs;
     let zone_part = if off == 0 {
@@ -86,12 +86,12 @@ fn rfc3339_in(zone: &Zone, t: f64) -> String {
     format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{zone_part}", l.year, l.month, l.day, l.hour, l.minute, l.second)
 }
 
-fn day_text(d: i64) -> String {
+pub(crate) fn day_text(d: i64) -> String {
     let (y, m, dd) = stick_core::dates::civil_from_days(d);
     format!("{y:04}-{m:02}-{dd:02}")
 }
 
-fn weekday_of(m: &Moment, zone: &Zone) -> String {
+pub(crate) fn weekday_of(m: &Moment, zone: &Zone) -> String {
     const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
     let day = match *m {
         Moment::Day(d) => d,
@@ -104,7 +104,7 @@ fn weekday_of(m: &Moment, zone: &Zone) -> String {
 }
 
 /// "Fri 2027-01-08 09:00 -> 10:00" or "Sat 2027-01-09 -> Sun 2027-01-10 (all day)", for a card.
-fn human_span(s: &Moment, e: &Moment, zone: &Zone, zone_name: &str) -> String {
+pub(crate) fn human_span(s: &Moment, e: &Moment, zone: &Zone, zone_name: &str) -> String {
     match (s, e) {
         (Moment::Day(a), Moment::Day(b)) => {
             let last = (*b - 1).max(*a);

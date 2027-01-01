@@ -53,11 +53,18 @@ pub struct ContactsFindTool {
     gmail: Option<GoogleAuth>,
     gmail_base: String,
     mailbox: Option<MailAccount>,
+    outlook: Option<stick_integrations::microsoft::MsAccount>,
 }
 
 impl ContactsFindTool {
     pub(crate) fn new(book: Option<CardDav>, gmail: Option<GoogleAuth>, mailbox: Option<MailAccount>) -> Self {
-        Self { book, gmail, gmail_base: gmail::DEFAULT_BASE_URL.to_string(), mailbox }
+        Self { book, gmail, gmail_base: gmail::DEFAULT_BASE_URL.to_string(), mailbox, outlook: None }
+    }
+
+    /// His Outlook contacts as one more source, once he has connected.
+    pub(crate) fn with_outlook(mut self, ms: Option<stick_integrations::microsoft::MsAccount>) -> Self {
+        self.outlook = ms;
+        self
     }
 
     #[cfg(test)]
@@ -68,13 +75,16 @@ impl ContactsFindTool {
 
     /// `true` when at least one source is set up.
     pub(crate) fn has_source(&self) -> bool {
-        self.book.is_some() || self.gmail.is_some() || self.mailbox.is_some()
+        self.book.is_some() || self.gmail.is_some() || self.mailbox.is_some() || self.outlook.is_some()
     }
 
     fn sources(&self) -> Vec<String> {
         let mut out = Vec::new();
         if let Some(b) = &self.book {
             out.push(format!("the address book on {}", b.account.host()));
+        }
+        if self.outlook.is_some() {
+            out.push("his Outlook contacts".to_string());
         }
         if self.gmail.is_some() {
             out.push(format!("the last {SENT_READ} mails sent from Gmail"));
@@ -131,6 +141,12 @@ impl Tool for ContactsFindTool {
             match book.search(longest).await {
                 Ok(p) => people = p,
                 Err(e) => failed.push(format!("the address book: {e}")),
+            }
+        }
+        if let Some(ms) = &self.outlook {
+            match crate::tools_outlook::outlook_people(ms).await {
+                Ok(p) => people.extend(p),
+                Err(e) => failed.push(format!("his Outlook contacts: {e}")),
             }
         }
         let mut headers = Vec::new();

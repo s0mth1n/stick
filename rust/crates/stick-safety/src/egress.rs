@@ -35,9 +35,13 @@ pub const OUTBOUND: &[&str] = &[
     // an unsubscribe posts to a list's address or mails it
     "mail_tidy",
     "mailbox_tidy",
+    // his Microsoft account: a send, a change to his mail or his calendar
+    "outlook_send",
+    "outlook_tidy",
+    "outlook_calendar_manage",
 ];
 pub const OUTBOUND_PREFIXES: &[&str] = &["browser_", "phone_", "mcp__"];
-pub const FILE_OUT: &[&str] = &["drive_upload", "mail_send", "mail_draft", "mailbox_send"];
+pub const FILE_OUT: &[&str] = &["drive_upload", "mail_send", "mail_draft", "mailbox_send", "outlook_send"];
 const FILE_ARG_KEYS: &[&str] =
     &["attach", "attaches", "attached", "attachment", "attachments", "file", "files", "path", "paths", "source", "src"];
 pub const OUTBOUND_DIRECTION: &str = "outbound";
@@ -858,6 +862,18 @@ mod tests {
         )
         .is_some());
         assert!(inspect("mail_send", &json!({"to": "a@example.com", "body": "I read stick.env"}), Some(&cfg)).is_none());
+        // an Outlook send, tidy or calendar change is checked like Gmail's
+        for name in ["outlook_send", "outlook_tidy", "outlook_calendar_manage"] {
+            assert!(is_outbound(name), "{name}");
+            assert!(inspect(name, &json!({"to": "a@example.com", "body": format!("key {leak_key}")}), None).is_some());
+        }
+        assert!(inspect(
+            "outlook_send",
+            &json!({"to": "a@example.com", "body": "hi", "attach": ["~/.ssh/id_rsa"]}),
+            Some(&cfg)
+        )
+        .is_some());
+        assert!(inspect("outlook_send", &json!({"to": "a@example.com", "body": "see you at 3"}), Some(&cfg)).is_none());
         // an unsubscribe goes out: its args are inspected like any send
         for name in ["mail_tidy", "mailbox_tidy"] {
             assert!(is_outbound(name), "{name}");

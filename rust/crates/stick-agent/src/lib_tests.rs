@@ -78,6 +78,20 @@ mod honesty_trust_tests {
         assert_eq!(card_thing(&cal_card), "the calendar change");
         assert_eq!(crate::cards::tool_in_words("caldav_manage"), "a calendar change");
         assert_eq!(crate::cards::tool_in_words("contacts_save"), "a contact to save");
+        // an Outlook card reads like the Gmail and calendar ones
+        assert_eq!(crate::cards::tool_in_words("outlook_send"), "an email to send");
+        assert_eq!(crate::cards::tool_in_words("outlook_tidy"), "a change to your mail");
+        assert_eq!(crate::cards::tool_in_words("outlook_calendar_manage"), "a calendar change");
+        let ol_cal = PendingOwnerApproval { tool_name: "outlook_calendar_manage".to_string(), ..cal_card };
+        assert_eq!(card_thing(&ol_cal), "the calendar change");
+        let ol_send = PendingOwnerApproval {
+            tool_name: "outlook_send".to_string(),
+            to_target: "ana@example.com".to_string(),
+            ..ol_cal
+        };
+        assert_eq!(card_outcome(&ol_send, false), "The email to ana@example.com will not be sent.");
+        let ol_tidy = PendingOwnerApproval { tool_name: "outlook_tidy".to_string(), ..ol_send };
+        assert_eq!(card_thing(&ol_tidy), "the mail tidy");
         // a tap on a mail tidy card says what happens to his mail
         for name in ["mail_tidy", "mailbox_tidy"] {
             let tidy_card = PendingOwnerApproval {
@@ -472,6 +486,79 @@ mod jobs_memory_tests {
         );
         assert!(agent2.shared.front_tools.lock().unwrap().get("caldav_list").is_none());
         let _ = std::fs::remove_dir_all(&dir2);
+    }
+
+    /// Connecting Outlook is always offered; its mail and calendar tools are
+    /// registered only once a token is saved, or the moment the sign-in ends.
+    #[tokio::test]
+    async fn outlook_tools_come_only_with_a_connected_account() {
+        let agent_at = |tag: &str, token: bool| {
+            let dir = std::env::temp_dir().join(format!("stick-outlook-reg-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+            if token {
+                std::fs::write(
+                    dir.join("microsoft_token.json"),
+                    r#"{"access_token":"made-up","refresh_token":"made-up"}"#,
+                )
+                .unwrap();
+            }
+            let agent = Agent::new(
+                20,
+                store,
+                Arc::new(SeqProvider::new(Vec::new())),
+                Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) }),
+                Arc::new(FakeClock::new(1_766_664_000.0)),
+                InterruptSignal::new(),
+                new_soft_interrupt_queue(),
+            );
+            (agent, dir)
+        };
+        let has = |agent: &Agent, name: &str| agent.shared.front_tools.lock().unwrap().get(name).is_some();
+        let connected = [
+            "outlook_search",
+            "outlook_read",
+            "outlook_send",
+            "outlook_tidy",
+            "outlook_calendar",
+            "outlook_calendar_manage",
+        ];
+        let (off, d0) = agent_at("off", false);
+        assert!(has(&off, "outlook_connect"));
+        for name in connected {
+            assert!(!has(&off, name), "{name} without an account");
+        }
+        assert!(!has(&off, "contacts_find"), "no source to look anyone up in");
+        let (on, d1) = agent_at("on", true);
+        for name in connected.iter().chain(&["outlook_connect", "contacts_find"]) {
+            assert!(has(&on, name), "{name}");
+        }
+        // With no other calendar the morning brief reads this one, and he is
+        // told what it adds.
+        let brief = crate::ticks::brief_calendar_tool(&on.shared.front_tools.lock().unwrap()).map(|t| t.spec().name);
+        assert_eq!(brief.as_deref(), Some("outlook_calendar"));
+        assert!(crate::ticks::brief_calendar_tool(&off.shared.front_tools.lock().unwrap()).is_none());
+        let help = what_can_you_do(&on.shared);
+        assert!(help.contains("- Your Outlook mail and calendar: finding and answering mail"), "{help}");
+        assert!(what_can_you_do(&off.shared).contains("once you connect Google or Outlook."));
+        // The sign-in ending brings them in without a restart.
+        let ms = crate::tools_outlook::detect_outlook(&d0, None, off.shared.web_runtime.egress.clone());
+        let kit = crate::tools_outlook::OutlookKit {
+            ms,
+            store: Arc::clone(&off.shared.store),
+            clock: Arc::clone(&off.shared.clock),
+            tz: "UTC".to_string(),
+            deny_cfg: None,
+            nonces: Arc::new(crate::tools_approval::ApprovalNonces::new()),
+            broker: None,
+        };
+        crate::tools_outlook::registering_hook(Arc::downgrade(&off.shared), kit)();
+        for name in connected {
+            assert!(has(&off, name), "{name} after the sign-in");
+        }
+        for d in [d0, d1] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
     }
 
     #[tokio::test]

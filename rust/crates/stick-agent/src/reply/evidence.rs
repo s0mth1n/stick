@@ -178,6 +178,12 @@ impl TurnEvidence {
                     self.sent_channels.push("gmail".to_string());
                 }
             }
+            "outlook_send" if out.starts_with("Email sent to ") => {
+                self.delivered_confirmed = true;
+                if !self.sent_channels.iter().any(|c| c == "outlook") {
+                    self.sent_channels.push("outlook".to_string());
+                }
+            }
             "mailbox_send" if out.starts_with("Email sent from ") => {
                 self.delivered_confirmed = true;
                 if !self.sent_channels.iter().any(|c| c == "mailbox") {
@@ -191,7 +197,7 @@ impl TurnEvidence {
                     self.home_waiting = true;
                 }
             }
-            "mail_tidy" | "mailbox_tidy" => {
+            "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => {
                 if let Some(done) = tidied_of(out) {
                     self.mail_tidied.push(done);
                 }
@@ -471,8 +477,9 @@ fn guard_running_names(text: &str, ev: &TurnEvidence) -> String {
 
 pub fn unchecked_subject(tool: &str) -> Option<&'static str> {
     match tool {
-        "calendar_list" | "calendar_freebusy" | "caldav_list" => Some("calendar"),
-        "mail_search" | "mail_read" | "mail_list" | "mailbox_search" | "mailbox_read" => Some("mail"),
+        "calendar_list" | "calendar_freebusy" | "caldav_list" | "outlook_calendar" => Some("calendar"),
+        "mail_search" | "mail_read" | "mail_list" | "mailbox_search" | "mailbox_read" | "outlook_search"
+        | "outlook_read" => Some("mail"),
         "drive_list" | "drive_search" | "drive_read" | "docs_read" | "docs_structure" | "sheet_read" => Some("drive"),
         _ => None,
     }
@@ -530,7 +537,10 @@ fn empty_search(tool: &str, args: &serde_json::Value, out: &str) -> Option<(Stri
         "mailbox_search" if out.starts_with("No matching messages") => {
             Some(("your mailbox".into(), quoted(arg("query"))))
         }
-        "calendar_list" | "caldav_list" if out.starts_with("No calendar events") => {
+        "outlook_search" if out.starts_with("No matching messages") => {
+            Some(("your Outlook mail".into(), quoted(arg("query"))))
+        }
+        "calendar_list" | "caldav_list" | "outlook_calendar" if out.starts_with("No calendar events") => {
             let (from, to) = (arg("time_min"), arg("time_max"));
             let span = match (from.is_empty(), to.is_empty()) {
                 (false, false) => format!("from {from} to {to}"),
@@ -629,7 +639,7 @@ pub fn channels_named(sentence: &str) -> Vec<&'static str> {
     static VERB: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let after_re = AFTER.get_or_init(|| {
         regex::Regex::new(
-            r"(?i)\b(?:on|by|via|through)\s+(?:the\s+)?(whatsapp|telegram|gmail|e-?mail|mail|sms|texts?)\b",
+            r"(?i)\b(?:on|by|via|through)\s+(?:the\s+)?(whatsapp|telegram|gmail|outlook|e-?mail|mail|sms|texts?)\b",
         )
         .unwrap()
     });
@@ -645,7 +655,8 @@ pub fn channels_named(sentence: &str) -> Vec<&'static str> {
             "whatsapp" => &["whatsapp"],
             "telegram" => &["telegram"],
             "gmail" => &["gmail"],
-            "email" | "emailed" | "emails" | "mail" | "mailed" | "mails" => &["gmail", "mailbox"],
+            "outlook" => &["outlook"],
+            "email" | "emailed" | "emails" | "mail" | "mailed" | "mails" => &["gmail", "mailbox", "outlook"],
             "sms" | "text" | "texts" | "texted" => &["sms"],
             _ => &[],
         };
@@ -1543,6 +1554,62 @@ mod honesty_tests {
         let out = run_evidence_chain("You have no events tomorrow.", &failed, EvidenceWhere::Front);
         assert!(!out.contains("no events"), "{out}");
         assert!(out.contains("I couldn't check your calendar"), "{out}");
+    }
+
+    /// His Outlook backs "sent" and "nothing on" the way Gmail and Google's
+    /// calendar do, and a send from Outlook does not back one on another channel.
+    #[test]
+    fn outlook_backs_sends_empty_days_and_searches_like_google() {
+        let mut sent = TurnEvidence::default();
+        sent.observe(
+            "outlook_send",
+            &serde_json::json!({}),
+            true,
+            "Email sent to ana@example.com from Outlook — \"Hi\".",
+        );
+        assert!(sent.delivered_confirmed);
+        assert!(channel_backs("I emailed Ana.", &sent.sent_channels));
+        assert!(channel_backs("I sent it on Outlook.", &sent.sent_channels));
+        assert!(!channel_backs("I sent it on WhatsApp.", &sent.sent_channels));
+        let mut carded = TurnEvidence::default();
+        carded.observe("outlook_send", &serde_json::json!({}), true, "card sent");
+        assert!(!carded.delivered_confirmed && carded.sent_channels.is_empty());
+        let mut gm = TurnEvidence::default();
+        gm.observe("mail_send", &serde_json::json!({}), true, "Email sent to a@b.com — \"Hi\" (id: 1).");
+        assert!(!channel_backs("I sent it on Outlook.", &gm.sent_channels));
+
+        let mut cal = TurnEvidence::default();
+        cal.observe(
+            "outlook_calendar",
+            &serde_json::json!({"time_min": "2027-01-08", "time_max": "2027-01-08T23:59"}),
+            true,
+            "No calendar events in that range.",
+        );
+        let out = run_evidence_chain("You have no meetings on Friday.", &cal, EvidenceWhere::Front);
+        assert!(out.ends_with("I checked your calendar from 2027-01-08 to 2027-01-08T23:59."), "{out}");
+        let mut failed = TurnEvidence::default();
+        failed.observe(
+            "outlook_calendar",
+            &serde_json::json!({}),
+            false,
+            "Calendar read failed: Microsoft refused it (401 ), so nothing was read",
+        );
+        let out = run_evidence_chain("You have no events tomorrow.", &failed, EvidenceWhere::Front);
+        assert!(!out.contains("no events") && out.contains("I couldn't check your calendar"), "{out}");
+
+        let mut mail = TurnEvidence::default();
+        mail.observe(
+            "outlook_search",
+            &serde_json::json!({"query": "from:ana lease"}),
+            true,
+            "No matching messages found.",
+        );
+        let out = run_evidence_chain("No, Ana hasn't sent anything about the lease.", &mail, EvidenceWhere::Front);
+        assert!(out.ends_with("I searched your Outlook mail for \"from:ana lease\"."), "{out}");
+
+        let mut tidy = TurnEvidence::default();
+        tidy.observe("outlook_tidy", &serde_json::json!({}), true, "Tidied: archived 3 messages in Outlook.");
+        assert_eq!(tidy.mail_tidied, vec![("archived".to_string(), 3)]);
     }
 
     #[test]
