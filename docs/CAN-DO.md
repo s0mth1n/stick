@@ -56,7 +56,7 @@ comes up.
 | Knows the people in your life | Built | |
 | Forgets what you ask it to forget | Built | |
 | Says what it knows about you when asked | Built | |
-| Writes in your own style, learned from what you've sent | Built | Learns the shape of your writing from your last sent Gmail (greeting, sign-off, length, casing, emoji), never what the mails said, and you can see or drop it. Not yet from a mailbox over IMAP |
+| Writes in your own style, learned from what you've sent | Built | Learns the shape of your writing from your last sent mail, in Gmail or the Sent folder of your own mailbox (greeting, sign-off, length, casing, emoji), never what the mails said, and you can see or drop it |
 
 ## Messages, mail and calendar
 

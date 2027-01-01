@@ -66,7 +66,8 @@ fn split_stream(stream: Box<dyn MailStream>) -> (Reader, Writer) {
     (BufReader::new(r), w)
 }
 
-pub const READ_ONLY_COMMANDS: &[&str] = &["LOGIN", "EXAMINE", "SEARCH", "FETCH", "NOOP", "LOGOUT", "CAPABILITY"];
+pub const READ_ONLY_COMMANDS: &[&str] =
+    &["LOGIN", "EXAMINE", "SEARCH", "FETCH", "NOOP", "LOGOUT", "CAPABILITY", "LIST"];
 pub const MUTATING_COMMANDS: &[&str] =
     &["STORE", "COPY", "MOVE", "EXPUNGE", "APPEND", "DELETE", "SUBSCRIBE", "UNSUBSCRIBE", "CREATE", "RENAME"];
 
@@ -474,6 +475,80 @@ impl SmtpTransport for PlainSmtpTransport {
     fn last_noop_code(&self) -> u16 {
         self.last_noop
     }
+}
+
+/// The folder that holds the mail he sent: the one his server marks `\Sent`
+/// (RFC 6154), else the first with a usual name for it.
+pub fn sent_folder_from_list(lines: &[String]) -> Option<String> {
+    let mut named = None;
+    for ln in lines {
+        let Some(rest) = ln.strip_prefix("* LIST ") else { continue };
+        let Some(close) = rest.find(')') else { continue };
+        let flags = rest[..close].to_ascii_lowercase();
+        // after the flags: the delimiter ("/" or NIL), then the name
+        let after = rest[close + 1..].trim_start();
+        let after = if let Some(a) = after.strip_prefix("NIL") {
+            a
+        } else if after.starts_with('"') {
+            after[1..].find('"').map(|i| &after[i + 2..]).unwrap_or("")
+        } else {
+            after
+        };
+        let name = after.trim().trim_matches('"').to_string();
+        if name.is_empty() || flags.contains("\\noselect") {
+            continue;
+        }
+        if flags.contains("\\sent") {
+            return Some(name);
+        }
+        let low = name.to_ascii_lowercase();
+        let usual = ["sent", "sent items", "sent messages", "sent mail", "[gmail]/sent mail", "inbox.sent"];
+        if named.is_none() && usual.contains(&low.as_str()) {
+            named = Some(name);
+        }
+    }
+    named
+}
+
+/// The bodies of the last `limit` mails in his Sent folder, read without
+/// marking anything, for learning how he writes.
+pub async fn imap_sent_bodies(
+    transport: &mut dyn ImapTransport,
+    user: &str,
+    password: &str,
+    limit: usize,
+) -> Result<Vec<String>, String> {
+    transport
+        .run_command("S1", &format!("LOGIN \"{}\" \"{}\"", user.replace('"', ""), password.replace('"', "")))
+        .await?;
+    let listed = transport.run_command("S2", "LIST \"\" \"*\"").await?;
+    let folder = sent_folder_from_list(&listed).ok_or_else(|| "no Sent folder found in the mailbox".to_string())?;
+    transport.run_command("S3", &format!("EXAMINE \"{}\"", folder.replace('"', ""))).await?;
+    let found = transport.run_command("S4", "SEARCH ALL").await?;
+    let ids: Vec<String> = found
+        .iter()
+        .filter_map(|l| l.strip_prefix("* SEARCH"))
+        .flat_map(|r| r.split_whitespace().map(ToString::to_string).collect::<Vec<_>>())
+        .filter(|t| t.chars().all(|c| c.is_ascii_digit()))
+        .collect();
+    let mut out = Vec::new();
+    for (i, id) in ids.iter().rev().take(limit).enumerate() {
+        let tag = format!("SF{}", i + 1);
+        if let Ok(lines) = transport.run_command(&tag, &format!("FETCH {id} (BODY.PEEK[])")).await {
+            let raw = lines
+                .iter()
+                .filter(|l| !l.starts_with('*') && !l.starts_with(&tag))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\r\n");
+            let body = decode_message(&raw).body;
+            if !body.trim().is_empty() {
+                out.push(body);
+            }
+        }
+    }
+    let _ = transport.run_command("S9", "LOGOUT").await;
+    Ok(out)
 }
 
 pub async fn imap_fetch_recent(

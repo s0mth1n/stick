@@ -243,3 +243,64 @@ async fn a_server_without_starttls_is_refused_before_any_password() {
     assert!(err.as_deref().is_some_and(|e| e.contains("does not offer STARTTLS")), "{err:?}");
     assert!(plain.lock().unwrap().iter().all(|l| !l.starts_with("AUTH")));
 }
+
+/// A mailbox that answers from a script and keeps what it was asked.
+struct ScriptedImap {
+    list: Vec<String>,
+    asked: Vec<String>,
+}
+
+#[async_trait::async_trait]
+impl ImapTransport for ScriptedImap {
+    async fn run_command(&mut self, tag: &str, cmd: &str) -> Result<Vec<String>, String> {
+        imap::check_read_only_command(cmd)?;
+        self.asked.push(cmd.to_string());
+        let ok = format!("{tag} OK");
+        Ok(if cmd.starts_with("LIST") {
+            let mut l = self.list.clone();
+            l.push(ok);
+            l
+        } else if cmd.starts_with("SEARCH") {
+            vec!["* SEARCH 1 2 3".to_string(), ok]
+        } else if cmd.starts_with("FETCH") {
+            let n = cmd.split_whitespace().nth(1).unwrap_or("0");
+            vec![
+                format!("* {n} FETCH (BODY[] {{80}}"),
+                "From: me@example.com".to_string(),
+                "Subject: note".to_string(),
+                String::new(),
+                format!("Hi Priya,\r\nSent note number {n}.\r\nThanks,\r\nSri"),
+                ")".to_string(),
+                ok,
+            ]
+        } else {
+            vec![ok]
+        })
+    }
+}
+
+/// With no Gmail, how he writes is learned from the Sent folder of his own
+/// mailbox: the one the server marks as Sent, or the usual name for it.
+#[tokio::test]
+async fn his_writing_is_learned_from_the_sent_folder_of_his_mailbox() {
+    let mut imap = ScriptedImap {
+        list: vec![
+            "* LIST (\\HasNoChildren) \"/\" \"INBOX\"".to_string(),
+            "* LIST (\\HasNoChildren \\Sent) \"/\" \"Envoyés\"".to_string(),
+            "* LIST (\\HasNoChildren) \"/\" \"Drafts\"".to_string(),
+        ],
+        asked: Vec::new(),
+    };
+    let bodies = imap::imap_sent_bodies(&mut imap, "me@example.com", "pw", 30).await.unwrap();
+    assert_eq!(bodies.len(), 3, "{bodies:?}");
+    assert!(bodies.iter().all(|b| b.contains("Hi Priya")), "{bodies:?}");
+    assert!(imap.asked.iter().any(|c| c == "EXAMINE \"Envoyés\""), "{:?}", imap.asked);
+    assert!(imap.asked.iter().all(|c| !c.starts_with("SELECT") && !c.contains("BODY[]")), "{:?}", imap.asked);
+
+    let gmail_style = [
+        "* LIST (\\HasChildren \\Noselect) \"/\" \"[Gmail]\"".to_string(),
+        "* LIST (\\HasNoChildren) \"/\" \"[Gmail]/Sent Mail\"".to_string(),
+    ];
+    assert_eq!(imap::sent_folder_from_list(&gmail_style).as_deref(), Some("[Gmail]/Sent Mail"));
+    assert_eq!(imap::sent_folder_from_list(&["* LIST () NIL INBOX".to_string()]), None);
+}
