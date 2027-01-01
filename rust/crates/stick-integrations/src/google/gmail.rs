@@ -104,6 +104,23 @@ pub fn build_raw_multipart(
     references: Option<&str>,
     attachments: &[(String, String, Vec<u8>)],
 ) -> String {
+    let msg = build_rfc822(to, cc, bcc, subject, body, in_reply_to, references, attachments);
+    stick_safety::crypto::base64url_encode_nopad(msg.as_bytes())
+}
+
+/// The same RFC822 message as [`build_raw_multipart`], not encoded: the form
+/// an SMTP server takes after DATA.
+#[allow(clippy::too_many_arguments)]
+pub fn build_rfc822(
+    to: &str,
+    cc: &str,
+    bcc: &str,
+    subject: &str,
+    body: &str,
+    in_reply_to: Option<&str>,
+    references: Option<&str>,
+    attachments: &[(String, String, Vec<u8>)],
+) -> String {
     let clean = |s: &str| s.replace(['\r', '\n'], " ");
     let mut headers = Vec::new();
     if !to.trim().is_empty() {
@@ -153,7 +170,7 @@ pub fn build_raw_multipart(
         buf.push_str(&format!("--{boundary}--\r\n"));
         buf
     };
-    stick_safety::crypto::base64url_encode_nopad(msg.as_bytes())
+    msg
 }
 
 pub async fn fetch_attachment(

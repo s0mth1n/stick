@@ -310,6 +310,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
                 acct,
                 Arc::clone(&shared.store),
                 Arc::clone(&shared.clock),
+                shared.deny_cfg.clone(),
                 nonces,
                 Some(broker),
             )));

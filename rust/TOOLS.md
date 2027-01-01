@@ -61,7 +61,7 @@ No changes were made to `bgjob.rs`, `doctools.rs`, `tools.rs`, outgoing message 
   - Drive: `drive_search`, `drive_list`, `drive_read`, `drive_upload` (always carded; confines local path + `deny::refuse`; never overwrites; supports target `folder` id; reads back name + size).
   - Docs: `docs_read`, `docs_structure`, `docs_create` (always carded; verifies read-back).
   - Sheets: `sheet_read`, `sheet_create` (always carded; validates shape + optional initial rows with read-back), `sheet_update` (always carded; validates shape + reads back `UNFORMATTED_VALUE`).
-- **Generic Mailbox** (front): `mailbox_search`, `mailbox_read`, `mailbox_send` (always carded; refuses non-empty `cc`/`bcc` instead of dropping them silently). Offered **only** when configured via `data_dir/mailbox.json` or `STICK_MAILBOX_*` env vars **and** both IMAP/SMTP hosts are loopback.
+- **Generic Mailbox** (front): `mailbox_search`, `mailbox_read`, `mailbox_send` (always carded; takes `cc`, `bcc` and `attach`, each address its own RCPT TO, Bcc never written into the message, any list entry that is not an address refused before the card). Offered **only** when configured via `data_dir/mailbox.json` or `STICK_MAILBOX_*` env vars **and** both IMAP/SMTP hosts are loopback.
 
 ### Group 4 — Money & Plans (`tools_money.rs`, 9 tools)
 | Tool | Roles | Notes |
