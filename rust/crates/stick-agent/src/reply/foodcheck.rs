@@ -122,7 +122,9 @@ pub(crate) fn breaks_diet(reply: &str, ruled: &[(String, String)]) -> Option<(St
         return None;
     }
     for sentence in reply.split(['.', '!', '?', '\n', ';']) {
-        let low = sentence.to_lowercase();
+        // Models often write a curly apostrophe ("don’t"), which must
+        // read as a no too.
+        let low = sentence.to_lowercase().replace(['\u{2019}', '\u{2018}', '\u{02bc}'], "'");
         let denies = [
             " no ",
             "without",
@@ -185,5 +187,11 @@ mod tests {
         assert!(breaks_diet("A stir-fry with tofu instead of chicken, and no eggs.", &r).is_none());
         assert!(breaks_diet("Dal, rice and a salad.", &r).is_none());
         assert!(breaks_diet("Grilled chicken salad.", &[]).is_none());
+        // Seen from Qwen 4 35B: a curly apostrophe in "don’t eat eggs".
+        assert!(breaks_diet(
+            "Paneer bhurji with toast. It’s vegetarian, egg-free, and takes about 15 minutes. I went by your note that you don’t eat eggs.",
+            &r
+        )
+        .is_none());
     }
 }
