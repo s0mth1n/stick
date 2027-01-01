@@ -108,11 +108,14 @@ pub(crate) fn detect_mailbox(data_dir: &Path, cfg: Option<&Config>) -> Option<Ma
     if imap_host.is_empty() || smtp_host.is_empty() || user.is_empty() {
         return None;
     }
-    if !is_loopback_host(&imap_host) || !is_loopback_host(&smtp_host) {
-        return None;
-    }
-    let imap_port = get("STICK_MAILBOX_IMAP_PORT").parse::<u16>().ok().or_else(|| fu16("imap_port")).unwrap_or(1143);
-    let smtp_port = get("STICK_MAILBOX_SMTP_PORT").parse::<u16>().ok().or_else(|| fu16("smtp_port")).unwrap_or(1025);
+    // A loopback bridge speaks plain on its own ports; any other server is
+    // reached over TLS (IMAPS 993, SMTPS 465 or STARTTLS on another port).
+    let (imap_default, smtp_default) =
+        (if is_loopback_host(&imap_host) { 1143 } else { 993 }, if is_loopback_host(&smtp_host) { 1025 } else { 465 });
+    let imap_port =
+        get("STICK_MAILBOX_IMAP_PORT").parse::<u16>().ok().or_else(|| fu16("imap_port")).unwrap_or(imap_default);
+    let smtp_port =
+        get("STICK_MAILBOX_SMTP_PORT").parse::<u16>().ok().or_else(|| fu16("smtp_port")).unwrap_or(smtp_default);
     let folder = {
         let e = get("STICK_MAILBOX_FOLDER");
         if !e.is_empty() {
@@ -1118,8 +1121,9 @@ impl Tool for MailboxSearchTool {
         };
         let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(10).clamp(1, 30) as usize;
         let pass = resolve_password(&self.acct, false).map_err(ToolError::Failed)?;
-        let mut imap =
-            PlainImapTransport::connect(&self.acct.imap_host, self.acct.imap_port).await.map_err(ToolError::Failed)?;
+        let mut imap = PlainImapTransport::connect_auto(&self.acct.imap_host, self.acct.imap_port)
+            .await
+            .map_err(ToolError::Failed)?;
         imap.run_command("A1", &format!("LOGIN \"{}\" \"{}\"", self.acct.user.replace('"', ""), pass.replace('"', "")))
             .await
             .map_err(ToolError::Failed)?;
@@ -1196,8 +1200,9 @@ impl Tool for MailboxReadTool {
             return Err(ToolError::InvalidArgs("uid must be numeric".to_string()));
         }
         let pass = resolve_password(&self.acct, false).map_err(ToolError::Failed)?;
-        let mut imap =
-            PlainImapTransport::connect(&self.acct.imap_host, self.acct.imap_port).await.map_err(ToolError::Failed)?;
+        let mut imap = PlainImapTransport::connect_auto(&self.acct.imap_host, self.acct.imap_port)
+            .await
+            .map_err(ToolError::Failed)?;
         imap.run_command("A1", &format!("LOGIN \"{}\" \"{}\"", self.acct.user.replace('"', ""), pass.replace('"', "")))
             .await
             .map_err(ToolError::Failed)?;
@@ -1286,8 +1291,17 @@ impl Tool for MailboxSendTool {
                 .ask_card(self.broker.as_deref(), ctx, "mailbox_send", clean_args, summary, String::new())
                 .await;
         }
-        let mut smtp =
-            PlainSmtpTransport::connect(&self.acct.smtp_host, self.acct.smtp_port).await.map_err(ToolError::Failed)?;
+        // A loopback relay may take mail with no sign-in; any other server
+        // needs his password, sent only inside TLS.
+        let pass = match resolve_password(&self.acct, true) {
+            Ok(p) => p,
+            Err(_) if is_loopback_host(&self.acct.smtp_host) => String::new(),
+            Err(e) => return Ok(ToolOutput::err(format!("error: no password for the mail server: {e}"))),
+        };
+        let mut smtp = PlainSmtpTransport::connect_auto(&self.acct.smtp_host, self.acct.smtp_port)
+            .await
+            .map_err(ToolError::Failed)?
+            .with_login(&self.acct.user, &pass);
         match send_gated_code(&mut smtp, &self.acct.user, to, subject, body, || true).await {
             Ok((msg, code)) => {
                 let ev = if code > 0 {
@@ -2593,7 +2607,7 @@ mod tests {
     }
 
     #[test]
-    fn mailbox_detection_refuses_non_loopback_hosts() {
+    fn mailbox_detection_takes_remote_hosts_on_the_tls_ports() {
         let tmp = std::env::temp_dir().join(format!("stick-gg2-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
@@ -2603,7 +2617,9 @@ mod tests {
             r#"{"imap_host":"imap.gmail.com","smtp_host":"smtp.gmail.com","user":"me@example.com"}"#,
         )
         .unwrap();
-        assert!(detect_mailbox(&tmp, None).is_none());
+        // A remote server is reached over TLS now, on the usual ports.
+        let remote = detect_mailbox(&tmp, None).unwrap();
+        assert_eq!((remote.imap_port, remote.smtp_port), (993, 465));
 
         fs::write(
             tmp.join("mailbox.json"),

@@ -4,16 +4,67 @@
 //!   instead of calling raw vault loaders.
 //! - Decodes RFC 2047 encoded-word full addresses (fixes `=?utf-8?...` sender names).
 //! - Refuses mutating IMAP commands on read paths (`EXAMINE` + `BODY.PEEK[]` only).
-//! - Fails closed when asked to speak plaintext to a non-loopback server (no
-//!   uncached `tokio-rustls` crate is assumed).
+//! - Speaks plaintext only to a loopback bridge (Proton Bridge, a local
+//!   tunnel); any other server is reached over TLS with its certificate
+//!   checked, IMAP on 993 and SMTP on 465 or by STARTTLS, and a password
+//!   never goes out in the clear.
 
 use crate::base64;
 use crate::google::gmail::html_to_text;
 use async_trait::async_trait;
 use regex::Regex;
+use std::sync::Arc;
 use std::sync::OnceLock;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::TcpStream;
+use tokio_rustls::rustls;
+
+/// A byte stream that may or may not be wrapped in TLS.
+pub trait MailStream: AsyncRead + AsyncWrite + Unpin + Send + Sync {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + Sync> MailStream for T {}
+type Reader = BufReader<ReadHalf<Box<dyn MailStream>>>;
+type Writer = WriteHalf<Box<dyn MailStream>>;
+
+/// Checked TLS for mail servers: the public web roots, nothing skipped.
+pub fn default_tls_config() -> Arc<rustls::ClientConfig> {
+    static CFG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+    Arc::clone(CFG.get_or_init(|| {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        tls_config_with_roots(roots)
+    }))
+}
+
+/// A TLS client config that trusts exactly `roots`. ring is the one crypto
+/// provider built into Stick; its default suite set is what mail servers speak.
+#[allow(deprecated)]
+pub fn tls_config_with_roots(roots: rustls::RootCertStore) -> Arc<rustls::ClientConfig> {
+    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default protocol versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    Arc::new(cfg)
+}
+
+async fn tls_wrap<S: AsyncRead + AsyncWrite + Unpin + Send + Sync + 'static>(
+    stream: S,
+    host: &str,
+    cfg: Arc<rustls::ClientConfig>,
+) -> Result<Box<dyn MailStream>, String> {
+    let name = rustls::pki_types::ServerName::try_from(host.trim().to_string())
+        .map_err(|_| format!("not a valid server name for TLS: {host}"))?;
+    let tls = tokio_rustls::TlsConnector::from(cfg)
+        .connect(name, stream)
+        .await
+        .map_err(|e| format!("TLS with {host} failed: {e}"))?;
+    Ok(Box::new(tls))
+}
+
+fn split_stream(stream: Box<dyn MailStream>) -> (Reader, Writer) {
+    let (r, w) = tokio::io::split(stream);
+    (BufReader::new(r), w)
+}
 
 pub const READ_ONLY_COMMANDS: &[&str] = &["LOGIN", "EXAMINE", "SEARCH", "FETCH", "NOOP", "LOGOUT", "CAPABILITY"];
 pub const MUTATING_COMMANDS: &[&str] =
@@ -202,26 +253,43 @@ pub trait SmtpTransport: Send + Sync {
     }
 }
 
-/// Plain TCP IMAP transport intended for loopback proxies and tests.
-/// Fails closed for non-loopback hosts since direct `tokio-rustls` is not in the workspace lockfile.
+/// IMAP over a line stream: plain to a loopback bridge, TLS to anything else.
 pub struct PlainImapTransport {
-    reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
-    writer: tokio::net::tcp::OwnedWriteHalf,
+    reader: Reader,
+    writer: Writer,
 }
 
 impl PlainImapTransport {
+    /// Plain TCP, for a loopback bridge only.
     pub async fn connect(host: &str, port: u16) -> Result<Self, String> {
         if !is_loopback_host(host) {
-            return Err(format!(
-                "refusing plaintext IMAP to non-loopback host {host} (use a local TLS tunnel or add tokio-rustls)"
-            ));
+            return Err(format!("refusing plaintext IMAP to non-loopback host {host}; use connect_auto for TLS"));
         }
         let stream = TcpStream::connect((host, port)).await.map_err(|e| format!("imap connect failed: {e}"))?;
-        let (r, w) = stream.into_split();
-        let mut reader = BufReader::new(r);
+        Self::start(Box::new(stream)).await
+    }
+
+    /// Plain to a loopback bridge, checked TLS (IMAPS) to any other host.
+    pub async fn connect_auto(host: &str, port: u16) -> Result<Self, String> {
+        if is_loopback_host(host) {
+            Self::connect(host, port).await
+        } else {
+            Self::connect_tls(host, port, default_tls_config()).await
+        }
+    }
+
+    /// IMAP over TLS from the first byte, with the certificate checked
+    /// against `cfg`'s roots.
+    pub async fn connect_tls(host: &str, port: u16, cfg: Arc<rustls::ClientConfig>) -> Result<Self, String> {
+        let tcp = TcpStream::connect((host, port)).await.map_err(|e| format!("imap connect failed: {e}"))?;
+        Self::start(tls_wrap(tcp, host, cfg).await?).await
+    }
+
+    async fn start(stream: Box<dyn MailStream>) -> Result<Self, String> {
+        let (mut reader, writer) = split_stream(stream);
         let mut greeting = String::new();
         let _ = reader.read_line(&mut greeting).await;
-        Ok(Self { reader, writer: w })
+        Ok(Self { reader, writer })
     }
 }
 
@@ -256,42 +324,125 @@ impl ImapTransport for PlainImapTransport {
     }
 }
 
-/// Plain TCP SMTP transport intended for loopback relays and tests.
-/// Fails closed for non-loopback hosts.
+/// SMTP: plain to a loopback relay, and to any other host over TLS, either
+/// from the first byte (port 465) or after STARTTLS. A server that offers no
+/// STARTTLS is refused before anything, a password included, is sent.
 pub struct PlainSmtpTransport {
-    reader: BufReader<tokio::net::tcp::OwnedReadHalf>,
-    writer: tokio::net::tcp::OwnedWriteHalf,
+    reader: Reader,
+    writer: Writer,
     last_noop: u16,
+    login: Option<(String, String)>,
+}
+
+/// One SMTP reply, all its lines: `250-PIPELINING` ... `250 OK`.
+async fn read_reply<R: AsyncBufReadExt + Unpin>(reader: &mut R) -> Result<String, String> {
+    let mut all = String::new();
+    loop {
+        let mut line = String::new();
+        let n = reader.read_line(&mut line).await.map_err(|e| format!("smtp read failed: {e}"))?;
+        if n == 0 {
+            return if all.is_empty() { Err("smtp connection closed".to_string()) } else { Ok(all) };
+        }
+        let last = line.len() < 4 || line.as_bytes()[3] != b'-';
+        all.push_str(&line);
+        if last {
+            return Ok(all);
+        }
+    }
+}
+
+/// The message with CRLF line ends and lines that start with a dot doubled,
+/// so the body can never end the DATA early.
+fn smtp_data(raw_msg: &str) -> String {
+    raw_msg
+        .replace("\r\n", "\n")
+        .split('\n')
+        .map(|l| if l.starts_with('.') { format!(".{l}") } else { l.to_string() })
+        .collect::<Vec<_>>()
+        .join("\r\n")
 }
 
 impl PlainSmtpTransport {
+    /// Plain TCP, for a loopback relay only.
     pub async fn connect(host: &str, port: u16) -> Result<Self, String> {
         if !is_loopback_host(host) {
-            return Err(format!(
-                "refusing plaintext SMTP to non-loopback host {host} (use a local TLS tunnel or add tokio-rustls)"
-            ));
+            return Err(format!("refusing plaintext SMTP to non-loopback host {host}; use connect_auto for TLS"));
         }
         let stream = TcpStream::connect((host, port)).await.map_err(|e| format!("smtp connect failed: {e}"))?;
-        let (r, w) = stream.into_split();
-        let mut reader = BufReader::new(r);
-        let mut greeting = String::new();
-        let _ = reader.read_line(&mut greeting).await;
-        Ok(Self { reader, writer: w, last_noop: 0 })
+        Self::start(Box::new(stream)).await
+    }
+
+    /// Plain to a loopback relay; otherwise TLS on 465 and STARTTLS on any
+    /// other port, with the certificate checked.
+    pub async fn connect_auto(host: &str, port: u16) -> Result<Self, String> {
+        if is_loopback_host(host) {
+            Self::connect(host, port).await
+        } else {
+            Self::connect_tls(host, port, default_tls_config()).await
+        }
+    }
+
+    /// TLS from the first byte on 465, STARTTLS on any other port.
+    pub async fn connect_tls(host: &str, port: u16, cfg: Arc<rustls::ClientConfig>) -> Result<Self, String> {
+        let mut tcp = TcpStream::connect((host, port)).await.map_err(|e| format!("smtp connect failed: {e}"))?;
+        if port == 465 {
+            return Self::start(tls_wrap(tcp, host, cfg).await?).await;
+        }
+        {
+            let mut r = BufReader::new(&mut tcp);
+            read_reply(&mut r).await?;
+            r.get_mut().write_all(b"EHLO stick.local\r\n").await.map_err(|e| e.to_string())?;
+            let ehlo = read_reply(&mut r).await?;
+            if !ehlo.to_ascii_uppercase().contains("STARTTLS") {
+                return Err(format!("{host} does not offer STARTTLS; nothing was sent"));
+            }
+            r.get_mut().write_all(b"STARTTLS\r\n").await.map_err(|e| e.to_string())?;
+            let go = read_reply(&mut r).await?;
+            if !go.starts_with("220") {
+                return Err(format!("{host} refused STARTTLS: {}", go.trim()));
+            }
+            if !r.buffer().is_empty() {
+                return Err(format!("{host} sent data before TLS started"));
+            }
+        }
+        let (reader, writer) = split_stream(tls_wrap(tcp, host, cfg).await?);
+        Ok(Self { reader, writer, last_noop: 0, login: None })
+    }
+
+    async fn start(stream: Box<dyn MailStream>) -> Result<Self, String> {
+        let (mut reader, writer) = split_stream(stream);
+        read_reply(&mut reader).await?;
+        Ok(Self { reader, writer, last_noop: 0, login: None })
+    }
+
+    /// Sign in with AUTH PLAIN after EHLO, when the server offers it.
+    pub fn with_login(mut self, user: &str, password: &str) -> Self {
+        if !password.is_empty() {
+            self.login = Some((user.to_string(), password.to_string()));
+        }
+        self
     }
 
     async fn cmd(&mut self, line: &str) -> Result<String, String> {
         self.writer.write_all(format!("{line}\r\n").as_bytes()).await.map_err(|e| e.to_string())?;
         self.writer.flush().await.map_err(|e| e.to_string())?;
-        let mut resp = String::new();
-        self.reader.read_line(&mut resp).await.map_err(|e| e.to_string())?;
-        Ok(resp)
+        read_reply(&mut self.reader).await
     }
 }
 
 #[async_trait]
 impl SmtpTransport for PlainSmtpTransport {
     async fn send_mail(&mut self, from: &str, to: &str, raw_msg: &str) -> Result<(), String> {
-        let _ = self.cmd("EHLO stick.local").await?;
+        let ehlo = self.cmd("EHLO stick.local").await?;
+        if let Some((user, pass)) = self.login.clone() {
+            if ehlo.to_ascii_uppercase().contains("AUTH") {
+                let token = base64::encode(format!("\0{user}\0{pass}").as_bytes());
+                let auth = self.cmd(&format!("AUTH PLAIN {token}")).await?;
+                if !auth.starts_with("235") {
+                    return Err(format!("smtp sign-in refused: {}", auth.lines().last().unwrap_or("").trim()));
+                }
+            }
+        }
         let mf = self.cmd(&format!("MAIL FROM:<{from}>")).await?;
         if !mf.starts_with('2') {
             return Err(format!("smtp MAIL FROM rejected: {mf}"));
@@ -304,10 +455,12 @@ impl SmtpTransport for PlainSmtpTransport {
         if !dt.starts_with("354") {
             return Err(format!("smtp DATA rejected: {dt}"));
         }
-        self.writer.write_all(format!("{raw_msg}\r\n.\r\n").as_bytes()).await.map_err(|e| e.to_string())?;
+        self.writer
+            .write_all(format!("{}\r\n.\r\n", smtp_data(raw_msg)).as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
         self.writer.flush().await.map_err(|e| e.to_string())?;
-        let mut done = String::new();
-        self.reader.read_line(&mut done).await.map_err(|e| e.to_string())?;
+        let done = read_reply(&mut self.reader).await?;
         if !done.starts_with('2') {
             return Err(format!("smtp body rejected: {done}"));
         }

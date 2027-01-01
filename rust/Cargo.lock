@@ -2118,7 +2118,9 @@ dependencies = [
  "stick-web",
  "thiserror 1.0.69",
  "tokio",
+ "tokio-rustls",
  "url",
+ "webpki-roots",
  "x11rb",
 ]
 
