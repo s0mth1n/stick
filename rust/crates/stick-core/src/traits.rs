@@ -121,6 +121,20 @@ pub trait Channel: Send + Sync {
     ) -> Result<SendReceipt, ChannelError> {
         Err(ChannelError::Api { code: None, message: "this channel cannot send files".to_string() })
     }
+    /// Send a place as a pin he can open in his maps app.
+    #[allow(clippy::too_many_arguments)]
+    async fn send_place(
+        &self,
+        _chat_id: i64,
+        _lat: f64,
+        _lon: f64,
+        _title: &str,
+        _address: &str,
+        _reply_to: Option<i64>,
+        _thread_id: Option<i64>,
+    ) -> Result<SendReceipt, ChannelError> {
+        Err(ChannelError::Api { code: None, message: "this channel cannot send a place".to_string() })
+    }
     /// Show that an answer is being written.
     async fn typing(&self, _chat_id: i64, _thread_id: Option<i64>) {}
     fn commit_offset(&self);

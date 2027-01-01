@@ -498,6 +498,39 @@ impl Channel for TelegramClient {
         Ok(out)
     }
 
+    async fn send_place(
+        &self,
+        chat_id: i64,
+        lat: f64,
+        lon: f64,
+        title: &str,
+        address: &str,
+        reply_to: Option<i64>,
+        thread_id: Option<i64>,
+    ) -> Result<SendReceipt, ChannelError> {
+        let mut payload = json!({"chat_id": chat_id, "latitude": lat, "longitude": lon});
+        let method = if title.trim().is_empty() {
+            "sendLocation"
+        } else {
+            payload["title"] = json!(redact_literals(title));
+            payload["address"] = json!(redact_literals(address));
+            "sendVenue"
+        };
+        if let Some(mid) = reply_to {
+            payload["reply_parameters"] = json!({"message_id": mid, "allow_sending_without_reply": true});
+        }
+        if let Some(thread) = thread_id {
+            payload["message_thread_id"] = json!(thread);
+        }
+        let res = self.post(method, &payload).await?;
+        Ok(SendReceipt {
+            message_id: res.get("message_id").and_then(Value::as_i64),
+            ambiguous: false,
+            chunks_sent: 1,
+            queued_tail: false,
+        })
+    }
+
     async fn send_file(
         &self,
         chat_id: i64,

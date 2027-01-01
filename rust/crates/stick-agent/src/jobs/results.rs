@@ -263,7 +263,11 @@ pub(crate) async fn send_produced(
     let title = task_id.and_then(|id| shared.store.task_get(id).ok().flatten()).map(|t| t.title);
     let mut photos: Vec<(String, std::path::PathBuf)> = Vec::new();
     let mut singles: Vec<(String, Result<std::path::PathBuf, String>)> = Vec::new();
-    for name in names.iter().filter(|n| !n.starts_with("__delegated__:")) {
+    for (lat, lon, title, address) in crate::tools::places_in(names) {
+        let _ = shared.channel.send_place(chat_id, lat, lon, &title, &address, reply_to, thread_id).await;
+    }
+    for name in names.iter().filter(|n| !n.starts_with("__delegated__:") && !n.starts_with(crate::tools::PLACE_PREFIX))
+    {
         let mut size = 0;
         let checked = match root.join(name).canonicalize() {
             Ok(path) if path.starts_with(&root) => match std::fs::metadata(&path) {

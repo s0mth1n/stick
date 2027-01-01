@@ -785,6 +785,30 @@ pub fn record_delegated_title(ctx: &ToolContext, title: &str) {
     }
 }
 
+/// A place to send as a map pin after the reply, kept with the turn's files.
+pub(crate) const PLACE_PREFIX: &str = "__place__:";
+
+pub fn record_place(ctx: &ToolContext, lat: f64, lon: f64, name: &str, address: &str) {
+    let clean = |s: &str| s.replace(['\t', '\n'], " ").chars().take(120).collect::<String>();
+    let key = format!("{PLACE_PREFIX}{lat:.6}\t{lon:.6}\t{}\t{}", clean(name), clean(address));
+    let mut g = ctx.produced_files.lock().unwrap_or_else(|e| e.into_inner());
+    if !g.contains(&key) && g.iter().filter(|s| s.starts_with(PLACE_PREFIX)).count() < 3 {
+        g.push(key);
+    }
+}
+
+/// The places recorded this turn, as (lat, lon, name, address).
+pub(crate) fn places_in(made: &[String]) -> Vec<(f64, f64, String, String)> {
+    made.iter()
+        .filter_map(|m| {
+            let mut it = m.strip_prefix(PLACE_PREFIX)?.split('\t');
+            let lat = it.next()?.parse().ok()?;
+            let lon = it.next()?.parse().ok()?;
+            Some((lat, lon, it.next().unwrap_or("").to_string(), it.next().unwrap_or("").to_string()))
+        })
+        .collect()
+}
+
 pub fn take_delegated_titles(ctx: &ToolContext) -> Vec<String> {
     let g = ctx.produced_files.lock().unwrap_or_else(|e| e.into_inner());
     g.iter().filter_map(|s| s.strip_prefix("__delegated__:").map(ToString::to_string)).collect()

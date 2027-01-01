@@ -551,7 +551,7 @@ impl Tool for MapsTool {
         AccessMode::ReadOnly
     }
 
-    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+    async fn call(&self, args: Value, ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
         let raw_op = str_arg(&args, "op").to_ascii_lowercase();
         let from = str_arg(&args, "from");
         let to = str_arg(&args, "to");
@@ -568,8 +568,16 @@ impl Tool for MapsTool {
                 if place.is_empty() {
                     return Err(ToolError::InvalidArgs("place is required for geocode".to_string()));
                 }
-                let (_lat, _lon, label) = self.geocode(place).await.map_err(ToolError::Failed)?;
-                Ok(ToolOutput::ok(wrap_untrusted("MAP RESULT", &label)))
+                let (lat, lon, label) = self.geocode(place).await.map_err(ToolError::Failed)?;
+                // In the chat the place also goes as a pin he can open in his
+                // maps app, after the reply.
+                if !ctx.is_worker {
+                    crate::tools::record_place(ctx, lat, lon, place, &label);
+                }
+                Ok(ToolOutput::ok(format!(
+                    "{}\n(A map pin of it is sent with your reply.)",
+                    wrap_untrusted("MAP RESULT", &label)
+                )))
             }
             "distance" => {
                 if from.is_empty() || to.is_empty() {
