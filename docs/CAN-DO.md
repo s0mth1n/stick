@@ -94,7 +94,7 @@ comes up.
 
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
-| Sees and works the screen of the computer it runs on: clicks, typing, keys, windows, opening apps | Built | The first step in each app waits for your tap, and so does every line run in a terminal. Works on X11 desktops; on a Wayland desktop, only apps that run through XWayland |
+| Sees and works the screen of the computer it runs on: clicks, typing, keys, windows, opening apps | Built | The first step in each app waits for your tap, and so does every line run in a terminal. Works on X11 desktops, and on Wayland desktops running niri, sway or Hyprland when grim and ydotool are installed (with the ydotool service running). Where a Wayland desktop can't say which window is under the pointer, each click waits for your tap |
 | Starts a screen of its own on a computer that has none | Built | Set the desktop display to "virtual"; needs Xvfb installed |
 | Controls your phone | Can't | Left out on purpose, by your choice |
 | Lights, plugs and the thermostat | Built | Every change waits for your tap |

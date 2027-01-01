@@ -198,8 +198,10 @@ pub struct Config {
     pub otlp_endpoint: String,
     pub home_base_url: String,
     /// The screen of the computer Stick runs on (desktop.display, such as
-    /// ":0"); empty uses DISPLAY, "virtual" starts a screen of its own on a
-    /// computer that has none, and "off" turns computer control off.
+    /// ":0"); empty uses the Wayland desktop (niri, sway, Hyprland) when grim
+    /// and ydotool are installed, else DISPLAY; "wayland" asks for the
+    /// Wayland desktop, "virtual" starts a screen of its own on a computer
+    /// that has none, and "off" turns computer control off.
     pub desktop_display: String,
     pub home_token_env: String,
     pub home_entities: Vec<(String, String)>,
