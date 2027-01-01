@@ -198,6 +198,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let edit_word: Arc<dyn Tool> = Arc::new(tools_office_edit::EditWordTool::new(shared.deny_cfg.clone()));
     let edit_excel: Arc<dyn Tool> = Arc::new(tools_office_edit::EditExcelTool::new(shared.deny_cfg.clone()));
     let edit_pdf: Arc<dyn Tool> = Arc::new(tools_office_edit::EditPdfTool::new(shared.deny_cfg.clone()));
+    let edit_image: Arc<dyn Tool> = Arc::new(crate::tools_photo_edit::EditImageTool::new(shared.deny_cfg.clone()));
     let restore_file: Arc<dyn Tool> = Arc::new(tools_files::RestoreFileTool::new(tz.clone()));
     let send_download: Arc<dyn Tool> = Arc::new(tools_files::SendDownloadTool);
 
@@ -270,6 +271,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         front.register(Arc::clone(&edit_word));
         front.register(Arc::clone(&edit_excel));
         front.register(Arc::clone(&edit_pdf));
+        front.register(Arc::clone(&edit_image));
         front.register(Arc::clone(&restore_file));
         front.register(Arc::clone(&send_download));
 
@@ -427,6 +429,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         worker.register(edit_word);
         worker.register(edit_excel);
         worker.register(edit_pdf);
+        worker.register(edit_image);
         worker.register(restore_file);
         worker.register(send_download);
 

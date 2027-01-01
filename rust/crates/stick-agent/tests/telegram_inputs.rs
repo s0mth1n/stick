@@ -104,6 +104,8 @@ struct Tg {
     sent: Vec<Value>,
     files: HashMap<String, Vec<u8>>,
     downloads: usize,
+    /// Files sent to him: the method and the whole form as it arrived.
+    uploads: Vec<(String, Vec<u8>)>,
 }
 
 impl Tg {
@@ -136,8 +138,17 @@ async fn fake_telegram() -> (String, Arc<Mutex<Tg>>) {
                         None => reply(&mut sock, 404, "text/plain", b"no").await,
                     };
                 }
-                let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
                 let method = req.path.rsplit('/').next().unwrap_or("").to_string();
+                if method == "sendDocument" {
+                    let mid = {
+                        let mut s = st.lock().unwrap();
+                        s.uploads.push((method, req.body));
+                        500 + s.uploads.len() as i64
+                    };
+                    let out = json!({"ok": true, "result": {"message_id": mid}});
+                    return reply(&mut sock, 200, "application/json", out.to_string().as_bytes()).await;
+                }
+                let body: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
                 let out = {
                     let mut s = st.lock().unwrap();
                     match method.as_str() {
@@ -581,4 +592,112 @@ async fn without_ffmpeg_a_video_is_answered_plainly_and_not_fetched() {
     assert!(said.iter().any(|t| t.contains("I need ffmpeg on this machine to read videos")), "{said:?}");
     assert_eq!(r.tg.lock().unwrap().downloads, 0);
     assert!(front_requests(&r.model).is_empty());
+}
+
+/// A JPEG the way a phone saves one sent as a file: stored sideways with
+/// the camera's turn in EXIF (6: a quarter turn clockwise to show it) and
+/// a GPS block holding a made-up place.
+fn sideways_jpeg_with_place(w: u32, h: u32) -> Vec<u8> {
+    use image::{DynamicImage, Rgb, RgbImage};
+    let img = DynamicImage::ImageRgb8(RgbImage::from_fn(w, h, |x, _| {
+        if x < w / 2 {
+            Rgb([200, 30, 30])
+        } else {
+            Rgb([30, 30, 200])
+        }
+    }));
+    let plain = stick_media::photoedit::encode(&img, stick_media::photoedit::Format::Jpeg, 92).unwrap();
+    let mut t: Vec<u8> = b"II*\0".to_vec();
+    t.extend(8u32.to_le_bytes());
+    t.extend(2u16.to_le_bytes());
+    for (tag, kind, value) in [(0x0112u16, 3u16, 6u32), (0x8825, 4, 38)] {
+        t.extend(tag.to_le_bytes());
+        t.extend(kind.to_le_bytes());
+        t.extend(1u32.to_le_bytes());
+        t.extend(value.to_le_bytes());
+    }
+    t.extend(0u32.to_le_bytes());
+    // GPS block at 38: GPSLatitudeRef "N"
+    t.extend(1u16.to_le_bytes());
+    t.extend(1u16.to_le_bytes());
+    t.extend(2u16.to_le_bytes());
+    t.extend(2u32.to_le_bytes());
+    t.extend(*b"N\0\0\0");
+    t.extend(0u32.to_le_bytes());
+    let mut app1 = b"Exif\0\0".to_vec();
+    app1.extend(t);
+    let mut out = vec![0xff, 0xd8, 0xff, 0xe1];
+    out.extend(((app1.len() + 2) as u16).to_be_bytes());
+    out.extend(app1);
+    out.extend(&plain[2..]);
+    out
+}
+
+/// "Crop it to a square" on a photo he sent: the photo tool is found, the
+/// copy is made upright and square with no place in it, his saved photo is
+/// left as it came, and the copy goes back to him as a file.
+#[tokio::test]
+async fn a_photo_he_sent_is_cropped_and_the_copy_is_sent_back() {
+    let model = Model {
+        seen: Mutex::new(Vec::new()),
+        answer: Box::new(|req, _| {
+            if req.background {
+                return text("ok");
+            }
+            let last = req.messages.last().unwrap();
+            if last.role == Role::Tool && last.content.contains("edit_image (you have it now)") {
+                let saved = req
+                    .messages
+                    .iter()
+                    .find_map(|m| {
+                        m.content.split("saved at ").nth(1).map(|r| r.split(". ").next().unwrap().to_string())
+                    })
+                    .expect("the note names where his photo was saved");
+                return call("edit_image", json!({"path": saved, "steps": [{"do": "crop", "aspect": "1:1"}]}));
+            }
+            if last.role == Role::Tool && last.content.starts_with("Made ") {
+                return text("I've cropped the photo to a square.");
+            }
+            if last.role == Role::Tool {
+                return text(&format!("stuck: {}", last.content));
+            }
+            call("tool_search", json!({"query": "crop a photo"}))
+        }),
+    };
+    let r = rig("photoedit", model, &[], &[], None).await;
+    let original = sideways_jpeg_with_place(400, 200);
+    r.tg.lock().unwrap().files.insert("ph1".into(), original.clone());
+    let evs = poll_one(
+        &r,
+        message(
+            1,
+            json!({"photo": [{"file_id": "ph1", "file_unique_id": "u1", "width": 400, "height": 200, "file_size": original.len()}], "caption": "crop it to a square"}),
+        ),
+    )
+    .await;
+    assert_eq!(evs[0].attachment.as_ref().map(|a| a.kind), Some(AttachmentKind::Photo));
+    r.agent.process_batch(evs).await;
+
+    let said = r.tg.lock().unwrap().texts();
+    assert!(said.iter().any(|t| t.contains("I've cropped the photo to a square.")), "{said:?}");
+    assert!(!said.iter().any(|t| t.contains("No file was changed") || t.contains("stuck")), "{said:?}");
+    let uploads = r.tg.lock().unwrap().uploads.clone();
+    assert_eq!(uploads.len(), 1, "one file goes back to him");
+    let form = &uploads[0].1;
+    assert!(String::from_utf8_lossy(form).contains("filename=\"photo-edited.jpg\""));
+    let start = form.windows(3).position(|w| w == [0xff, 0xd8, 0xff]).expect("a JPEG in the form");
+    let end = form.windows(2).rposition(|w| w == [0xff, 0xd9]).expect("the JPEG's end") + 2;
+    let copy = &form[start..end];
+    let pic = image::load_from_memory(copy).unwrap().to_rgb8();
+    // upright 200x400, then the middle square
+    assert_eq!(pic.dimensions(), (200, 200));
+    // the red side was on the left as stored, so it is on top once upright
+    let (top, bottom) = (pic.get_pixel(150, 10).0, pic.get_pixel(150, 190).0);
+    assert!(top[0] > 150 && top[2] < 80 && bottom[2] > 150 && bottom[0] < 80, "{top:?} {bottom:?}");
+    assert!(!copy.windows(6).any(|w| w == b"Exif\0\0"), "the copy carries no EXIF, so no place");
+
+    let inbox = r._dir.path().join("inbox");
+    let kept: Vec<_> = std::fs::read_dir(&inbox).unwrap().filter_map(Result::ok).map(|e| e.path()).collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(std::fs::read(&kept[0]).unwrap(), original, "his photo is left as it came");
 }

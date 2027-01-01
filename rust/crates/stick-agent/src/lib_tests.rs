@@ -808,7 +808,7 @@ mod jobs_memory_tests {
             InterruptSignal::new(),
             new_soft_interrupt_queue(),
         );
-        for name in ["edit_word", "edit_excel", "edit_pdf"] {
+        for name in ["edit_word", "edit_excel", "edit_pdf", "edit_image"] {
             assert!(agent.shared.front_tools.lock().unwrap().get(name).is_some(), "{name} is not on the front");
             assert!(agent.shared.worker_tools.lock().unwrap().get(name).is_some(), "{name} is not in jobs");
         }

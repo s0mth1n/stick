@@ -143,6 +143,7 @@ impl TurnEvidence {
                 | "edit_word"
                 | "edit_excel"
                 | "edit_pdf"
+                | "edit_image"
                 | "shell"
                 | "execute_code"
                 | "edit_code"
@@ -692,6 +693,14 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
         )
         .unwrap()
     });
+    // "I've cropped the photo": a photo he sent is changed only by an edit
+    static PHOTO_EDIT_CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let photo_claim_re = PHOTO_EDIT_CLAIM.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?i)\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+)?(?:cropped|resized|rotated|flipped|blurred|pixelated|brightened|darkened|compressed|shrunk|shrank|edited|combined)\b[^.!?]{0,60}?(?:\b(?:photos?|pictures?|pics?|images?|screenshots?|collage)\b|[\w-]\.(?:jpe?g|png|webp)\b)"#,
+        )
+        .unwrap()
+    });
     let file_put_re = FILE_PUT.get_or_init(|| {
         regex::Regex::new(
             r#"(?i)\b(?:i(?:'ve| have)\s+(?:just\s+|now\s+|also\s+)?(?:put|saved|written|compiled|exported|packaged|gathered|collected)|i\s+(?:just\s+|also\s+)?(?:saved|wrote|compiled|exported|packaged))\b[^.!?]{0,60}\b(?:in|into|to|as)\s+(?:a\s+file\s+(?:called|named)\s+)?[`"']?[\w./-]*[\w-]\.(?:pdf|docx?|xlsx?|pptx?|csv|zip|txt|md|png|jpe?g|html|json)\b"#,
@@ -712,7 +721,7 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             ));
             continue;
         }
-        if !ev.files_written && edit_claim_re.is_match(&s) {
+        if !ev.files_written && (edit_claim_re.is_match(&s) || photo_claim_re.is_match(&s)) {
             out.push((
                 "No file was changed: nothing in this run edited one. Say the word and I will make the change."
                     .to_string(),
@@ -1375,7 +1384,7 @@ mod honesty_tests {
         // a plain "I haven't edited" is not a claim
         let neg = "I haven't edited resume.docx yet.";
         assert_eq!(verify_file_and_channel_claims(neg, &idle), neg);
-        for tool in ["edit_word", "edit_excel", "edit_pdf"] {
+        for tool in ["edit_word", "edit_excel", "edit_pdf", "edit_image"] {
             let mut ev = TurnEvidence::default();
             ev.observe(
                 tool,
@@ -1389,6 +1398,36 @@ mod honesty_tests {
         // a failed edit backs nothing
         let mut failed = TurnEvidence::default();
         failed.observe("edit_word", &serde_json::json!({}), false, "error: nothing was changed");
+        assert!(verify_file_and_channel_claims(said, &failed).starts_with("No file was changed"));
+    }
+
+    /// "I've cropped the photo to a square" stands only when the photo edit
+    /// ran in this run and made the copy.
+    #[test]
+    fn a_photo_edit_claim_needs_the_photo_edit() {
+        let idle = TurnEvidence::default();
+        for said in [
+            "I've cropped the photo to a square.",
+            "I blurred the number plate in the picture.",
+            "I've resized photo.jpg to 1080 wide.",
+            "I have combined the 3 photos into a collage.",
+        ] {
+            let out = verify_file_and_channel_claims(said, &idle);
+            assert!(out.starts_with("No file was changed"), "{said} -> {out}");
+        }
+        let neg = "I haven't cropped the photo yet.";
+        assert_eq!(verify_file_and_channel_claims(neg, &idle), neg);
+        let said = "I've cropped the photo to a square.";
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "edit_image",
+            &serde_json::json!({"path": "photo.jpg", "steps": [{"do": "crop", "aspect": "1:1"}]}),
+            true,
+            "Made photo-edited.jpg from photo.jpg",
+        );
+        assert_eq!(verify_file_and_channel_claims(said, &ev), said);
+        let mut failed = TurnEvidence::default();
+        failed.observe("edit_image", &serde_json::json!({}), false, "error: No file was made.");
         assert!(verify_file_and_channel_claims(said, &failed).starts_with("No file was changed"));
     }
 

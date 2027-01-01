@@ -110,6 +110,7 @@ const LATER: &[&str] = &[
     "drive_upload",
     // change a file he sent; the attachment is in his folder, which jobs can't reach
     "edit_excel",
+    "edit_image",
     "edit_pdf",
     "edit_word",
     "mail_attachment",
@@ -192,7 +193,7 @@ mod tests {
 
     #[test]
     fn a_file_he_sent_can_be_edited_from_the_chat() {
-        for name in ["edit_word", "edit_excel", "edit_pdf"] {
+        for name in ["edit_word", "edit_excel", "edit_pdf", "edit_image"] {
             assert!(super::later(name) && offered(name), "{name}");
         }
     }

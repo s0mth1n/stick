@@ -12,7 +12,7 @@ All newly ported tools live in new modules under `rust/crates/stick-agent/src/`:
 
 - `tools_approval.rs` — shared single-use, args-bound owner approval nonce helper (`ApprovalNonces`), untrusted output wrapper, RFC 3986 encoder, secret detector, and local-day parser.
 - `tools_everyday.rs` — Group 1 (10 tools).
-- `tools_files.rs` and `tools_office_edit.rs` — Group 2 (9 tools).
+- `tools_files.rs`, `tools_office_edit.rs` and `tools_photo_edit.rs` — Group 2 (10 tools).
 - `tools_google.rs` — Group 3 (21 conditional tools).
 - `tools_money.rs` — Group 4 (9 tools).
 - `tools_skills.rs` — Group 5 (8 tools).
@@ -44,7 +44,7 @@ No changes were made to `bgjob.rs`, `doctools.rs`, `tools.rs`, outgoing message 
 | `agent_settings` | front | Reads/writes `chat_settings` KV (`model`, `reasoning_level`, `fast`) and `quiet_hours` (via `settings::apply` when `loaded_from` is set, else KV + `cfg_snapshot`). |
 | `react` | front, worker | Validates emoji per Python `_reaction_refusal` (incl. invisible Unicode), calls `channel.react`. |
 
-### Group 2 — Files & Documents (`tools_files.rs`, `tools_office_edit.rs`, 9 tools)
+### Group 2 — Files & Documents (`tools_files.rs`, `tools_office_edit.rs`, `tools_photo_edit.rs`, 10 tools)
 | Tool | Roles | Notes |
 | --- | --- | --- |
 | `read_document` | front, worker | Path-confined + `deny::refuse`, uses `stick_media::docread::read_document` + `unreadable_reason`, wrapped untrusted. |
@@ -54,6 +54,7 @@ No changes were made to `bgjob.rs`, `doctools.rs`, `tools.rs`, outgoing message 
 | `edit_word` | front (found by search), worker | `tools_office_edit.rs`. Changes a `.docx` via `stick_media::officeedit::edit_docx`: find-and-replace across runs (body, headers, footers, notes), add paragraphs after a matching paragraph or at the end (copying the next body paragraph's style, never a heading's), remove a paragraph. Writes a new file next to the original (or in `out/` for a chat attachment) and never the original; a change matching nothing makes no file. |
 | `edit_excel` | front (found by search), worker | `tools_office_edit.rs`. Changes one sheet of an `.xlsx` via `stick_media::officeedit::edit_xlsx`: set cells (number, text, `=` formula, empty clears), append rows with the style of the row above, add a Total row of `SUM` formulas with the sum cached. Other sheets, styles and formulas kept; recalculation on open; stale `calcChain.xml` dropped. New file, original untouched. |
 | `edit_pdf` | front (found by search), worker | `tools_office_edit.rs`. Via `stick_media::pdfedit` (lopdf): merge, extract, split, delete pages, rotate, list form fields, fill ordinary fields. Signature fields and boxes that sign, certify or agree are left for him and named. New files, originals untouched. |
+| `edit_image` | front (found by search), worker | `tools_photo_edit.rs`. Changes a JPG or PNG via `stick_media::photoedit` (the `image` crate): steps in order, each one of crop (a box as parts of the picture or pixels, or the middle to a shape like 1:1), quarter turns, flip, resize (width, height or longest side), fit under a size (JPEG quality 90 down to 40, then 80% smaller each round), convert to JPG or PNG, brightness, contrast, black and white, blur (whole or a box), pixelate a box, combine with other photos (row, column, grid). EXIF orientation applied first; the copy is written with no EXIF, so no GPS. A step it can't do (words on the photo, WebP, odd angles) is named. New file in `out/` for a chat attachment, original untouched; nothing done makes no file. |
 | `restore_file` | front, worker | Restores one file in `out/` from `checkpoints/index.json` + `objects/<ref>`; refuses overwriting external edits unless `force=true` (snapshots current file first). |
 | `send_download` | front, worker | Copies finished download from `data_dir/downloads/<name>` atomically into `work_dir`; rejects slashes, `..`, dotfiles, `.crdownload`, `.tmp`, escaping symlinks. |
 
