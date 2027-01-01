@@ -100,6 +100,11 @@ impl ApprovalNonces {
         risk_tier: &str,
         action_key: String,
     ) -> Result<ToolOutput, ToolError> {
+        // What he approves is what he sees: characters that reorder or hide
+        // text (a right-to-left override in a mail, a zero-width space in an
+        // address) are shown as codes on every card, not only on commands.
+        let summary = card_text(&summary);
+        let command = card_text(&command);
         let Some(broker) = broker else {
             return Err(ToolError::Denied(format!("owner approval is required before running {tool_name}: {summary}")));
         };
@@ -133,6 +138,12 @@ impl ApprovalNonces {
             .map_err(ToolError::Failed)?;
         Ok(ToolOutput::ok(msg))
     }
+}
+
+/// Card text with hidden and reordering characters made visible; letters in
+/// any script, emoji and the joiners they use pass unchanged.
+pub(crate) fn card_text(text: &str) -> String {
+    stick_safety::carddisplay::escape_unsafe(&stick_safety::carddisplay::sanitize_command_for_display(text, true))
 }
 
 pub(crate) fn is_worker_ctx(ctx: &ToolContext) -> bool {
@@ -260,6 +271,49 @@ pub(crate) fn format_ymd(y: i64, m: u32, d: u32) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A card shows what hides in its text, as OpenClaw 2026.12.16 flags
+    /// hidden characters before an approval: a right-to-left override that
+    /// makes "exe.pdf" read as "fdp.exe", a zero-width space in an address.
+    /// Ordinary letters, Hindi and emoji are left as they are.
+    #[test]
+    fn hidden_characters_on_a_card_are_shown() {
+        let shown = super::card_text("Send invoice\u{202e}fdp.exe to pay\u{200b}ee@example.com");
+        assert!(!shown.contains('\u{202e}') && !shown.contains('\u{200b}'), "{shown:?}");
+        assert!(shown.contains("\\u202e") && shown.contains("\\u200b"), "{shown:?}");
+        let plain = "Reply to Priya: नमस्ते, see you at 5 👋🏽 — thanks";
+        assert_eq!(super::card_text(plain), plain);
+    }
+
+    struct Seen(std::sync::Mutex<Vec<crate::tools::ApprovalRequest>>);
+    #[async_trait::async_trait]
+    impl crate::tools::ApprovalBroker for Seen {
+        async fn ask_approval(&self, req: crate::tools::ApprovalRequest) -> Result<String, String> {
+            self.0.lock().unwrap().push(req);
+            Ok("approval card sent".to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn every_card_shows_hidden_characters() {
+        let seen = Seen(std::sync::Mutex::new(Vec::new()));
+        let ctx = stick_core::ToolContext::front(std::env::temp_dir(), 1, None, None);
+        let nonces = super::ApprovalNonces::new();
+        nonces
+            .ask_card(
+                Some(&seen),
+                &ctx,
+                "mail_send",
+                serde_json::json!({"to": "a@example.com"}),
+                "Send to a@example.com: pay\u{202e}gpj.exe".to_string(),
+                "body\u{200b}".to_string(),
+            )
+            .await
+            .unwrap();
+        let req = &seen.0.lock().unwrap()[0];
+        assert!(req.summary.contains("\\u202e") && !req.summary.contains('\u{202e}'), "{:?}", req.summary);
+        assert!(req.command.contains("\\u200b"), "{:?}", req.command);
+    }
+
     use super::*;
     use async_trait::async_trait;
     use serde_json::json;
