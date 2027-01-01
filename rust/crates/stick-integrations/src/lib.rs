@@ -8,6 +8,7 @@ pub mod a2a;
 pub mod appapi;
 pub mod base64;
 pub mod browser;
+pub mod caldav;
 pub mod desktop;
 pub mod filelinks;
 pub mod google;

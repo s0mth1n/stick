@@ -574,7 +574,7 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
         "shell" | "run_code" | "code_exec" => "a command to run",
         "send_person" => "a message to send",
         "mail_send" | "mailbox_send" => "an email to send",
-        "calendar_manage" => "a calendar change",
+        "calendar_manage" | "caldav_manage" => "a calendar change",
         "drive_upload" => "a file to upload",
         n if n.starts_with("browser") => "a step in the browser",
         _ => "one more step",
@@ -584,7 +584,7 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
 pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
     let to = item.to_target.trim();
     match item.tool_name.as_str() {
-        "calendar_manage" => "the calendar change".to_string(),
+        "calendar_manage" | "caldav_manage" => "the calendar change".to_string(),
         "generate_password" => "the password change".to_string(),
         "send_person" => {
             if to.is_empty() {

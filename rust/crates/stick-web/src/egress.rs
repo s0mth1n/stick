@@ -338,6 +338,25 @@ impl Egress {
         self.guarded("POST", url, Some(body), opts).await
     }
 
+    /// Any other method (a WebDAV REPORT, a PUT, a DELETE) with an optional
+    /// body, under the same guard as a GET. The caller sets the body's type
+    /// in `opts.headers`. The method must be a plain token.
+    pub async fn guarded_request(
+        &self,
+        method: &str,
+        url: &str,
+        body: Option<Vec<u8>>,
+        opts: &GetOptions,
+    ) -> Result<GuardedResponse, EgressRefused> {
+        if method.is_empty() || !method.bytes().all(|b| b.is_ascii_uppercase()) {
+            return Err(EgressRefused {
+                text: format!("I did not connect: {method:?} is not a method I send."),
+                why: "method".into(),
+            });
+        }
+        self.guarded(method, url, body, opts).await
+    }
+
     async fn guarded(
         &self,
         method: &str,
@@ -449,8 +468,18 @@ impl Egress {
                 r = r.header(reqwest::header::CONTENT_TYPE, "application/json").body(b.to_vec());
             }
             r
-        } else {
+        } else if method.eq_ignore_ascii_case("GET") {
             client.get(target)
+        } else {
+            let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| EgressRefused {
+                text: format!("I did not connect: {method:?} is not a method I send."),
+                why: "method".into(),
+            })?;
+            let mut r = client.request(m, target);
+            if let Some(b) = body {
+                r = r.body(b.to_vec());
+            }
+            r
         };
         let mut resp = request.send().await.map_err(|e| EgressRefused {
             text: format!("I did not connect: {host} {}.", words(&e)),

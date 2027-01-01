@@ -168,6 +168,8 @@ mod front_surface;
 mod groupchat;
 #[path = "reply/together.rs"]
 mod together;
+#[path = "tools/caldav.rs"]
+mod tools_caldav;
 #[path = "tools/choice.rs"]
 mod tools_choice;
 #[path = "tools/desktop.rs"]
@@ -270,13 +272,21 @@ fn what_can_you_do(shared: &AgentShared) -> String {
     ];
     let google = has("mail_search") || has("calendar_list");
     let mailbox = has("mailbox_search");
+    let caldav = has("caldav_list");
     lines.push(if google {
         "- Your Gmail and Google Calendar: finding mail, drafting replies, what's on today, free times.".to_string()
+    } else if mailbox && caldav {
+        "- Your mailbox and calendar: finding mail, drafting replies, what's on today, adding or moving events.".to_string()
     } else if mailbox {
         "- Your mailbox: finding mail and drafting replies. Connect Google too and I can use your calendar.".to_string()
+    } else if caldav {
+        "- Your calendar: what's on today, adding, moving or deleting events. Connect Google too and I can use your mail.".to_string()
     } else {
         "- Your mail and calendar, once you connect Google.".to_string()
     });
+    if google && caldav {
+        lines.push("- Your other calendar too: what's on it, adding, moving or deleting events.".to_string());
+    }
     if has("home_state") {
         lines.push("- Your smart home: lights, plugs and the thermostat.".to_string());
     }

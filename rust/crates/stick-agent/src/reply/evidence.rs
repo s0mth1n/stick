@@ -361,7 +361,7 @@ fn guard_running_names(text: &str, ev: &TurnEvidence) -> String {
 
 pub fn unchecked_subject(tool: &str) -> Option<&'static str> {
     match tool {
-        "calendar_list" | "calendar_freebusy" => Some("calendar"),
+        "calendar_list" | "calendar_freebusy" | "caldav_list" => Some("calendar"),
         "mail_search" | "mail_read" | "mail_list" | "mailbox_search" | "mailbox_read" => Some("mail"),
         "drive_list" | "drive_search" | "drive_read" | "docs_read" | "docs_structure" | "sheet_read" => Some("drive"),
         _ => None,
@@ -420,7 +420,7 @@ fn empty_search(tool: &str, args: &serde_json::Value, out: &str) -> Option<(Stri
         "mailbox_search" if out.starts_with("No matching messages") => {
             Some(("your mailbox".into(), quoted(arg("query"))))
         }
-        "calendar_list" if out.starts_with("No calendar events") => {
+        "calendar_list" | "caldav_list" if out.starts_with("No calendar events") => {
             let (from, to) = (arg("time_min"), arg("time_max"));
             let span = match (from.is_empty(), to.is_empty()) {
                 (false, false) => format!("from {from} to {to}"),
@@ -1291,6 +1291,31 @@ mod honesty_tests {
             failed.observe(tool, &serde_json::json!({}), false, "error: no");
             assert_eq!(failed.schedules_recorded, 0, "{tool}");
         }
+    }
+
+    /// His calendar on a CalDAV server backs "nothing on" the same way
+    /// Google's does, and a failed read of it withdraws the claim.
+    #[test]
+    fn a_caldav_calendar_backs_and_withdraws_an_empty_day_like_google() {
+        let mut cal = TurnEvidence::default();
+        cal.observe(
+            "caldav_list",
+            &serde_json::json!({"time_min": "2027-01-08", "time_max": "2027-01-08T23:59"}),
+            true,
+            "No calendar events in that range.",
+        );
+        let out = run_evidence_chain("You have no meetings on Friday.", &cal, EvidenceWhere::Front);
+        assert!(out.ends_with("I checked your calendar from 2027-01-08 to 2027-01-08T23:59."), "{out}");
+        let mut failed = TurnEvidence::default();
+        failed.observe(
+            "caldav_list",
+            &serde_json::json!({}),
+            false,
+            "Calendar read failed: the calendar server refused the sign-in (401), so nothing was read",
+        );
+        let out = run_evidence_chain("You have no events tomorrow.", &failed, EvidenceWhere::Front);
+        assert!(!out.contains("no events"), "{out}");
+        assert!(out.contains("I couldn't check your calendar"), "{out}");
     }
 
     #[test]

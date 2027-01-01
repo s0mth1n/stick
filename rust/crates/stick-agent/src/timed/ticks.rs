@@ -486,10 +486,16 @@ pub(crate) async fn scheduled_check(
     Ok("The scheduled check ran out of steps before it finished.".to_string())
 }
 
+/// The calendar the brief reads: Google's when it is connected, else his
+/// CalDAV calendar. Both list a day in the same line format.
+pub(crate) fn brief_calendar_tool(tools: &ToolRegistry) -> Option<std::sync::Arc<dyn stick_core::Tool>> {
+    tools.get("calendar_list").or_else(|| tools.get("caldav_list"))
+}
+
 /// Today's events from his connected calendar, or nothing when none is
 /// connected or it doesn't answer in time.
 async fn todays_calendar(shared: &AgentShared, now: f64) -> Vec<String> {
-    let tool = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).get("calendar_list");
+    let tool = brief_calendar_tool(&shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()));
     let Some(tool) = tool else { return Vec::new() };
     let today = stick_core::tz::day_in(&shared.timezone, now).unwrap_or_default();
     let ctx = ToolContext::front(shared.store.data_dir().to_path_buf(), 0, None, None);

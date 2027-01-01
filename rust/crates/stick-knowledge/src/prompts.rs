@@ -161,7 +161,7 @@ pub fn capabilities(cfg: &Config, tools: &[String]) -> String {
             "a page cannot be given a link here; a job sends the file instead.",
         ),
         on(has("mail_search"), "Mail", "read freely; sending asks him first.", "no mail tools."),
-        on(has("calendar_list"), "Calendar", "read freely; changes ask him first.", "no calendar tools."),
+        on(has("calendar_list") || has("caldav_list"), "Calendar", "read freely; changes ask him first.", "no calendar tools."),
     ];
     lines.join("\n") + "\n"
 }
@@ -223,6 +223,10 @@ mod pages_line_tests {
         cfg.public_base_url = "https://box.example".to_string();
         let on = capabilities(&cfg, &[]);
         assert!(on.contains("Pages is on") && on.contains("helpers that run at once"), "{on}");
+        // A CalDAV calendar alone still turns the calendar line on.
+        assert!(capabilities(&cfg, &[]).contains("Calendar is off"));
+        let cal = capabilities(&cfg, &["caldav_list".to_string()]);
+        assert!(cal.contains("Calendar is on: read freely; changes ask him first."), "{cal}");
     }
 }
 
