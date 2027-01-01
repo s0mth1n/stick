@@ -106,6 +106,7 @@ Existing tools registered in `lib.rs`, `tools.rs`, `web_tools.rs`, `bgjob.rs`, `
 - Memory & decisions: `remember`, `recall`, `forget`, `fact_history`, `record_decision`, `decisions`, `history_search`
 - Tasks & ops: `delegate_task`, `list_tasks`, `task_status`, `stop_task`, `note_task`, `redirect_task`, `resume_task`, `need_access`, `wait_note`, `handback`, `work_state`, `standing_rules`, `request_secret`, `generate_password`
 - Scheduling & incidents: `set_reminder`, `list_reminders`, `schedule_job`, `list_schedules`, `incidents_list`, `incident_ack`
+- Home hub (only when Home Assistant is set up, and on the front only with a message about home): `home_control` (lights: on, off, brightness, white, colour; scenes and scripts; blinds and position; fan speed; lock, unlock, open; alarm arm and disarm; media play, pause, next, previous, volume, play a link, and status with what is playing), `home_turn_on`, `home_turn_off`; found by tool search: `home_devices`, `home_state`, `home_set_temperature`. Locks, garages, gates and the alarm wait for his tap every time
 
 ## Skipped (Why)
 
@@ -113,7 +114,6 @@ Existing tools registered in `lib.rs`, `tools.rs`, `web_tools.rs`, `bgjob.rs`, `
 - **Remote TLS IMAP/SMTP (`mailbox_*` on non-loopback hosts):** `tokio-rustls` is not in `rust/Cargo.toml`; `PlainImapTransport` and `PlainSmtpTransport` fail closed for non-loopback hosts, so `mailbox_*` is only offered for loopback relays (for example Proton Bridge, a local TLS tunnel, or tests).
 - **Phone control (`phone_*`):** Out of scope (phone app / ADB control, not Telegram VPS backend).
 - **Browser automation (`browser_*`):** Not wired in this pass (CDP lifecycle hooks are not connected in `lib.rs`).
-- **Home hub (`home_*`):** `home_devices`, `home_state`, `home_turn_on`, `home_turn_off`, `home_set_temperature` require a Home Assistant client not yet ported to Rust.
 - **Plugins / WASM (`plugin__*`, `wasm_tool`):** Plugin loader and WASM runtime are not yet ported.
 
 ## Still Missing (Compared to ~141 Python Tools)
@@ -122,7 +122,7 @@ Existing tools registered in `lib.rs`, `tools.rs`, `web_tools.rs`, `bgjob.rs`, `
 - **Admin / lifecycle:** `skills_admin`, `skill_hub`, `messaging_admin`, `service_set`, `change`, `project_score`, `repeat_command`, `worktree`.
 - **Code review / hygiene / patch export:** `edit_code_set`, `export_patch`, `verify_code`, `review_code`, `fix_finding`, `review_change`, `fix_change_finding`, `hygiene_sweep`, `hygiene_gate`, `hygiene_fix`, `fix_batch`, `review_conventions`, `propose_conventions`, `pre_push_review`.
 - **Files / media extras:** `read_receipt` (standalone; receipt parsing is wired inside `expense_sheet`), `project_map`, `image_generate`.
-- **Dynamic families:** `browser_*`, `phone_*`, `mcp__*`, `home_*`, `plugin__*`, `wasm_tool`.
+- **Dynamic families:** `browser_*`, `phone_*`, `mcp__*`, `plugin__*`, `wasm_tool`.
 
 ## Follow-Up Integration Hooks
 

@@ -5126,3 +5126,211 @@ async fn two_jobs_share_their_prompt_up_to_the_brief() {
     let voice_at = a.find("Voice (from SOUL.md)").expect("voice block");
     assert!(voice_at < brief_at, "{a}");
 }
+
+/// A stand-in Home Assistant on loopback: states from `house`, and every
+/// service call recorded.
+async fn stand_in_home(house: Value) -> (String, Arc<Mutex<Vec<String>>>) {
+    let hub = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", hub.local_addr().unwrap());
+    let posted = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = Arc::clone(&posted);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = hub.accept().await else { return };
+            let mut buf = vec![0u8; 8192];
+            let n = socket.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+            let path = req.split_whitespace().nth(1).unwrap_or("").to_string();
+            let body = if req.starts_with("POST ") {
+                log.lock().unwrap().push(format!("{path} {}", req.split("\r\n\r\n").nth(1).unwrap_or("")));
+                "[]".to_string()
+            } else if path == "/api/states" {
+                house.to_string()
+            } else {
+                let id = path.trim_start_matches("/api/states/");
+                house
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|e| e["entity_id"] == id)
+                    .map_or("{}".to_string(), Value::to_string)
+            };
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(reply.as_bytes()).await;
+        }
+    });
+    (base, posted)
+}
+
+fn home_config(dir: &Path, base: &str) -> Config {
+    let path = dir.join("config.yaml");
+    fs::write(
+        &path,
+        format!(
+            "paths:\n  data: {}\nquiet_start: 23\nquiet_end: 7\ntimezone: UTC\ntelegram:\n  enabled: false\n  allowed_users: [42]\n\
+             home:\n  base_url: {base}\n  token_env: PATH\n  entities:\n    - id: light.bedroom\n      name: Bedroom light\n\
+             \x20   - id: lock.front_door\n      name: Front door\n    - id: media_player.kitchen\n      name: Kitchen speaker\n\
+             providers:\n  - name: local\n    base_url: http://127.0.0.1:9/v1\n    api_key_env: \"\"\n    model: local\n    keyless: true\n",
+            dir.display()
+        ),
+    )
+    .unwrap();
+    Config::load_with_env(&path, &MapEnv::default()).unwrap()
+}
+
+/// With his home hub set up, the tools offered on every message still fit
+/// the free-tier budget: the home tools come only with a message about home.
+#[tokio::test]
+async fn the_front_surface_stays_in_budget_with_his_home_hub_set_up() {
+    let (base, _) = stand_in_home(json!([])).await;
+    let dir = TempDir::new("homebudget");
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    let provider = Arc::new(Recording(Mutex::new(Vec::new())));
+    let agent = Agent::new(
+        20,
+        store,
+        Arc::clone(&provider) as Arc<dyn Provider>,
+        Arc::new(FakeChannel::new(42)) as Arc<dyn Channel>,
+        Arc::new(stick_core::clock::SystemClock) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_timezone("UTC")
+    .with_config(home_config(dir.path(), &base));
+    agent.handle_app_message("hello", Some(1)).await;
+    let widest = |from: usize| {
+        let seen = provider.0.lock().unwrap();
+        let front = seen[from..].iter().filter(|r| !r.tools.is_empty()).max_by_key(|r| r.tools.len()).cloned();
+        (front.expect("a front request"), seen.len())
+    };
+    let (front, asked) = widest(0);
+    let offered = front.tools.len();
+    let schema = serde_json::to_string(&front.tools).map(|t| t.len()).unwrap_or(0);
+    assert!(offered < 40 && schema < 16_000, "{offered} tools, {schema} chars");
+    assert!(!front.tools.iter().any(|t| t.name.starts_with("home_")), "not on a message that isn't about home");
+    agent.handle_app_message("dim the bedroom light to 30%", Some(2)).await;
+    let (front, _) = widest(asked);
+    assert!(front.tools.iter().any(|t| t.name == "home_control"), "offered on a message about home");
+    assert!(!front.tools.iter().any(|t| t.name == "home_state"), "found by search, not offered in full");
+}
+
+/// Asks for one home change per message, as his words say.
+struct HomeAsks;
+
+#[async_trait]
+impl Provider for HomeAsks {
+    fn name(&self) -> &str {
+        "home"
+    }
+    fn model(&self) -> &str {
+        "home-1"
+    }
+    async fn chat(&self, req: &ChatRequest) -> Result<ChatResponse, ProviderError> {
+        let last = req.messages.last().expect("a message");
+        if last.role != stick_core::types::Role::User || req.tools.is_empty() {
+            return Ok(ChatResponse { content: "Asked.".to_string(), ..ChatResponse::default() });
+        }
+        let args = if last.content.contains("unlock") {
+            json!({"entity": "front door", "action": "unlock"})
+        } else {
+            json!({"entity": "bedroom", "action": "brightness", "value": 30})
+        };
+        Ok(ChatResponse {
+            tool_calls: vec![stick_core::types::ToolCall {
+                id: "hc1".to_string(),
+                kind: "function".to_string(),
+                extra_content: None,
+                function: stick_core::types::ToolCallFunction {
+                    name: "home_control".to_string(),
+                    arguments: args.to_string(),
+                },
+            }],
+            ..ChatResponse::default()
+        })
+    }
+}
+
+/// Unlocking the front door waits for his tap every time, even where he has
+/// said "always allow" for it; a light he always allowed is dimmed at once.
+#[tokio::test]
+async fn a_lock_waits_for_his_tap_every_time_and_an_allowed_light_does_not() {
+    let (base, posted) = stand_in_home(json!([
+        {"entity_id": "light.bedroom", "state": "on", "attributes": {"friendly_name": "Bedroom light", "supported_color_modes": ["brightness"]}},
+        {"entity_id": "lock.front_door", "state": "locked", "attributes": {"friendly_name": "Front door", "supported_features": 0}}
+    ]))
+    .await;
+    let dir = TempDir::new("homelock");
+    let store = Arc::new(SqliteStore::open(dir.path()).unwrap());
+    // a saved "always allow" for either must not skip the lock's card
+    store.rule_add("home:lock.front_door", 1.0).unwrap();
+    store.rule_add("home:light.bedroom", 1.0).unwrap();
+    let channel = Arc::new(FakeChannel::new(42));
+    let agent = Agent::new(
+        10,
+        Arc::clone(&store) as Arc<dyn Store>,
+        Arc::new(HomeAsks) as Arc<dyn Provider>,
+        Arc::clone(&channel) as Arc<dyn Channel>,
+        Arc::new(FakeClock::new(1_766_664_000.0)) as Arc<dyn Clock>,
+        InterruptSignal::new(),
+        new_soft_interrupt_queue(),
+    )
+    .with_config(home_config(dir.path(), &base));
+    let event = |id: i64, kind, text: &str| InboundEvent {
+        update_id: id,
+        kind,
+        message_id: Some(id),
+        chat_id: 42,
+        chat_type: "private".to_string(),
+        chat_title: String::new(),
+        from_id: 42,
+        from_name: "owner".to_string(),
+        text: text.to_string(),
+        edited: false,
+        thread_id: None,
+        reply_to_mid: None,
+        reply_to_bot: false,
+        forwarded_from: None,
+        forwarded_kind: None,
+        mentioned: false,
+        ts: None,
+        attachment: None,
+    };
+    agent.process_batch(vec![event(1, stick_core::InboundKind::Message, "unlock the front door")]).await;
+    assert!(posted.lock().unwrap().is_empty(), "nothing unlocked before the tap");
+    let card = channel.sent.lock().unwrap().iter().find(|m| !m.buttons.is_empty()).cloned().expect("an approval card");
+    assert!(card.text.contains("Unlock Front door"), "{}", card.text);
+    assert!(card.buttons.iter().all(|b| b.label != "Always allow"), "no way to stop asking: {:?}", card.buttons);
+
+    let tap = stick_core::InboundKind::Callback {
+        callback_id: "c1".to_string(),
+        data: card.buttons[0].callback_data.clone(),
+    };
+    agent.process_batch(vec![event(2, tap, "")]).await;
+    for _ in 0..100 {
+        if !posted.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        posted.lock().unwrap().clone(),
+        [r#"/api/services/lock/unlock {"entity_id":"lock.front_door"}"#],
+        "unlocked once, after the tap"
+    );
+
+    let cards = channel.sent.lock().unwrap().iter().filter(|m| !m.buttons.is_empty()).count();
+    agent.process_batch(vec![event(3, stick_core::InboundKind::Message, "dim the bedroom to 30%")]).await;
+    for _ in 0..100 {
+        if posted.lock().unwrap().len() > 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let posted = posted.lock().unwrap().clone();
+    assert_eq!(posted.len(), 2, "{posted:?}");
+    assert!(posted[1].starts_with("/api/services/light/turn_on ") && posted[1].contains(r#""brightness_pct":30"#));
+    assert_eq!(channel.sent.lock().unwrap().iter().filter(|m| !m.buttons.is_empty()).count(), cards, "no card for it");
+}

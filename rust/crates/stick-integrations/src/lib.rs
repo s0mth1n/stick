@@ -15,6 +15,7 @@ pub mod filelinks;
 pub mod google;
 pub mod handover;
 pub mod home;
+pub mod home_control;
 pub mod hook;
 pub mod imap;
 pub mod mcp;

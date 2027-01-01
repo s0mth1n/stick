@@ -128,7 +128,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         stick_integrations::home::Hub::new(&cfg.home_base_url, &token, cfg.home_entities.clone(), policy)
     });
     if let Some(hub) = home {
-        let tools = tools_home::all(Arc::new(hub), &nonces, &broker);
+        let tools = tools_home::all(Arc::new(hub), &nonces, &broker, &shared.store);
         for registry in [&shared.front_tools, &shared.worker_tools] {
             let mut registry = registry.lock().unwrap_or_else(|e| e.into_inner());
             for tool in &tools {

@@ -103,7 +103,7 @@ comes up.
 | Sees and works the screen of the computer it runs on: clicks, typing, keys, windows, opening apps | Built | The first step in each app waits for your tap, and so does every line run in a terminal. Works on X11 desktops, and on Wayland desktops running niri, sway or Hyprland when grim and ydotool are installed (with the ydotool service running). Where a Wayland desktop can't say which window is under the pointer, each click waits for your tap |
 | Starts a screen of its own on a computer that has none | Built | Set the desktop display to "virtual"; needs Xvfb installed |
 | Controls your phone | Can't | Left out on purpose, by your choice |
-| Lights, plugs and the thermostat | Built | Every change waits for your tap |
+| Lights, plugs and the thermostat, scenes and scripts, blinds, fans, locks, the alarm, and the TV or speakers (play, pause, skip, volume, what's playing, Spotify through Home Assistant) | Built | Through Home Assistant. Every change waits for your tap unless you tapped "Always allow" for that device; a lock, a garage or gate and the alarm wait for your tap every time. Playing something needs a link or a spotify: address, not a name |
 
 ## Money
 

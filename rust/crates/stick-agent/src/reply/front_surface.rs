@@ -48,6 +48,9 @@ const CORE: &[&str] = &[
     // offered only when the message is about them (filtered by the caller)
     "chat_import",
     "group_chats",
+    "home_control",
+    "home_turn_off",
+    "home_turn_on",
     // registered only once he has connected the account or server they need
     "connect_tool_server",
     "google_connect",
@@ -61,11 +64,6 @@ const CORE: &[&str] = &[
     "mailbox_read",
     "mailbox_attachment",
     "mailbox_search",
-    "home_devices",
-    "home_set_temperature",
-    "home_state",
-    "home_turn_off",
-    "home_turn_on",
 ];
 
 /// Named in the prompt, offered in full once found.
@@ -120,6 +118,10 @@ const LATER: &[&str] = &[
     "mail_tidy",
     "mailbox_send",
     "mailbox_tidy",
+    // his home hub: home_control reads a device and sets a thermostat too
+    "home_devices",
+    "home_set_temperature",
+    "home_state",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -158,6 +160,11 @@ mod tests {
             ["google_connect", "connect_tool_server", "mail_search", "calendar_list", "mailbox_search", "home_turn_on"]
         {
             assert!(super::core(name), "{name}");
+        }
+        // "dim the bedroom": one home tool does lights, scenes, blinds, locks and media
+        assert!(super::core("home_control"));
+        for name in ["home_devices", "home_state", "home_set_temperature"] {
+            assert!(super::later(name) && offered(name), "{name}");
         }
         // a calendar that is not Google is read and changed from the front
         for name in ["caldav_list", "caldav_manage"] {
