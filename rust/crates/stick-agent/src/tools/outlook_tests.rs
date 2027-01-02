@@ -897,3 +897,39 @@ async fn the_day_view_merges_caldav_and_outlook_by_time() {
     assert_eq!(t.matches("[BEGIN UNTRUSTED CALENDAR").count(), 1, "{t}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A birthday saved on an Outlook contact is read, and a contact with only
+/// a birthday is kept for the birthday list.
+#[tokio::test]
+async fn an_outlook_contacts_birthday_is_read() {
+    let (base, log) = stand_in(Arc::new(|s: &Seen| {
+        if s.method == "GET" && s.path.starts_with("/graph/me/contacts?") {
+            return answer(
+                200,
+                json!({"value": [
+                    {"displayName": "Priya Nair", "emailAddresses": [{"address": "priya.nair@example.com"}],
+                     "homePhones": [], "businessPhones": [], "birthday": "1997-01-02T11:59:00Z"},
+                    {"displayName": "Asha Verma", "emailAddresses": [], "homePhones": [], "businessPhones": [],
+                     "birthday": "2000-02-29T11:59:00Z"},
+                    {"displayName": "Nobody Much", "emailAddresses": [], "homePhones": [], "businessPhones": []}
+                ]})
+                .to_string(),
+            );
+        }
+        answer(404, "{}")
+    }))
+    .await;
+    let dir = temp("bday");
+    let people = outlook_people(&connected(&base, &dir)).await.unwrap();
+    let got: Vec<(String, Option<stick_integrations::contacts::Birthday>)> =
+        people.iter().map(|p| (p.name.clone(), p.birthday)).collect();
+    assert_eq!(
+        got,
+        [
+            ("Priya Nair".to_string(), stick_integrations::contacts::Birthday::new(Some(1997), 1, 2)),
+            ("Asha Verma".to_string(), stick_integrations::contacts::Birthday::new(Some(2000), 2, 29)),
+        ]
+    );
+    assert!(log.lock().unwrap()[0].path.contains("companyName,birthday"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

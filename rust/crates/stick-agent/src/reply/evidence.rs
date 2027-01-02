@@ -84,6 +84,11 @@ pub struct TurnEvidence {
     pub log_said: Vec<String>,
     /// Entries written to his log this turn.
     pub log_added: usize,
+    /// What his Google account changed this turn: "doc", "shared",
+    /// "tasks_added", "tasks_done", "tasks_deleted".
+    pub google_done: Vec<&'static str>,
+    /// A doc edit, Drive share or task delete that waits on his tap.
+    pub google_waiting: bool,
     /// Where a file named in the reply may already be from an earlier turn.
     pub data_dir: Option<std::path::PathBuf>,
 }
@@ -170,6 +175,7 @@ impl TurnEvidence {
                 | "mail_attachment"
                 | "mailbox_attachment"
                 | "send_download"
+                | "drive_download"
         ) {
             self.files_written = true;
         }
@@ -228,6 +234,13 @@ impl TurnEvidence {
                 self.files_written = true;
                 self.log_said.push(out.to_string());
             }
+            "docs_edit" | "drive_share" | "google_tasks" => {
+                if let Some(kind) = google_done_of(tool, out) {
+                    self.google_done.push(kind);
+                } else if out.contains("tap on the approval card") || out.contains("waiting on his tap") {
+                    self.google_waiting = true;
+                }
+            }
             "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => {
                 if let Some(done) = tidied_of(out) {
                     self.mail_tidied.push(done);
@@ -259,6 +272,87 @@ impl TurnEvidence {
         self.reminders_recorded += 1;
         self.schedules_recorded += 1;
     }
+}
+
+/// What a Google tool's result line says it changed.
+fn google_done_of(tool: &str, out: &str) -> Option<&'static str> {
+    let out = out.trim_start();
+    Some(match tool {
+        "docs_edit" if out.starts_with("Edited the doc ") => "doc",
+        "drive_share" if out.starts_with("Shared ") => "shared",
+        "google_tasks" if out.starts_with("Added ") => "tasks_added",
+        "google_tasks" if out.starts_with("Completed ") => "tasks_done",
+        "google_tasks" if out.starts_with("Deleted ") => "tasks_deleted",
+        _ => return None,
+    })
+}
+
+/// A sentence saying a Drive file was shared, his Google Tasks changed or a
+/// Google Doc edited must have that change behind it this turn.
+fn google_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static LEAD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static SHARED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static SHARE_WHAT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static TASKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static DOC: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let lead = LEAD.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:done[.,:!]?\s*|ok(?:ay)?[.,:!]?\s*)?|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+|already\s+)?)(shared|added|put|marked|completed|ticked|checked|deleted|removed|edited|updated|changed|fixed|corrected|replaced|inserted)\b").unwrap()
+    });
+    let shared = SHARED.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:is|has been|have been|it's|it is)\s+(?:now\s+)?shared\b").unwrap()
+    });
+    let share_what = SHARE_WHAT.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:with\s+(?:\S+@\S+|[A-Z][a-z]+)|drive|docs?|files?|folders?|sheets?|slides|pdfs?|link)\b",
+        )
+        .unwrap()
+    });
+    let tasks = TASKS.get_or_init(|| regex::Regex::new(r"(?i)\bgoogle\s+tasks?\b|\bgoogle\s+task\s+list\b").unwrap());
+    let doc = DOC.get_or_init(|| regex::Regex::new(r"(?i)\b(?:google\s+)?docs?\b").unwrap());
+    let verb = lead.captures(s).map(|c| c[1].to_ascii_lowercase());
+    let low = s.to_ascii_lowercase();
+    let done = |k: &str| ev.google_done.contains(&k);
+    // shared
+    if (verb.as_deref() == Some("shared") || shared.is_match(s)) && share_what.is_match(s) && !low.contains("with you")
+    {
+        if done("shared") {
+            return None;
+        }
+        return Some(if ev.google_waiting {
+            "Nothing has been shared yet: it waits for your tap on the card.".to_string()
+        } else {
+            "Nothing was shared: no Drive share went through in this turn.".to_string()
+        });
+    }
+    let verb = verb?;
+    if tasks.is_match(s) {
+        let kind = match verb.as_str() {
+            "added" | "put" | "inserted" => "tasks_added",
+            "marked" | "completed" | "ticked" | "checked" => "tasks_done",
+            "deleted" | "removed" => "tasks_deleted",
+            _ => return None,
+        };
+        if done(kind) {
+            return None;
+        }
+        return Some(if kind == "tasks_deleted" && ev.google_waiting {
+            "Nothing was deleted from your Google Tasks yet: it waits for your tap on the card.".to_string()
+        } else {
+            "Nothing changed in your Google Tasks in this turn.".to_string()
+        });
+    }
+    let edits = matches!(
+        verb.as_str(),
+        "edited" | "updated" | "changed" | "fixed" | "corrected" | "replaced" | "added" | "inserted"
+    );
+    if edits && doc.is_match(s) && !done("doc") && !ev.files_written {
+        return Some(if ev.google_waiting {
+            "The doc has not been changed yet: it waits for your tap on the card.".to_string()
+        } else {
+            "The doc was not changed: no edit went through in this turn.".to_string()
+        });
+    }
+    None
 }
 
 /// `(verb, count)` out of a tidy tool's "Tidied: archived 12 messages" line.
@@ -970,6 +1064,10 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
                     .to_string(),
                 sep,
             ));
+            continue;
+        }
+        if let Some(line) = google_claim_line(&s, ev) {
+            out.push((line, sep));
             continue;
         }
         if let Some(line) = tidy_claim_line(&s, ev) {
@@ -1955,6 +2053,61 @@ mod honesty_tests {
     /// landlord". A send of "an email" names its channel as much as
     /// "emailed" does, so with nothing sent the claim is withdrawn.
     /// "Archived 12 newsletters" stands only on a tidy that did that.
+    #[test]
+    fn a_claimed_share_task_or_doc_edit_needs_the_change_behind_it() {
+        let none = TurnEvidence::default();
+        let said = [
+            ("I've shared it with ravi@example.com.", "Nothing was shared: no Drive share went through in this turn."),
+            (
+                "Shared the resume with Ravi, who can view it.",
+                "Nothing was shared: no Drive share went through in this turn.",
+            ),
+            ("Added buy milk to your Google Tasks.", "Nothing changed in your Google Tasks in this turn."),
+            (
+                "I've edited the doc: the date now says 2026.",
+                "The doc was not changed: no edit went through in this turn.",
+            ),
+        ];
+        for (claim, line) in said {
+            assert_eq!(verify_file_and_channel_claims(claim, &none), line, "{claim}");
+        }
+        // plain talk is left alone
+        for plain in ["I've shared the PDF with you above.", "I marked it in my notes.", "Here is the doc."] {
+            assert_eq!(verify_file_and_channel_claims(plain, &none), plain);
+        }
+        // a card that is still up says so
+        let mut waiting = TurnEvidence::default();
+        waiting.observe("drive_share", &serde_json::json!({}), true, "Card sent; waiting on his tap.");
+        assert_eq!(
+            verify_file_and_channel_claims("I've shared it with ravi@example.com.", &waiting),
+            "Nothing has been shared yet: it waits for your tap on the card."
+        );
+        // the tools' own lines back the claims
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "drive_share",
+            &serde_json::json!({}),
+            true,
+            "Shared \"Resume\" with ravi@example.com: they can view.",
+        );
+        ev.observe("google_tasks", &serde_json::json!({}), true, "Added \"buy milk\" to your Google Tasks (My Tasks).");
+        ev.observe(
+            "docs_edit",
+            &serde_json::json!({}),
+            true,
+            "Edited the doc \"Resume\": added a line under \"Experience\".",
+        );
+        assert_eq!(ev.google_done, ["shared", "tasks_added", "doc"]);
+        for (claim, _) in said {
+            assert_eq!(verify_file_and_channel_claims(claim, &ev), claim);
+        }
+        // adding is not completing
+        assert_eq!(
+            verify_file_and_channel_claims("I've marked buy milk done in your Google Tasks.", &ev),
+            "Nothing changed in your Google Tasks in this turn."
+        );
+    }
+
     #[test]
     fn a_claimed_mail_tidy_must_match_what_the_tidy_did() {
         let none = TurnEvidence::default();

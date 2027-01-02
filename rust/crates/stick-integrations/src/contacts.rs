@@ -40,6 +40,146 @@ pub struct Person {
     pub phones: Vec<Found>,
     /// How many of the sent mails read went to this person.
     pub times_written: usize,
+    /// The day of the year they were born, with the year when known.
+    pub birthday: Option<Birthday>,
+}
+
+// ---------------- birthdays ----------------
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// A birthday: always a month and day, the year only when it is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Birthday {
+    pub year: Option<i32>,
+    pub month: u32,
+    pub day: u32,
+}
+
+impl Birthday {
+    /// A real day of the year (29 February allowed); a year before 1800 is
+    /// taken as not known, the way some address books mark a missing year.
+    pub fn new(year: Option<i32>, month: u32, day: u32) -> Option<Self> {
+        if !(1..=12).contains(&month) || day == 0 {
+            return None;
+        }
+        let most = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month as usize - 1];
+        if day > most {
+            return None;
+        }
+        let year = year.filter(|y| (1800..=9999).contains(y));
+        if let Some(y) = year {
+            if month == 2 && day == 29 && !stick_core::dates::is_leap_year(y as i64) {
+                return None;
+            }
+        }
+        Some(Self { year, month, day })
+    }
+
+    /// A vCard or calendar date: `1990-04-12`, `19900412`, `--04-12` or
+    /// `--0412` (no year), with any time after a `T` left off.
+    pub fn parse(raw: &str) -> Option<Self> {
+        let v = raw.trim();
+        let v = v.split('T').next().unwrap_or(v).trim();
+        let digits = |t: &str| t.chars().all(|c| c.is_ascii_digit());
+        let num = |t: &str| t.parse::<u32>().ok();
+        if let Some(rest) = v.strip_prefix("--") {
+            let md: String = rest.chars().filter(|c| *c != '-').collect();
+            if md.len() != 4 || !digits(&md) {
+                return None;
+            }
+            return Self::new(None, num(&md[..2])?, num(&md[2..])?);
+        }
+        let ymd: String = v.chars().filter(|c| *c != '-').collect();
+        if ymd.len() != 8 || !digits(&ymd) || (v.contains('-') && v.len() != 10) {
+            return None;
+        }
+        Self::new(ymd[..4].parse().ok(), num(&ymd[4..6])?, num(&ymd[6..])?)
+    }
+
+    /// "12 April 1990", or "12 April" without a year.
+    pub fn words(&self) -> String {
+        let m = MONTHS[self.month as usize - 1];
+        match self.year {
+            Some(y) => format!("{} {m} {y}", self.day),
+            None => format!("{} {m}", self.day),
+        }
+    }
+
+    /// How many days from `today` (year, month, day) until the next one, 0
+    /// on the day itself, and the year it falls in. 29 February is kept on
+    /// 28 February in other years.
+    pub fn next_from(&self, today: (i64, u32, u32)) -> (i64, i64) {
+        let t = stick_core::dates::days_from_civil(today.0, today.1, today.2);
+        let on = |y: i64| {
+            let d =
+                if self.month == 2 && self.day == 29 && !stick_core::dates::is_leap_year(y) { 28 } else { self.day };
+            stick_core::dates::days_from_civil(y, self.month, d)
+        };
+        let mut y = today.0;
+        if on(y) < t {
+            y += 1;
+        }
+        (on(y) - t, y)
+    }
+}
+
+/// One coming birthday: in how many days, the year it falls in, and whose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Coming {
+    pub in_days: i64,
+    pub year: i64,
+    pub name: String,
+    pub birthday: Birthday,
+}
+
+impl Coming {
+    /// The age they turn, when the year of birth is known.
+    pub fn turns(&self) -> Option<i64> {
+        self.birthday.year.map(|y| self.year - y as i64).filter(|a| *a > 0)
+    }
+}
+
+/// Everyone whose birthday falls within `days` of `today` (0 is today
+/// only), soonest first; a person listed by more than one source once.
+pub fn upcoming(people: &[Person], today: (i64, u32, u32), days: i64) -> Vec<Coming> {
+    let mut out: Vec<Coming> = Vec::new();
+    for p in people {
+        let Some(b) = p.birthday else { continue };
+        if p.name.trim().is_empty() {
+            continue;
+        }
+        let (in_days, year) = b.next_from(today);
+        if in_days > days {
+            continue;
+        }
+        let same = out.iter_mut().find(|c| {
+            c.name.eq_ignore_ascii_case(p.name.trim()) && (c.birthday.month, c.birthday.day) == (b.month, b.day)
+        });
+        match same {
+            Some(c) => {
+                if c.birthday.year.is_none() {
+                    c.birthday.year = b.year;
+                }
+            }
+            None => out.push(Coming { in_days, year, name: p.name.trim().to_string(), birthday: b }),
+        }
+    }
+    out.sort_by(|a, b| a.in_days.cmp(&b.in_days).then(a.name.cmp(&b.name)));
+    out
 }
 
 // ---------------- vCard ----------------
@@ -104,7 +244,7 @@ fn content_line(line: &str) -> Option<(String, String)> {
 }
 
 /// Every person in a run of vCards, with each address marked as from the
-/// address book. FN, N, EMAIL, TEL, ORG and NICKNAME are read.
+/// address book. FN, N, EMAIL, TEL, ORG, NICKNAME and BDAY are read.
 pub fn parse_vcards(text: &str) -> Vec<Person> {
     let mut out = Vec::new();
     let mut cur: Option<Person> = None;
@@ -142,6 +282,7 @@ pub fn parse_vcards(text: &str) -> Vec<Person> {
                         p.nicknames.extend(split_unescaped(&value, ',').into_iter().filter(|s| !s.is_empty()))
                     }
                     "ORG" => p.org = split_unescaped(&value, ';').into_iter().next().unwrap_or_default(),
+                    "BDAY" => p.birthday = Birthday::parse(&unescape(&value)),
                     "EMAIL" => {
                         let v = unescape(&value);
                         let v = v.strip_prefix("mailto:").unwrap_or(&v).trim().to_string();
@@ -394,6 +535,9 @@ pub fn render_parts(query: &str, hits: &[&Person]) -> (String, String) {
         if p.emails.is_empty() && p.phones.is_empty() {
             lines.push("  no email or phone saved".to_string());
         }
+        if let Some(b) = p.birthday {
+            lines.push(format!("  birthday {}", b.words()));
+        }
     }
     if hits.len() > MAX_SHOWN {
         lines.push(format!("Showing {MAX_SHOWN} of {}; a fuller name or a surname narrows it.", hits.len()));
@@ -448,6 +592,11 @@ pub fn query_body(word: &str) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:addressbook-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:carddav\">\n  <d:prop><d:getetag/><c:address-data/></d:prop>\n  <c:filter test=\"anyof\">\n{filters}  </c:filter>\n</c:addressbook-query>\n"
     )
+}
+
+/// The body of a REPORT asking for every card that has a birthday.
+pub fn birthday_query_body() -> String {
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:addressbook-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:carddav\">\n  <d:prop><d:getetag/><c:address-data/></d:prop>\n  <c:filter>\n    <c:prop-filter name=\"BDAY\"/>\n  </c:filter>\n</c:addressbook-query>\n".to_string()
 }
 
 /// The vCards in a multistatus answer.
@@ -580,6 +729,15 @@ impl CardDav {
 
     /// The people whose card has `word` in a name, nickname or email.
     pub async fn search(&self, word: &str) -> Result<Vec<Person>, String> {
+        self.report(query_body(word)).await
+    }
+
+    /// Everyone in the book whose card has a birthday.
+    pub async fn with_birthdays(&self) -> Result<Vec<Person>, String> {
+        self.report(birthday_query_body()).await
+    }
+
+    async fn report(&self, body: String) -> Result<Vec<Person>, String> {
         let url = self.account.url.clone();
         let mut headers = vec![
             ("Depth".to_string(), "1".to_string()),
@@ -596,11 +754,8 @@ impl CardDav {
             max_hops: 0,
             max_bytes: Some(MAX_BODY),
         };
-        let r = self
-            .egress
-            .guarded_request("REPORT", &url, Some(query_body(word).into_bytes()), &opts)
-            .await
-            .map_err(|e| e.text)?;
+        let r =
+            self.egress.guarded_request("REPORT", &url, Some(body.into_bytes()), &opts).await.map_err(|e| e.text)?;
         match r.status {
             200 | 207 => Ok(parse_multistatus(&r.text()).iter().flat_map(|c| parse_vcards(c)).collect()),
             401 | 403 => Err(format!("the address book server refused the sign-in ({})", r.status)),
@@ -776,5 +931,54 @@ mod tests {
         );
         let err = book.search("priya").await.unwrap_err();
         assert!(err.contains("only https"), "{err}");
+    }
+
+    #[test]
+    fn a_birthday_is_read_from_a_vcard_with_or_without_the_year() {
+        let cards = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Priya Nair\r\nBDAY:1997-01-02\r\nEND:VCARD\r\nBEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ravi Kumar\r\nBDAY:--12-31\r\nEND:VCARD\r\nBEGIN:VCARD\r\nFN:Asha Verma\r\nBDAY;VALUE=date:20000229\r\nEND:VCARD\r\nBEGIN:VCARD\r\nFN:Sam Made\r\nBDAY:--0704\r\nEND:VCARD\r\nBEGIN:VCARD\r\nFN:No Day\r\nBDAY;VALUE=text:circa 1800\r\nEND:VCARD\r\n";
+        let people = parse_vcards(cards);
+        let b = |i: usize| people[i].birthday;
+        assert_eq!(b(0), Some(Birthday { year: Some(1997), month: 1, day: 2 }));
+        assert_eq!(b(1), Some(Birthday { year: None, month: 12, day: 31 }));
+        assert_eq!(b(2), Some(Birthday { year: Some(2000), month: 2, day: 29 }));
+        assert_eq!(b(3), Some(Birthday { year: None, month: 7, day: 4 }));
+        assert_eq!(b(4), None);
+        // a time after the date, and a placeholder year, as other books write them
+        assert_eq!(Birthday::parse("1990-04-12T11:59:00Z"), Some(Birthday { year: Some(1990), month: 4, day: 12 }));
+        assert_eq!(Birthday::parse("1604-04-12"), Some(Birthday { year: None, month: 4, day: 12 }));
+        for bad in ["--13-01", "2001-02-29", "1990-4-12", "--02-30", ""] {
+            assert_eq!(Birthday::parse(bad), None, "{bad}");
+        }
+        // the address list shows it
+        let out = render("ravi", &find(&people, "ravi"));
+        assert!(out.contains("- Ravi Kumar\n  no email or phone saved\n  birthday 31 December"), "{out}");
+    }
+
+    #[test]
+    fn coming_birthdays_run_across_the_year_end_and_each_person_once() {
+        let mut people = parse_vcards(
+            "BEGIN:VCARD\r\nFN:Priya Nair\r\nBDAY:1997-01-02\r\nEND:VCARD\r\nBEGIN:VCARD\r\nFN:Ravi Kumar\r\nBDAY:--12-31\r\nEND:VCARD\r\nBEGIN:VCARD\r\nFN:Asha Verma\r\nBDAY:2000-02-29\r\nEND:VCARD\r\nBEGIN:VCARD\r\nFN:Was Yesterday\r\nBDAY:--12-29\r\nEND:VCARD\r\n",
+        );
+        // the same person from another source, with the year this time
+        people.push(Person {
+            name: "ravi kumar".into(),
+            birthday: Birthday::new(Some(1990), 12, 31),
+            ..Person::default()
+        });
+        let coming = upcoming(&people, (2026, 12, 30), 30);
+        let names: Vec<(&str, i64, i64)> = coming.iter().map(|c| (c.name.as_str(), c.in_days, c.year)).collect();
+        assert_eq!(names, [("Ravi Kumar", 1, 2026), ("Priya Nair", 3, 2027)]);
+        assert_eq!(coming[0].turns(), Some(36));
+        assert_eq!(coming[1].turns(), Some(30));
+        // on the day itself it is 0 days away; yesterday's is a year off
+        assert_eq!(
+            upcoming(&people, (2027, 1, 2), 0).iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["Priya Nair"]
+        );
+        assert_eq!(Birthday::new(None, 12, 29).unwrap().next_from((2026, 12, 30)), (364, 2027));
+        // 29 February falls on the 28th in a year without one, and on the 29th in one with it
+        let leap = Birthday::new(Some(2000), 2, 29).unwrap();
+        assert_eq!(leap.next_from((2027, 1, 1)), (58, 2027));
+        assert_eq!(leap.next_from((2028, 1, 1)), (59, 2028));
     }
 }

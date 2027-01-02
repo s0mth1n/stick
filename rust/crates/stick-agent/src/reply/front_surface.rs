@@ -108,6 +108,13 @@ const LATER: &[&str] = &[
     "drive_read",
     "drive_search",
     "drive_upload",
+    // more of his Google account: doc edits, Drive shares and downloads, his
+    // Google Tasks; and coming birthdays from whichever contacts are connected
+    "birthdays",
+    "docs_edit",
+    "drive_download",
+    "drive_share",
+    "google_tasks",
     // change a file he sent; the attachment is in his folder, which jobs can't reach
     "edit_excel",
     "edit_image",
@@ -257,6 +264,15 @@ mod tests {
     #[test]
     fn trips_and_parcels_wait_to_be_found() {
         for name in ["trips", "parcels"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "share this with ravi@...", "add buy milk to my Google Tasks", "when is
+    /// Priya's birthday?": found by a search, so no message pays for them.
+    #[test]
+    fn more_google_and_birthdays_wait_to_be_found() {
+        for name in ["docs_edit", "drive_share", "drive_download", "google_tasks", "birthdays"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
     }

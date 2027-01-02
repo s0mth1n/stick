@@ -176,3 +176,201 @@ pub async fn docs_create(auth: &GoogleAuth, base_url: &str, title: &str, body_te
     let read_chars = render_plain_text(&verified).chars().count();
     Ok(format!("Created Google Doc \"{title}\" (id: {id}, {read_chars} chars verified)."))
 }
+
+// ---------------- editing ----------------
+
+/// One paragraph of a Doc's body: its words (without the closing newline),
+/// its named style, and where it starts and ends (Docs indices, which count
+/// UTF-16 code units).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Para {
+    pub text: String,
+    pub style: String,
+    pub start: i64,
+    pub end: i64,
+    /// Whether another paragraph follows it directly in the body.
+    pub next_is_para: bool,
+}
+
+/// The body's paragraphs in order (tables and the like are skipped).
+pub fn paragraphs(doc: &Value) -> Vec<Para> {
+    let Some(content) = doc.get("body").and_then(|b| b.get("content")).and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let mut out: Vec<Para> = Vec::new();
+    for (i, elem) in content.iter().enumerate() {
+        let Some(para) = elem.get("paragraph") else { continue };
+        let mut text = String::new();
+        for r in para.get("elements").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(t) = r.get("textRun").and_then(|tr| tr.get("content")).and_then(Value::as_str) {
+                text.push_str(t);
+            }
+        }
+        let style = para
+            .get("paragraphStyle")
+            .and_then(|ps| ps.get("namedStyleType"))
+            .and_then(Value::as_str)
+            .unwrap_or("NORMAL_TEXT")
+            .to_string();
+        out.push(Para {
+            text: text.trim_end_matches('\n').to_string(),
+            style,
+            start: elem.get("startIndex").and_then(Value::as_i64).unwrap_or(0),
+            end: elem.get("endIndex").and_then(Value::as_i64).unwrap_or(0),
+            next_is_para: content.get(i + 1).is_some_and(|n| n.get("paragraph").is_some()),
+        });
+    }
+    out
+}
+
+/// Every word of the Doc, tables included, for counting what a replace finds.
+pub fn all_text(doc: &Value) -> String {
+    fn walk(v: &Value, out: &mut String) {
+        match v {
+            Value::Object(m) => {
+                if let Some(t) = m.get("textRun").and_then(|tr| tr.get("content")).and_then(Value::as_str) {
+                    out.push_str(t);
+                }
+                for (k, child) in m {
+                    if k != "textRun" {
+                        walk(child, out);
+                    }
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|c| walk(c, out)),
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    if let Some(body) = doc.get("body") {
+        walk(body, &mut out);
+    }
+    out
+}
+
+/// How many times `find` occurs in the Doc's words.
+pub fn count_occurrences(doc: &Value, find: &str, match_case: bool) -> usize {
+    if find.is_empty() {
+        return 0;
+    }
+    let text = all_text(doc);
+    if match_case {
+        text.matches(find).count()
+    } else {
+        text.to_lowercase().matches(&find.to_lowercase()).count()
+    }
+}
+
+/// The paragraph a line goes under: one whose words are `anchor` exactly
+/// (any case) first, then a heading holding it, then any paragraph holding it.
+pub fn find_anchor(doc: &Value, anchor: &str) -> Option<Para> {
+    let want = anchor.trim().to_lowercase();
+    if want.is_empty() {
+        return None;
+    }
+    let paras = paragraphs(doc);
+    let low = |p: &Para| p.text.trim().to_lowercase();
+    paras
+        .iter()
+        .find(|p| low(p) == want)
+        .or_else(|| {
+            paras.iter().find(|p| (p.style.starts_with("HEADING") || p.style == "TITLE") && low(p).contains(&want))
+        })
+        .or_else(|| paras.iter().find(|p| low(p).contains(&want)))
+        .cloned()
+}
+
+/// The batchUpdate requests that put `line` as a new paragraph right after
+/// `after`. When a paragraph follows, the line goes at its start and takes
+/// its style (body text under a heading); otherwise it goes before the
+/// anchor's own newline and is set to body text.
+pub fn insert_requests(after: &Para, line: &str) -> Value {
+    let line = line.trim_end_matches('\n');
+    if after.next_is_para {
+        return json!([{ "insertText": { "location": { "index": after.end }, "text": format!("{line}\n") } }]);
+    }
+    let at = after.end - 1;
+    let len = line.encode_utf16().count() as i64;
+    json!([
+        { "insertText": { "location": { "index": at }, "text": format!("\n{line}") } },
+        { "updateParagraphStyle": {
+            "range": { "startIndex": at + 1, "endIndex": at + 1 + len },
+            "paragraphStyle": { "namedStyleType": "NORMAL_TEXT" },
+            "fields": "namedStyleType"
+        } }
+    ])
+}
+
+/// The batchUpdate request that replaces every `find` with `replace`.
+pub fn replace_requests(find: &str, replace: &str, match_case: bool) -> Value {
+    json!([{ "replaceAllText": { "containsText": { "text": find, "matchCase": match_case }, "replaceText": replace } }])
+}
+
+/// The whole Doc as Google holds it.
+pub async fn docs_get(auth: &GoogleAuth, base_url: &str, id_or_url: &str) -> Result<(u16, Value), String> {
+    let base = base_url.trim_end_matches('/');
+    auth.call("GET", &format!("{base}/{}", doc_id(id_or_url)), None, Duration::from_secs(12)).await
+}
+
+/// One batchUpdate, held to `revision` when given so a Doc that changed
+/// since it was read is refused rather than edited in the wrong place.
+pub async fn docs_batch(
+    auth: &GoogleAuth,
+    base_url: &str,
+    id_or_url: &str,
+    requests: Value,
+    revision: Option<&str>,
+) -> Result<(u16, Value), String> {
+    let base = base_url.trim_end_matches('/');
+    let mut body = json!({ "requests": requests });
+    if let Some(rev) = revision.filter(|r| !r.is_empty()) {
+        body["writeControl"] = json!({ "requiredRevisionId": rev });
+    }
+    auth.call("POST", &format!("{base}/{}:batchUpdate", doc_id(id_or_url)), Some(&body), Duration::from_secs(15)).await
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+
+    fn doc() -> Value {
+        json!({"title": "Resume", "body": {"content": [
+            {"startIndex": 0, "endIndex": 1, "sectionBreak": {}},
+            {"startIndex": 1, "endIndex": 12, "paragraph": {"paragraphStyle": {"namedStyleType": "HEADING_1"},
+                "elements": [{"textRun": {"content": "Experience\n"}}]}},
+            {"startIndex": 12, "endIndex": 40, "paragraph": {"elements": [{"textRun": {"content": "Worked on experience tools\n"}}]}},
+            {"startIndex": 40, "endIndex": 50, "table": {"tableRows": [{"tableCells": [{"content": [
+                {"paragraph": {"elements": [{"textRun": {"content": "2024 table\n"}}]}}]}]}]}},
+            {"startIndex": 50, "endIndex": 60, "paragraph": {"paragraphStyle": {"namedStyleType": "HEADING_2"},
+                "elements": [{"textRun": {"content": "Skills 2024\n"}}]}}
+        ]}})
+    }
+
+    #[test]
+    fn a_line_goes_under_the_heading_it_names() {
+        let d = doc();
+        // the heading, not the paragraph that also says "experience"
+        let a = find_anchor(&d, "experience").unwrap();
+        assert_eq!((a.text.as_str(), a.start, a.end, a.next_is_para), ("Experience", 1, 12, true));
+        assert_eq!(
+            insert_requests(&a, "Made Up Labs"),
+            json!([{"insertText": {"location": {"index": 12}, "text": "Made Up Labs\n"}}])
+        );
+        // the last paragraph: before its own newline, then set to body text
+        let last = find_anchor(&d, "skills").unwrap();
+        assert!(!last.next_is_para);
+        assert_eq!(
+            insert_requests(&last, "Rust, Linux"),
+            json!([
+                {"insertText": {"location": {"index": 59}, "text": "\nRust, Linux"}},
+                {"updateParagraphStyle": {"range": {"startIndex": 60, "endIndex": 71},
+                    "paragraphStyle": {"namedStyleType": "NORMAL_TEXT"}, "fields": "namedStyleType"}}
+            ])
+        );
+        assert!(find_anchor(&d, "hobbies").is_none());
+        // a replace counts words in tables too
+        assert_eq!(count_occurrences(&d, "2024", true), 2);
+        assert_eq!(count_occurrences(&d, "EXPERIENCE", false), 2);
+        assert_eq!(count_occurrences(&d, "EXPERIENCE", true), 0);
+    }
+}

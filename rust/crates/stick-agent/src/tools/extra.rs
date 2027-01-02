@@ -143,6 +143,14 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         address_book = book.clone();
         crate::tools_contacts::ContactsFindTool::new(book, gmail_on.then(|| google.auth.clone()), mailbox.clone())
             .with_outlook(outlook.is_connected().then(|| outlook.clone()))
+            .with_google_contacts(gmail_on.then(|| google.auth.clone()))
+    };
+    // Coming birthdays, from whichever of his contacts are connected.
+    let birthday_sources = crate::tools_gmore::BirthdaySources {
+        google: gmail_on.then(|| google.auth.clone()),
+        book: address_book.clone(),
+        outlook: outlook.is_connected().then(|| outlook.clone()),
+        ..Default::default()
     };
 
     // His trips and parcels, read from whichever mail is connected.
@@ -435,6 +443,10 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
                 Arc::clone(&nonces),
                 Some(Arc::clone(&broker)),
             )));
+            // Docs edits, Drive shares and downloads, and his Google Tasks.
+            for tool in crate::tools_gmore::google_tools(&auth, &nonces, &broker) {
+                front.register(tool);
+            }
             front.register(Arc::new(tools_google::SheetReadTool::new(auth.clone())));
             front.register(Arc::new(tools_google::SheetCreateTool::new(
                 auth.clone(),
@@ -462,6 +474,13 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         // Looking a person up by name (ONLY when a source is there).
         if contacts.has_source() {
             front.register(Arc::new(contacts));
+        }
+        if birthday_sources.any() {
+            front.register(Arc::new(crate::tools_gmore::BirthdaysTool::new(
+                birthday_sources,
+                Arc::clone(&shared.clock),
+                tz.clone(),
+            )));
         }
         // Saving a person to his address book, after his tap (ONLY with one).
         if let Some(book) = address_book {

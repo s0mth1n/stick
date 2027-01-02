@@ -54,11 +54,33 @@ pub struct ContactsFindTool {
     gmail_base: String,
     mailbox: Option<MailAccount>,
     outlook: Option<stick_integrations::microsoft::MsAccount>,
+    google_contacts: Option<GoogleAuth>,
+    people_base: String,
 }
 
 impl ContactsFindTool {
     pub(crate) fn new(book: Option<CardDav>, gmail: Option<GoogleAuth>, mailbox: Option<MailAccount>) -> Self {
-        Self { book, gmail, gmail_base: gmail::DEFAULT_BASE_URL.to_string(), mailbox, outlook: None }
+        Self {
+            book,
+            gmail,
+            gmail_base: gmail::DEFAULT_BASE_URL.to_string(),
+            mailbox,
+            outlook: None,
+            google_contacts: None,
+            people_base: stick_integrations::google::gpeople::DEFAULT_BASE_URL.to_string(),
+        }
+    }
+
+    /// His Google Contacts (People API) as one more source.
+    pub(crate) fn with_google_contacts(mut self, auth: Option<GoogleAuth>) -> Self {
+        self.google_contacts = auth;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_people_base(mut self, base: &str) -> Self {
+        self.people_base = base.to_string();
+        self
     }
 
     /// His Outlook contacts as one more source, once he has connected.
@@ -75,7 +97,11 @@ impl ContactsFindTool {
 
     /// `true` when at least one source is set up.
     pub(crate) fn has_source(&self) -> bool {
-        self.book.is_some() || self.gmail.is_some() || self.mailbox.is_some() || self.outlook.is_some()
+        self.book.is_some()
+            || self.gmail.is_some()
+            || self.mailbox.is_some()
+            || self.outlook.is_some()
+            || self.google_contacts.is_some()
     }
 
     fn sources(&self) -> Vec<String> {
@@ -85,6 +111,9 @@ impl ContactsFindTool {
         }
         if self.outlook.is_some() {
             out.push("his Outlook contacts".to_string());
+        }
+        if self.google_contacts.is_some() {
+            out.push("his Google Contacts".to_string());
         }
         if self.gmail.is_some() {
             out.push(format!("the last {SENT_READ} mails sent from Gmail"));
@@ -147,6 +176,12 @@ impl Tool for ContactsFindTool {
             match crate::tools_outlook::outlook_people(ms).await {
                 Ok(p) => people.extend(p),
                 Err(e) => failed.push(format!("his Outlook contacts: {e}")),
+            }
+        }
+        if let Some(auth) = &self.google_contacts {
+            match crate::tools_gmore::google_contacts(auth, &self.people_base).await {
+                Ok(p) => people.extend(p),
+                Err(e) => failed.push(format!("his Google Contacts: {e}")),
             }
         }
         let mut headers = Vec::new();

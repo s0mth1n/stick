@@ -182,16 +182,18 @@ mod tools_contacts;
 mod tools_desktop;
 #[path = "tools/files.rs"]
 mod tools_files;
+#[path = "tools/google_more.rs"]
+mod tools_gmore;
 #[path = "tools/google.rs"]
 mod tools_google;
 #[path = "tools/home.rs"]
 mod tools_home;
 #[path = "tools/import.rs"]
 mod tools_import;
-#[path = "tools/log.rs"]
-mod tools_log;
 #[path = "tools/itinerary.rs"]
 mod tools_itinerary;
+#[path = "tools/log.rs"]
+mod tools_log;
 #[path = "tools/mailtidy.rs"]
 mod tools_mailtidy;
 #[path = "tools/mcp.rs"]

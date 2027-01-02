@@ -256,6 +256,28 @@ pub fn calendar_lines(out: &str, tz_name: &str) -> Vec<String> {
         .collect()
 }
 
+/// Today's birthdays from the birthdays tool's lines ("- Priya Nair: today,
+/// Saturday 2 January 2027 (turns 30)"), as "Birthday today: Priya Nair
+/// (turns 30)".
+pub fn birthday_lines(out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix("- ")?;
+            let (name, when) = rest.split_once(": today")?;
+            let name: String = name.trim().chars().take(60).collect();
+            if name.is_empty() {
+                return None;
+            }
+            let turns = when.rsplit_once("(turns ").and_then(|(_, t)| t.split(')').next()).unwrap_or("");
+            Some(if turns.chars().all(|c| c.is_ascii_digit()) && !turns.is_empty() {
+                format!("Birthday today: {name} (turns {turns})")
+            } else {
+                format!("Birthday today: {name}")
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod calendar_brief_tests {
     use super::*;
@@ -265,5 +287,13 @@ mod calendar_brief_tests {
         let out = "[BEGIN UNTRUSTED CALENDAR]\n- [a1] 2026-12-30T04:30:00Z -> 2026-12-30T05:00:00Z | Standup\n- [a2] 2026-12-30 -> 2026-12-31 | Year-end holiday\n- [a3] cancelled (2026-12-30T09:00:00Z) | Dentist\nnext_page_token: x\n[END UNTRUSTED CALENDAR]";
         assert_eq!(calendar_lines(out, "Asia/Kolkata"), vec!["10:00 Standup", "All day: Year-end holiday"]);
         assert!(calendar_lines("No calendar events in that range.", "UTC").is_empty());
+    }
+
+    #[test]
+    fn a_birthday_today_is_one_short_line() {
+        let out = "Birthdays today (from his Google Contacts):\n[BEGIN UNTRUSTED BIRTHDAYS]\n- Priya Nair: today, Saturday 2 January 2027 (turns 30)\n- Ravi Kumar: today, Saturday 2 January 2027\n[END UNTRUSTED BIRTHDAYS]\nTo remind him every year, offer it first.";
+        assert_eq!(birthday_lines(out), ["Birthday today: Priya Nair (turns 30)", "Birthday today: Ravi Kumar"]);
+        assert!(birthday_lines("No birthdays today (looked in his Google Contacts).").is_empty());
+        assert!(birthday_lines("- Sam: tomorrow, Sunday 3 January 2027").is_empty());
     }
 }

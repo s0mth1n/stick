@@ -516,6 +516,20 @@ async fn todays_calendar(shared: &AgentShared, now: f64) -> Vec<String> {
     }
 }
 
+/// A short line for each birthday today, from whichever contacts are
+/// connected; nothing when none is or they don't answer in time.
+async fn todays_birthdays(shared: &AgentShared) -> Vec<String> {
+    let tool = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner()).get("birthdays");
+    let Some(tool) = tool else { return Vec::new() };
+    let ctx = ToolContext::front(shared.store.data_dir().to_path_buf(), 0, None, None);
+    match tokio::time::timeout(std::time::Duration::from_secs(20), tool.call(serde_json::json!({"days": 0}), &ctx))
+        .await
+    {
+        Ok(Ok(out)) if out.ok => brief::birthday_lines(&out.text),
+        _ => Vec::new(),
+    }
+}
+
 pub(crate) async fn tick_brief_inner(shared: &AgentShared) -> bool {
     let now = shared.clock.now_unix();
     if !brief::is_due(
@@ -542,6 +556,7 @@ pub(crate) async fn tick_brief_inner(shared: &AgentShared) -> bool {
     let mut calendar = todays_calendar(shared, now).await;
     // a trip or a parcel due today, in one short line
     calendar.extend(crate::tools_itinerary::brief_line(shared, now).await);
+    calendar.extend(todays_birthdays(shared).await);
     let text = brief::build_with(shared.store.as_ref(), &shared.timezone, &approvals, &calendar, now);
     let today = stick_core::tz::day_in(&shared.timezone, now).unwrap_or_default();
     if text.is_empty() {

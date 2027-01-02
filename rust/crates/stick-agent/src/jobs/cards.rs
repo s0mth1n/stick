@@ -578,6 +578,9 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
         "calendar_manage" | "caldav_manage" | "outlook_calendar_manage" => "a calendar change",
         "contacts_save" => "a contact to save",
         "drive_upload" => "a file to upload",
+        "docs_edit" => "a change to your Google Doc",
+        "drive_share" => "a Drive share",
+        "google_tasks" => "a task to delete",
         "pc_files" => "a change to your files",
         "pc_system" => "a step on your computer",
         "personal_log" => "a log entry to delete",
@@ -592,6 +595,12 @@ pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
         "calendar_manage" | "caldav_manage" | "outlook_calendar_manage" => "the calendar change".to_string(),
         "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => "the mail tidy".to_string(),
         "generate_password" => "the password change".to_string(),
+        "docs_edit" => "the doc edit".to_string(),
+        "drive_share" => match item.args.get("anyone_with_link").and_then(serde_json::Value::as_bool) {
+            Some(true) => "the link share".to_string(),
+            _ => "the share".to_string(),
+        },
+        "google_tasks" => "deleting the task".to_string(),
         "pc_files" => match item.args.get("action").and_then(serde_json::Value::as_str) {
             Some("trash") => "the move to the trash".to_string(),
             _ => "the file move".to_string(),
@@ -675,6 +684,27 @@ pub(crate) fn card_outcome(item: &PendingOwnerApproval, granted: bool) -> String
                 "Moving them now.".to_string()
             } else {
                 "Moving them to the trash now; they can be brought back from there.".to_string()
+            }
+        }
+        "the doc edit" => {
+            if granted {
+                "Editing the doc now.".to_string()
+            } else {
+                "The doc stays as it is.".to_string()
+            }
+        }
+        "the share" | "the link share" => {
+            if granted {
+                "Sharing it now.".to_string()
+            } else {
+                "Nothing was shared.".to_string()
+            }
+        }
+        "deleting the task" => {
+            if granted {
+                "Deleting the task now.".to_string()
+            } else {
+                "The task stays on your list.".to_string()
             }
         }
         "stopping the program" => {
@@ -1002,5 +1032,23 @@ mod pc_card_tests {
         assert_eq!(card_thing(&del), "deleting the log entry");
         assert_eq!(card_outcome(&del, true), "Deleting that entry from your log now.");
         assert_eq!(card_outcome(&del, false), "The entry stays in your log.");
+    }
+
+    /// A tap on a doc edit, a Drive share or a task delete says what happens,
+    /// not "Sending".
+    #[test]
+    fn a_tap_on_a_google_card_says_what_happens() {
+        assert_eq!(tool_in_words("drive_share"), "a Drive share");
+        assert_eq!(tool_in_words("docs_edit"), "a change to your Google Doc");
+        let share = card("drive_share", serde_json::json!({"file_id": "f1", "email": "ravi@example.com"}));
+        assert_eq!(card_thing(&share), "the share");
+        assert_eq!(card_outcome(&share, true), "Sharing it now.");
+        assert_eq!(card_outcome(&share, false), "Nothing was shared.");
+        let link = card("drive_share", serde_json::json!({"file_id": "f1", "anyone_with_link": true}));
+        assert_eq!(card_thing(&link), "the link share");
+        let edit = card("docs_edit", serde_json::json!({"document_id": "d1"}));
+        assert_eq!(card_outcome(&edit, false), "The doc stays as it is.");
+        let del = card("google_tasks", serde_json::json!({"action": "delete"}));
+        assert_eq!(card_outcome(&del, true), "Deleting the task now.");
     }
 }

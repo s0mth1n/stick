@@ -207,6 +207,54 @@ mod jobs_memory_tests {
         }
     }
 
+    /// A stand-in for the birthdays tool: Priya's is today.
+    struct TodaysBirthdays;
+
+    #[async_trait]
+    impl stick_core::Tool for TodaysBirthdays {
+        fn spec(&self) -> stick_core::ToolSpec {
+            stick_core::ToolSpec {
+                name: "birthdays".into(),
+                description: "birthdays".into(),
+                parameters: serde_json::json!({"type": "object"}),
+            }
+        }
+        fn access_mode(&self) -> stick_core::AccessMode {
+            stick_core::AccessMode::ReadOnly
+        }
+        async fn call(&self, args: Value, _: &ToolContext) -> Result<stick_core::ToolOutput, stick_core::ToolError> {
+            assert_eq!(args, serde_json::json!({"days": 0}), "asks for today only");
+            Ok(stick_core::ToolOutput::ok(
+                "Birthdays today (from his Google Contacts):\n[BEGIN UNTRUSTED BIRTHDAYS]\n- Priya Nair: today, Saturday 2 January 2027 (turns 30)\n[END UNTRUSTED BIRTHDAYS]",
+            ))
+        }
+    }
+
+    /// The morning brief says whose birthday it is, in one short line.
+    #[tokio::test]
+    async fn the_morning_brief_names_a_birthday_on_the_day() {
+        let dir = std::env::temp_dir().join(format!("stick-briefbday-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let channel = Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) });
+        let agent = Agent::new(
+            20,
+            Arc::clone(&store),
+            Arc::new(SeqProvider::new(Vec::new())),
+            channel.clone(),
+            Arc::new(FakeClock::new(1_798_880_400.0)), // Saturday 2 January 2027, 09:00 UTC
+            InterruptSignal::new(),
+            new_soft_interrupt_queue(),
+        )
+        .with_timezone("UTC")
+        .with_brief_config(true, 8, 0)
+        .with_front_tool(Arc::new(TodaysBirthdays));
+        assert!(agent.tick_brief().await, "the brief went out");
+        let said = channel.sent.lock().unwrap().join("\n");
+        assert!(said.contains("Today:\n- Birthday today: Priya Nair (turns 30)"), "{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn the_brief_is_not_capped_and_keeps_what_it_could_not_show() {
         let dir = std::env::temp_dir().join(format!("stick-briefcap-{}", std::process::id()));
@@ -626,6 +674,13 @@ mod jobs_memory_tests {
         assert!(mbox.shared.front_tools.lock().unwrap().get("contacts_save").is_none());
         assert!(none.shared.front_tools.lock().unwrap().get("contacts_save").is_none());
         assert!(crate::front_surface::core("contacts_save"));
+        // doc edits, shares, downloads and tasks come with Google; birthdays
+        // with any contacts that carry them
+        let has = |a: &Agent, n: &str| a.shared.front_tools.lock().unwrap().get(n).is_some();
+        for name in ["docs_edit", "drive_share", "drive_download", "google_tasks", "birthdays"] {
+            assert!(has(&gm, name) && !has(&none, name) && !has(&mbox, name), "{name}");
+        }
+        assert!(has(&book, "birthdays") && !has(&book, "drive_share"));
         for d in [d0, d1, d2, d3] {
             let _ = std::fs::remove_dir_all(&d);
         }
