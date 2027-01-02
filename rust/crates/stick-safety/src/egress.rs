@@ -39,6 +39,8 @@ pub const OUTBOUND: &[&str] = &[
     "outlook_send",
     "outlook_tidy",
     "outlook_calendar_manage",
+    // a free/busy ask names other people to Microsoft
+    "outlook_free_time",
     // a Drive share reaches another person; a doc edit puts words in a doc others may read
     "drive_share",
     "docs_edit",
@@ -897,6 +899,11 @@ mod tests {
         let add = json!({"url": format!("https://mcp.example.com/mcp/{leak_key}"), "name": "example"});
         assert!(inspect("add_tool_server", &add, None).is_some());
         assert!(inspect("add_tool_server", &json!({"app": "notion"}), None).is_none());
+        // a free/busy ask on Outlook names other people: a key put in it is caught
+        assert!(is_outbound("outlook_free_time"));
+        let ask = json!({"people": [format!("{leak_key}@example.com")], "time_min": "2027-01-11"});
+        assert!(inspect("outlook_free_time", &ask, None).is_some());
+        assert!(inspect("outlook_free_time", &json!({"people": ["priya@example.com"]}), None).is_none());
         // an unsubscribe goes out: its args are inspected like any send
         for name in ["mail_tidy", "mailbox_tidy"] {
             assert!(is_outbound(name), "{name}");

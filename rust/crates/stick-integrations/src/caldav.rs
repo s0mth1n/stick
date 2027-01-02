@@ -277,6 +277,10 @@ pub struct VEvent {
     pub rrule: Option<String>,
     pub exdates: Vec<Moment>,
     pub recurrence_id: Option<Moment>,
+    /// TRANSP:TRANSPARENT: shown on the calendar but not taking the time.
+    pub transparent: bool,
+    /// The addresses invited (ATTENDEE lines), without "mailto:".
+    pub attendees: Vec<String>,
 }
 
 /// Every VEVENT in a calendar object. Times without a known zone are read in
@@ -354,7 +358,65 @@ fn build_event(props: &[Prop], fallback: &Zone) -> Option<VEvent> {
         rrule: get("RRULE").map(|p| p.value.trim().to_string()).filter(|s| !s.is_empty()),
         exdates,
         recurrence_id,
+        transparent: get("TRANSP").is_some_and(|p| p.value.trim().eq_ignore_ascii_case("TRANSPARENT")),
+        attendees: props.iter().filter(|p| p.name == "ATTENDEE").filter_map(|p| mailto(&p.value)).collect(),
     })
+}
+
+/// The address in a "mailto:" value.
+fn mailto(value: &str) -> Option<String> {
+    let v = value.trim();
+    let addr = if v.len() > 7 && v[..7].eq_ignore_ascii_case("mailto:") { &v[7..] } else { v };
+    addr.contains('@').then(|| addr.trim().to_string())
+}
+
+/// True for a plain address that is safe on one iCalendar line.
+fn plain_address(a: &str) -> bool {
+    a.contains('@') && !a.chars().any(|c| c.is_whitespace() || c.is_control() || "<>,;:\"\\".contains(c))
+}
+
+/// The object with an invite added to its (one) event: an ORGANIZER line
+/// for `organizer` when it has none and one is given, and an ATTENDEE line,
+/// asking for a reply, for each address not already invited. A server that
+/// handles scheduling (RFC 6638) sends the invites when this is saved.
+pub fn with_attendees(ics: &str, organizer: Option<&str>, attendees: &[String]) -> Result<String, String> {
+    let mut check: Vec<&str> = attendees.iter().map(String::as_str).collect();
+    check.extend(organizer);
+    if let Some(bad) = check.iter().find(|a| !plain_address(a)) {
+        return Err(format!("{bad:?} is not a plain email address"));
+    }
+    let lines = unfold(ics);
+    if lines.iter().filter(|l| l.trim().eq_ignore_ascii_case("BEGIN:VEVENT")).count() != 1 {
+        return Err("this calendar entry holds more than one event, so no invite is added from here".to_string());
+    }
+    let had: Vec<String> = parse_events(ics, &Zone::utc()).first().map(|e| e.attendees.clone()).unwrap_or_default();
+    let has_org = lines.iter().any(|l| parse_prop(l).is_some_and(|p| p.name == "ORGANIZER"));
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    for line in lines {
+        let p = parse_prop(&line);
+        let name = p.as_ref().map(|p| p.name.clone()).unwrap_or_default();
+        let value = p.as_ref().map(|p| p.value.trim().to_ascii_uppercase()).unwrap_or_default();
+        if name == "BEGIN" && (value == "VEVENT" || depth > 0) {
+            depth += 1;
+        } else if name == "END" && depth > 0 {
+            if depth == 1 {
+                if let (false, Some(o)) = (has_org, organizer) {
+                    out.push(format!("ORGANIZER:mailto:{o}"));
+                }
+                for a in attendees {
+                    if !had.iter().any(|h| h.eq_ignore_ascii_case(a)) {
+                        out.push(format!("ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{a}"));
+                    }
+                }
+            }
+            depth -= 1;
+        }
+        out.push(line);
+    }
+    let mut body: String = out.iter().map(|l| fold(l)).collect::<Vec<_>>().join("\r\n");
+    body.push_str("\r\n");
+    Ok(body)
 }
 
 // ---------------- repeating events ----------------
@@ -867,6 +929,19 @@ impl CalDav {
             return Err(Self::refused(r.status, "changed"));
         }
         Ok(())
+    }
+
+    /// Whether the server says it sends invites itself (the DAV header of an
+    /// OPTIONS answer names calendar-auto-schedule). `None` when it could not
+    /// be asked.
+    pub async fn auto_schedules(&self) -> Option<bool> {
+        let url = self.account.url.clone();
+        let r = self.send("OPTIONS", &url, None, &[]).await.ok()?;
+        if !(200..300).contains(&r.status) {
+            return None;
+        }
+        let dav = r.headers.get_all("dav").iter().filter_map(|v| v.to_str().ok()).collect::<Vec<_>>().join(",");
+        Some(dav.to_ascii_lowercase().contains("calendar-auto-schedule"))
     }
 
     pub async fn delete(&self, id: &str, if_match: &str) -> Result<(), String> {

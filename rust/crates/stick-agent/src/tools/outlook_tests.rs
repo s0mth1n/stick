@@ -933,3 +933,178 @@ async fn an_outlook_contacts_birthday_is_read() {
     assert!(log.lock().unwrap()[0].path.contains("companyName,birthday"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// His calendar, two colleagues' free/busy and one person Outlook will not
+/// show, all for Monday 2027-01-11 (times in UTC; he is in Kolkata, +05:30).
+fn schedule_handler() -> Handler {
+    Arc::new(move |s: &Seen| {
+        let t = |d: &str| json!({"dateTime": format!("2027-01-11T{d}:00.0000000"), "timeZone": "UTC"});
+        if s.method == "GET" && s.path.starts_with("/graph/me/calendarView?") {
+            return answer(
+                200,
+                json!({"value": [
+                    {"showAs": "busy", "isAllDay": false, "start": t("03:30"), "end": t("04:30")},
+                    {"showAs": "free", "isAllDay": false, "start": t("06:30"), "end": t("07:30")},
+                    {"showAs": "busy", "isCancelled": true, "isAllDay": false, "start": t("09:30"), "end": t("10:30")}
+                ]})
+                .to_string(),
+            );
+        }
+        if s.method == "POST" && s.path == "/graph/me/calendar/getSchedule" {
+            return answer(
+                200,
+                json!({"value": [
+                    {"scheduleId": "priya@example.com", "scheduleItems": [
+                        {"status": "busy", "start": t("04:30"), "end": t("06:00")},
+                        {"status": "tentative", "start": t("08:30"), "end": t("09:30")}]},
+                    {"scheduleId": "sam@example.org", "scheduleItems": [
+                        {"status": "oof", "start": t("10:30"), "end": t("12:30")},
+                        {"status": "free", "start": t("06:00"), "end": t("08:00")}]},
+                    {"scheduleId": "lee@example.net", "error": {"message": "The user is outside your organization."}}
+                ]})
+                .to_string(),
+            );
+        }
+        answer(404, "{}")
+    })
+}
+
+/// "Find 30 minutes with Priya and Sam on Monday": the stretches free for
+/// all three, in his zone and his working hours; the one Outlook won't show
+/// is named, not counted as free.
+#[tokio::test]
+async fn free_time_for_two_people_comes_from_graph_in_his_zone() {
+    let (base, log) = stand_in(schedule_handler()).await;
+    let dir = temp("freetime");
+    let tool = OutlookFreeTimeTool {
+        ms: connected(&base, &dir),
+        clock: Arc::new(stick_core::clock::FakeClock::new(MON)),
+        tz: "Asia/Kolkata".into(),
+        store: None,
+    };
+    let out = tool
+        .call(
+            json!({"people": ["priya@example.com", "sam@example.org", "lee@example.net"],
+                   "time_min": "2027-01-11", "time_max": "2027-01-11", "duration": 30}),
+            &ctx(&dir),
+        )
+        .await
+        .unwrap();
+    assert!(out.ok, "{}", out.text);
+    let t = &out.text;
+    assert!(t.contains("within 09:00-18:00 on weekdays (Asia/Kolkata)"), "{t}");
+    assert!(t.contains("Checked: your calendar, priya@example.com, sam@example.org."), "{t}");
+    assert!(
+        t.contains("Could not see the free/busy of lee@example.net (The user is outside your organization.)"),
+        "{t}"
+    );
+    let slots: Vec<&str> = t.lines().filter(|l| l.starts_with("- ")).collect();
+    assert_eq!(slots, vec!["- Mon 2027-01-11 11:30 -> 14:00 (2h30)", "- Mon 2027-01-11 15:00 -> 16:00 (1h)"], "{t}");
+    let seen = log.lock().unwrap().clone();
+    let ask = seen.iter().find(|s| s.path == "/graph/me/calendar/getSchedule").expect("no getSchedule");
+    assert_eq!(ask.header("Prefer"), Some("outlook.timezone=\"UTC\""));
+    assert_eq!(
+        ask.json(),
+        json!({"schedules": ["priya@example.com", "sam@example.org", "lee@example.net"],
+               "startTime": {"dateTime": "2027-01-10T18:30:00", "timeZone": "UTC"},
+               "endTime": {"dateTime": "2027-01-11T18:30:00", "timeZone": "UTC"},
+               "availabilityViewInterval": 15})
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A meeting that already has Ravi on it, for adding people on a move.
+fn standup_handler() -> Handler {
+    Arc::new(move |s: &Seen| {
+        if s.method == "GET" && s.path.starts_with("/graph/me/events/ev-standup?") {
+            return answer(
+                200,
+                json!({"@odata.etag": "W/\"s1\"", "subject": "Standup", "isAllDay": false, "type": "singleInstance",
+                       "isOrganizer": true,
+                       "attendees": [{"emailAddress": {"address": "ravi@example.com", "name": "Ravi"}, "type": "optional",
+                                      "status": {"response": "accepted"}}],
+                       "start": {"dateTime": "2027-01-08T03:30:00.0000000", "timeZone": "UTC"},
+                       "end": {"dateTime": "2027-01-08T04:00:00.0000000", "timeZone": "UTC"}})
+                .to_string(),
+            );
+        }
+        if s.method == "PATCH" && s.path == "/graph/me/events/ev-standup" {
+            return answer(200, "{}");
+        }
+        if s.method == "POST" && s.path == "/graph/me/events" {
+            return answer(201, r#"{"id":"ev-invite"}"#);
+        }
+        answer(404, "{}")
+    })
+}
+
+/// An invite is carded naming every person, and Outlook is sent exactly
+/// those people after his tap; on a move, those already invited are kept.
+#[tokio::test]
+async fn an_outlook_invite_is_carded_naming_everyone_and_sent_with_them() {
+    let (base, log) = stand_in(standup_handler()).await;
+    let dir = temp("invite");
+    let broker = Arc::new(KeepCard(Mutex::new(None)));
+    let tool = manage_tool(connected(&base, &dir), &broker);
+    let first = tool
+        .call(
+            json!({"action": "add", "summary": "Plan review", "start": "2027-01-11T11:30", "end": "2027-01-11T12:00",
+                   "attendees": ["priya@example.com", "sam@example.org"]}),
+            &ctx(&dir),
+        )
+        .await
+        .unwrap();
+    assert!(first.ok, "{}", first.text);
+    assert!(log.lock().unwrap().is_empty(), "Outlook was told before his tap");
+    let card = broker.0.lock().unwrap().clone().expect("no card");
+    assert!(
+        card.summary.contains(
+            "add \"Plan review\" to your Outlook calendar: Mon 2027-01-11 11:30 -> 12:00 (Asia/Kolkata), and send an invite to priya@example.com, sam@example.org"
+        ),
+        "{}",
+        card.summary
+    );
+    let done = tool.call(card.args.clone(), &ctx(&dir)).await.unwrap();
+    assert!(done.ok, "{}", done.text);
+    assert!(done.text.contains("Invite sent to priya@example.com, sam@example.org."), "{}", done.text);
+    let post = log.lock().unwrap().iter().find(|s| s.method == "POST").cloned().expect("no POST");
+    assert_eq!(
+        post.json(),
+        json!({"subject": "Plan review", "isAllDay": false,
+               "start": {"dateTime": "2027-01-11T06:00:00", "timeZone": "UTC"},
+               "end": {"dateTime": "2027-01-11T06:30:00", "timeZone": "UTC"},
+               "attendees": [{"emailAddress": {"address": "priya@example.com"}, "type": "required"},
+                             {"emailAddress": {"address": "sam@example.org"}, "type": "required"}]})
+    );
+
+    // A move that adds Priya: Ravi, already invited, is kept as he was.
+    *broker.0.lock().unwrap() = None;
+    let _ = tool
+        .call(
+            json!({"action": "move", "event_id": "ev-standup", "start": "2027-01-09T11:00",
+                   "attendees": ["ravi@example.com", "priya@example.com"]}),
+            &ctx(&dir),
+        )
+        .await
+        .unwrap();
+    let card = broker.0.lock().unwrap().clone().expect("no move card");
+    assert!(
+        card.summary.contains(
+            ", and send an invite to priya@example.com; already invited and told the new time: ravi@example.com"
+        ),
+        "{}",
+        card.summary
+    );
+    assert!(!log.lock().unwrap().iter().any(|s| s.method == "PATCH"), "moved before the tap");
+    let done = tool.call(card.args.clone(), &ctx(&dir)).await.unwrap();
+    assert!(done.ok, "{}", done.text);
+    let patch = log.lock().unwrap().iter().find(|s| s.method == "PATCH").cloned().expect("no PATCH");
+    assert_eq!(patch.header("If-Match"), Some("W/\"s1\""));
+    assert_eq!(
+        patch.json()["attendees"],
+        json!([{"emailAddress": {"address": "ravi@example.com", "name": "Ravi"}, "type": "optional",
+                "status": {"response": "accepted"}},
+               {"emailAddress": {"address": "priya@example.com"}, "type": "required"}])
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

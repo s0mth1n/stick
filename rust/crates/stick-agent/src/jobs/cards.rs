@@ -596,7 +596,20 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
 pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
     let to = item.to_target.trim();
     match item.tool_name.as_str() {
-        "calendar_manage" | "caldav_manage" | "outlook_calendar_manage" => "the calendar change".to_string(),
+        "calendar_manage" | "caldav_manage" | "outlook_calendar_manage" => {
+            // An invite reaches other people: the card's short name says who.
+            let invited: Vec<&str> = item
+                .args
+                .get("attendees")
+                .and_then(serde_json::Value::as_array)
+                .map(|a| a.iter().filter_map(serde_json::Value::as_str).collect())
+                .unwrap_or_default();
+            if invited.is_empty() {
+                "the calendar change".to_string()
+            } else {
+                format!("the invite to {}", invited.join(", "))
+            }
+        }
         "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => "the mail tidy".to_string(),
         "generate_password" => "the password change".to_string(),
         "docs_edit" => "the doc edit".to_string(),
@@ -1097,6 +1110,19 @@ mod pc_card_tests {
         assert_eq!(card_outcome(&edit, false), "The doc stays as it is.");
         let del = card("google_tasks", serde_json::json!({"action": "delete"}));
         assert_eq!(card_outcome(&del, true), "Deleting the task now.");
+    }
+
+    /// "Find 30 minutes with Priya and send her an invite": the tap names
+    /// everyone the invite goes to; a plain calendar change stays as it was.
+    #[test]
+    fn a_tap_on_an_invite_names_everyone_it_goes_to() {
+        for tool in ["outlook_calendar_manage", "caldav_manage"] {
+            let inv =
+                card(tool, serde_json::json!({"action": "add", "attendees": ["priya@example.com", "sam@example.org"]}));
+            assert_eq!(card_thing(&inv), "the invite to priya@example.com, sam@example.org", "{tool}");
+            let plain = card(tool, serde_json::json!({"action": "add", "attendees": []}));
+            assert_eq!(card_thing(&plain), "the calendar change", "{tool}");
+        }
     }
 
     /// A tap on a GitHub comment, or on adding or removing an app, says what

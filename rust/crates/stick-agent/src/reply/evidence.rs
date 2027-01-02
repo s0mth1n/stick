@@ -911,7 +911,8 @@ fn guard_running_names(text: &str, ev: &TurnEvidence) -> String {
 
 pub fn unchecked_subject(tool: &str) -> Option<&'static str> {
     match tool {
-        "calendar_list" | "calendar_freebusy" | "caldav_list" | "outlook_calendar" => Some("calendar"),
+        "calendar_list" | "calendar_freebusy" | "caldav_list" | "outlook_calendar" | "outlook_free_time"
+        | "caldav_free_time" => Some("calendar"),
         "mail_search" | "mail_read" | "mail_list" | "mailbox_search" | "mailbox_read" | "outlook_search"
         | "outlook_read" => Some("mail"),
         "drive_list" | "drive_search" | "drive_read" | "docs_read" | "docs_structure" | "sheet_read" => Some("drive"),
@@ -2161,6 +2162,13 @@ mod honesty_tests {
         );
         let out = run_evidence_chain("You have no events tomorrow.", &failed, EvidenceWhere::Front);
         assert!(!out.contains("no events") && out.contains("I couldn't check your calendar"), "{out}");
+        // A free-time search that failed can't back "you're free all week".
+        for tool in ["outlook_free_time", "caldav_free_time"] {
+            let mut free = TurnEvidence::default();
+            free.observe(tool, &serde_json::json!({}), false, "Calendar read failed: the server refused it");
+            let out = run_evidence_chain("You're free all of Monday.", &free, EvidenceWhere::Front);
+            assert!(out.contains("I couldn't check your calendar"), "{tool}: {out}");
+        }
 
         let mut mail = TurnEvidence::default();
         mail.observe(

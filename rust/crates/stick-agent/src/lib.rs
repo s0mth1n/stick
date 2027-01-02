@@ -212,6 +212,8 @@ mod tools_log;
 mod tools_mailtidy;
 #[path = "tools/mcp.rs"]
 mod tools_mcp;
+#[path = "tools/meetfree.rs"]
+mod tools_meetfree;
 #[path = "tools/money.rs"]
 mod tools_money;
 #[path = "tools/office_edit.rs"]
@@ -1768,11 +1770,13 @@ impl Agent {
     /// Check due page watches and deliver any real (noise-masked) changes or rule hits.
     pub async fn tick_watches(&self) -> usize {
         let now = self.shared.clock.now_unix();
-        let alerts = watches::tick_watches(
+        let browser = watches::browser_of(&self.shared);
+        let alerts = watches::tick_watches_browsing(
             self.shared.store.as_ref(),
             &self.shared.web_runtime.egress,
             &self.shared.web_runtime.allowed_hosts,
             now,
+            browser.as_ref().map(|b| b as &dyn watches::PageBrowser),
         )
         .await;
         let mut alerts = alerts;
@@ -2091,11 +2095,13 @@ impl Agent {
                         let now = sh.clock.now_unix();
                         r.beat("watches", now);
                         if !sh.paused_auto.load(Ordering::SeqCst) {
-                            let alerts = watches::tick_watches(
+                            let browser = watches::browser_of(&sh);
+                            let alerts = watches::tick_watches_browsing(
                                 sh.store.as_ref(),
                                 &sh.web_runtime.egress,
                                 &sh.web_runtime.allowed_hosts,
                                 now,
+                                browser.as_ref().map(|b| b as &dyn watches::PageBrowser),
                             )
                             .await;
                             let mut alerts = alerts;

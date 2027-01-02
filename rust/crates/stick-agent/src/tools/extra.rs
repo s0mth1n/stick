@@ -518,6 +518,12 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
                 Arc::clone(&shared.clock),
                 tz.clone(),
             )));
+            front.register(Arc::new(crate::tools_caldav::CalDavFreeTimeTool::new(
+                cal.clone(),
+                Arc::clone(&shared.clock),
+                tz.clone(),
+                Some(Arc::clone(&shared.store)),
+            )));
             front.register(Arc::new(crate::tools_caldav::CalDavManageTool::new(
                 cal,
                 Arc::clone(&shared.clock),

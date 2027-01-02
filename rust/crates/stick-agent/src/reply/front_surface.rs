@@ -134,6 +134,9 @@ const LATER: &[&str] = &[
     "outlook_calendar",
     "outlook_calendar_manage",
     "outlook_connect",
+    // a time to meet, on Outlook (his and others' free/busy) or CalDAV (his own)
+    "outlook_free_time",
+    "caldav_free_time",
     "outlook_read",
     "outlook_search",
     "outlook_send",
@@ -245,6 +248,15 @@ mod tests {
             "outlook_calendar",
             "outlook_calendar_manage",
         ] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "find 30 minutes with Priya": free time on Outlook or CalDAV is found
+    /// by a search, so what every message carries stays under its cap.
+    #[test]
+    fn a_time_to_meet_waits_to_be_found() {
+        for name in ["outlook_free_time", "caldav_free_time"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
     }
