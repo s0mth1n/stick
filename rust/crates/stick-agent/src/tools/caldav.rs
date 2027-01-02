@@ -531,7 +531,7 @@ impl Tool for CalDavManageTool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::tools::ApprovalRequest;
     use std::net::IpAddr;
@@ -657,6 +657,47 @@ mod tests {
     }
 
     const DENTIST: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:dentist-1\r\nDTSTART;TZID=Asia/Kolkata:20270108T090000\r\nDTEND;TZID=Asia/Kolkata:20270108T093000\r\nSUMMARY:Dentist\r\nLOCATION:Clinic\\, 2nd floor\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+    /// A REPORT answer holding these calendar objects (file name, iCalendar).
+    pub(crate) fn listing_of(objects: &[(&str, &str)]) -> String {
+        let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;");
+        format!(
+            "<?xml version=\"1.0\"?><d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\">{}</d:multistatus>",
+            objects
+                .iter()
+                .map(|(id, body)| format!(
+                    "<d:response><d:href>/dav/me/home/{id}</d:href><d:propstat><d:prop><d:getetag>\"v1\"</d:getetag><c:calendar-data>{}</c:calendar-data></d:prop></d:propstat></d:response>",
+                    esc(body)
+                ))
+                .collect::<String>()
+        )
+    }
+
+    /// The calendar list tool over a stand-in server answering `listing`.
+    pub(crate) async fn stand_in_list_tool(listing: String, now: f64, tz: &str) -> CalDavListTool {
+        let (port, _) = fake_server(listing, String::new()).await;
+        CalDavListTool::new(client(port), clock_at(now), tz.to_string())
+    }
+
+    /// "What's on Tuesday?" with only a CalDAV calendar connected: its
+    /// events are in the day, and no line says no calendar is connected.
+    #[tokio::test]
+    async fn the_day_view_reads_a_caldav_calendar_when_google_is_not_connected() {
+        let tool: Arc<dyn Tool> = Arc::new(stand_in_list_tool(listing(), MON, "Asia/Kolkata").await);
+        let dir = std::env::temp_dir().join(format!("stick-dayview-caldav-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn stick_core::Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let view = crate::tools_everyday::DayViewTool::new(store, clock_at(MON), "Asia/Kolkata".into(), None)
+            .with_other_calendars(Arc::new(move || vec![Arc::clone(&tool)]));
+        let out = view.call(json!({"day": "tomorrow"}), &ctx()).await.unwrap();
+        assert!(out.ok, "{}", out.text);
+        let t = &out.text;
+        assert!(t.contains("Calendar:\n[BEGIN UNTRUSTED CALENDAR"), "{t}");
+        assert!(t.contains("- [yoga.ics] 2027-01-05T07:00:00+05:30"), "{t}");
+        assert!(!t.contains("No calendar is connected"), "{t}");
+        assert!(!t.contains("(CalDAV)"), "one calendar needs no label: {t}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn listing() -> String {
         let weekly = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:yoga\r\nDTSTART:20270105T013000Z\r\nDTEND:20270105T023000Z\r\nRRULE:FREQ=WEEKLY;BYDAY=TU,TH\r\nSUMMARY:Yoga\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";

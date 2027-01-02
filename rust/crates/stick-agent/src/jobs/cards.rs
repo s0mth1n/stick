@@ -578,6 +578,8 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
         "calendar_manage" | "caldav_manage" | "outlook_calendar_manage" => "a calendar change",
         "contacts_save" => "a contact to save",
         "drive_upload" => "a file to upload",
+        "pc_files" => "a change to your files",
+        "pc_system" => "a step on your computer",
         n if n.starts_with("browser") => "a step in the browser",
         _ => "one more step",
     }
@@ -589,6 +591,14 @@ pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
         "calendar_manage" | "caldav_manage" | "outlook_calendar_manage" => "the calendar change".to_string(),
         "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => "the mail tidy".to_string(),
         "generate_password" => "the password change".to_string(),
+        "pc_files" => match item.args.get("action").and_then(serde_json::Value::as_str) {
+            Some("trash") => "the move to the trash".to_string(),
+            _ => "the file move".to_string(),
+        },
+        "pc_system" => match item.args.get("action").and_then(serde_json::Value::as_str) {
+            Some("kill") => "stopping the program".to_string(),
+            _ => "opening it on your computer".to_string(),
+        },
         "send_person" => {
             if to.is_empty() {
                 "the message".to_string()
@@ -654,6 +664,29 @@ pub(crate) fn card_outcome(item: &PendingOwnerApproval, granted: bool) -> String
                 "Changing it now.".to_string()
             } else {
                 "The saved password stays as it is.".to_string()
+            }
+        }
+        "the move to the trash" | "the file move" => {
+            if !granted {
+                "Your files stay where they are.".to_string()
+            } else if thing == "the file move" {
+                "Moving them now.".to_string()
+            } else {
+                "Moving them to the trash now; they can be brought back from there.".to_string()
+            }
+        }
+        "stopping the program" => {
+            if granted {
+                "Stopping it now.".to_string()
+            } else {
+                "It keeps running.".to_string()
+            }
+        }
+        "opening it on your computer" => {
+            if granted {
+                "Opening it now.".to_string()
+            } else {
+                "Nothing was opened.".to_string()
             }
         }
         "" => plain_outcome(&item.tool_name, granted),
@@ -907,4 +940,47 @@ pub(crate) async fn handle_callback(shared: &Arc<AgentShared>, ev: &InboundEvent
         }
     };
     send_and_record(shared, item.chat_id, None, item.thread_id, &msg, true).await;
+}
+
+#[cfg(test)]
+mod pc_card_tests {
+    use super::*;
+
+    fn card(tool: &str, args: Value) -> PendingOwnerApproval {
+        PendingOwnerApproval {
+            asked_at: 0.0,
+            task_id: None,
+            chat_id: 1,
+            thread_id: None,
+            card_mid: None,
+            to_target: String::new(),
+            tool_name: tool.to_string(),
+            args,
+            summary: String::new(),
+            command: String::new(),
+            action_key: String::new(),
+            risk_tier: "consent".to_string(),
+            needs_factor: false,
+            gate_id: None,
+            is_handback: false,
+        }
+    }
+
+    /// A tap on a card about his files or a program says what happens to them.
+    #[test]
+    fn a_tap_on_a_computer_card_says_what_happens() {
+        assert_eq!(tool_in_words("pc_files"), "a change to your files");
+        assert_eq!(tool_in_words("pc_system"), "a step on your computer");
+        let trash = card("pc_files", serde_json::json!({"action": "trash", "paths": ["/x/a.pdf"]}));
+        assert_eq!(card_thing(&trash), "the move to the trash");
+        assert!(card_outcome(&trash, true).starts_with("Moving them to the trash now"));
+        assert_eq!(card_outcome(&trash, false), "Your files stay where they are.");
+        let mv = card("pc_files", serde_json::json!({"action": "move"}));
+        assert_eq!(card_outcome(&mv, true), "Moving them now.");
+        let kill = card("pc_system", serde_json::json!({"action": "kill"}));
+        assert_eq!(card_outcome(&kill, true), "Stopping it now.");
+        assert_eq!(card_outcome(&kill, false), "It keeps running.");
+        let open = card("pc_system", serde_json::json!({"action": "open"}));
+        assert_eq!(card_outcome(&open, false), "Nothing was opened.");
+    }
 }

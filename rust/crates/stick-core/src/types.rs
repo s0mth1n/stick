@@ -323,6 +323,9 @@ pub enum AttachmentKind {
     Photo,
     /// A video, a round video message, or a video sent as a file.
     Video,
+    /// A recording or music file (Telegram's audio, or an audio file sent as
+    /// a document): someone's recording, not his own words to Stick.
+    Audio,
     /// A contact card: no file, the card's own text rides in `note` until
     /// the agent wraps it as data.
     Contact,

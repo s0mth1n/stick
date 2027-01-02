@@ -104,6 +104,8 @@ pub mod quiet;
 pub mod reacts;
 #[path = "memory/recollect.rs"]
 mod recollect;
+#[path = "jobs/recording.rs"]
+mod recording;
 #[path = "jobs/repo.rs"]
 pub mod repo;
 #[path = "reply/research.rs"]
@@ -194,6 +196,8 @@ mod tools_money;
 mod tools_office_edit;
 #[path = "tools/outlook.rs"]
 mod tools_outlook;
+#[path = "tools/pc.rs"]
+mod tools_pc;
 #[path = "tools/photo_edit.rs"]
 mod tools_photo_edit;
 #[path = "tools/search.rs"]

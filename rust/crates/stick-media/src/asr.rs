@@ -57,7 +57,7 @@ impl Default for AsrConfig {
             language: String::new(),
             prompt: DEFAULT_HINGLISH_PROMPT.to_string(),
             max_mb: 25,
-            max_seconds: 1800,
+            max_seconds: LONGEST_RECORDING_S,
             env: HashMap::new(),
         }
     }
@@ -367,6 +367,78 @@ pub fn resolve_provider(cfg: &AsrConfig) -> Option<(&'static AsrProvider, String
 /// Above this one upload loses words; cut into pieces of this length.
 pub const SPLIT_AFTER_S: f64 = 120.0;
 pub const SPLIT_PIECE_S: f64 = 60.0;
+/// The length of each piece ffmpeg cuts, and how far each runs into the
+/// next, so a word cut at a seam is heard whole in one of the two. The
+/// repeated words are taken out again when the pieces are joined.
+pub const FFMPEG_PIECE_S: f64 = 75.0;
+pub const PIECE_OVERLAP_S: f64 = 2.0;
+/// The longest recording taken: a long lecture or a meeting.
+pub const LONGEST_RECORDING_S: u64 = 3 * 3600;
+/// The largest recording file taken. Each piece sent to be heard is still
+/// held to `max_mb`.
+pub const LARGEST_RECORDING_MB: u64 = 500;
+/// With no length known, a file bigger than this is taken to run past
+/// `SPLIT_AFTER_S` (about two minutes of phone-quality speech).
+pub const UNKNOWN_LONG_BYTES: usize = 2 * 1024 * 1024;
+
+/// What a recording came to: its words, how many pieces it was heard in and
+/// how many of those came back.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Heard {
+    pub text: String,
+    pub pieces: usize,
+    pub heard: usize,
+    /// Seconds, when known.
+    pub seconds: Option<f64>,
+}
+
+impl Heard {
+    /// The words, with the gap said when a piece could not be heard.
+    pub fn with_gap_note(&self) -> String {
+        let mut out = self.text.clone();
+        if self.heard < self.pieces {
+            out.push_str(&format!(
+                "\n[Only {} of {} parts of this recording could be heard. Say that part is missing.]",
+                self.heard, self.pieces
+            ));
+        }
+        out
+    }
+}
+
+/// How long, in plain words.
+pub fn spoken_length(seconds: f64) -> String {
+    let mins = (seconds / 60.0).round() as u64;
+    if seconds < 90.0 {
+        format!("{} seconds", seconds.round() as u64)
+    } else if mins < 90 {
+        format!("{mins} minutes")
+    } else {
+        format!("{} h {:02} min", mins / 60, mins % 60)
+    }
+}
+
+/// Said when a recording cannot be taken at all, before anything is sent.
+pub fn refusal(cfg: &AsrConfig, bytes: usize, duration_s: Option<f64>) -> Option<String> {
+    let longest = cfg.max_seconds.min(LONGEST_RECORDING_S).max(1);
+    if let Some(d) = duration_s.filter(|d| *d > longest as f64) {
+        return Some(format!(
+            "That recording is {} long, and the longest I take is {}. Cut it into parts and send them one by one?",
+            spoken_length(d),
+            spoken_length(longest as f64)
+        ));
+    }
+    if bytes as u64 > LARGEST_RECORDING_MB * 1024 * 1024 {
+        return Some(format!(
+            "That recording is over {LARGEST_RECORDING_MB} MB, the most I take. A smaller copy (lower quality is fine for speech) would work."
+        ));
+    }
+    None
+}
+
+fn is_ogg(mime: &str, audio: &[u8]) -> bool {
+    mime.contains("ogg") || mime.contains("opus") || audio.starts_with(b"OggS")
+}
 
 /// A long note is heard a piece at a time, so it comes through whole. A piece
 /// that fails does not lose the others, and the gap is said.
@@ -379,37 +451,256 @@ pub async fn transcribe_note(
     duration_s: Option<f64>,
     retry_delays: &[u64],
 ) -> Result<String, String> {
-    let Some(seconds) = duration_s.filter(|d| *d > SPLIT_AFTER_S && *d <= cfg.max_seconds as f64) else {
-        return transcribe_bytes(cfg, transport, filename, mime, audio, duration_s, retry_delays).await;
-    };
-    let wanted = (seconds / SPLIT_PIECE_S).ceil().max(2.0) as usize;
-    let parts = split_ogg(&audio, audio.len().div_ceil(wanted));
-    if parts.len() < 2 {
-        return transcribe_bytes(cfg, transport, filename, mime, audio, duration_s, retry_delays).await;
+    let heard =
+        transcribe_recording(cfg, transport, filename, mime, audio, duration_s, retry_delays, &|_, _| true).await?;
+    Ok(heard.with_gap_note())
+}
+
+/// A recording of any length and kind, up to `LONGEST_RECORDING_S`. A long
+/// one is cut with ffmpeg into short mono pieces that overlap a little, each
+/// heard on its own and joined in order. With no ffmpeg an Ogg note is split
+/// at its page boundaries; any other long recording is refused plainly,
+/// since sent whole a long one comes back with words missing.
+/// `keep_going(done, total)` is asked before each piece; false stops there.
+#[allow(clippy::too_many_arguments)]
+pub async fn transcribe_recording(
+    cfg: &AsrConfig,
+    transport: &dyn AsrTransport,
+    filename: &str,
+    mime: &str,
+    audio: Vec<u8>,
+    duration_s: Option<f64>,
+    retry_delays: &[u64],
+    keep_going: &(dyn Fn(usize, usize) -> bool + Send + Sync),
+) -> Result<Heard, String> {
+    if audio.is_empty() {
+        return Err("audio file is empty".to_string());
     }
-    let each = seconds / parts.len() as f64;
+    if let Some(why) = refusal(cfg, audio.len(), duration_s) {
+        return Err(why);
+    }
+    let ffmpeg = crate::video::ffmpeg(&cfg.env);
+    // A file sent as a document says nothing of its length: ffmpeg reads it.
+    let duration_s = match (duration_s, &ffmpeg) {
+        (None, Some(bin)) => probe_seconds(bin, &audio).await,
+        (known, _) => known,
+    };
+    if let Some(why) = refusal(cfg, audio.len(), duration_s) {
+        return Err(why);
+    }
+    let max_bytes = cfg.max_mb.saturating_mul(1024 * 1024) as usize;
+    let long = duration_s.map_or(audio.len() > UNKNOWN_LONG_BYTES.min(max_bytes), |d| d > SPLIT_AFTER_S);
+    let single = |audio: Vec<u8>| async move {
+        let text = transcribe_bytes(cfg, transport, filename, mime, audio, duration_s, retry_delays).await?;
+        Ok::<Heard, String>(Heard { heard: 1, pieces: 1, text, seconds: duration_s })
+    };
+    // whisper.cpp reads a long file in windows of its own.
+    if !long || cfg.engine.trim().eq_ignore_ascii_case("local") {
+        return single(audio).await;
+    }
+    let ogg = is_ogg(mime, &audio);
+    let cut = match &ffmpeg {
+        Some(bin) => cut_with_ffmpeg(bin, &audio, duration_s, FFMPEG_PIECE_S, PIECE_OVERLAP_S).await,
+        None if ogg => Err(String::new()),
+        None => {
+            return Err(
+                "long recordings need ffmpeg on this machine to be cut into pieces, and it isn't installed. Install ffmpeg, or send it as a voice note"
+                    .to_string(),
+            )
+        }
+    };
+    let (pieces, seconds) = match cut {
+        Ok((pieces, secs)) => (pieces, secs.or(duration_s)),
+        // A voice note ffmpeg could not read is still split at its pages.
+        Err(_) if ogg => {
+            let Some(seconds) = duration_s else { return single(audio).await };
+            let wanted = (seconds / SPLIT_PIECE_S).ceil().max(2.0) as usize;
+            let parts = split_ogg(&audio, audio.len().div_ceil(wanted));
+            if parts.len() < 2 {
+                return single(audio).await;
+            }
+            let each = seconds / parts.len() as f64;
+            let pieces = parts.into_iter().map(|p| (p, "audio/ogg", "piece.ogg", each)).collect();
+            (pieces, Some(seconds))
+        }
+        Err(e) => return Err(format!("ffmpeg could not read that recording: {e}")),
+    };
+    if let Some(why) = refusal(cfg, audio.len(), seconds) {
+        return Err(why);
+    }
+    drop(audio);
+    let total = pieces.len();
     let mut texts = Vec::new();
     let mut failed = None;
-    let total = parts.len();
-    for part in parts {
-        match transcribe_bytes(cfg, transport, filename, mime, part, Some(each), retry_delays).await {
-            Ok(text) if !text.is_empty() => texts.push(text),
-            Ok(_) => {}
+    let mut heard = 0usize;
+    for (i, (part, piece_mime, piece_name, each)) in pieces.into_iter().enumerate() {
+        if !keep_going(i, total) {
+            return Err("stopped".to_string());
+        }
+        match transcribe_bytes(cfg, transport, piece_name, piece_mime, part, Some(each), retry_delays).await {
+            Ok(text) => {
+                heard += 1;
+                if !text.is_empty() {
+                    texts.push(text);
+                }
+            }
             Err(e) => failed = Some(e),
         }
     }
-    let mut joined = join_seams(&texts);
+    let joined = join_seams(&texts);
     match failed {
         Some(e) if joined.is_empty() => Err(e),
-        Some(_) => {
-            joined.push_str(&format!(
-                "\n[Only {} of {total} parts of this voice note could be heard. Say that part is missing.]",
-                texts.len()
-            ));
-            Ok(joined)
-        }
-        None => Ok(joined),
+        _ => Ok(Heard { text: joined, pieces: total, heard, seconds }),
     }
+}
+
+/// How long a recording is, as ffmpeg reads it.
+pub async fn probe_seconds(ffmpeg: &Path, audio: &[u8]) -> Option<f64> {
+    let dir = std::env::temp_dir().join(format!("stick-probe-{}-{}", std::process::id(), rand_suffix()));
+    std::fs::create_dir_all(&dir).ok()?;
+    let input = dir.join("in.audio");
+    let told = match std::fs::write(&input, audio) {
+        Ok(()) => {
+            let args = [
+                "-hide_banner".to_string(),
+                "-nostdin".to_string(),
+                "-i".to_string(),
+                input.to_string_lossy().into_owned(),
+            ];
+            match ffmpeg_run(ffmpeg, &args, Duration::from_secs(60)).await {
+                Ok(t) | Err(t) => t,
+            }
+        }
+        Err(_) => String::new(),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    let (secs, _, sound) = crate::video::probe_text(&told);
+    (sound && secs > 0.0).then_some(secs)
+}
+
+/// One piece of a recording: its bytes, type, file name and seconds.
+pub type Piece = (Vec<u8>, &'static str, &'static str, f64);
+
+/// Where each piece starts and how long it runs, the last one to the end.
+pub fn piece_plan(seconds: f64, piece_s: f64, overlap_s: f64) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    let mut start = 0.0;
+    while start < seconds - 0.5 || out.is_empty() {
+        let run = (piece_s + overlap_s).min(seconds - start).max(0.1);
+        out.push((start, run));
+        start += piece_s;
+    }
+    out
+}
+
+/// Cut a recording into mono pieces with ffmpeg: Opus in Ogg, small to
+/// send, or 16 kHz WAV where this ffmpeg has no Opus. Returns the pieces and
+/// the length ffmpeg read. Works in a folder of its own that is removed.
+pub async fn cut_with_ffmpeg(
+    ffmpeg: &Path,
+    audio: &[u8],
+    duration_s: Option<f64>,
+    piece_s: f64,
+    overlap_s: f64,
+) -> Result<(Vec<Piece>, Option<f64>), String> {
+    let dir = std::env::temp_dir().join(format!("stick-cut-{}-{}", std::process::id(), rand_suffix()));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("could not make a work folder: {e}"))?;
+    let result = cut_in(ffmpeg, audio, duration_s, piece_s, overlap_s, &dir).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+async fn ffmpeg_run(bin: &Path, args: &[String], limit: Duration) -> Result<String, String> {
+    let mut cmd = tokio::process::Command::new(bin);
+    cmd.args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
+    match tokio::time::timeout(limit, cmd.output()).await {
+        Err(_) => Err("took too long".to_string()),
+        Ok(Err(e)) => Err(e.to_string()),
+        Ok(Ok(o)) => {
+            let err = String::from_utf8_lossy(&o.stderr).into_owned();
+            if o.status.success() {
+                Ok(err)
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+async fn cut_in(
+    ffmpeg: &Path,
+    audio: &[u8],
+    duration_s: Option<f64>,
+    piece_s: f64,
+    overlap_s: f64,
+    dir: &Path,
+) -> Result<(Vec<Piece>, Option<f64>), String> {
+    let input = dir.join("in.audio");
+    std::fs::write(&input, audio).map_err(|e| format!("could not save the recording: {e}"))?;
+    let inp = input.to_string_lossy().into_owned();
+    let s = |x: &str| x.to_string();
+    // With no output ffmpeg exits with an error, but it has said what it read.
+    let told =
+        match ffmpeg_run(ffmpeg, &[s("-hide_banner"), s("-nostdin"), s("-i"), inp.clone()], Duration::from_secs(60))
+            .await
+        {
+            Ok(t) | Err(t) => t,
+        };
+    let (probed, _, has_sound) = crate::video::probe_text(&told);
+    if !has_sound {
+        let why = told.lines().last().unwrap_or("").trim().to_string();
+        return Err(if why.is_empty() { "it has no sound ffmpeg can read".to_string() } else { why });
+    }
+    let seconds = if probed > 0.0 { probed } else { duration_s.unwrap_or(0.0) };
+    if seconds <= 0.0 {
+        return Err("ffmpeg could not tell how long it is".to_string());
+    }
+    let mut opus = true;
+    let mut pieces = Vec::new();
+    for (i, (start, run)) in piece_plan(seconds, piece_s, overlap_s).into_iter().enumerate() {
+        loop {
+            let out = dir.join(format!("piece{i}.{}", if opus { "ogg" } else { "wav" }));
+            let mut args = vec![
+                s("-nostdin"),
+                s("-loglevel"),
+                s("error"),
+                s("-y"),
+                s("-ss"),
+                format!("{start:.3}"),
+                s("-t"),
+                format!("{run:.3}"),
+                s("-i"),
+                inp.clone(),
+                s("-vn"),
+                s("-ac"),
+                s("1"),
+                s("-ar"),
+                s("16000"),
+            ];
+            if opus {
+                args.extend([s("-c:a"), s("libopus"), s("-b:a"), s("24k"), s("-f"), s("ogg")]);
+            } else {
+                args.extend([s("-c:a"), s("pcm_s16le"), s("-f"), s("wav")]);
+            }
+            args.push(out.to_string_lossy().into_owned());
+            match ffmpeg_run(ffmpeg, &args, Duration::from_secs(120)).await {
+                Ok(_) => {
+                    let bytes = std::fs::read(&out).map_err(|e| format!("could not read a piece back: {e}"))?;
+                    let _ = std::fs::remove_file(&out);
+                    let (mime, name) = if opus { ("audio/ogg", "piece.ogg") } else { ("audio/wav", "piece.wav") };
+                    pieces.push((bytes, mime, name, run));
+                    break;
+                }
+                Err(_) if opus => opus = false,
+                Err(e) => return Err(e.lines().last().unwrap_or("").trim().to_string()),
+            }
+        }
+    }
+    Ok((pieces, Some(seconds)))
 }
 
 /// The words of an answer, without the segments the model itself disowns:

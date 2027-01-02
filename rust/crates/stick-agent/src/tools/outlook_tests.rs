@@ -802,3 +802,98 @@ async fn his_outlook_contacts_are_a_source_for_finding_a_person() {
     assert_eq!(priya.emails[0].source, "Outlook contacts, mail you sent");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Graph's calendar view holding a standup at 10:00 and a one-to-one at
+/// 16:00 on Tuesday 5 January, Kolkata time.
+fn tuesday_graph() -> Handler {
+    Arc::new(|s: &Seen| {
+        if s.method == "GET" && s.path.starts_with("/graph/me/calendarView?") {
+            return answer(
+                200,
+                json!({"value": [
+                    {"id": "ev-121", "subject": "1:1 with Priya", "isAllDay": false, "type": "singleInstance",
+                     "start": {"dateTime": "2027-01-05T10:30:00.0000000", "timeZone": "UTC"},
+                     "end": {"dateTime": "2027-01-05T11:00:00.0000000", "timeZone": "UTC"}},
+                    {"id": "ev-standup", "subject": "Standup", "isAllDay": false, "type": "singleInstance",
+                     "start": {"dateTime": "2027-01-05T04:30:00.0000000", "timeZone": "UTC"},
+                     "end": {"dateTime": "2027-01-05T04:45:00.0000000", "timeZone": "UTC"}}
+                ]})
+                .to_string(),
+            );
+        }
+        answer(404, "{}")
+    })
+}
+
+fn day_view_over(dir: &Path, calendars: Vec<Arc<dyn Tool>>) -> crate::tools_everyday::DayViewTool {
+    let store: Arc<dyn stick_core::Store> = Arc::new(stick_store::SqliteStore::open(dir).unwrap());
+    crate::tools_everyday::DayViewTool::new(
+        store,
+        Arc::new(stick_core::clock::FakeClock::new(MON)),
+        "Asia/Kolkata".into(),
+        None,
+    )
+    .with_other_calendars(Arc::new(move || calendars.clone()))
+}
+
+/// "What's on tomorrow?" with only Outlook connected reads its calendar.
+#[tokio::test]
+async fn the_day_view_reads_an_outlook_calendar_when_google_is_not_connected() {
+    let (base, log) = stand_in(tuesday_graph()).await;
+    let dir = temp("dayview-outlook");
+    let outlook: Arc<dyn Tool> = Arc::new(OutlookCalendarTool {
+        ms: connected(&base, &dir),
+        clock: Arc::new(stick_core::clock::FakeClock::new(MON)),
+        tz: "Asia/Kolkata".into(),
+    });
+    let out =
+        day_view_over(&dir.join("data"), vec![outlook]).call(json!({"day": "tomorrow"}), &ctx(&dir)).await.unwrap();
+    assert!(out.ok, "{}", out.text);
+    let t = &out.text;
+    assert!(t.starts_with("Tomorrow (Tue 05 Jan 2027)"), "{t}");
+    assert!(t.contains("- [ev-standup] 2027-01-05T10:00:00+05:30"), "{t}");
+    assert!(t.find("ev-standup").unwrap() < t.find("ev-121").unwrap(), "in time order: {t}");
+    assert!(!t.contains("No calendar is connected"), "{t}");
+    // Tuesday in Kolkata, asked of Graph in UTC.
+    let seen = log.lock().unwrap()[0].clone();
+    assert!(seen.path.contains("startDateTime=2027-01-04T18:30:00Z"), "{}", seen.path);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// With CalDAV and Outlook both connected, the day holds both, merged by
+/// time in his zone, each event saying which calendar it is in.
+#[tokio::test]
+async fn the_day_view_merges_caldav_and_outlook_by_time() {
+    let (base, _) = stand_in(tuesday_graph()).await;
+    let dir = temp("dayview-both");
+    let outlook: Arc<dyn Tool> = Arc::new(OutlookCalendarTool {
+        ms: connected(&base, &dir),
+        clock: Arc::new(stick_core::clock::FakeClock::new(MON)),
+        tz: "Asia/Kolkata".into(),
+    });
+    let yoga = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:yoga\r\nDTSTART:20270105T013000Z\r\nDTEND:20270105T023000Z\r\nSUMMARY:Yoga\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let lunch = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:lunch\r\nDTSTART:20270105T063000Z\r\nDTEND:20270105T073000Z\r\nSUMMARY:Lunch with Asha\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    let listing = crate::tools_caldav::tests::listing_of(&[("lunch.ics", lunch), ("yoga.ics", yoga)]);
+    let caldav: Arc<dyn Tool> =
+        Arc::new(crate::tools_caldav::tests::stand_in_list_tool(listing, MON, "Asia/Kolkata").await);
+    let out = day_view_over(&dir.join("data"), vec![caldav, outlook])
+        .call(json!({"day": "2027-01-05"}), &ctx(&dir))
+        .await
+        .unwrap();
+    assert!(out.ok, "{}", out.text);
+    let t = &out.text;
+    let order: Vec<usize> = [
+        "[yoga.ics] 2027-01-05T07:00:00+05:30",
+        "[ev-standup] 2027-01-05T10:00:00+05:30",
+        "[lunch.ics] 2027-01-05T12:00:00+05:30",
+        "[ev-121] 2027-01-05T16:00:00+05:30",
+    ]
+    .iter()
+    .map(|k| t.find(k).unwrap_or_else(|| panic!("{k} missing: {t}")))
+    .collect();
+    assert!(order.windows(2).all(|w| w[0] < w[1]), "not merged by time: {t}");
+    assert!(t.contains("| Yoga (CalDAV)") && t.contains("| Standup (Outlook)"), "{t}");
+    // Both sit in one block of outside text.
+    assert_eq!(t.matches("[BEGIN UNTRUSTED CALENDAR").count(), 1, "{t}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

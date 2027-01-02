@@ -258,8 +258,8 @@ providers:
 #   asr_model: ""             # with local: the model file, e.g. /opt/whisper/ggml-base.bin
 #   asr_language: ""          # "" = detected, which keeps Hinglish readable
 #   asr_prompt: ""            # "" = a built-in Hinglish hint
-#   max_mb: 25                # a bigger voice note is refused
-#   max_seconds: 1800         # and a longer one
+#   max_mb: 25                # the most sent to be heard at once; a long recording goes in pieces
+#   max_seconds: 10800        # the longest recording taken (3 hours)
 
 limits:
   # STICK_SANDBOX_LAUNCHER in the environment names another sandbox launcher.
@@ -289,6 +289,16 @@ paths:
   # app's data folder, its databases, its secrets store and key). Each entry is
   # a path; a tool call that names one is refused with the reason.
   deny: []
+
+# HIS OWN FILES (off unless set): the folders on this computer Stick may
+# find, list, send, move, rename and put in the trash ("send me resume.pdf",
+# "clean up Downloads"). Only these folders and what is inside them; links
+# leading out of them, ~/.ssh, keyrings, browser profiles, .env files and this
+# app's own secrets stay out of reach. Moving, renaming and the trash wait for
+# your tap on a card; nothing is ever deleted.
+pc:
+  folders: []
+  # folders: [~/Documents, ~/Downloads, ~/Pictures]
 
 timezone: Asia/Calcutta
 

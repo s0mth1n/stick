@@ -127,6 +127,11 @@ const LATER: &[&str] = &[
     "outlook_search",
     "outlook_send",
     "outlook_tidy",
+    // his own computer: his files in the folders he named, and the PC itself
+    "pc_files",
+    "pc_system",
+    // a recording already in his folder, heard and written up
+    "transcribe",
     // his home hub: home_control reads a device and sets a thermostat too
     "home_devices",
     "home_set_temperature",
@@ -214,6 +219,22 @@ mod tests {
         ] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
+    }
+
+    /// "send me resume.pdf from my laptop", "what's using the CPU": found by a
+    /// search, so the tools sent with every message stay under their cap.
+    #[test]
+    fn his_computer_tools_wait_to_be_found() {
+        for name in ["pc_files", "pc_system"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "transcribe the lecture in my downloads": found by a search, so no
+    /// message pays for its schema.
+    #[test]
+    fn a_recording_in_his_folder_can_be_transcribed_once_found() {
+        assert!(super::later("transcribe") && offered("transcribe") && !super::core("transcribe"));
     }
 
     #[test]
