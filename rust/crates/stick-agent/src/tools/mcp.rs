@@ -424,11 +424,20 @@ done
     }
 
     async fn start_fake_http() -> (String, tokio::task::JoinHandle<()>) {
+        let (url, handle, _) = start_fake_http_logged().await;
+        (url, handle)
+    }
+
+    /// The same server, keeping the Authorization header of every request.
+    async fn start_fake_http_logged() -> (String, tokio::task::JoinHandle<()>, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let url = format!("http://127.0.0.1:{port}/mcp");
+        let auth_log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let keep = Arc::clone(&auth_log);
         let handle = tokio::spawn(async move {
             while let Ok((mut sock, _)) = listener.accept().await {
+                let keep = Arc::clone(&keep);
                 tokio::spawn(async move {
                     let mut buf = Vec::new();
                     let mut tmp = [0u8; 4096];
@@ -450,6 +459,7 @@ done
                         }
                     }
                     let cl: usize = headers.get("content-length").and_then(|s| s.parse().ok()).unwrap_or(0);
+                    keep.lock().unwrap().push(headers.get("authorization").cloned().unwrap_or_default());
                     while buf.len() < hdr_end + cl {
                         let Ok(n) = sock.read(&mut tmp).await else { return };
                         if n == 0 {
@@ -484,7 +494,7 @@ done
                 });
             }
         });
-        (url, handle)
+        (url, handle, auth_log)
     }
 
     /// A hosted tool server with its own sign-in, in as few lines as works.
@@ -764,6 +774,267 @@ done
 
         http_task.abort();
         std::env::remove_var(tok_var);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Stands in for the secure-link tool and keeps what it was asked.
+    struct FakeLink(Arc<Mutex<Vec<Value>>>);
+
+    #[async_trait]
+    impl Tool for FakeLink {
+        fn spec(&self) -> ToolSpec {
+            ToolSpec { name: "request_secret".into(), description: String::new(), parameters: json!({}) }
+        }
+        async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+            self.0.lock().unwrap().push(args);
+            Ok(ToolOutput::ok("Sent a one-time secure entry link."))
+        }
+    }
+
+    fn test_catalog(github_url: &str, notion_url: &str) -> Vec<crate::tools_apps::App> {
+        use crate::tools_apps::{App, Auth};
+        vec![
+            App {
+                name: "github".into(),
+                title: "GitHub".into(),
+                url: github_url.into(),
+                auth: Auth::Token { secret: "GITHUB_TOKEN".into(), hosts: vec!["127.0.0.1".into()] },
+                aliases: vec!["gh".into()],
+            },
+            App {
+                name: "notion".into(),
+                title: "Notion".into(),
+                url: notion_url.into(),
+                auth: Auth::OAuth,
+                aliases: vec![],
+            },
+        ]
+    }
+
+    /// The add tool with the made-up servers for the listed apps, put where
+    /// his tap finds it.
+    fn put_add_tool(agent: &Agent, catalog: Vec<crate::tools_apps::App>) -> Arc<dyn Tool> {
+        let broker: Arc<dyn ApprovalBroker> = Arc::new(WeakAgentOps(Arc::downgrade(&agent.shared)));
+        let tool: Arc<dyn Tool> = Arc::new(
+            crate::tools_apps::AddToolServer::new(Arc::downgrade(&agent.shared), Some(broker)).with_catalog(catalog),
+        );
+        agent.shared.front_tools.lock().unwrap().register(Arc::clone(&tool));
+        tool
+    }
+
+    fn last_card_id(ch: &CaptureChannel) -> (String, String) {
+        let sent = ch.sent.lock().unwrap();
+        let card = sent.last().expect("a card");
+        let id = card.buttons[0].callback_data.strip_prefix("ap:").expect("an approve button").to_string();
+        (id, card.text.clone())
+    }
+
+    fn servers_in(path: &Path) -> Value {
+        let v: Value = serde_json::from_slice(&fs::read(path).unwrap_or_else(|_| b"{}".to_vec())).unwrap();
+        v.get("servers").cloned().unwrap_or(json!({}))
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)] // the secret store is one per process
+    async fn connect_my_github_sends_a_secure_link_then_adds_the_server_after_his_tap() {
+        let _guard = crate::secret_test_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("addgh");
+        stick_safety::secrets::configure(dir.to_str().unwrap()).unwrap();
+        let (url, srv, auth_log) = start_fake_http_logged().await;
+        let cfg_path = dir.join("mcp.json");
+        let (agent, ch, store) = make_agent(&dir, make_cfg(&dir, cfg_path.to_str().unwrap()));
+        let _ = agent.start_mcp().await;
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        agent.shared.front_tools.lock().unwrap().register(Arc::new(FakeLink(Arc::clone(&asked))));
+        // no key saved: no GitHub tool of its own yet
+        assert!(agent.shared.front_tools.lock().unwrap().get("github").is_none());
+        let add = put_add_tool(&agent, test_catalog(&url, "https://notion.invalid/mcp"));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+
+        // a key pasted into the chat is refused, with the secure link as the way
+        let pasted = format!("ghp_{}", "aB1cD2eF9".repeat(4));
+        let refused = add.call(json!({"app": "github", "token": pasted}), &ctx).await.unwrap();
+        assert!(!refused.ok, "{}", refused.text);
+        assert!(refused.text.contains("never taken from the chat") && refused.text.contains("secure link"));
+        assert!(!refused.text.contains(&pasted));
+        let in_words = add.call(json!({"app": format!("github {pasted}")}), &ctx).await.unwrap();
+        assert!(!in_words.ok && in_words.text.contains("secure link"), "{}", in_words.text);
+        assert!(asked.lock().unwrap().is_empty() && ch.sent.lock().unwrap().is_empty());
+        assert!(!cfg_path.exists());
+
+        // no key yet: he gets a secure link for it, and nothing is added
+        let first = add.call(json!({"app": "GitHub"}), &ctx).await.unwrap();
+        assert!(first.ok && first.text.contains("secure link for GITHUB_TOKEN"), "{}", first.text);
+        let link_args = asked.lock().unwrap().clone();
+        assert_eq!(link_args.len(), 1);
+        assert_eq!(link_args[0]["name"], json!("GITHUB_TOKEN"));
+        assert_eq!(link_args[0]["hosts"], json!(["127.0.0.1"]));
+        assert!(ch.sent.lock().unwrap().is_empty(), "no card before the key is in");
+        assert!(!cfg_path.exists());
+
+        // he enters the key through the link (as the form would save it)
+        let key = "made-up-github-key-778899";
+        stick_safety::secrets::save("GITHUB_TOKEN", key, &["127.0.0.1".to_string()], None).unwrap();
+        let second = add.call(json!({"app": "gh"}), &ctx).await.unwrap();
+        assert!(second.ok && second.text.contains("Waiting on your tap"), "{}", second.text);
+        let (ap_id, card_text) = last_card_id(&ch);
+        assert!(
+            card_text.contains(&format!("add the app \"GitHub\" (from the built-in list) at {url}")),
+            "{card_text}"
+        );
+        assert!(card_text.contains("signing in with your saved key GITHUB_TOKEN"), "{card_text}");
+        assert!(!cfg_path.exists(), "written before his tap");
+
+        agent.app_approval_decide(&ap_id, true, None, None).await.unwrap();
+        let done = ch.sent.lock().unwrap().last().unwrap().text.clone();
+        assert!(done.contains(&format!("Added GitHub ({url})")) && done.contains("1 of its tools are ready"), "{done}");
+        let servers = servers_in(&cfg_path);
+        assert_eq!(
+            servers["github"],
+            json!({"transport": "http", "url": url, "headers": {"Authorization": "Bearer {{secret:GITHUB_TOKEN}}"}, "allow_local": true})
+        );
+        // the key came from the secret store: it reached the server, never the file
+        assert!(!fs::read_to_string(&cfg_path).unwrap().contains(key));
+        assert!(
+            auth_log.lock().unwrap().iter().any(|a| a == &format!("Bearer {key}")),
+            "{:?}",
+            auth_log.lock().unwrap()
+        );
+        let reg = agent.shared.front_tools.lock().unwrap().clone();
+        assert!(reg.get("mcp__github__status").is_some());
+        // and GitHub's own tools are there now that the key is saved
+        for name in ["github", "github_comment", "github_watch"] {
+            assert!(reg.get(name).is_some(), "{name}");
+        }
+        let _ = store;
+        srv.abort();
+        stick_safety::secrets::reset();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)] // removing forgets a sign-in in the one secret store
+    async fn a_typed_address_is_marked_as_not_listed_and_removing_is_carded_too() {
+        let _guard = crate::secret_test_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("addcustom");
+        let (url, srv) = start_fake_http().await;
+        let cfg_path = dir.join("mcp.json");
+        // a file he approved keeps its other servers, and its pin follows his tap
+        let mine = json!({"servers": {"notes": {"transport": "http", "url": url, "allow_local": true}}});
+        fs::write(&cfg_path, serde_json::to_vec(&mine).unwrap()).unwrap();
+        let (agent, ch, store) = make_agent(&dir, make_cfg(&dir, cfg_path.to_str().unwrap()));
+        store.kv_set("mcp_pin", &config_hash(&fs::read(&cfg_path).unwrap())).unwrap();
+        let _ = agent.start_mcp().await;
+        let add = put_add_tool(&agent, test_catalog("https://github.invalid/mcp/", "https://notion.invalid/mcp"));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+
+        let asked = add.call(json!({"url": url, "name": "mytools"}), &ctx).await.unwrap();
+        assert!(asked.ok && asked.text.contains("Waiting on your tap"), "{}", asked.text);
+        let (ap_id, card_text) = last_card_id(&ch);
+        assert!(card_text.contains(&format!("add the tool server \"mytools\" at {url}")), "{card_text}");
+        assert!(card_text.contains("NOT from the built-in list"), "{card_text}");
+        assert!(servers_in(&cfg_path).get("mytools").is_none(), "written before his tap");
+
+        agent.app_approval_decide(&ap_id, true, None, None).await.unwrap();
+        let servers = servers_in(&cfg_path);
+        assert_eq!(servers["mytools"], json!({"transport": "http", "url": url, "allow_local": true}));
+        assert_eq!(servers["notes"], mine["servers"]["notes"]);
+        assert_eq!(store.kv_get("mcp_pin").unwrap().unwrap(), config_hash(&fs::read(&cfg_path).unwrap()));
+        assert!(!agent.mcp_status().await["locked"].as_bool().unwrap_or(false));
+        assert!(agent.shared.front_tools.lock().unwrap().get("mcp__mytools__status").is_some());
+
+        // an address with a password or a query in it is refused outright
+        let bad = add.call(json!({"url": "https://me:pw@tools.example.com/mcp"}), &ctx).await.unwrap();
+        assert!(!bad.ok, "{}", bad.text);
+
+        // removing: a card first, then it's gone, with its tools
+        let remove = agent.shared.front_tools.lock().unwrap().get("remove_tool_server").expect("the remove tool");
+        let sent_before = ch.sent.lock().unwrap().len();
+        let r = remove.call(json!({"server": "mytools"}), &ctx).await.unwrap();
+        assert!(r.ok && r.text.contains("Waiting on your tap"), "{}", r.text);
+        assert_eq!(ch.sent.lock().unwrap().len(), sent_before + 1);
+        let (rm_id, rm_text) = last_card_id(&ch);
+        assert!(rm_text.contains(&format!("remove the tool server \"mytools\" ({url}) and its tools")), "{rm_text}");
+        assert!(servers_in(&cfg_path).get("mytools").is_some(), "removed before his tap");
+        agent.app_approval_decide(&rm_id, true, None, None).await.unwrap();
+        let servers = servers_in(&cfg_path);
+        assert!(servers.get("mytools").is_none() && servers.get("notes").is_some(), "{servers}");
+        assert!(agent.shared.front_tools.lock().unwrap().get("mcp__mytools__status").is_none());
+        assert!(agent.shared.front_tools.lock().unwrap().get("mcp__notes__status").is_some());
+        srv.abort();
+        stick_safety::secrets::reset();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn add_notion_is_carded_then_offers_its_sign_in() {
+        let _guard = crate::secret_test_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("addnotion");
+        let (base, srv) = start_fake_signin_server().await;
+        let cfg_path = dir.join("mcp.json");
+        let (agent, ch, _store) = make_agent(&dir, make_cfg(&dir, cfg_path.to_str().unwrap()));
+        let _ = agent.start_mcp().await;
+        let add = put_add_tool(&agent, test_catalog("https://github.invalid/mcp/", &format!("{base}/mcp")));
+        let ctx = ToolContext::front(dir.clone(), 1, None, None);
+        let asked = add.call(json!({"app": "notion"}), &ctx).await.unwrap();
+        assert!(asked.ok, "{}", asked.text);
+        let (ap_id, card_text) = last_card_id(&ch);
+        assert!(card_text.contains("add the app \"Notion\" (from the built-in list)"), "{card_text}");
+        assert!(card_text.contains("then you sign in on its own page"), "{card_text}");
+        assert!(!cfg_path.exists());
+        agent.app_approval_decide(&ap_id, true, None, None).await.unwrap();
+        let done = ch.sent.lock().unwrap().last().unwrap().text.clone();
+        assert!(done.contains("call connect_tool_server with server \"notion\""), "{done}");
+        assert_eq!(servers_in(&cfg_path)["notion"]["oauth"], json!(true));
+        assert!(agent.shared.front_tools.lock().unwrap().get("connect_tool_server").is_some());
+        // Slack is not on the list, and says why
+        let slack = add.call(json!({"app": "slack"}), &ctx).await.unwrap();
+        assert!(!slack.ok && slack.text.contains("Slack"), "{}", slack.text);
+        srv.abort();
+        stick_safety::secrets::reset();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn github_watches_ride_the_watch_tick_and_its_tools_come_with_a_saved_key() {
+        let _guard = crate::secret_test_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = tmp_dir("ghwire");
+        stick_safety::secrets::configure(dir.to_str().unwrap()).unwrap();
+        let cfg_path = dir.join("mcp.json");
+        let (agent, _ch, store) = make_agent(&dir, make_cfg(&dir, cfg_path.to_str().unwrap()));
+        assert!(agent.shared.front_tools.lock().unwrap().get("github").is_none());
+        // a GitHub watch with no key: the watch tick looks at it (and backs off) without reaching anyone
+        let id = store
+            .watch_add(
+                "github:ci:acme/crux",
+                crate::tools_github::GITHUB_MODE,
+                None,
+                600,
+                0.0,
+                None,
+                0,
+                true,
+                "github",
+                None,
+                None,
+                None,
+                0.0,
+            )
+            .unwrap();
+        let told = agent.tick_watches().await;
+        assert_eq!(told, 0);
+        let w = store.watches_active().unwrap().into_iter().find(|w| w.id == id).unwrap();
+        assert_eq!(w.failures, 1, "the watch tick did not look at the GitHub watch");
+        // with his key saved, GitHub's own tools are registered at start
+        stick_safety::secrets::save("GITHUB_TOKEN", "made-up-github-key-1122", &["api.github.com".to_string()], None)
+            .unwrap();
+        let (agent2, _ch2, _store2) = make_agent(&dir, make_cfg(&dir, cfg_path.to_str().unwrap()));
+        for name in ["github", "github_comment", "github_watch", "add_tool_server", "remove_tool_server"] {
+            assert!(agent2.shared.front_tools.lock().unwrap().get(name).is_some(), "{name}");
+        }
+        stick_safety::secrets::reset();
         let _ = fs::remove_dir_all(&dir);
     }
 }

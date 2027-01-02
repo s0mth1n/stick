@@ -42,6 +42,10 @@ pub const OUTBOUND: &[&str] = &[
     // a Drive share reaches another person; a doc edit puts words in a doc others may read
     "drive_share",
     "docs_edit",
+    // a GitHub comment is posted where others read it; an added server is
+    // reached with what the card names
+    "github_comment",
+    "add_tool_server",
 ];
 pub const OUTBOUND_PREFIXES: &[&str] = &["browser_", "phone_", "mcp__"];
 pub const FILE_OUT: &[&str] = &["drive_upload", "mail_send", "mail_draft", "mailbox_send", "outlook_send"];
@@ -884,6 +888,15 @@ mod tests {
         assert!(inspect("docs_edit", &edit, None).is_some());
         let share = json!({"file_id": "f1", "email": "ravi@example.com", "role": "reader"});
         assert!(inspect("drive_share", &share, None).is_none());
+        // a GitHub comment and an added tool server go out: a key in them is caught
+        assert!(is_outbound("github_comment") && is_outbound("add_tool_server"));
+        let comment = json!({"repo": "acme/widgets", "number": 7, "body": format!("try {leak_key}")});
+        assert!(inspect("github_comment", &comment, None).is_some());
+        assert!(inspect("github_comment", &json!({"repo": "acme/widgets", "number": 7, "body": "looks good"}), None)
+            .is_none());
+        let add = json!({"url": format!("https://mcp.example.com/mcp/{leak_key}"), "name": "example"});
+        assert!(inspect("add_tool_server", &add, None).is_some());
+        assert!(inspect("add_tool_server", &json!({"app": "notion"}), None).is_none());
         // an unsubscribe goes out: its args are inspected like any send
         for name in ["mail_tidy", "mailbox_tidy"] {
             assert!(is_outbound(name), "{name}");

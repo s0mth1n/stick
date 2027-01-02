@@ -573,4 +573,7 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     crate::tools_search::register(shared);
     crate::tools_import::register(shared);
     crate::groupchat::register(shared);
+    // adding apps from the chat; GitHub's own tools once his key is saved
+    crate::tools_apps::register(shared);
+    crate::tools_github::register(shared);
 }

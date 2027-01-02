@@ -170,6 +170,8 @@ mod front_surface;
 mod groupchat;
 #[path = "reply/together.rs"]
 mod together;
+#[path = "tools/apps.rs"]
+mod tools_apps;
 #[path = "tools/caldav.rs"]
 mod tools_caldav;
 #[path = "tools/chart.rs"]
@@ -182,6 +184,8 @@ mod tools_contacts;
 mod tools_desktop;
 #[path = "tools/files.rs"]
 mod tools_files;
+#[path = "tools/github.rs"]
+mod tools_github;
 #[path = "tools/google_more.rs"]
 mod tools_gmore;
 #[path = "tools/google.rs"]
@@ -1760,6 +1764,8 @@ impl Agent {
         .await;
         let mut alerts = alerts;
         alerts.extend(watches::tick_mail_watches(&self.shared, now).await);
+        let gh = tools_github::client(&self.shared);
+        alerts.extend(tools_github::tick_github_watches(self.shared.store.as_ref(), &gh, now).await);
         let count = alerts.len();
         for (_wid, msg) in alerts {
             let _ = autonomous_say_inner(&self.shared, &msg, "watch", None, None).await;
@@ -2080,6 +2086,8 @@ impl Agent {
                             .await;
                             let mut alerts = alerts;
                             alerts.extend(watches::tick_mail_watches(&sh, now).await);
+                            let gh = tools_github::client(&sh);
+                            alerts.extend(tools_github::tick_github_watches(sh.store.as_ref(), &gh, now).await);
                             for (_wid, msg) in alerts {
                                 let _ = autonomous_say_inner(&sh, &msg, "watch", None, None).await;
                             }

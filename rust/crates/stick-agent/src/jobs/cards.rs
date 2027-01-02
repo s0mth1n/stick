@@ -584,6 +584,9 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
         "pc_files" => "a change to your files",
         "pc_system" => "a step on your computer",
         "personal_log" => "a log entry to delete",
+        "github_comment" => "a comment to post",
+        "add_tool_server" => "an app to add",
+        "remove_tool_server" => "an app to remove",
         n if n.starts_with("browser") => "a step in the browser",
         _ => "one more step",
     }
@@ -610,6 +613,15 @@ pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
             _ => "opening it on your computer".to_string(),
         },
         "personal_log" => "deleting the log entry".to_string(),
+        "github_comment" => {
+            let repo = item.args.get("repo").and_then(serde_json::Value::as_str).unwrap_or("");
+            match item.args.get("number").and_then(serde_json::Value::as_i64) {
+                Some(n) if !repo.is_empty() => format!("the comment on {repo}#{n}"),
+                _ => "the comment".to_string(),
+            }
+        }
+        "add_tool_server" => "adding the app".to_string(),
+        "remove_tool_server" => "removing the app".to_string(),
         "send_person" => {
             if to.is_empty() {
                 "the message".to_string()
@@ -726,6 +738,20 @@ pub(crate) fn card_outcome(item: &PendingOwnerApproval, granted: bool) -> String
                 "Deleting that entry from your log now.".to_string()
             } else {
                 "The entry stays in your log.".to_string()
+            }
+        }
+        "adding the app" => {
+            if granted {
+                "Adding it now.".to_string()
+            } else {
+                "Nothing was added.".to_string()
+            }
+        }
+        "removing the app" => {
+            if granted {
+                "Removing it now.".to_string()
+            } else {
+                "It stays connected.".to_string()
             }
         }
         "" => plain_outcome(&item.tool_name, granted),
@@ -1050,5 +1076,24 @@ mod pc_card_tests {
         assert_eq!(card_outcome(&edit, false), "The doc stays as it is.");
         let del = card("google_tasks", serde_json::json!({"action": "delete"}));
         assert_eq!(card_outcome(&del, true), "Deleting the task now.");
+    }
+
+    /// A tap on a GitHub comment, or on adding or removing an app, says what
+    /// happens in his words.
+    #[test]
+    fn a_tap_on_a_comment_or_an_app_card_says_what_happens() {
+        assert_eq!(tool_in_words("github_comment"), "a comment to post");
+        assert_eq!(tool_in_words("add_tool_server"), "an app to add");
+        assert_eq!(tool_in_words("remove_tool_server"), "an app to remove");
+        let c = card("github_comment", serde_json::json!({"repo": "acme/widgets", "number": 7, "body": "lgtm"}));
+        assert_eq!(card_thing(&c), "the comment on acme/widgets#7");
+        assert_eq!(card_outcome(&c, true), "Sending the comment on acme/widgets#7.");
+        assert_eq!(card_outcome(&c, false), "The comment on acme/widgets#7 will not be sent.");
+        let add = card("add_tool_server", serde_json::json!({"app": "notion"}));
+        assert_eq!(card_outcome(&add, true), "Adding it now.");
+        assert_eq!(card_outcome(&add, false), "Nothing was added.");
+        let rm = card("remove_tool_server", serde_json::json!({"server": "notion"}));
+        assert_eq!(card_outcome(&rm, true), "Removing it now.");
+        assert_eq!(card_outcome(&rm, false), "It stays connected.");
     }
 }

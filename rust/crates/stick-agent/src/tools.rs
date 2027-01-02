@@ -118,6 +118,15 @@ impl ToolRegistry {
         self.tools.insert(name, tool);
     }
 
+    /// Drops every tool whose name starts with `prefix` (a removed tool
+    /// server's tools), returning how many went.
+    pub fn remove_prefixed(&mut self, prefix: &str) -> usize {
+        let before = self.tools.len();
+        self.tools.retain(|name, _| !name.starts_with(prefix));
+        self.order.retain(|name| !name.starts_with(prefix));
+        before - self.tools.len()
+    }
+
     pub fn with_deny_patterns(&mut self, patterns: Vec<String>) {
         self.deny_patterns = patterns;
     }

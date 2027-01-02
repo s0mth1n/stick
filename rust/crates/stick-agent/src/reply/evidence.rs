@@ -89,6 +89,10 @@ pub struct TurnEvidence {
     pub google_done: Vec<&'static str>,
     /// A doc edit, Drive share or task delete that waits on his tap.
     pub google_waiting: bool,
+    /// Apps and GitHub this turn: "added", "removed", "commented".
+    pub app_done: Vec<&'static str>,
+    /// An app to add or remove, or a comment, that waits on his tap.
+    pub app_waiting: bool,
     /// Where a file named in the reply may already be from an earlier turn.
     pub data_dir: Option<std::path::PathBuf>,
 }
@@ -241,6 +245,20 @@ impl TurnEvidence {
                     self.google_waiting = true;
                 }
             }
+            "add_tool_server" | "remove_tool_server" | "github_comment" | "connect_tool_server" => {
+                let said = out.trim_start();
+                let low = said.to_ascii_lowercase();
+                match tool {
+                    "add_tool_server" if said.starts_with("Added ") => self.app_done.push("added"),
+                    "connect_tool_server" if said.starts_with("Signed in to ") => self.app_done.push("added"),
+                    "remove_tool_server" if said.starts_with("Removed ") => self.app_done.push("removed"),
+                    "github_comment" if said.starts_with("Commented on ") => self.app_done.push("commented"),
+                    _ if low.contains("tap") && (low.contains("waiting") || low.contains("card")) => {
+                        self.app_waiting = true
+                    }
+                    _ => {}
+                }
+            }
             "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => {
                 if let Some(done) = tidied_of(out) {
                     self.mail_tidied.push(done);
@@ -353,6 +371,45 @@ fn google_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
         });
     }
     None
+}
+
+/// A sentence saying an app was added or removed, or a comment posted on
+/// GitHub, must have that change behind it this turn.
+fn app_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static COMMENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static ACTIVE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PASSIVE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let comment = COMMENT.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+|already\s+)?commented\b|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+|already\s+)?(?:posted|left|added)\s+(?:a|the|your|my)\s+comment\b|\bcomment\s+(?:is|has been|was)\s+(?:now\s+)?posted\b)").unwrap()
+    });
+    let active = ACTIVE.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:done[.,:!]?\s*|ok(?:ay)?[.,:!]?\s*)?|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+|already\s+)?)(added|connected|set up|hooked up|removed|disconnected)\s+(?:your\s+|the\s+)?(?:notion|github|linear|todoist|slack|(?:tool|mcp)\s+server)\b").unwrap()
+    });
+    let passive = PASSIVE.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:notion|github|linear|todoist|slack)(?:\s+(?:server|app))?\s+(?:is|has been)\s+(?:now\s+)?(connected|added|set up|removed|disconnected)\b").unwrap()
+    });
+    let done = |k: &str| ev.app_done.contains(&k);
+    if comment.is_match(s) {
+        if done("commented") {
+            return None;
+        }
+        return Some(if ev.app_waiting {
+            "Nothing has been posted yet: the comment waits for your tap on the card.".to_string()
+        } else {
+            "No comment was posted in this turn.".to_string()
+        });
+    }
+    let verb = active.captures(s).or_else(|| passive.captures(s)).map(|c| c[1].to_ascii_lowercase())?;
+    let removing = matches!(verb.as_str(), "removed" | "disconnected");
+    if done(if removing { "removed" } else { "added" }) {
+        return None;
+    }
+    Some(match (removing, ev.app_waiting) {
+        (false, true) => "Nothing has been added yet: it waits for your tap on the card.".to_string(),
+        (false, false) => "Nothing was added: no app was connected in this turn.".to_string(),
+        (true, true) => "Nothing has been removed yet: it waits for your tap on the card.".to_string(),
+        (true, false) => "Nothing was removed in this turn.".to_string(),
+    })
 }
 
 /// `(verb, count)` out of a tidy tool's "Tidied: archived 12 messages" line.
@@ -1067,6 +1124,10 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             continue;
         }
         if let Some(line) = google_claim_line(&s, ev) {
+            out.push((line, sep));
+            continue;
+        }
+        if let Some(line) = app_claim_line(&s, ev) {
             out.push((line, sep));
             continue;
         }
@@ -2366,5 +2427,57 @@ mod log_claim_tests {
             verify_file_and_channel_claims("Logged it.", &read),
             "Nothing was written to your log in this turn."
         );
+    }
+
+    /// "I've added Notion" and "I've commented on the PR" stand only on an
+    /// add or a comment that went through in the turn; a card still up says so.
+    #[test]
+    fn a_claimed_app_or_comment_needs_the_change_behind_it() {
+        let none = TurnEvidence::default();
+        let said = [
+            ("I've added Notion.", "Nothing was added: no app was connected in this turn."),
+            ("Done, connected your GitHub.", "Nothing was added: no app was connected in this turn."),
+            ("Linear is now connected.", "Nothing was added: no app was connected in this turn."),
+            ("I've removed the Notion server.", "Nothing was removed in this turn."),
+            ("I've commented on acme/widgets#7.", "No comment was posted in this turn."),
+            ("I left a comment saying it looks good.", "No comment was posted in this turn."),
+        ];
+        for (claim, line) in said {
+            assert_eq!(verify_file_and_channel_claims(claim, &none), line, "{claim}");
+        }
+        // a task added to Todoist is not the app being added
+        for plain in ["I've added buy milk to your Todoist.", "Here are the PRs waiting on you."] {
+            assert_eq!(verify_file_and_channel_claims(plain, &none), plain);
+        }
+        let mut waiting = TurnEvidence::default();
+        waiting.observe("add_tool_server", &serde_json::json!({}), true, "Waiting on your tap on the card.");
+        assert_eq!(
+            verify_file_and_channel_claims("I've added Notion.", &waiting),
+            "Nothing has been added yet: it waits for your tap on the card."
+        );
+        let mut cwait = TurnEvidence::default();
+        cwait.observe("github_comment", &serde_json::json!({}), true, "Waiting on your tap on the card.");
+        assert_eq!(
+            verify_file_and_channel_claims("I've commented on the PR.", &cwait),
+            "Nothing has been posted yet: the comment waits for your tap on the card."
+        );
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "add_tool_server",
+            &serde_json::json!({}),
+            true,
+            "Added Notion (https://mcp.notion.com/mcp) to his tool servers.",
+        );
+        ev.observe(
+            "github_comment",
+            &serde_json::json!({}),
+            true,
+            "Commented on acme/widgets#7: https://github.com/acme/widgets/pull/7#c1",
+        );
+        ev.observe("remove_tool_server", &serde_json::json!({}), true, "Removed the tool server \"linear\".");
+        assert_eq!(ev.app_done, ["added", "commented", "removed"]);
+        for (claim, _) in said {
+            assert_eq!(verify_file_and_channel_claims(claim, &ev), claim);
+        }
     }
 }
