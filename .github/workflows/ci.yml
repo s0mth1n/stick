@@ -106,7 +106,7 @@ jobs:
           dotnet-version: "8.0.x"
       - run: cargo run --locked -p stick-media --example write_samples -- /tmp/out
         working-directory: rust
-      - run: dotnet run --project .github/office-check -- /tmp/out/report.docx /tmp/out/budget.xlsx /tmp/out/deck.pptx
+      - run: dotnet run --project .github/office-check -- /tmp/out/report.docx /tmp/out/budget.xlsx /tmp/out/deck.pptx /tmp/out/chart.xlsx /tmp/out/chart-line.xlsx /tmp/out/chart-pie.xlsx /tmp/out/chart-deck.pptx
 
   # Hard browser jobs on a real Chromium and the real web: a practice site
   # full of made-up data, and live-style chats that browse.

@@ -1190,7 +1190,7 @@ impl Tool for OutlookCalendarManageTool {
 /// His Outlook contacts as people `contacts_find` can match.
 pub(crate) async fn outlook_people(ms: &MsAccount) -> Result<Vec<Person>, String> {
     let path = format!(
-        "/me/contacts?$top={CONTACTS_READ}&$select=displayName,givenName,surname,nickName,emailAddresses,mobilePhone,homePhones,businessPhones,companyName"
+        "/me/contacts?$top={CONTACTS_READ}&$select=displayName,givenName,surname,nickName,emailAddresses,mobilePhone,homePhones,businessPhones,companyName,birthday"
     );
     let (status, body, _) = ms.graph("GET", &path, None, &[]).await?;
     if !(200..300).contains(&status) {
@@ -1237,9 +1237,12 @@ pub(crate) async fn outlook_people(ms: &MsAccount) -> Result<Vec<Person>, String
                         emails,
                         phones,
                         times_written: 0,
+                        birthday: stick_integrations::contacts::Birthday::parse(&s("birthday")),
                     }
                 })
-                .filter(|p| !p.name.is_empty() && (!p.emails.is_empty() || !p.phones.is_empty()))
+                .filter(|p| {
+                    !p.name.is_empty() && (!p.emails.is_empty() || !p.phones.is_empty() || p.birthday.is_some())
+                })
                 .collect()
         })
         .unwrap_or_default())

@@ -200,3 +200,189 @@ pub async fn upload(
     let rsize = verified.get("size").and_then(Value::as_str).unwrap_or("0");
     Ok(format!("Uploaded {rname} ({rsize} bytes, id: {fid})."))
 }
+
+// ---------------- sharing and downloading ----------------
+
+/// What Drive says of one file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileMeta {
+    pub id: String,
+    pub name: String,
+    pub mime: String,
+    pub size: Option<u64>,
+    pub link: String,
+}
+
+fn meta_of(v: &Value) -> FileMeta {
+    let s = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    FileMeta {
+        id: s("id"),
+        name: s("name"),
+        mime: s("mimeType"),
+        size: v.get("size").and_then(|x| x.as_str().and_then(|t| t.parse().ok()).or_else(|| x.as_u64())),
+        link: s("webViewLink"),
+    }
+}
+
+/// A file id out of an id or a Drive or Docs link.
+pub fn file_id(input: &str) -> String {
+    let t = input.trim();
+    for marker in ["/d/", "id="] {
+        if let Some((_, rest)) = t.split_once(marker) {
+            let id: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect();
+            if !id.is_empty() {
+                return id;
+            }
+        }
+    }
+    t.to_string()
+}
+
+/// The file's name, type, size and link; the HTTP status when Drive refused.
+pub async fn file_meta(auth: &GoogleAuth, base_url: &str, id: &str) -> Result<(u16, FileMeta), String> {
+    let base = base_url.trim_end_matches('/');
+    let url = format!("{base}/files/{}?supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink", file_id(id));
+    let (status, body) = auth.call("GET", &url, None, Duration::from_secs(12)).await?;
+    Ok((status, meta_of(&body)))
+}
+
+/// Who a share is for: one address, or anyone with the link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShareTo {
+    Person(String),
+    AnyoneWithLink,
+}
+
+/// The permission body Drive takes for a share. Anyone-with-link shares
+/// are never listed in search (`allowFileDiscovery` false).
+pub fn permission_body(to: &ShareTo, role: &str) -> Value {
+    match to {
+        ShareTo::Person(addr) => json!({ "type": "user", "role": role, "emailAddress": addr }),
+        ShareTo::AnyoneWithLink => json!({ "type": "anyone", "role": role, "allowFileDiscovery": false }),
+    }
+}
+
+/// Add one permission. `notify` mails the person Drive's usual note.
+pub async fn share(
+    auth: &GoogleAuth,
+    base_url: &str,
+    id: &str,
+    to: &ShareTo,
+    role: &str,
+    notify: bool,
+) -> Result<(u16, Value), String> {
+    let base = base_url.trim_end_matches('/');
+    let mut url =
+        format!("{base}/files/{}/permissions?supportsAllDrives=true&fields=id,type,role,emailAddress", file_id(id));
+    if matches!(to, ShareTo::Person(_)) {
+        url.push_str(if notify { "&sendNotificationEmail=true" } else { "&sendNotificationEmail=false" });
+    }
+    auth.call("POST", &url, Some(&permission_body(to, role)), Duration::from_secs(12)).await
+}
+
+/// What a Google Doc, Sheet, Slides or Drawing is exported as: the export
+/// type and the file ending. `want` is pdf, docx, xlsx, pptx, csv, txt or
+/// png; empty means PDF.
+pub fn export_as(google_mime: &str, want: &str) -> Result<(&'static str, &'static str), String> {
+    const PDF: (&str, &str) = ("application/pdf", "pdf");
+    let want = want.trim().trim_start_matches('.').to_ascii_lowercase();
+    let want = if want.is_empty() { "pdf".to_string() } else { want };
+    let pick = match (google_mime, want.as_str()) {
+        (_, "pdf") => Some(PDF),
+        ("application/vnd.google-apps.document", "docx" | "word") => {
+            Some(("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"))
+        }
+        ("application/vnd.google-apps.document", "txt" | "text") => Some(("text/plain", "txt")),
+        ("application/vnd.google-apps.spreadsheet", "xlsx" | "excel") => {
+            Some(("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"))
+        }
+        ("application/vnd.google-apps.spreadsheet", "csv") => Some(("text/csv", "csv")),
+        ("application/vnd.google-apps.presentation", "pptx" | "powerpoint") => {
+            Some(("application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"))
+        }
+        ("application/vnd.google-apps.drawing", "png") => Some(("image/png", "png")),
+        _ => None,
+    };
+    pick.ok_or_else(|| {
+        let kind = google_mime.rsplit('.').next().unwrap_or("file");
+        let can = match kind {
+            "document" => "pdf, docx or txt",
+            "spreadsheet" => "pdf, xlsx or csv",
+            "presentation" => "pdf or pptx",
+            "drawing" => "pdf or png",
+            _ => "pdf",
+        };
+        format!("a Google {kind} can be downloaded as {can}, not {want}")
+    })
+}
+
+/// Download one file, exporting Google's own types. Refuses before reading
+/// anything over `cap` bytes, and again if more than that comes back.
+/// Returns the file's metadata, the name to save it under, and the bytes.
+pub async fn download(
+    auth: &GoogleAuth,
+    base_url: &str,
+    id: &str,
+    want: &str,
+    cap: u64,
+) -> Result<(FileMeta, String, Vec<u8>), String> {
+    let base = base_url.trim_end_matches('/');
+    let (ms, meta) = file_meta(auth, base, id).await?;
+    if !(200..300).contains(&ms) {
+        return Err(format!("Drive could not find that file (HTTP {ms})"));
+    }
+    if meta.mime == "application/vnd.google-apps.folder" {
+        return Err(format!("\"{}\" is a folder; name one file in it", meta.name));
+    }
+    let fid = file_id(id);
+    let (url, name) = if meta.mime.starts_with("application/vnd.google-apps.") {
+        let (mime, ext) = export_as(&meta.mime, want)?;
+        let enc: String = url::form_urlencoded::byte_serialize(mime.as_bytes()).collect();
+        let name = if meta.name.to_ascii_lowercase().ends_with(&format!(".{ext}")) {
+            meta.name.clone()
+        } else {
+            format!("{}.{ext}", meta.name)
+        };
+        (format!("{base}/files/{fid}/export?mimeType={enc}"), name)
+    } else {
+        if meta.size.is_some_and(|s| s > cap) {
+            return Err(format!(
+                "\"{}\" is {} MB, more than the {} MB a chat message can carry",
+                meta.name,
+                meta.size.unwrap_or(0) / (1024 * 1024),
+                cap / (1024 * 1024)
+            ));
+        }
+        (format!("{base}/files/{fid}?alt=media&supportsAllDrives=true"), meta.name.clone())
+    };
+    let (ds, bytes) = auth.fetch_bytes("GET", &url, None, Duration::from_secs(60)).await?;
+    if !(200..300).contains(&ds) {
+        return Err(format!("Drive download failed (HTTP {ds})"));
+    }
+    if bytes.len() as u64 > cap {
+        return Err(format!("\"{name}\" came to more than the {} MB a chat message can carry", cap / (1024 * 1024)));
+    }
+    Ok((meta, name, bytes))
+}
+
+#[cfg(test)]
+mod share_tests {
+    use super::*;
+
+    #[test]
+    fn ids_come_out_of_links_and_exports_are_what_he_asked_for() {
+        assert_eq!(file_id("https://drive.google.com/file/d/AbC_12-x/view?usp=sharing"), "AbC_12-x");
+        assert_eq!(file_id("https://drive.google.com/open?id=Zz9"), "Zz9");
+        assert_eq!(file_id(" plainId "), "plainId");
+        let doc = "application/vnd.google-apps.document";
+        assert_eq!(export_as(doc, "").unwrap(), ("application/pdf", "pdf"));
+        assert_eq!(export_as(doc, "DOCX").unwrap().1, "docx");
+        assert_eq!(export_as("application/vnd.google-apps.spreadsheet", "xlsx").unwrap().1, "xlsx");
+        assert_eq!(export_as("application/vnd.google-apps.presentation", "pptx").unwrap().1, "pptx");
+        assert!(export_as(doc, "xlsx").unwrap_err().contains("pdf, docx or txt"));
+        assert_eq!(
+            permission_body(&ShareTo::AnyoneWithLink, "reader"),
+            json!({"type": "anyone", "role": "reader", "allowFileDiscovery": false})
+        );
+    }
+}

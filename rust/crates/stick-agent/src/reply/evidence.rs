@@ -79,6 +79,16 @@ pub struct TurnEvidence {
     /// A change to his files or a program that waits on his tap on a card.
     pub pc_waiting: bool,
     pub files_written: bool,
+    /// What his personal log said this turn ("Logged: ...", totals,
+    /// streaks), so a claim about it is held to those words.
+    pub log_said: Vec<String>,
+    /// Entries written to his log this turn.
+    pub log_added: usize,
+    /// What his Google account changed this turn: "doc", "shared",
+    /// "tasks_added", "tasks_done", "tasks_deleted".
+    pub google_done: Vec<&'static str>,
+    /// A doc edit, Drive share or task delete that waits on his tap.
+    pub google_waiting: bool,
     /// Where a file named in the reply may already be from an earlier turn.
     pub data_dir: Option<std::path::PathBuf>,
 }
@@ -165,6 +175,7 @@ impl TurnEvidence {
                 | "mail_attachment"
                 | "mailbox_attachment"
                 | "send_download"
+                | "drive_download"
         ) {
             self.files_written = true;
         }
@@ -213,6 +224,23 @@ impl TurnEvidence {
                     self.files_written = true;
                 }
             }
+            "personal_log" => {
+                if out.starts_with("Logged: ") {
+                    self.log_added += 1;
+                }
+                self.log_said.push(out.to_string());
+            }
+            "make_chart" => {
+                self.files_written = true;
+                self.log_said.push(out.to_string());
+            }
+            "docs_edit" | "drive_share" | "google_tasks" => {
+                if let Some(kind) = google_done_of(tool, out) {
+                    self.google_done.push(kind);
+                } else if out.contains("tap on the approval card") || out.contains("waiting on his tap") {
+                    self.google_waiting = true;
+                }
+            }
             "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => {
                 if let Some(done) = tidied_of(out) {
                     self.mail_tidied.push(done);
@@ -244,6 +272,87 @@ impl TurnEvidence {
         self.reminders_recorded += 1;
         self.schedules_recorded += 1;
     }
+}
+
+/// What a Google tool's result line says it changed.
+fn google_done_of(tool: &str, out: &str) -> Option<&'static str> {
+    let out = out.trim_start();
+    Some(match tool {
+        "docs_edit" if out.starts_with("Edited the doc ") => "doc",
+        "drive_share" if out.starts_with("Shared ") => "shared",
+        "google_tasks" if out.starts_with("Added ") => "tasks_added",
+        "google_tasks" if out.starts_with("Completed ") => "tasks_done",
+        "google_tasks" if out.starts_with("Deleted ") => "tasks_deleted",
+        _ => return None,
+    })
+}
+
+/// A sentence saying a Drive file was shared, his Google Tasks changed or a
+/// Google Doc edited must have that change behind it this turn.
+fn google_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static LEAD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static SHARED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static SHARE_WHAT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static TASKS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static DOC: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let lead = LEAD.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:done[.,:!]?\s*|ok(?:ay)?[.,:!]?\s*)?|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+|already\s+)?)(shared|added|put|marked|completed|ticked|checked|deleted|removed|edited|updated|changed|fixed|corrected|replaced|inserted)\b").unwrap()
+    });
+    let shared = SHARED.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:is|has been|have been|it's|it is)\s+(?:now\s+)?shared\b").unwrap()
+    });
+    let share_what = SHARE_WHAT.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:with\s+(?:\S+@\S+|[A-Z][a-z]+)|drive|docs?|files?|folders?|sheets?|slides|pdfs?|link)\b",
+        )
+        .unwrap()
+    });
+    let tasks = TASKS.get_or_init(|| regex::Regex::new(r"(?i)\bgoogle\s+tasks?\b|\bgoogle\s+task\s+list\b").unwrap());
+    let doc = DOC.get_or_init(|| regex::Regex::new(r"(?i)\b(?:google\s+)?docs?\b").unwrap());
+    let verb = lead.captures(s).map(|c| c[1].to_ascii_lowercase());
+    let low = s.to_ascii_lowercase();
+    let done = |k: &str| ev.google_done.contains(&k);
+    // shared
+    if (verb.as_deref() == Some("shared") || shared.is_match(s)) && share_what.is_match(s) && !low.contains("with you")
+    {
+        if done("shared") {
+            return None;
+        }
+        return Some(if ev.google_waiting {
+            "Nothing has been shared yet: it waits for your tap on the card.".to_string()
+        } else {
+            "Nothing was shared: no Drive share went through in this turn.".to_string()
+        });
+    }
+    let verb = verb?;
+    if tasks.is_match(s) {
+        let kind = match verb.as_str() {
+            "added" | "put" | "inserted" => "tasks_added",
+            "marked" | "completed" | "ticked" | "checked" => "tasks_done",
+            "deleted" | "removed" => "tasks_deleted",
+            _ => return None,
+        };
+        if done(kind) {
+            return None;
+        }
+        return Some(if kind == "tasks_deleted" && ev.google_waiting {
+            "Nothing was deleted from your Google Tasks yet: it waits for your tap on the card.".to_string()
+        } else {
+            "Nothing changed in your Google Tasks in this turn.".to_string()
+        });
+    }
+    let edits = matches!(
+        verb.as_str(),
+        "edited" | "updated" | "changed" | "fixed" | "corrected" | "replaced" | "added" | "inserted"
+    );
+    if edits && doc.is_match(s) && !done("doc") && !ev.files_written {
+        return Some(if ev.google_waiting {
+            "The doc has not been changed yet: it waits for your tap on the card.".to_string()
+        } else {
+            "The doc was not changed: no edit went through in this turn.".to_string()
+        });
+    }
+    None
 }
 
 /// `(verb, count)` out of a tidy tool's "Tidied: archived 12 messages" line.
@@ -387,6 +496,99 @@ fn tidy_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
         .map(|(v, n)| if v == "unsubscribed" { format!("unsubscribed from {n}") } else { format!("{v} {n}") })
         .collect();
     Some(format!("What changed in your mail: {}.", what.join(", ")))
+}
+
+/// Numbers written in `text`, commas dropped ("1,200" is 1200).
+fn numbers_in(text: &str) -> Vec<f64> {
+    static NUM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = NUM.get_or_init(|| regex::Regex::new(r"\d[\d,]*(?:\.\d+)?").unwrap());
+    re.find_iter(text).filter_map(|m| m.as_str().replace(',', "").parse().ok()).collect()
+}
+
+/// A sentence about his personal log must match what the log said this
+/// turn: "Logged 5 km" needs an entry written, and "you ran 23 km this
+/// month" or "a 5-day streak" needs that figure in what the log gave back.
+/// `None` when the sentence makes no such claim or the log backs it.
+fn log_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static LOGGED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static TOTAL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static AMOUNT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PERIOD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static STREAK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let logged = LOGGED.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:done[.,:!]?\s*|ok(?:ay)?[.,:!]?\s*|got it[.,:!]?\s*|nice[.,:!]?\s*|great[.,:!]?\s*)?|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+)?)(?:logged|tracked)\b(?:\s+(?:in|out|into)\b)?").unwrap()
+    });
+    let total = TOTAL.get_or_init(|| {
+        regex::Regex::new(r"(?i)\byou(?:'ve| have)?\s+(?:now\s+|already\s+)?(?:ran|run|walked|cycled|biked|swum|swam|drank|drunk|studied|slept|meditated|lifted|logged|covered|done|did|read)\b").unwrap()
+    });
+    let amount = AMOUNT.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b\d[\d,]*(?:\.\d+)?\s*(?:km|kms|kilomet(?:er|re)s?|mi|miles?|m|meters?|metres?|hours?|hrs?|h|min(?:ute)?s?|glass(?:es)?|cups?|l|litres?|liters?|ml|kg|kgs|lbs?|steps?|pages?|reps?|sessions?|times?|entries)\b").unwrap()
+    });
+    let period = PERIOD.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:this|last)\s+(?:week|month|year)\b|\btoday\b|\bso far\b|\bin total\b|\btotal\b|\baltogether\b",
+        )
+        .unwrap()
+    });
+    let streak = STREAK.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(\d+)[- ]days?[- ]streak\b|\bstreak\s+(?:is|of|at)\s+(\d+)\b|\b(\d+)\s+days\s+in\s+a\s+row\b",
+        )
+        .unwrap()
+    });
+    let said_back = |n: f64| ev.log_said.iter().flat_map(|o| numbers_in(o)).any(|m| (m - n).abs() < 0.005);
+    let log_words = || -> String {
+        let first: Vec<String> = ev
+            .log_said
+            .iter()
+            .filter_map(|o| o.lines().find(|l| l.starts_with("Logged: ") || l.contains(": ") && !l.ends_with(':')))
+            .map(|l| l.trim().to_string())
+            .take(2)
+            .collect();
+        first.join(" ")
+    };
+    // "Logged 5 km run." / "I've logged it."
+    if let Some(m) = logged.find(s) {
+        let word = m.as_str().to_ascii_lowercase();
+        let signed_in = word.ends_with(" in") || word.ends_with(" out") || word.ends_with(" into");
+        if !signed_in {
+            if ev.log_added == 0 {
+                return Some("Nothing was written to your log in this turn.".to_string());
+            }
+            let nums: Vec<f64> = amount.find_iter(s).flat_map(|a| numbers_in(a.as_str())).collect();
+            if nums.iter().all(|n| said_back(*n)) {
+                return None;
+            }
+            return Some(log_words());
+        }
+    }
+    // "You're on a 5-day streak."
+    if let Some(c) = streak.captures(s) {
+        let n: Option<f64> = c.iter().skip(1).flatten().next().and_then(|m| m.as_str().parse().ok());
+        let backed =
+            ev.log_said.iter().any(|o| o.contains("in a row") || o.contains("Streak")) && n.is_some_and(said_back);
+        if backed {
+            return None;
+        }
+        return Some(if ev.log_said.is_empty() {
+            "I haven't read your log in this turn, so I can't give the streak yet.".to_string()
+        } else {
+            log_words()
+        });
+    }
+    // "You ran 23 km this month."
+    if total.is_match(s) && period.is_match(s) {
+        let nums: Vec<f64> = amount.find_iter(s).flat_map(|a| numbers_in(a.as_str())).collect();
+        if nums.is_empty() || nums.iter().all(|n| said_back(*n)) {
+            return None;
+        }
+        return Some(if ev.log_said.is_empty() {
+            "I haven't read your log in this turn, so I can't give that total yet.".to_string()
+        } else {
+            format!("Your log says: {}", log_words())
+        });
+    }
+    None
 }
 
 /// A sentence saying something at home was changed ("I dimmed the bedroom",
@@ -583,6 +785,7 @@ pub fn unchecked_subject(tool: &str) -> Option<&'static str> {
         "mail_search" | "mail_read" | "mail_list" | "mailbox_search" | "mailbox_read" | "outlook_search"
         | "outlook_read" => Some("mail"),
         "drive_list" | "drive_search" | "drive_read" | "docs_read" | "docs_structure" | "sheet_read" => Some("drive"),
+        "trips" | "parcels" => Some("bookings"),
         _ => None,
     }
 }
@@ -591,7 +794,14 @@ fn claims_empty_subject(subject: &str, sentence: &str) -> bool {
     static CAL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static MAIL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static DRIVE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static BOOKINGS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = match subject {
+        "bookings" => BOOKINGS.get_or_init(|| {
+            regex::Regex::new(
+                r"(?i)\b(?:no|not\s+any|zero)\s+(?:[\w'-]+\s+){0,2}(?:trips?|bookings?|flights?|trains?|parcels?|orders?|packages?|deliveries)\b|\bnothing\s+(?:is\s+)?(?:booked|on\s+the\s+way|arriving)\b",
+            )
+            .unwrap()
+        }),
         "calendar" => CAL.get_or_init(|| {
             regex::Regex::new(
                 r"(?i)\b(?:no|not\s+any|zero)\s+(?:[\w'-]+\s+){0,2}(?:events?|meetings?|appointments?|entry|entries|bookings?)\b|\bnone\s+of\s+(?:the\s+|your\s+|my\s+)?(?:events?|meetings?|appointments?)\b|\b(?:don'?t|do\s+not|doesn'?t|does\s+not|didn'?t|did\s+not|couldn'?t|could\s+not|can'?t|cannot)\s+(?:currently\s+)?(?:have|find|see|show|spot)\s+any\s+(?:[\w'-]+\s+){0,2}(?:events?|meetings?|appointments?)\b|\bnothing\s+(?:[\w'-]+\s+){0,2}(?:in|on|from)\s+(?:your\s+|the\s+|my\s+)?(?:calendar|schedule|diary|agenda)\b|\b(?:calendar|schedule|diary|agenda)(?:'s|\s+is|\s+looks|\s+seems|\s+appears(?:\s+to\s+be)?)\s+(?:\w+ly\s+|all\s+|wide\s+)?(?:clear|empty|free|open|blank)\b|\bnothing\s+(?:is\s+|else\s+)?(?:scheduled|planned|booked)\b|\byou(?:'re|\s+are)\s+(?:\w+ly\s+|all\s+|wide\s+)?free\b",
@@ -642,6 +852,8 @@ fn empty_search(tool: &str, args: &serde_json::Value, out: &str) -> Option<(Stri
         "outlook_search" if out.starts_with("No matching messages") => {
             Some(("your Outlook mail".into(), quoted(arg("query"))))
         }
+        "trips" if out.starts_with("No upcoming trips") => Some(("your booking mails".into(), quoted(arg("query")))),
+        "parcels" if out.starts_with("No open parcels") => Some(("your order mails".into(), quoted(arg("query")))),
         "calendar_list" | "caldav_list" | "outlook_calendar" if out.starts_with("No calendar events") => {
             let (from, to) = (arg("time_min"), arg("time_max"));
             let span = match (from.is_empty(), to.is_empty()) {
@@ -659,7 +871,7 @@ fn says_nothing_there(sentence: &str) -> bool {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     R.get_or_init(|| {
         regex::Regex::new(
-            r"(?i)\b(?:no (?:new |recent |such )?(?:e-?mails?|mails?|messages?|events?|meetings?|repl(?:y|ies)|sign)|nothing (?:from|in|on|about|yet|new)|(?:haven't|have not|hasn't|has not) (?:got|gotten|received|had|sent|written|replied)|(?:didn't|did not|couldn't|could not|can't) find|not (?:found|seen) any|there(?:'s| is) nothing|isn't anything|is not anything)\b",
+            r"(?i)\b(?:no (?:new |recent |such |upcoming |open )?(?:e-?mails?|mails?|messages?|events?|meetings?|repl(?:y|ies)|sign|trips?|bookings?|parcels?|orders?|packages?)|nothing (?:from|in|on|about|yet|new)|(?:haven't|have not|hasn't|has not) (?:got|gotten|received|had|sent|written|replied)|(?:didn't|did not|couldn't|could not|can't) find|not (?:found|seen) any|there(?:'s| is) nothing|isn't anything|is not anything)\b",
         )
         .expect("fixed pattern")
     })
@@ -717,6 +929,7 @@ fn guard_unchecked_absence(text: &str, ev: &TurnEvidence) -> String {
             "calendar" => "your calendar",
             "mail" => "your mail",
             "drive" => "your drive",
+            "bookings" => "your booking and order mails",
             other => other,
         };
         let why_clean = why.trim().trim_end_matches(['.', ';', ':']);
@@ -853,11 +1066,19 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             ));
             continue;
         }
+        if let Some(line) = google_claim_line(&s, ev) {
+            out.push((line, sep));
+            continue;
+        }
         if let Some(line) = tidy_claim_line(&s, ev) {
             out.push((line, sep));
             continue;
         }
         if let Some(line) = home_claim_line(&s, ev) {
+            out.push((line, sep));
+            continue;
+        }
+        if let Some(line) = log_claim_line(&s, ev) {
             out.push((line, sep));
             continue;
         }
@@ -1624,6 +1845,40 @@ mod honesty_tests {
         assert_eq!(run_evidence_chain(said, &found, EvidenceWhere::Front), said);
     }
 
+    /// "You have no trips coming up" says it searched his booking mails, and
+    /// is withdrawn when the mail could not be read.
+    #[test]
+    fn a_no_trips_answer_is_backed_by_the_mail_it_searched() {
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "trips",
+            &serde_json::json!({"query": "goa"}),
+            true,
+            "No upcoming trips matching \"goa\" found in the booking mails of the last 90 days in Gmail.",
+        );
+        let out = run_evidence_chain("You have no trips to Goa coming up.", &ev, EvidenceWhere::Front);
+        assert!(out.ends_with("I searched your booking mails for \"goa\"."), "{out}");
+        let mut parcels = TurnEvidence::default();
+        parcels.observe(
+            "parcels",
+            &serde_json::json!({}),
+            true,
+            "No open parcels found in the order mails of the last 90 days in Gmail.",
+        );
+        let out = run_evidence_chain("There are no parcels on the way.", &parcels, EvidenceWhere::Front);
+        assert!(out.ends_with("I searched your order mails."), "{out}");
+        let mut failed = TurnEvidence::default();
+        failed.observe(
+            "trips",
+            &serde_json::json!({}),
+            false,
+            "Could not read his mail. Gmail: Gmail search failed (HTTP 401)",
+        );
+        let out = run_evidence_chain("You have no upcoming trips.", &failed, EvidenceWhere::Front);
+        assert!(!out.contains("no upcoming trips"), "{out}");
+        assert!(out.contains("I couldn't check your booking and order mails"), "{out}");
+    }
+
     /// The chat's page watch tool is "watch", not "watch_add": a reply of
     /// "I'll tell you when it changes" after setting one was bounced as an
     /// empty promise and ended as "a step failed".
@@ -1798,6 +2053,61 @@ mod honesty_tests {
     /// landlord". A send of "an email" names its channel as much as
     /// "emailed" does, so with nothing sent the claim is withdrawn.
     /// "Archived 12 newsletters" stands only on a tidy that did that.
+    #[test]
+    fn a_claimed_share_task_or_doc_edit_needs_the_change_behind_it() {
+        let none = TurnEvidence::default();
+        let said = [
+            ("I've shared it with ravi@example.com.", "Nothing was shared: no Drive share went through in this turn."),
+            (
+                "Shared the resume with Ravi, who can view it.",
+                "Nothing was shared: no Drive share went through in this turn.",
+            ),
+            ("Added buy milk to your Google Tasks.", "Nothing changed in your Google Tasks in this turn."),
+            (
+                "I've edited the doc: the date now says 2026.",
+                "The doc was not changed: no edit went through in this turn.",
+            ),
+        ];
+        for (claim, line) in said {
+            assert_eq!(verify_file_and_channel_claims(claim, &none), line, "{claim}");
+        }
+        // plain talk is left alone
+        for plain in ["I've shared the PDF with you above.", "I marked it in my notes.", "Here is the doc."] {
+            assert_eq!(verify_file_and_channel_claims(plain, &none), plain);
+        }
+        // a card that is still up says so
+        let mut waiting = TurnEvidence::default();
+        waiting.observe("drive_share", &serde_json::json!({}), true, "Card sent; waiting on his tap.");
+        assert_eq!(
+            verify_file_and_channel_claims("I've shared it with ravi@example.com.", &waiting),
+            "Nothing has been shared yet: it waits for your tap on the card."
+        );
+        // the tools' own lines back the claims
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "drive_share",
+            &serde_json::json!({}),
+            true,
+            "Shared \"Resume\" with ravi@example.com: they can view.",
+        );
+        ev.observe("google_tasks", &serde_json::json!({}), true, "Added \"buy milk\" to your Google Tasks (My Tasks).");
+        ev.observe(
+            "docs_edit",
+            &serde_json::json!({}),
+            true,
+            "Edited the doc \"Resume\": added a line under \"Experience\".",
+        );
+        assert_eq!(ev.google_done, ["shared", "tasks_added", "doc"]);
+        for (claim, _) in said {
+            assert_eq!(verify_file_and_channel_claims(claim, &ev), claim);
+        }
+        // adding is not completing
+        assert_eq!(
+            verify_file_and_channel_claims("I've marked buy milk done in your Google Tasks.", &ev),
+            "Nothing changed in your Google Tasks in this turn."
+        );
+    }
+
     #[test]
     fn a_claimed_mail_tidy_must_match_what_the_tidy_did() {
         let none = TurnEvidence::default();
@@ -1993,5 +2303,68 @@ mod pc_claim_tests {
         for other in ["I moved the meeting to 3 PM.", "I removed the red-eye from the photo.", "I stopped the task."] {
             assert!(!verify_file_and_channel_claims(other, &none).contains("your computer"), "{other}");
         }
+    }
+}
+
+#[cfg(test)]
+mod log_claim_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// "Logged!" with nothing written, or a month total the log never gave,
+    /// is put right from what the log said this turn.
+    #[test]
+    fn log_claims_are_held_to_what_the_log_said() {
+        let idle = TurnEvidence::default();
+        assert_eq!(
+            verify_file_and_channel_claims("Logged 5 km run.", &idle),
+            "Nothing was written to your log in this turn."
+        );
+        assert_eq!(
+            verify_file_and_channel_claims("You ran 23 km this month.", &idle),
+            "I haven't read your log in this turn, so I can't give that total yet."
+        );
+        assert!(verify_file_and_channel_claims("You're on a 6-day streak!", &idle).contains("can't give the streak"));
+        // signing in is not logging, and chat about running is left alone
+        for other in ["I logged in to the portal.", "You ran a great race.", "Nice run!"] {
+            assert_eq!(verify_file_and_channel_claims(other, &idle), other, "{other}");
+        }
+
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "personal_log",
+            &json!({"action": "add"}),
+            true,
+            "Logged: 5 km run, today (entry 3). this month: run: 23 km over 4 entries on 4 days. Streak: 4 days in a row.",
+        );
+        assert_eq!(ev.log_added, 1);
+        for kept in [
+            "Logged 5 km run.",
+            "Done, logged it.",
+            "You've run 23 km this month.",
+            "That's a 4-day streak.",
+            "You ran 23 km so far.",
+        ] {
+            assert_eq!(verify_file_and_channel_claims(kept, &ev), kept, "{kept}");
+        }
+        let wrong = verify_file_and_channel_claims("Logged 8 km run.", &ev);
+        assert!(wrong.starts_with("Logged: 5 km run"), "{wrong}");
+        let wrong = verify_file_and_channel_claims("You ran 30 km this month.", &ev);
+        assert!(wrong.starts_with("Your log says: Logged: 5 km run") && wrong.contains("23 km"), "{wrong}");
+        assert!(!verify_file_and_channel_claims("That's a 9-day streak.", &ev).contains("9-day"));
+
+        // a total read without adding anything backs the total, not a new entry
+        let mut read = TurnEvidence::default();
+        read.observe(
+            "personal_log",
+            &json!({"action": "total"}),
+            true,
+            "Totals this month (2027-01-01 to 2027-01-31):\nrun: 23 km over 4 entries on 4 days",
+        );
+        assert_eq!(verify_file_and_channel_claims("You ran 23 km this month.", &read), "You ran 23 km this month.");
+        assert_eq!(
+            verify_file_and_channel_claims("Logged it.", &read),
+            "Nothing was written to your log in this turn."
+        );
     }
 }

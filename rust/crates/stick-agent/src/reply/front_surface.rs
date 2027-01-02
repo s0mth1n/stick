@@ -108,6 +108,13 @@ const LATER: &[&str] = &[
     "drive_read",
     "drive_search",
     "drive_upload",
+    // more of his Google account: doc edits, Drive shares and downloads, his
+    // Google Tasks; and coming birthdays from whichever contacts are connected
+    "birthdays",
+    "docs_edit",
+    "drive_download",
+    "drive_share",
+    "google_tasks",
     // change a file he sent; the attachment is in his folder, which jobs can't reach
     "edit_excel",
     "edit_image",
@@ -132,10 +139,16 @@ const LATER: &[&str] = &[
     "pc_system",
     // a recording already in his folder, heard and written up
     "transcribe",
+    // his trips and parcels, read from his booking and order mails
+    "parcels",
+    "trips",
     // his home hub: home_control reads a device and sets a thermostat too
     "home_devices",
     "home_set_temperature",
     "home_state",
+    // his own logs (runs, water, study hours, weight) and charts of anything
+    "make_chart",
+    "personal_log",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -235,6 +248,33 @@ mod tests {
     #[test]
     fn a_recording_in_his_folder_can_be_transcribed_once_found() {
         assert!(super::later("transcribe") && offered("transcribe") && !super::core("transcribe"));
+    }
+
+    /// "log 5 km run", "chart my spending": found by a search, so the tools
+    /// sent with every message stay under their cap.
+    #[test]
+    fn his_logs_and_charts_wait_to_be_found() {
+        for name in ["personal_log", "make_chart"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "is my flight on time?", "where's my Amazon order?": found by a
+    /// search, so the schemas sent with every message stay under their cap.
+    #[test]
+    fn trips_and_parcels_wait_to_be_found() {
+        for name in ["trips", "parcels"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "share this with ravi@...", "add buy milk to my Google Tasks", "when is
+    /// Priya's birthday?": found by a search, so no message pays for them.
+    #[test]
+    fn more_google_and_birthdays_wait_to_be_found() {
+        for name in ["docs_edit", "drive_share", "drive_download", "google_tasks", "birthdays"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
     }
 
     #[test]

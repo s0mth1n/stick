@@ -116,6 +116,18 @@ fn quote_ok(store: &dyn Store, src: i64, quote: &str) -> bool {
     !q.is_empty() && c.contains(&q)
 }
 
+/// True when message `src` was written to his personal log: a log entry
+/// ("weight 71.2") stays in his log and never becomes a memory fact.
+fn was_logged(store: &dyn Store, src: i64) -> bool {
+    let Ok(conn) = open_db(store) else { return false };
+    conn.query_row(
+        "SELECT 1 FROM messages m JOIN log_entries l ON l.msg_id = m.msg_id WHERE m.id=? LIMIT 1",
+        rusqlite::params![src],
+        |_| Ok(()),
+    )
+    .is_ok()
+}
+
 /// Evidence-gated upkeep. Nothing is ever deleted; pinned rows untouched.
 pub fn apply_proposal(store: &dyn Store, prop: &serde_json::Value, now: f64) -> serde_json::Value {
     let mut added = 0;
@@ -131,6 +143,10 @@ pub fn apply_proposal(store: &dyn Store, prop: &serde_json::Value, now: f64) -> 
             lost.push(
                 serde_json::json!({"op":"add","text": a["text"], "why":"its quote is not in the message it names"}),
             );
+            continue;
+        }
+        if was_logged(store, src) {
+            lost.push(serde_json::json!({"op":"add","text": a["text"], "why":"its message is a log entry"}));
             continue;
         }
         let kind = a["kind"].as_str().unwrap_or("fact");
@@ -391,6 +407,39 @@ pub fn parse_probe(text: &str, n: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "weight 71.2" was written to his log: the nightly tidy does not turn
+    /// it into a fact about him, while a real fact from another message is kept.
+    #[test]
+    fn a_logged_message_never_becomes_a_memory_fact_overnight() {
+        let dir = std::env::temp_dir().join(format!("stick-knowledge-dream-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = stick_store::SqliteStore::open(&dir).unwrap();
+        let logged = s.add_message("chat", "user", "weight 71.2", Some(501), 10.0).unwrap().unwrap();
+        let other = s.add_message("chat", "user", "I moved to Pune", Some(502), 11.0).unwrap().unwrap();
+        s.with_conn(|c| {
+            let e = stick_store::logs::NewEntry {
+                category: "weight".into(),
+                amount: 71.2,
+                unit: "kg".into(),
+                day: "2027-01-02".into(),
+                ts: 10.0,
+                msg_id: Some(501),
+                ..Default::default()
+            };
+            stick_store::logs::add(c, &e).map(|_| ()).map_err(|e| stick_core::StoreError::Sqlite(e.to_string()))
+        })
+        .unwrap();
+        let prop = parse_proposal(&format!(
+            "{{\"add\":[{{\"kind\":\"fact\",\"text\":\"weighs 71.2 kg\",\"src\":{logged},\"quote\":\"weight 71.2\"}},{{\"kind\":\"fact\",\"text\":\"lives in Pune\",\"src\":{other},\"quote\":\"moved to Pune\"}}],\"drop\":[],\"retire\":[],\"people\":[]}}"
+        ));
+        let res = apply_proposal(&s, &prop, 20.0);
+        assert_eq!(res["added"].as_i64(), Some(1), "{res}");
+        let live: Vec<String> = s.memory_all_live(50).unwrap().into_iter().map(|m| m.text).collect();
+        assert!(live.iter().any(|t| t.contains("Pune")), "{live:?}");
+        assert!(!live.iter().any(|t| t.contains("71.2")), "{live:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn dream_parse_and_apply_evidence_gate_and_fold_and_recovery() {

@@ -74,6 +74,8 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let tz = shared.timezone.clone();
     let data_dir = shared.store.data_dir().to_path_buf();
     tools_skills::seed_bundled(&data_dir);
+    // His personal logs and charts, on the front and for jobs.
+    crate::tools_log::register(shared, &nonces, &broker);
 
     let google = tools_google::detect_google(&data_dir, cfg_opt.as_ref());
     let mailbox = tools_google::detect_mailbox(&data_dir, cfg_opt.as_ref());
@@ -141,7 +143,35 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         address_book = book.clone();
         crate::tools_contacts::ContactsFindTool::new(book, gmail_on.then(|| google.auth.clone()), mailbox.clone())
             .with_outlook(outlook.is_connected().then(|| outlook.clone()))
+            .with_google_contacts(gmail_on.then(|| google.auth.clone()))
     };
+    // Coming birthdays, from whichever of his contacts are connected.
+    let birthday_sources = crate::tools_gmore::BirthdaySources {
+        google: gmail_on.then(|| google.auth.clone()),
+        book: address_book.clone(),
+        outlook: outlook.is_connected().then(|| outlook.clone()),
+        ..Default::default()
+    };
+
+    // His trips and parcels, read from whichever mail is connected.
+    {
+        let weak = Arc::downgrade(shared);
+        let kit = crate::tools_itinerary::Kit::new(
+            gmail_on.then(|| google.auth.clone()),
+            mailbox.clone(),
+            outlook.is_connected().then(|| outlook.clone()),
+            Arc::clone(&shared.clock),
+            &tz,
+        )
+        .with_web(shared.web_runtime.egress.clone())
+        .with_browser(Arc::new(move || {
+            weak.upgrade().and_then(|s| s.front_tools.lock().unwrap_or_else(|e| e.into_inner()).get("browser_open"))
+        }));
+        let mut front = shared.front_tools.lock().unwrap_or_else(|e| e.into_inner());
+        for tool in crate::tools_itinerary::tools(kit) {
+            front.register(tool);
+        }
+    }
 
     // His home devices, only when a hub is configured.
     let home = cfg_opt.as_ref().and_then(|cfg| {
@@ -413,6 +443,10 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
                 Arc::clone(&nonces),
                 Some(Arc::clone(&broker)),
             )));
+            // Docs edits, Drive shares and downloads, and his Google Tasks.
+            for tool in crate::tools_gmore::google_tools(&auth, &nonces, &broker) {
+                front.register(tool);
+            }
             front.register(Arc::new(tools_google::SheetReadTool::new(auth.clone())));
             front.register(Arc::new(tools_google::SheetCreateTool::new(
                 auth.clone(),
@@ -440,6 +474,13 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         // Looking a person up by name (ONLY when a source is there).
         if contacts.has_source() {
             front.register(Arc::new(contacts));
+        }
+        if birthday_sources.any() {
+            front.register(Arc::new(crate::tools_gmore::BirthdaysTool::new(
+                birthday_sources,
+                Arc::clone(&shared.clock),
+                tz.clone(),
+            )));
         }
         // Saving a person to his address book, after his tap (ONLY with one).
         if let Some(book) = address_book {

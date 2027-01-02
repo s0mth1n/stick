@@ -39,6 +39,9 @@ pub const OUTBOUND: &[&str] = &[
     "outlook_send",
     "outlook_tidy",
     "outlook_calendar_manage",
+    // a Drive share reaches another person; a doc edit puts words in a doc others may read
+    "drive_share",
+    "docs_edit",
 ];
 pub const OUTBOUND_PREFIXES: &[&str] = &["browser_", "phone_", "mcp__"];
 pub const FILE_OUT: &[&str] = &["drive_upload", "mail_send", "mail_draft", "mailbox_send", "outlook_send"];
@@ -874,6 +877,13 @@ mod tests {
         )
         .is_some());
         assert!(inspect("outlook_send", &json!({"to": "a@example.com", "body": "see you at 3"}), Some(&cfg)).is_none());
+        // a Drive share and a doc edit go out: a key put in them is caught
+        assert!(is_outbound("drive_share") && is_outbound("docs_edit"));
+        let edit =
+            json!({"document_id": "d1", "action": "insert", "after": "Notes", "text": format!("key {leak_key}")});
+        assert!(inspect("docs_edit", &edit, None).is_some());
+        let share = json!({"file_id": "f1", "email": "ravi@example.com", "role": "reader"});
+        assert!(inspect("drive_share", &share, None).is_none());
         // an unsubscribe goes out: its args are inspected like any send
         for name in ["mail_tidy", "mailbox_tidy"] {
             assert!(is_outbound(name), "{name}");

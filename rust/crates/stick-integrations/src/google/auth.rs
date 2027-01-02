@@ -25,7 +25,19 @@ pub const READ_SCOPES: &[&str] = &[
     "https://www.googleapis.com/auth/drive.readonly",
     "https://www.googleapis.com/auth/documents.readonly",
     "https://www.googleapis.com/auth/spreadsheets.readonly",
+    CONTACTS_READ_SCOPE,
 ];
+
+/// Reads his Google Contacts (names, addresses, numbers, birthdays).
+pub const CONTACTS_READ_SCOPE: &str = "https://www.googleapis.com/auth/contacts.readonly";
+/// The full contacts scope also covers reading them.
+pub const CONTACTS_SCOPE: &str = "https://www.googleapis.com/auth/contacts";
+/// His Google Tasks: listing, adding, completing and deleting.
+pub const TASKS_SCOPE: &str = "https://www.googleapis.com/auth/tasks";
+/// Sharing any of his Drive files (drive.file reaches only files Stick made).
+pub const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive";
+/// Changing a Google Doc's text.
+pub const DOCS_SCOPE: &str = "https://www.googleapis.com/auth/documents";
 
 /// Marks, labels, archives and moves mail to the bin (never erases it).
 pub const MODIFY_SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
@@ -38,8 +50,10 @@ pub const WRITE_SCOPES: &[&str] = &[
     "https://www.googleapis.com/auth/gmail.compose",
     "https://www.googleapis.com/auth/calendar.events",
     "https://www.googleapis.com/auth/drive.file",
-    "https://www.googleapis.com/auth/documents",
+    DOCS_SCOPE,
     "https://www.googleapis.com/auth/spreadsheets",
+    DRIVE_SCOPE,
+    TASKS_SCOPE,
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,6 +95,12 @@ impl GoogleConfig {
             policy: Policy::default(),
         }
     }
+}
+
+/// Google's answer when the token lacks the scope a call needs.
+pub fn scope_refused(status: u16, body: &Value) -> bool {
+    let text = body.to_string();
+    status == 403 && (text.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT") || text.contains("insufficientPermissions"))
 }
 
 pub fn now_unix() -> f64 {
@@ -191,6 +211,34 @@ impl GoogleAuth {
             return None;
         }
         Some(scopes.iter().any(|s| s == MODIFY_SCOPE || s == FULL_MAIL_SCOPE))
+    }
+
+    /// Whether the token carries one of `any_of`: `Some(false)` when its
+    /// scopes are known and lack them all, `None` when they are not known.
+    pub async fn has_any_scope(&self, any_of: &[&str]) -> Option<bool> {
+        let scopes = self.granted_scopes().await;
+        if scopes.is_empty() {
+            return None;
+        }
+        Some(scopes.iter().any(|s| any_of.contains(&s.as_str())))
+    }
+
+    /// The plain "connect Google again" message for a permission the token
+    /// lacks: what it is for, its short name, that nothing changed and that
+    /// the rest keeps working, with the link to connect again when the
+    /// client is set up.
+    pub fn reconnect_message(&self, what: &str, scope_name: &str) -> String {
+        let mut text = format!(
+            "To {what} I need one more Google permission ({scope_name}). He needs to connect Google again and allow it; everything that works now keeps working meanwhile. Nothing was changed."
+        );
+        if self.missing().is_empty() {
+            let state = stick_safety::crypto::random_hex(8).unwrap_or_default();
+            text.push_str(&format!(
+                "\nThe link to connect again (he opens it, allows access, then pastes the address the page lands on so google_connect finishes it): {}",
+                self.consent_url(&state)
+            ));
+        }
+        text
     }
 
     pub fn write_refusal(&self, action: &str) -> Option<String> {

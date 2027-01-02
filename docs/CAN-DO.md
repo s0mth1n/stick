@@ -70,9 +70,13 @@ comes up.
 | Drafts messages and mail you approve before they go | Built | |
 | Reads, searches and sends your mail | Built | Gmail, Outlook.com or Microsoft 365 (you connect by typing a code Stick shows at Microsoft's page, once you have set the id of your own Microsoft app), or any mailbox over IMAP and SMTP (Fastmail, a work server, Proton Bridge), over checked TLS; the password only ever goes inside TLS; from your own mailbox too, mail carries copies, blind copies and files, replies stay in the thread, and a file in a mail can be saved; tidying too (mark read or unread, flag or star, label, move, archive, delete to the bin, unsubscribe), each on one card that lists what matched, changing only those after your tap; Gmail tidying needs you to connect Google again once |
 | Finds free time and puts things on your calendar | Built | Google Calendar, an Outlook or Microsoft 365 calendar, or any calendar over CalDAV (Fastmail, Nextcloud, iCloud, a work server) over https: read in your zone with repeats, and events added, moved or deleted (cancelled, on Outlook) after your tap, refused if the event changed since you saw it; free-time search is Google only; "what's on today" reads every connected calendar, merged by time |
-| Finds a person's email or number by name ("mail Priya the agenda") | Built | From your address book over CardDAV (https, or this machine), your Outlook contacts and from the To and Cc lines of your last 50 sent mails (Gmail or your own mailbox); read-only, no mail text is read; up to 5 people, and when more than one fits you're asked which one |
+| Finds a person's email or number by name ("mail Priya the agenda") | Built | From your address book over CardDAV (https, or this machine), your Google Contacts, your Outlook contacts and from the To and Cc lines of your last 50 sent mails (Gmail or your own mailbox); read-only, no mail text is read; up to 5 people, and when more than one fits you're asked which one |
 | Saves a contact card you forward to your address book | Built | Over CardDAV (https, or this machine), only after your tap on a card, and never over a card already there; without an address book it says it can't save one |
-| Works with your Drive, Docs and Sheets | Built | |
+| Your trips from your booking mails ("is my flight on time?", "when's my train?", "what trips do I have?") | Built | Flights, trains, buses, hotel stays and event tickets read from booking mails in Gmail, Outlook or your own mailbox: the booking markup airlines and hotels put in their mails, or the text of IRCTC, IndiGo, Air India, Akasa and Emirates mails. Times in your zone. A status comes from the airline's page through the browser when it's on, otherwise you get the link; the IRCTC PNR page has a CAPTCHA, so that one is always a link. A mail that only claims to be from an airline is flagged. It offers a check-in and a leave-now reminder, and sets one only after your yes. The morning brief gets a line on a travel day |
+| Your parcels ("where's my Amazon order?") | Built | Orders and shipments from Amazon.in, Flipkart, Myntra, Delhivery, Blue Dart, Ekart, India Post and any shop whose mails carry order markup. It reads the courier's tracking page when it is plain HTML; Amazon, Flipkart and Myntra show a parcel only after you sign in, and India Post has a CAPTCHA, so for those you get the link. Links inside the mails are never opened. The morning brief gets a line on the day one is due |
+| Works with your Drive, Docs and Sheets | Built | Finds, reads and uploads Drive files; sends you a Drive file (Docs, Sheets and Slides as PDF, Word, Excel or PowerPoint, up to 50 MB); shares a file with someone as viewer, commenter or editor, or with anyone who has the link, each on its own card; reads and makes Docs, and changes one (fixes words everywhere, or adds a line under a heading) after your tap; reads, makes and fills Sheets |
+| Keeps your Google Tasks | Built | Lists your task lists and tasks, adds and completes them; a delete waits for your tap. Needs Google connected again once for the new permission |
+| Knows birthdays and reminds you | Built | From your Google Contacts, your CardDAV address book (with or without the year) and your Outlook contacts: who is coming up, or one person's; a line in the morning brief on the day; a yearly reminder set once you say yes |
 | Slack, Notion and other apps | Built | Through a tool server you connect; none are built in |
 | Phone calls and texts for you | Held | Left out for now: you said to leave phone out |
 
@@ -86,7 +90,7 @@ comes up.
 | Signs in to sites with your saved logins, without ever seeing them | Built | The vault fills them; you enter a new one on a secure link, never in chat |
 | Hands you its browser live so you can sign in or finish a step yourself | Built | A link shows the page as it is and takes your taps and typing; Stick keeps off it until you tap Done, and the link closes after 15 minutes. Needs the public address set, so your phone can reach it |
 | Maps, places, directions and the weather | Built | Answers in words and links, and sends a map pin of a place you ask about that opens in your maps app |
-| Flight times and fares | Built | |
+| Flight times and fares | Built | Looked up on the web when you ask: search results and the rows of a fare or timetable page, read cell by cell. It does not book, and it has no fare feed of its own, so a price is what the page showed when it was read. For a flight you have booked, see the trips row |
 
 ## Making things
 
@@ -96,6 +100,7 @@ comes up.
 | Changes a Word, Excel or PDF file you already have: fix words, add or remove a paragraph, change cells, add rows and a total, merge, split, rotate or delete PDF pages, fill a PDF form | Built | Your original is never changed; you get a new copy (e.g. resume-edited.docx). A form field that signs or certifies something is left for you. Never opened in Office itself |
 | A web page you can share | Built | |
 | Pictures from a description | Built | |
+| Charts: bar, line or pie, from your numbers or your logs, as a picture, in a spreadsheet or on a slide | Built | The picture's labels are small capitals, so the exact figures come in the message too. The spreadsheet's chart is a real one over its cells, opened in LibreOffice but never in Excel; on a slide the chart is a picture |
 | Writing, running, reviewing and fixing code | Built | |
 
 ## Your computer and home
@@ -114,6 +119,7 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Tracks receipts and expenses | Built | |
+| Keeps your own logs: runs, water, study hours, weight, anything you count, with totals, streaks and undo | Built | Say it plainly ("log 5 km run", "weight 71.2"). Each log keeps its first unit and refuses another. Kept in your store, never in what it remembers about you. Deleting an entry waits for your tap |
 | Buys things for you with a card made for one purchase, after you approve it | Held | Left out by your choice (28 December). Stripe's agent wallet only serves people in the US and Canada, and India's UPI agent payments are still a pilot for named partners |
 
 ## What it won't do, on purpose
