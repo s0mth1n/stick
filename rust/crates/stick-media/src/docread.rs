@@ -13,6 +13,8 @@ use std::sync::OnceLock;
 
 pub const DEFAULT_LIMIT: usize = 6000;
 pub const MAX_PAGES: usize = 300;
+/// A PDF is read to this many pages (a long book), and read a part at a time.
+pub const MAX_PDF_PAGES: usize = 2000;
 pub const MAX_TEXT_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,11 +53,94 @@ pub fn unreadable_reason(text: &str) -> String {
 }
 
 pub fn read_document(path: &Path, start: usize, limit: usize) -> Result<DocReadResult, Unreadable> {
+    read_document_in(path, &Pick::All, start, limit)
+}
+
+/// Which part of a document to read: all of it, a run of pages (counted
+/// from 1), or the chapter or section his words name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pick {
+    All,
+    Pages(usize, usize),
+    Chapter(String),
+}
+
+/// A page, slide, sheet or chapter with the name it goes by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+    pub title: String,
+    pub text: String,
+}
+
+fn is_epub(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("epub"))
+}
+
+/// The document in named parts: a book's chapters by their titles, a PDF's
+/// pages as "Page N".
+pub fn read_sections(path: &Path) -> Result<Vec<Section>, Unreadable> {
+    if is_epub(path) {
+        screen(path)?;
+        let bytes = fs::read(path).map_err(|e| Unreadable::new(e.to_string()))?;
+        let chapters = crate::epub::read_epub_bytes(&bytes)?;
+        return Ok(chapters
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| Section {
+                title: if c.title.trim().is_empty() { format!("Part {}", i + 1) } else { c.title },
+                text: c.text,
+            })
+            .collect());
+    }
     let pages = read_pages(path)?;
-    let full = pages
-        .iter()
+    let many = pages.len() > 1;
+    Ok(pages
+        .into_iter()
         .enumerate()
-        .map(|(i, p)| if pages.len() > 1 { format!("[page {}]\n{}", i + 1, p.trim()) } else { p.trim().to_string() })
+        .map(|(i, text)| Section { title: if many { format!("Page {}", i + 1) } else { String::new() }, text })
+        .collect())
+}
+
+/// What is read of a document: the chosen part, `limit` characters from
+/// `start`, with each page or chapter labelled so a long one can be read on.
+pub fn read_document_in(path: &Path, pick: &Pick, start: usize, limit: usize) -> Result<DocReadResult, Unreadable> {
+    let sections = read_sections(path)?;
+    let epub = is_epub(path);
+    let chosen: Vec<usize> = match pick {
+        Pick::All => (0..sections.len()).collect(),
+        Pick::Pages(a, b) => {
+            let (a, b) = ((*a).max(1), (*b).max(*a).min(sections.len()));
+            if a > sections.len() {
+                return Err(Unreadable::new(format!("(it has only {} pages)", sections.len())));
+            }
+            (a - 1..b).collect()
+        }
+        Pick::Chapter(said) => {
+            let titles: Vec<String> = sections.iter().map(|s| s.title.clone()).collect();
+            match crate::epub::pick_section(&titles, said) {
+                Some(i) => vec![i],
+                None => {
+                    let names: Vec<&str> = titles.iter().take(60).map(String::as_str).collect();
+                    return Err(Unreadable::new(format!(
+                        "(no chapter matches '{said}'; its parts are: {})",
+                        names.join("; ")
+                    )));
+                }
+            }
+        }
+    };
+    let full = chosen
+        .iter()
+        .map(|&i| {
+            let s = &sections[i];
+            if epub {
+                format!("[{}]\n{}", s.title, s.text.trim())
+            } else if sections.len() > 1 {
+                format!("[page {}]\n{}", i + 1, s.text.trim())
+            } else {
+                s.text.trim().to_string()
+            }
+        })
         .collect::<Vec<_>>()
         .join("\n\n");
     let chars: Vec<char> = full.chars().collect();
@@ -66,26 +151,31 @@ pub fn read_document(path: &Path, start: usize, limit: usize) -> Result<DocReadR
     let slice: String = chars[from..to].iter().collect();
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let scanned = ext == "pdf"
-        && !pages.is_empty()
-        && pages.iter().map(|p| p.trim().chars().count()).sum::<usize>() < pages.len() * 10;
+        && !sections.is_empty()
+        && sections.iter().map(|p| p.text.trim().chars().count()).sum::<usize>() < sections.len() * 10;
     Ok(DocReadResult {
         text: if scanned && slice.trim().is_empty() {
             "(scanned PDF: no selectable text; OCR is required to read it)".to_string()
         } else {
             slice
         },
-        meta: DocMeta { kind: ext, from, to, total, more: to < total, pages: pages.len(), scanned },
+        meta: DocMeta { kind: ext, from, to, total, more: to < total, pages: sections.len(), scanned },
     })
 }
 
-/// Read raw per-page / per-slide / per-sheet text chunks after safety screening.
-pub fn read_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
+fn screen(path: &Path) -> Result<(), Unreadable> {
     if !path.exists() {
         return Err(Unreadable::new(format!("file not found: {}", path.display())));
     }
     if let Some(reason) = stick_safety::untrusted::refuse_reason(path) {
         return Err(Unreadable::new(format!("({reason})")));
     }
+    Ok(())
+}
+
+/// Read raw per-page / per-slide / per-sheet text chunks after safety screening.
+pub fn read_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
+    screen(path)?;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {
         "docx" => read_docx_pages(path),
@@ -95,6 +185,7 @@ pub fn read_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
         "odt" | "ods" | "odp" => read_odf_pages(path),
         "zip" => read_zip_listing(path),
         "rtf" => read_rtf_pages(path),
+        "epub" => Ok(read_sections(path)?.into_iter().map(|c| format!("{}\n\n{}", c.title, c.text)).collect()),
         "doc" => read_word97_pages(path),
         _ => read_text_pages(path),
     }
@@ -740,7 +831,7 @@ fn pdf_extract_pages(data: &[u8]) -> Option<Vec<String>> {
     let pages = std::panic::catch_unwind(move || pdf_extract::extract_text_from_mem_by_pages(&owned)).ok()?.ok()?;
     let pages: Vec<String> = pages
         .into_iter()
-        .take(MAX_PAGES)
+        .take(MAX_PDF_PAGES)
         .map(|p| {
             p.lines()
                 .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
@@ -809,7 +900,7 @@ fn read_pdf_pages(path: &Path) -> Result<Vec<String>, Unreadable> {
         let txt = extract_pdf_stream_text(&decoded);
         if !txt.trim().is_empty() {
             page_texts.push(txt);
-            if page_texts.len() >= MAX_PAGES {
+            if page_texts.len() >= MAX_PDF_PAGES {
                 break;
             }
         }

@@ -27,6 +27,7 @@ pub use config::{Config, ConfigError, ProviderConfig};
 pub use signals::{InterruptSignal, SoftInterruptMessage, SoftInterruptQueue, SoftInterruptSource};
 pub use stop::{match_stop_intent, StopIntent};
 pub use traits::{AppEventSink, Channel, Provider, Store, Tool};
+pub use types::FeedRow;
 pub use types::{
     AccessMode, AccessRecord, AppEventRow, AppHistoryRow, AuditRow, BoardTaskRow, BudgetCap, Button, ChannelError,
     ChatRequest, ChatResponse, CommitmentRow, ConstraintRow, DecisionRow, DeliveryRow, DocumentChunk, FactHistoryChain,

@@ -868,6 +868,18 @@ pub struct PhotoCacheRow {
     pub added: f64,
 }
 
+/// A feed he follows (RSS, Atom or JSON Feed).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FeedRow {
+    pub id: i64,
+    pub url: String,
+    pub title: String,
+    pub site: String,
+    pub added: f64,
+    pub last_checked: f64,
+    pub failures: i64,
+}
+
 // ---- Phase 7: app outbox/history, goals, commitments, constraints, board ----
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

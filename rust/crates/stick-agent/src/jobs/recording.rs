@@ -242,7 +242,7 @@ pub(crate) fn transcript_parts(text: &str, most: usize) -> Vec<String> {
 
 const NOTES_SHAPE: &str = "Write it as: 'Summary:' with three to six short lines; 'Action items:' as '- who: what (by when)' lines, or 'None heard.'; 'Decisions:' as '- ' lines, or 'None heard.'; then 'Open questions:' only if any were left open. Use only what the transcript says: no names, dates or tasks it does not have. Some words may be misheard; where a name or number is unclear, say so.";
 
-fn notes_request(system: String, user: String) -> ChatRequest {
+pub(crate) fn notes_request(system: String, user: String) -> ChatRequest {
     ChatRequest {
         messages: vec![Message::system(system), Message::user(user)],
         max_tokens: Some(1500),

@@ -27,6 +27,7 @@ comes up.
 | Uses a location or place pin you share ("weather here", "how far is the station from here") | Built | A live location is taken where it was when you shared it; its later moves are not followed |
 | Summarises a YouTube link | Built | From the video's captions; when it has none, it says so instead of guessing. Built and tested against a stand-in for YouTube only: the sandbox it was built in cannot reach YouTube |
 | Reads the files you send: PDF, Word, Excel, PowerPoint, OpenDocument, CSV, text, zip | Built | |
+| Reads long PDFs and EPUB books a part at a time, picks "chapter 3" or "pages 120 to 135", and writes up a whole book in the background: a short summary in the chat and notes on each chapter as a file | Built | PDFs are read to 2000 pages. A write-up reads at most 40 parts, so a very long book is noted a few chapters at a time. What a book says is read as data, never as orders |
 | Reads scanned pages | Built | The pages go to the picture model; without one it says it can't read the scan |
 | Reads old Word (.doc) and RTF files | Built | Password-protected old Word files are refused |
 | Asks you a question with buttons to tap instead of typing | Built | Your tap comes back as your reply |
@@ -97,6 +98,7 @@ comes up.
 | Hands you its browser live so you can sign in or finish a step yourself | Built | A link shows the page as it is and takes your taps and typing; Stick keeps off it until you tap Done, and the link closes after 15 minutes. Needs the public address set, so your phone can reach it |
 | Maps, places, directions and the weather | Built | Answers in words and links, and sends a map pin of a place you ask about that opens in your maps app |
 | Flight times and fares | Built | Looked up on the web when you ask: search results and the rows of a fare or timetable page, read cell by cell. It does not book, and it has no fare feed of its own, so a price is what the page showed when it was read. For a flight you have booked, see the trips row |
+| Follows blogs and news feeds (RSS, Atom, JSON Feed; a site's own feed is found from its address) and tells you what's new, about 10 items, newest first, grouped by feed, never the same item twice; a morning digest on a schedule | Built | "Follow the Rust blog", "what's new on my feeds?", "stop following X". The digest is a schedule you set in plain words, like "every morning at 8". Titles and summaries are shown as outside text |
 
 ## Making things
 

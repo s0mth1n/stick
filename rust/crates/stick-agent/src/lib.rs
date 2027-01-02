@@ -69,6 +69,8 @@ use results::*;
 use ticks::*;
 use turn::*;
 use worker::*;
+#[path = "jobs/booknotes.rs"]
+mod booknotes;
 #[path = "jobs/goals.rs"]
 pub mod goals;
 #[path = "reply/guard.rs"]
@@ -186,6 +188,8 @@ mod tools_choice;
 mod tools_contacts;
 #[path = "tools/desktop.rs"]
 mod tools_desktop;
+#[path = "tools/feeds.rs"]
+mod tools_feeds;
 #[path = "tools/files.rs"]
 mod tools_files;
 #[path = "tools/github.rs"]

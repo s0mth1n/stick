@@ -161,6 +161,9 @@ const LATER: &[&str] = &[
     "github_watch",
     // his named lists: shopping, packing, read later
     "lists",
+    // the feeds he follows, and a long book or document written up
+    "book_notes",
+    "feeds",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -276,6 +279,15 @@ mod tests {
     #[test]
     fn his_lists_wait_to_be_found() {
         assert!(super::later("lists") && offered("lists") && !super::core("lists"));
+    }
+
+    /// "follow the Rust blog", "write up this book": found by a search, so
+    /// the schemas sent with every message stay under their cap.
+    #[test]
+    fn feeds_and_book_notes_wait_to_be_found() {
+        for name in ["feeds", "book_notes"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
     }
 
     /// "is my flight on time?", "where's my Amazon order?": found by a

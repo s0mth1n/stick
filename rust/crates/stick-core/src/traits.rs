@@ -693,6 +693,35 @@ pub trait Store: Send + Sync {
         Ok(false)
     }
 
+    // ---- feeds he follows, and the items of each already shown ----
+    /// Follow a feed; `(id, newly added)`. An address already followed is
+    /// kept, with its title refreshed.
+    fn feed_add(&self, url: &str, title: &str, site: &str, now: f64) -> Result<(i64, bool), StoreError> {
+        let _ = (url, title, site, now);
+        Err(StoreError::Sqlite("feeds not supported".to_string()))
+    }
+    fn feeds_list(&self) -> Result<Vec<crate::types::FeedRow>, StoreError> {
+        Ok(Vec::new())
+    }
+    fn feed_remove(&self, id: i64) -> Result<bool, StoreError> {
+        let _ = id;
+        Ok(false)
+    }
+    /// Which of `ids` have not been marked seen for this feed.
+    fn feed_unseen(&self, feed_id: i64, ids: &[String]) -> Result<Vec<String>, StoreError> {
+        let _ = feed_id;
+        Ok(ids.to_vec())
+    }
+    fn feed_mark_seen(&self, feed_id: i64, ids: &[String], now: f64) -> Result<(), StoreError> {
+        let _ = (feed_id, ids, now);
+        Ok(())
+    }
+    /// Note a check of the feed: `ok` resets its failure count.
+    fn feed_checked(&self, feed_id: i64, ok: bool, now: f64) -> Result<(), StoreError> {
+        let _ = (feed_id, ok, now);
+        Ok(())
+    }
+
     fn delete_document_chunks(&self, document: &str) -> Result<usize, StoreError> {
         let _ = document;
         Ok(0)

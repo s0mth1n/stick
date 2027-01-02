@@ -74,11 +74,14 @@ impl Tool for ReadDocumentTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "read_document".to_string(),
-            description: "Extract text from a document in the data directory (pdf, docx, xlsx, pptx, csv, txt...); a /sdcard path works when all-files access is on.".to_string(),
+            description: "Extract text from a document in the data directory (pdf, epub, docx, xlsx, pptx, csv, txt...); a /sdcard path works when all-files access is on. A long one is read a part at a time: pass start to read on, or pages or chapter to pick a part.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string"}
+                    "path": {"type": "string"},
+                    "start": {"type": "integer", "description": "character to read on from (the last answer's end)"},
+                    "pages": {"type": "string", "description": "e.g. 120 or 120-135"},
+                    "chapter": {"type": "string", "description": "a chapter number or title, e.g. 3"}
                 },
                 "required": ["path"]
             }),
@@ -96,8 +99,13 @@ impl Tool for ReadDocumentTool {
         }
         let target = resolve_tool_path(raw, ctx, self.deny_cfg.as_ref(), true)?;
         let (target, note) = crate::tools::existing_or_same_name(target, &ctx.work_dir, raw);
-        let res =
-            docread::read_document(&target, 0, docread::DEFAULT_LIMIT).map_err(|e| ToolError::Failed(e.to_string()))?;
+        let pick = doc_pick(&args);
+        let start = args.get("start").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let res = match docread::read_document_in(&target, &pick, start, docread::DEFAULT_LIMIT) {
+            Ok(r) => r,
+            Err(e) if pick != docread::Pick::All => return Ok(ToolOutput::err(format!("could not read {raw}: {e}"))),
+            Err(e) => return Err(ToolError::Failed(e.to_string())),
+        };
         let bad = docread::unreadable_reason(&res.text);
         if !bad.is_empty() {
             return Ok(ToolOutput::err(format!("could not read {raw}: {bad}")));
@@ -111,9 +119,28 @@ impl Tool for ReadDocumentTool {
             res.meta.total
         );
         if res.meta.more {
-            head.push_str(" [truncated]");
+            head.push_str(&format!(" [truncated: read on with start={}]", res.meta.to));
         }
         Ok(ToolOutput::ok(format!("{note}{head}\n{}", wrap_untrusted("DOCUMENT", &res.text))))
+    }
+}
+
+/// The part of a document his words pick: `pages` ("120" or "120-135") or
+/// `chapter` ("3", "the storm"); all of it otherwise.
+pub(crate) fn doc_pick(args: &Value) -> docread::Pick {
+    let chapter = args.get("chapter").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()));
+    if let Some(ch) = chapter.map(|c| c.trim().trim_matches('"').to_string()).filter(|c| !c.is_empty()) {
+        return docread::Pick::Chapter(ch);
+    }
+    let pages = args.get("pages").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()));
+    let Some(pages) = pages.filter(|p| !p.trim().is_empty()) else {
+        return docread::Pick::All;
+    };
+    let nums: Vec<usize> = pages.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
+    match nums.as_slice() {
+        [a] => docread::Pick::Pages(*a, *a),
+        [a, b, ..] => docread::Pick::Pages(*a.min(b), *a.max(b)),
+        _ => docread::Pick::All,
     }
 }
 
@@ -567,6 +594,54 @@ mod tests {
         assert!(out.text.contains("Found 3 matching line(s)"));
         assert!(out.text.contains("showing 2 (1 not shown)"));
         assert!(out.text.contains("UNTRUSTED FILE MATCHES"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// "read chapter 3", "pages 120 to 135", "go on": a long document is
+    /// read a part at a time, and the part his words name is the one read.
+    #[tokio::test]
+    async fn read_document_reads_on_from_where_it_stopped_and_picks_a_chapter_or_pages() {
+        let tmp = std::env::temp_dir().join(format!("stick-fl-parts-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let out_dir = tmp.join("out");
+        fs::create_dir_all(&out_dir).unwrap();
+        let rd = ReadDocumentTool::new(None);
+        let ctx = ToolContext::front(tmp.clone(), 1, None, None);
+        // A long text is cut, and the head says where to read on.
+        let long = format!("{}THE END", "a ".repeat(docread::DEFAULT_LIMIT / 2 + 100));
+        fs::write(out_dir.join("long.txt"), &long).unwrap();
+        let first = rd.call(json!({"path": "long.txt"}), &ctx).await.unwrap();
+        let cut = format!("[truncated: read on with start={}]", docread::DEFAULT_LIMIT);
+        assert!(first.text.contains(&cut) && !first.text.contains("THE END"), "{:.300}", first.text);
+        let rest = rd.call(json!({"path": "long.txt", "start": docread::DEFAULT_LIMIT}), &ctx).await.unwrap();
+        assert!(rest.text.contains("THE END") && !rest.text.contains("truncated"), "{:.300}", rest.text);
+        // A book's chapter, picked by its number.
+        let page = |t: &str, b: &str| {
+            format!("<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><h1>{t}</h1><p>{b}</p></body></html>")
+        };
+        let container = r#"<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="b.opf"/></rootfiles></container>"#;
+        let opf = r#"<package xmlns="http://www.idpf.org/2007/opf" version="2.0"><manifest><item id="ncx" href="t.ncx" media-type="application/x-dtbncx+xml"/><item id="x" href="x.xhtml" media-type="application/xhtml+xml"/><item id="y" href="y.xhtml" media-type="application/xhtml+xml"/><item id="z" href="z.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="ncx"><itemref idref="x"/><itemref idref="y"/><itemref idref="z"/></spine></package>"#;
+        let ncx = r#"<ncx><navMap><navPoint><navLabel><text>Chapter 1: Dawn</text></navLabel><content src="x.xhtml"/></navPoint><navPoint><navLabel><text>Chapter 2: Noon</text></navLabel><content src="y.xhtml"/></navPoint><navPoint><navLabel><text>Chapter 3: The Storm</text></navLabel><content src="z.xhtml"/></navPoint></navMap></ncx>"#;
+        let (x, y, z) = (page("Dawn", "Sun rose."), page("Noon", "Heat lay."), page("Storm", "Rain fell."));
+        let epub = stick_media::zip_pure::build_zip(&[
+            ("mimetype", b"application/epub+zip"),
+            ("META-INF/container.xml", container.as_bytes()),
+            ("b.opf", opf.as_bytes()),
+            ("t.ncx", ncx.as_bytes()),
+            ("x.xhtml", x.as_bytes()),
+            ("y.xhtml", y.as_bytes()),
+            ("z.xhtml", z.as_bytes()),
+        ]);
+        fs::write(out_dir.join("day.epub"), epub).unwrap();
+        let ch = rd.call(json!({"path": "day.epub", "chapter": 3}), &ctx).await.unwrap();
+        assert!(ch.ok && ch.text.contains("[Chapter 3: The Storm]") && ch.text.contains("Rain fell."), "{}", ch.text);
+        assert!(!ch.text.contains("Sun rose.") && ch.text.contains("UNTRUSTED DOCUMENT"), "{}", ch.text);
+        let none = rd.call(json!({"path": "day.epub", "chapter": "the moon"}), &ctx).await.unwrap();
+        assert!(!none.ok && none.text.contains("no chapter matches 'the moon'"), "{}", none.text);
+        // Pages as he says them, either way round.
+        assert_eq!(doc_pick(&json!({"pages": "135-120"})), docread::Pick::Pages(120, 135));
+        assert_eq!(doc_pick(&json!({"pages": 12})), docread::Pick::Pages(12, 12));
+        assert_eq!(doc_pick(&json!({"pages": ""})), docread::Pick::All);
         let _ = fs::remove_dir_all(&tmp);
     }
 

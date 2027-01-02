@@ -78,6 +78,8 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     crate::tools_log::register(shared, &nonces, &broker);
     // His named lists (shopping, packing, read later), kept as to-do projects.
     crate::tools_lists::register(shared, &nonces, &broker);
+    // The feeds he follows, and what is new on them.
+    crate::tools_feeds::register(shared);
 
     let google = tools_google::detect_google(&data_dir, cfg_opt.as_ref());
     let mailbox = tools_google::detect_mailbox(&data_dir, cfg_opt.as_ref());
@@ -208,6 +210,12 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .register(Arc::new(crate::recording::TranscribeTool::new(shared)));
+    // A long document or book in his folder, written up in the background.
+    shared
+        .front_tools
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .register(Arc::new(crate::booknotes::BookNotesTool::new(shared)));
 
     // The screen of the computer Stick runs on, when it has one.
     let display = cfg_opt.as_ref().and_then(|cfg| {
