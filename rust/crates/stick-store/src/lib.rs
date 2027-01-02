@@ -8,6 +8,7 @@ pub mod backup;
 pub mod budget;
 pub mod decay;
 pub mod embed;
+pub mod feeds;
 pub mod ftsquery;
 pub mod logs;
 pub mod memory;
@@ -169,6 +170,7 @@ impl SqliteStore {
         // 8. Ensure app_outbox, app_history (+FTS5), and goals exist without bumping user_version.
         appstore::ensure_tables(&conn)?;
         logs::ensure_table(&conn)?;
+        feeds::ensure_tables(&conn)?;
 
         Ok(Self {
             data_dir,
@@ -291,6 +293,7 @@ impl SqliteStore {
         migrations::ensure_vault_triggers(&fresh)?;
         appstore::ensure_tables(&fresh)?;
         logs::ensure_table(&fresh)?;
+        feeds::ensure_tables(&fresh)?;
         *g = fresh;
         Ok((from, safety, report))
     }
@@ -1542,6 +1545,25 @@ impl Store for SqliteStore {
 
     fn photo_message_live(&self, message_id: &str) -> Result<bool, StoreError> {
         self.photo_message_live_impl(message_id)
+    }
+
+    fn feed_add(&self, url: &str, title: &str, site: &str, now: f64) -> Result<(i64, bool), StoreError> {
+        self.feed_add_impl(url, title, site, now)
+    }
+    fn feeds_list(&self) -> Result<Vec<stick_core::FeedRow>, StoreError> {
+        self.feeds_list_impl()
+    }
+    fn feed_remove(&self, id: i64) -> Result<bool, StoreError> {
+        self.feed_remove_impl(id)
+    }
+    fn feed_unseen(&self, feed_id: i64, ids: &[String]) -> Result<Vec<String>, StoreError> {
+        self.feed_unseen_impl(feed_id, ids)
+    }
+    fn feed_mark_seen(&self, feed_id: i64, ids: &[String], now: f64) -> Result<(), StoreError> {
+        self.feed_mark_seen_impl(feed_id, ids, now)
+    }
+    fn feed_checked(&self, feed_id: i64, ok: bool, now: f64) -> Result<(), StoreError> {
+        self.feed_checked_impl(feed_id, ok, now)
     }
 
     fn delete_document_chunks(&self, document: &str) -> Result<usize, StoreError> {

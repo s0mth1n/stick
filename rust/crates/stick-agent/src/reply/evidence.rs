@@ -82,6 +82,9 @@ pub struct TurnEvidence {
     /// What his personal log said this turn ("Logged: ...", totals,
     /// streaks), so a claim about it is held to those words.
     pub log_said: Vec<String>,
+    /// What the bills reader gave back this turn, so a monthly total he is
+    /// told is held to its figures.
+    pub bills_said: Vec<String>,
     /// Entries written to his log this turn.
     pub log_added: usize,
     /// Items added to, ticked off, removed from or cleared off his lists
@@ -231,6 +234,7 @@ impl TurnEvidence {
                     self.files_written = true;
                 }
             }
+            "bills" => self.bills_said.push(out.to_string()),
             "personal_log" => {
                 if out.starts_with("Logged: ") {
                     self.log_added += 1;
@@ -659,6 +663,44 @@ fn log_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
     None
 }
 
+/// A sentence giving what his subscriptions or bills come to a month ("you
+/// pay ₹623 a month for subscriptions") must carry the figures the bills
+/// reader gave back this turn. `None` when it makes no such claim or the
+/// reader backs it.
+fn bills_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static ABOUT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static MONTHLY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static MONEY: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let about =
+        ABOUT.get_or_init(|| regex::Regex::new(r"(?i)\b(?:subscriptions?|bills?|renewals?|recurring)\b").unwrap());
+    let monthly = MONTHLY.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:a|per|each|every)\s+month\b|\bmonthly\b|/\s*(?:month|mo)\b").unwrap()
+    });
+    let money = MONEY.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:₹|\brs\.?\s*|\binr\s*|\$|€|£)\s*\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s*(?:rupees|rs\b|inr\b|dollars|usd\b)").unwrap()
+    });
+    if !about.is_match(s) || !monthly.is_match(s) {
+        return None;
+    }
+    let nums: Vec<f64> = money.find_iter(s).flat_map(|m| numbers_in(m.as_str())).collect();
+    if nums.is_empty() {
+        return None;
+    }
+    let said_back = |n: f64| ev.bills_said.iter().flat_map(|o| numbers_in(o)).any(|m| (m - n).abs() < 0.005);
+    if nums.iter().all(|n| said_back(*n)) {
+        return None;
+    }
+    let total = ev.bills_said.iter().flat_map(|o| o.lines()).find(|l| l.starts_with("Monthly total:"));
+    Some(match total {
+        Some(line) => {
+            let figures = line.trim_start_matches("Monthly total:").trim();
+            let figures = figures.split(" (").next().unwrap_or(figures).trim_end_matches('.');
+            format!("From your mail: {figures}.")
+        }
+        None => "I haven't read your bills in this turn, so I can't give that monthly total yet.".to_string(),
+    })
+}
+
 /// A sentence saying something went on, or came off, one of his lists ("Added
 /// milk and eggs to your shopping list", "Saved it to read later", "Ticked
 /// off eggs") must have a list change behind it this turn.
@@ -869,11 +911,13 @@ fn guard_running_names(text: &str, ev: &TurnEvidence) -> String {
 
 pub fn unchecked_subject(tool: &str) -> Option<&'static str> {
     match tool {
-        "calendar_list" | "calendar_freebusy" | "caldav_list" | "outlook_calendar" => Some("calendar"),
+        "calendar_list" | "calendar_freebusy" | "caldav_list" | "outlook_calendar" | "outlook_free_time"
+        | "caldav_free_time" => Some("calendar"),
         "mail_search" | "mail_read" | "mail_list" | "mailbox_search" | "mailbox_read" | "outlook_search"
         | "outlook_read" => Some("mail"),
         "drive_list" | "drive_search" | "drive_read" | "docs_read" | "docs_structure" | "sheet_read" => Some("drive"),
         "trips" | "parcels" => Some("bookings"),
+        "bills" => Some("bills"),
         _ => None,
     }
 }
@@ -883,7 +927,14 @@ fn claims_empty_subject(subject: &str, sentence: &str) -> bool {
     static MAIL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static DRIVE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static BOOKINGS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static BILLS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = match subject {
+        "bills" => BILLS.get_or_init(|| {
+            regex::Regex::new(
+                r"(?i)\b(?:no|not\s+any|zero)\s+(?:[\w'-]+\s+){0,2}(?:subscriptions?|bills?|renewals?|dues?)\b|\bnothing\s+(?:is\s+)?(?:due|renewing)\b",
+            )
+            .unwrap()
+        }),
         "bookings" => BOOKINGS.get_or_init(|| {
             regex::Regex::new(
                 r"(?i)\b(?:no|not\s+any|zero)\s+(?:[\w'-]+\s+){0,2}(?:trips?|bookings?|flights?|trains?|parcels?|orders?|packages?|deliveries)\b|\bnothing\s+(?:is\s+)?(?:booked|on\s+the\s+way|arriving)\b",
@@ -942,6 +993,9 @@ fn empty_search(tool: &str, args: &serde_json::Value, out: &str) -> Option<(Stri
         }
         "trips" if out.starts_with("No upcoming trips") => Some(("your booking mails".into(), quoted(arg("query")))),
         "parcels" if out.starts_with("No open parcels") => Some(("your order mails".into(), quoted(arg("query")))),
+        "bills" if out.starts_with("No bills or subscriptions") => {
+            Some(("your bill mails".into(), quoted(arg("query"))))
+        }
         "calendar_list" | "caldav_list" | "outlook_calendar" if out.starts_with("No calendar events") => {
             let (from, to) = (arg("time_min"), arg("time_max"));
             let span = match (from.is_empty(), to.is_empty()) {
@@ -959,7 +1013,7 @@ fn says_nothing_there(sentence: &str) -> bool {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     R.get_or_init(|| {
         regex::Regex::new(
-            r"(?i)\b(?:no (?:new |recent |such |upcoming |open )?(?:e-?mails?|mails?|messages?|events?|meetings?|repl(?:y|ies)|sign|trips?|bookings?|parcels?|orders?|packages?)|nothing (?:from|in|on|about|yet|new)|(?:haven't|have not|hasn't|has not) (?:got|gotten|received|had|sent|written|replied)|(?:didn't|did not|couldn't|could not|can't) find|not (?:found|seen) any|there(?:'s| is) nothing|isn't anything|is not anything)\b",
+            r"(?i)\b(?:no (?:new |recent |such |upcoming |open )?(?:e-?mails?|mails?|messages?|events?|meetings?|repl(?:y|ies)|sign|trips?|bookings?|parcels?|orders?|packages?|subscriptions?|bills?)|nothing (?:from|in|on|about|yet|new)|(?:haven't|have not|hasn't|has not) (?:got|gotten|received|had|sent|written|replied)|(?:didn't|did not|couldn't|could not|can't) find|not (?:found|seen) any|there(?:'s| is) nothing|isn't anything|is not anything)\b",
         )
         .expect("fixed pattern")
     })
@@ -1018,6 +1072,7 @@ fn guard_unchecked_absence(text: &str, ev: &TurnEvidence) -> String {
             "mail" => "your mail",
             "drive" => "your drive",
             "bookings" => "your booking and order mails",
+            "bills" => "your bill mails",
             other => other,
         };
         let why_clean = why.trim().trim_end_matches(['.', ';', ':']);
@@ -1171,6 +1226,10 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             continue;
         }
         if let Some(line) = log_claim_line(&s, ev) {
+            out.push((line, sep));
+            continue;
+        }
+        if let Some(line) = bills_claim_line(&s, ev) {
             out.push((line, sep));
             continue;
         }
@@ -1975,6 +2034,49 @@ mod honesty_tests {
         assert!(out.contains("I couldn't check your booking and order mails"), "{out}");
     }
 
+    /// "You pay about ₹700 a month for subscriptions" is held to the monthly
+    /// total the bills reader gave; a "no subscriptions" says where it
+    /// looked, and is withdrawn when the mail could not be read.
+    #[test]
+    fn a_subscription_total_is_held_to_what_the_bills_reader_said() {
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "bills",
+            &serde_json::json!({"action": "total"}),
+            true,
+            "Monthly total: subscriptions ₹623.92 a month; every bill counted ₹1,422.92 a month (yearly and quarterly ones spread over their months; card statements left out, as they are what he spent).\n- Netflix: ₹499 a month\n- Amazon Prime: ₹124.92 a month (₹1,499 yearly)",
+        );
+        let right = "Your subscriptions come to ₹623.92 a month, Netflix being ₹499 of it.";
+        assert_eq!(verify_file_and_channel_claims(right, &ev), right);
+        let wrong =
+            verify_file_and_channel_claims("You spend about ₹700 a month on subscriptions. Want the list?", &ev);
+        assert_eq!(
+            wrong,
+            "From your mail: subscriptions ₹623.92 a month; every bill counted ₹1,422.92 a month. Want the list?"
+        );
+        // with nothing read, a figure is not given
+        let out = verify_file_and_channel_claims("Your subscriptions cost Rs 650 per month.", &TurnEvidence::default());
+        assert_eq!(out, "I haven't read your bills in this turn, so I can't give that monthly total yet.");
+        // no figure, or no month, is no such claim
+        let plain = "Your Airtel bill of ₹799 is due on Friday.";
+        assert_eq!(verify_file_and_channel_claims(plain, &TurnEvidence::default()), plain);
+
+        let mut none = TurnEvidence::default();
+        none.observe(
+            "bills",
+            &serde_json::json!({"query": "spotify"}),
+            true,
+            "No bills or subscriptions matching \"spotify\" found in the mail of the last 12 months in Gmail.",
+        );
+        let out = run_evidence_chain("There is no subscription to Spotify.", &none, EvidenceWhere::Front);
+        assert!(out.ends_with("I searched your bill mails for \"spotify\"."), "{out}");
+        let mut failed = TurnEvidence::default();
+        failed.observe("bills", &serde_json::json!({}), false, "Could not read his mail. Gmail: HTTP 401");
+        let out = run_evidence_chain("You have no subscriptions renewing.", &failed, EvidenceWhere::Front);
+        assert!(!out.contains("no subscriptions"), "{out}");
+        assert!(out.contains("I couldn't check your bill mails"), "{out}");
+    }
+
     /// The chat's page watch tool is "watch", not "watch_add": a reply of
     /// "I'll tell you when it changes" after setting one was bounced as an
     /// empty promise and ended as "a step failed".
@@ -2060,6 +2162,13 @@ mod honesty_tests {
         );
         let out = run_evidence_chain("You have no events tomorrow.", &failed, EvidenceWhere::Front);
         assert!(!out.contains("no events") && out.contains("I couldn't check your calendar"), "{out}");
+        // A free-time search that failed can't back "you're free all week".
+        for tool in ["outlook_free_time", "caldav_free_time"] {
+            let mut free = TurnEvidence::default();
+            free.observe(tool, &serde_json::json!({}), false, "Calendar read failed: the server refused it");
+            let out = run_evidence_chain("You're free all of Monday.", &free, EvidenceWhere::Front);
+            assert!(out.contains("I couldn't check your calendar"), "{tool}: {out}");
+        }
 
         let mut mail = TurnEvidence::default();
         mail.observe(

@@ -1,7 +1,9 @@
 //! His calendar on any CalDAV server, offered only when `caldav.json` in the
 //! data folder or `STICK_CALDAV_*` settings name one:
 //! - `caldav_list`: the events in a window, one line each, in his zone
-//! - `caldav_manage`: add, move or delete one event, after his tap on a card
+//! - `caldav_manage`: add, move or delete one event, after his tap on a card;
+//!   an add or move can invite people (ATTENDEE lines)
+//! - `caldav_free_time`: free stretches on his own calendar for a meeting
 //!
 //! The collection address must be https unless it is on this machine. The
 //! password is the secret named in the setup, scoped to the collection's host.
@@ -11,6 +13,7 @@
 use crate::tools::ApprovalBroker;
 use crate::tools_approval::{clip_str, str_arg, wrap_untrusted, ApprovalNonces};
 use crate::tools_google::{env_map_with_cfg, rfc3339_to_unix};
+use crate::tools_meetfree as meetfree;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::fs;
@@ -19,7 +22,7 @@ use std::sync::Arc;
 use stick_core::clock::Clock;
 use stick_core::dates::days_from_civil;
 use stick_core::tz::{self, Zone};
-use stick_core::{AccessMode, Config, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
+use stick_core::{AccessMode, Config, Store, Tool, ToolContext, ToolError, ToolOutput, ToolSpec};
 use stick_integrations::caldav::{self, CalDav, CalDavAccount, Moment, Repeat};
 
 /// The calendar collection from `data_dir/caldav.json` (`url`, `user`,
@@ -273,6 +276,15 @@ impl Tool for CalDavListTool {
 
 // ---------------- caldav_manage ----------------
 
+/// What the card says about who sends the invites: the server, when it says
+/// it handles scheduling; otherwise plainly that it may not.
+pub(crate) fn invite_note(server_sends: Option<bool>) -> &'static str {
+    match server_sends {
+        Some(true) => "your calendar server sends them the invite",
+        _ => "your calendar server may not send invites itself, so they may not hear of it unless you tell them",
+    }
+}
+
 pub struct CalDavManageTool {
     cal: CalDav,
     clock: Arc<dyn Clock>,
@@ -335,6 +347,38 @@ impl CalDavManageTool {
         Ok((start, end))
     }
 
+    /// The card's words for an invite, with the addresses (and him as the
+    /// organizer, when his sign-in is an address) kept in the card's args.
+    /// Whether the server sends invites itself is asked, never assumed.
+    async fn invite_part(&self, clean: &mut Value, invite: Vec<String>) -> String {
+        let organizer = self.cal.account.user.trim().to_string();
+        let organizer = if organizer.contains('@') { organizer } else { String::new() };
+        if let Some(o) = clean.as_object_mut() {
+            o.insert("attendees".to_string(), json!(invite));
+            o.insert("organizer".to_string(), json!(organizer));
+        }
+        if invite.is_empty() {
+            return String::new();
+        }
+        let sends = if organizer.is_empty() { None } else { self.cal.auto_schedules().await };
+        format!(", and invite {} ({})", invite.join(", "), invite_note(sends))
+    }
+
+    /// The object with the invite from the card added, and the words for it.
+    fn invite_after_tap(card: &Value, ics: &str) -> Result<(String, String), String> {
+        let invite: Vec<String> = card
+            .get("attendees")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        if invite.is_empty() {
+            return Ok((ics.to_string(), String::new()));
+        }
+        let org = str_arg(card, "organizer").trim();
+        let body = caldav::with_attendees(ics, (!org.is_empty()).then_some(org), &invite)?;
+        Ok((body, format!(" Invited {}.", invite.join(", "))))
+    }
+
     /// The one event at `id` (its master when it repeats) and the object's ETag.
     async fn read_event(&self, id: &str, zone: &Zone) -> Result<(String, String, caldav::VEvent), String> {
         let (ics, etag) = self.cal.get(id).await?;
@@ -354,7 +398,7 @@ impl Tool for CalDavManageTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "caldav_manage".to_string(),
-            description: "Add, move or delete one event on his CalDAV calendar. Shown to him on an approval card first; nothing changes before his tap. Times are 2027-01-08 for an all-day event (end is its last day) or 2027-01-08T09:00 in his own zone. add needs summary and start (end defaults to an hour later); move and delete need the event_id from caldav_list, and move needs the new start (the length is kept unless end is given). A repeating event is moved or deleted as a whole series only with series: true.".to_string(),
+            description: "Add, move or delete one event on his CalDAV calendar. Shown to him on an approval card first; nothing changes before his tap. Times are 2027-01-08 for an all-day event (end is its last day) or 2027-01-08T09:00 in his own zone. add needs summary and start (end defaults to an hour later); move and delete need the event_id from caldav_list, and move needs the new start (the length is kept unless end is given). A repeating event is moved or deleted as a whole series only with series: true. attendees (email addresses) on add or move invites them: the card names every one and says whether his server sends the invites itself.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -365,7 +409,8 @@ impl Tool for CalDavManageTool {
                     "end": {"type": "string"},
                     "location": {"type": "string"},
                     "description": {"type": "string"},
-                    "series": {"type": "boolean"}
+                    "series": {"type": "boolean"},
+                    "attendees": {"type": "array", "items": {"type": "string"}}
                 },
                 "required": ["action"]
             }),
@@ -402,8 +447,10 @@ impl Tool for CalDavManageTool {
                     let (s, e) = self.span(&clean, &zone, None, None)?;
                     let place = str_arg(&clean, "location").trim();
                     let place = if place.is_empty() { String::new() } else { format!(" at {}", clip_str(place, 80)) };
+                    let invite = meetfree::attendees(&clean, "attendees")?;
+                    let to = self.invite_part(&mut clean, invite).await;
                     format!(
-                        "add \"{}\" to your calendar on {host}: {}{place}",
+                        "add \"{}\" to your calendar on {host}: {}{place}{to}",
                         clip_str(&title, 120),
                         human_span(&s, &e, &zone, &zname)
                     )
@@ -447,7 +494,15 @@ impl Tool for CalDavManageTool {
                             _ => None,
                         };
                         let (s, e) = self.span(&clean, &zone, Some(keep), keep_days)?;
-                        format!("move \"{title}\"{whole} on {host} from {was} to {}", human_span(&s, &e, &zone, &zname))
+                        let fresh: Vec<String> = meetfree::attendees(&clean, "attendees")?
+                            .into_iter()
+                            .filter(|a| !ev.attendees.iter().any(|h| h.eq_ignore_ascii_case(a)))
+                            .collect();
+                        let to = self.invite_part(&mut clean, fresh).await;
+                        format!(
+                            "move \"{title}\"{whole} on {host} from {was} to {}{to}",
+                            human_span(&s, &e, &zone, &zname)
+                        )
                     } else {
                         format!("delete \"{title}\"{whole} ({was}) from your calendar on {host}")
                     }
@@ -476,10 +531,14 @@ impl Tool for CalDavManageTool {
                     str_arg(&clean_args, "location"),
                     str_arg(&clean_args, "description"),
                 );
+                let (ics, sent) = match Self::invite_after_tap(&clean_args, &ics) {
+                    Ok(x) => x,
+                    Err(why) => return Ok(ToolOutput::err(format!("Nothing was changed: {why}."))),
+                };
                 let id = format!("{uid}.ics");
                 match self.cal.put(&id, &ics, None).await {
                     Ok(()) => Ok(ToolOutput::ok(format!(
-                        "Added \"{}\" to your calendar on {host}: {} (id {id}).",
+                        "Added \"{}\" to your calendar on {host}: {} (id {id}).{sent}",
                         clip_str(&title, 120),
                         human_span(&s, &e, &zone, &zname)
                     ))),
@@ -513,13 +572,16 @@ impl Tool for CalDavManageTool {
                     _ => None,
                 };
                 let (s, e) = self.span(&clean_args, &zone, Some(keep), keep_days)?;
-                let body = match caldav::moved_ics(&ics, &s, &e, self.clock.now_unix()) {
+                let body = match caldav::moved_ics(&ics, &s, &e, self.clock.now_unix())
+                    .and_then(|b| Self::invite_after_tap(&clean_args, &b))
+                {
                     Ok(b) => b,
                     Err(why) => return Ok(ToolOutput::err(format!("Nothing was changed: {why}."))),
                 };
+                let (body, sent) = body;
                 match self.cal.put(&id, &body, Some(&seen)).await {
                     Ok(()) => Ok(ToolOutput::ok(format!(
-                        "Moved \"{}\" on your calendar on {host} to {} (id {id}).",
+                        "Moved \"{}\" on your calendar on {host} to {} (id {id}).{sent}",
                         clip_str(&ev.summary, 120),
                         human_span(&s, &e, &zone, &zname)
                     ))),
@@ -527,6 +589,110 @@ impl Tool for CalDavManageTool {
                 }
             }
         }
+    }
+}
+
+// ---------------- caldav_free_time ----------------
+
+/// Free stretches on his own CalDAV calendar. CalDAV gives no general way to
+/// see other people's free/busy, so the answer says so when people are named.
+pub struct CalDavFreeTimeTool {
+    cal: CalDav,
+    clock: Arc<dyn Clock>,
+    tz: String,
+    store: Option<Arc<dyn Store>>,
+}
+
+impl CalDavFreeTimeTool {
+    pub(crate) fn new(cal: CalDav, clock: Arc<dyn Clock>, tz: String, store: Option<Arc<dyn Store>>) -> Self {
+        Self { cal, clock, tz, store }
+    }
+}
+
+/// Said whenever he names people on a CalDAV search.
+pub(crate) fn others_unseen_line(people: &[String]) -> String {
+    format!(
+        "A CalDAV calendar gives me no way to see other people's free/busy, so these times are free on your own calendar only; check them with {} before the invite goes.",
+        people.join(", ")
+    )
+}
+
+#[async_trait]
+impl Tool for CalDavFreeTimeTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "caldav_free_time".to_string(),
+            description: "Find a time to meet from his CalDAV calendar: the stretches free on his own calendar (other people's free/busy cannot be seen over CalDAV; name them in people and the answer says so). Window time_min/time_max (2027-01-11 or 2027-01-11T09:00, his zone; default the next 7 days), duration in minutes (default 30), within his working hours (hours like 10:00-19:00 overrides, and keep_hours: true keeps them as his usual hours; default his kept hours, else 09:00-18:00), weekdays unless weekends: true. Then caldav_manage add with attendees invites them after his tap.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "people": {"type": "array", "items": {"type": "string"}},
+                    "time_min": {"type": "string"},
+                    "time_max": {"type": "string"},
+                    "duration": {"type": "integer"},
+                    "hours": {"type": "string"},
+                    "keep_hours": {"type": "boolean"},
+                    "weekends": {"type": "boolean"}
+                },
+                "required": []
+            }),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::ReadOnly
+    }
+
+    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let zone = zone_of(&self.tz);
+        let zname = if self.tz.trim().is_empty() { "UTC".to_string() } else { self.tz.trim().to_string() };
+        let (from, to) = meetfree::window(&args, &zone, self.clock.now_unix())?;
+        let need = meetfree::duration_mins(&args)?;
+        let hours = meetfree::work_hours(self.store.as_deref(), &args)?;
+        let weekends = args.get("weekends").and_then(Value::as_bool).unwrap_or(false);
+        // Names without an address are fine here: nothing is sent to them.
+        let people: Vec<String> = args
+            .get("people")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter().filter_map(Value::as_str).map(|p| clip_str(p.trim(), 80)).filter(|p| !p.is_empty()).collect()
+            })
+            .unwrap_or_default();
+        let resources = match self.cal.query(from, to).await {
+            Ok(r) => r,
+            Err(e) => return Ok(ToolOutput::err(format!("Calendar read failed: {e}"))),
+        };
+        let mut busy: Vec<(f64, f64)> = Vec::new();
+        let mut unexpanded: Vec<String> = Vec::new();
+        for res in &resources {
+            let events = caldav::parse_events(&res.data, &zone);
+            let replaced: Vec<Moment> = events.iter().filter_map(|e| e.recurrence_id).collect();
+            for ev in events.iter().filter(|e| !e.transparent) {
+                let skip: &[Moment] = if ev.recurrence_id.is_none() { &replaced } else { &[] };
+                let (list, rep) = caldav::occurrences(ev, from, to, &zone, skip);
+                if let Repeat::FirstOnly(_) = rep {
+                    unexpanded.push(clip_str(ev.summary.trim(), 60));
+                }
+                busy.extend(list.iter().map(|(s, e)| (s.unix_in(&zone), e.unix_in(&zone))));
+            }
+        }
+        let slots = meetfree::free_slots(&busy, from, to, &zone, hours, need as f64 * 60.0, weekends);
+        let mut lines = vec![meetfree::header(hours, weekends, &zname, need)];
+        if !people.is_empty() {
+            lines.push(others_unseen_line(&people));
+        }
+        if !unexpanded.is_empty() {
+            lines.push(format!(
+                "These repeat by a rule I only read the first date of, so later dates may take time not shown: {}.",
+                unexpanded.join(", ")
+            ));
+        }
+        if slots.is_empty() {
+            lines.push(format!("No free stretch of {need} minutes in that window."));
+        } else {
+            lines.extend(meetfree::slot_lines(&slots, &zone, &zname, 12));
+        }
+        Ok(ToolOutput::ok(wrap_untrusted("FREE TIME", &lines.join("\n"))))
     }
 }
 
@@ -615,6 +781,10 @@ pub(crate) mod tests {
                         "PUT" => ("201 Created", "", String::new()),
                         "DELETE" if matches => ("204 No Content", "", String::new()),
                         "DELETE" => ("412 Precondition Failed", "", String::new()),
+                        // A server that says it sends invites itself (RFC 6638).
+                        "OPTIONS" => {
+                            ("200 OK", "DAV: 1, 2, calendar-access\r\nDAV: calendar-auto-schedule\r\n", String::new())
+                        }
                         _ => ("405 Method Not Allowed", "", String::new()),
                     };
                     keep.lock().unwrap().push(seen);
@@ -980,5 +1150,121 @@ pub(crate) mod tests {
         assert_eq!(acct.url, "http://127.0.0.1:5232/me/cal/");
         assert_eq!(acct.secret_name, "caldav");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Monday 2027-01-11 in Kolkata: a meeting 10:00-12:00, an all-day
+    /// birthday marked free, and a call 17:00-17:45.
+    fn monday_listing() -> String {
+        let meeting = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:m1\r\nDTSTART;TZID=Asia/Kolkata:20270111T100000\r\nDTEND;TZID=Asia/Kolkata:20270111T120000\r\nSUMMARY:Design review\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let birthday = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:b1\r\nDTSTART;VALUE=DATE:20270111\r\nDTEND;VALUE=DATE:20270112\r\nTRANSP:TRANSPARENT\r\nSUMMARY:Mum's birthday\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let call = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:c1\r\nDTSTART:20270111T113000Z\r\nDTEND:20270111T121500Z\r\nSUMMARY:Call\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        listing_of(&[("m1.ics", meeting), ("b1.ics", birthday), ("c1.ics", call)])
+    }
+
+    /// "Find 30 minutes with Priya on Monday" on a CalDAV calendar: free
+    /// time comes from his own events in his working hours, and the answer
+    /// says plainly that her free/busy can't be seen.
+    #[tokio::test]
+    async fn caldav_free_time_is_worked_out_from_his_own_events() {
+        let (port, _log) = fake_server(monday_listing(), String::new()).await;
+        let tool = CalDavFreeTimeTool::new(client(port), clock_at(MON), "Asia/Kolkata".to_string(), None);
+        let args = json!({"people": ["Priya"], "time_min": "2027-01-11", "time_max": "2027-01-11", "duration": 30});
+        let out = tool.call(args, &ctx()).await.unwrap();
+        assert!(out.ok, "{}", out.text);
+        let t = &out.text;
+        assert!(t.contains("within 09:00-18:00 on weekdays (Asia/Kolkata)"), "{t}");
+        let slots: Vec<&str> = t.lines().filter(|l| l.starts_with("- ")).collect();
+        assert_eq!(
+            slots,
+            vec!["- Mon 2027-01-11 09:00 -> 10:00 (1h)", "- Mon 2027-01-11 12:00 -> 17:00 (5h)"],
+            "the free-marked birthday takes no time; 17:45-18:00 is too short: {t}"
+        );
+        assert!(t.contains(&others_unseen_line(&["Priya".to_string()])), "{t}");
+        assert!(t.contains("no way to see other people's free/busy"), "{t}");
+        // His own hours, when set, are used instead of 9 to 6.
+        let dir = std::env::temp_dir().join(format!("stick-caldav-hours-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        store.kv_set(meetfree::WORK_HOURS_KEY, "12:00-17:30").unwrap();
+        let tool = CalDavFreeTimeTool::new(client(port), clock_at(MON), "Asia/Kolkata".to_string(), Some(store));
+        let mine = tool.call(json!({"time_min": "2027-01-11", "time_max": "2027-01-11"}), &ctx()).await.unwrap();
+        assert!(mine.text.contains("within 12:00-17:30"), "{}", mine.text);
+        assert!(!mine.text.contains("free/busy"), "no one named, no line: {}", mine.text);
+        // "I work 10 to 7": kept when he says they are his usual hours, and
+        // a one-off range is not kept.
+        let once = tool.call(json!({"time_min": "2027-01-11", "hours": "8am-9am"}), &ctx()).await.unwrap();
+        assert!(once.text.contains("within 08:00-09:00"), "{}", once.text);
+        let after = tool.call(json!({"time_min": "2027-01-11"}), &ctx()).await.unwrap();
+        assert!(after.text.contains("within 12:00-17:30"), "a one-off range was kept: {}", after.text);
+        let keep = json!({"time_min": "2027-01-11", "hours": "10am-7pm", "keep_hours": true});
+        assert!(tool.call(keep, &ctx()).await.unwrap().text.contains("within 10:00-19:00"));
+        let later = tool.call(json!({"time_min": "2027-01-11", "time_max": "2027-01-11"}), &ctx()).await.unwrap();
+        assert!(later.text.contains("within 10:00-19:00"), "{}", later.text);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// An invite on CalDAV is carded naming every person and saying who
+    /// sends it; the event carries ORGANIZER and ATTENDEE lines after the tap.
+    #[tokio::test]
+    async fn a_caldav_invite_is_carded_and_written_with_attendee_lines() {
+        let (port, log) = fake_server(listing(), DENTIST.to_string()).await;
+        let broker = Arc::new(KeepCard(Mutex::new(None)));
+        let tool = CalDavManageTool::new(
+            client(port),
+            clock_at(MON),
+            "Asia/Kolkata".to_string(),
+            Arc::new(ApprovalNonces::new()),
+            Some(broker.clone() as Arc<dyn ApprovalBroker>),
+        );
+        let args = json!({"action": "add", "summary": "Plan review", "start": "2027-01-11T12:00",
+                          "attendees": ["priya@example.com", "sam@example.org"]});
+        let first = tool.call(args, &ctx()).await.unwrap();
+        assert!(first.ok, "{}", first.text);
+        assert!(!log.lock().unwrap().iter().any(|s| s.method == "PUT"), "written before his tap");
+        let card = broker.0.lock().unwrap().clone().expect("no card");
+        assert!(
+            card.summary.contains(
+                ", and invite priya@example.com, sam@example.org (your calendar server sends them the invite)"
+            ),
+            "{}",
+            card.summary
+        );
+        let done = tool.call(card.args.clone(), &ctx()).await.unwrap();
+        assert!(done.ok, "{}", done.text);
+        assert!(done.text.contains("Invited priya@example.com, sam@example.org."), "{}", done.text);
+        let put = log.lock().unwrap().iter().find(|s| s.method == "PUT").cloned().expect("no PUT");
+        assert!(put.body.contains("\r\nORGANIZER:mailto:me@example.com\r\n"), "{}", put.body);
+        for who in ["priya@example.com", "sam@example.org"] {
+            assert!(
+                put.body.contains(&format!(
+                    "ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:{who}"
+                )) || put.body.replace("\r\n ", "").contains(&format!("RSVP=TRUE:mailto:{who}")),
+                "{}",
+                put.body
+            );
+        }
+        let ev = &caldav::parse_events(&put.body, &Zone::utc())[0];
+        assert_eq!(ev.attendees, vec!["priya@example.com", "sam@example.org"]);
+
+        // A move that adds Priya to the dentist names her and writes her in.
+        *broker.0.lock().unwrap() = None;
+        let _ = tool
+            .call(
+                json!({"action": "move", "event_id": "dentist-1.ics", "start": "2027-01-09T11:00",
+                       "attendees": ["priya@example.com"]}),
+                &ctx(),
+            )
+            .await
+            .unwrap();
+        let card = broker.0.lock().unwrap().clone().expect("no move card");
+        assert!(card.summary.contains(", and invite priya@example.com ("), "{}", card.summary);
+        let done = tool.call(card.args.clone(), &ctx()).await.unwrap();
+        assert!(done.ok, "{}", done.text);
+        let put = log.lock().unwrap().iter().rev().find(|s| s.method == "PUT").cloned().unwrap();
+        let ev = &caldav::parse_events(&put.body, &Zone::utc())[0];
+        assert_eq!(ev.attendees, vec!["priya@example.com"]);
+        // A server that doesn't say it sends invites is not trusted to.
+        assert!(invite_note(None).contains("may not send invites itself"));
+        assert!(invite_note(Some(false)).contains("may not send invites itself"));
     }
 }

@@ -1588,6 +1588,24 @@ pub async fn imap_booking_mails(
     since: f64,
     limit: usize,
 ) -> Result<Vec<Mail>, String> {
+    imap_mails_where(transport, user, password, folder, since, limit, 80, &looks_relevant).await
+}
+
+/// The mails in one folder of his own mailbox since `since` whose From and
+/// Subject pass `relevant`: the newest `scan` headers are looked at, and at
+/// most `limit` of those that pass are read whole, newest first. Read
+/// without changing anything: EXAMINE, SEARCH and FETCH with BODY.PEEK only.
+#[allow(clippy::too_many_arguments)]
+pub async fn imap_mails_where(
+    transport: &mut dyn crate::imap::ImapTransport,
+    user: &str,
+    password: &str,
+    folder: &str,
+    since: f64,
+    limit: usize,
+    scan: usize,
+    relevant: &(dyn Fn(&str, &str) -> bool + Send + Sync),
+) -> Result<Vec<Mail>, String> {
     transport
         .run_command("T1", &format!("LOGIN \"{}\" \"{}\"", user.replace('"', ""), password.replace('"', "")))
         .await?;
@@ -1604,7 +1622,7 @@ pub async fn imap_booking_mails(
         .filter_map(|t| t.parse::<u64>().ok())
         .collect();
     ids.sort_unstable();
-    let newest: Vec<String> = ids.iter().rev().take(80).map(u64::to_string).collect();
+    let newest: Vec<String> = ids.iter().rev().take(scan.max(1)).map(u64::to_string).collect();
     if newest.is_empty() {
         let _ = transport.run_command("T9", "LOGOUT").await;
         return Ok(Vec::new());
@@ -1625,7 +1643,7 @@ pub async fn imap_booking_mails(
             let get = |k: &str| fields.iter().find(|(f, _)| f == k).map(|(_, v)| v.clone()).unwrap_or_default();
             let from = crate::imap::decode_rfc2047(&get("from"));
             let subject = crate::imap::decode_rfc2047(&get("subject"));
-            looks_relevant(&from, &subject).then(|| (n.parse().unwrap_or(0), n))
+            relevant(&from, &subject).then(|| (n.parse().unwrap_or(0), n))
         })
         .collect();
     picked.sort_by_key(|p| std::cmp::Reverse(p.0));

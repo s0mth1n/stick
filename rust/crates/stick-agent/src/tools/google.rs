@@ -68,9 +68,8 @@ pub(crate) fn detect_google(data_dir: &Path, cfg: Option<&Config>) -> GoogleStat
 }
 
 /// Load a generic IMAP/SMTP mailbox configuration from `data_dir/mailbox.json`
-/// or `STICK_MAILBOX_*` environment variables. Only returns `Some` when both
-/// IMAP and SMTP hosts are loopback (because `PlainImapTransport` and
-/// `PlainSmtpTransport` refuse plaintext non-loopback hosts).
+/// or `STICK_MAILBOX_*` environment variables, when both hosts and the user
+/// are set. A loopback bridge is spoken to in plain; any other host over TLS.
 pub(crate) fn detect_mailbox(data_dir: &Path, cfg: Option<&Config>) -> Option<MailAccount> {
     let env = env_map_with_cfg(cfg);
     let get = |k: &str| env.get(k).cloned().unwrap_or_default().trim().to_string();

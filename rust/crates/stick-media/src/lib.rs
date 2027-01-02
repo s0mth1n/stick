@@ -12,6 +12,7 @@ pub mod docedit;
 pub mod docgen;
 pub mod docindex;
 pub mod docread;
+pub mod epub;
 pub mod officeedit;
 pub mod pdfedit;
 pub mod photo_doc;

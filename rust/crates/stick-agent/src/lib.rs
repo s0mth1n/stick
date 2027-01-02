@@ -69,6 +69,8 @@ use results::*;
 use ticks::*;
 use turn::*;
 use worker::*;
+#[path = "jobs/booknotes.rs"]
+mod booknotes;
 #[path = "jobs/goals.rs"]
 pub mod goals;
 #[path = "reply/guard.rs"]
@@ -110,6 +112,8 @@ mod recording;
 pub mod repo;
 #[path = "reply/research.rs"]
 pub mod research;
+#[path = "timed/review.rs"]
+mod review;
 #[path = "reply/rollsum.rs"]
 mod rollsum;
 #[path = "safety/sandbox.rs"]
@@ -172,6 +176,8 @@ mod groupchat;
 mod together;
 #[path = "tools/apps.rs"]
 mod tools_apps;
+#[path = "tools/bills.rs"]
+mod tools_bills;
 #[path = "tools/caldav.rs"]
 mod tools_caldav;
 #[path = "tools/chart.rs"]
@@ -182,6 +188,8 @@ mod tools_choice;
 mod tools_contacts;
 #[path = "tools/desktop.rs"]
 mod tools_desktop;
+#[path = "tools/feeds.rs"]
+mod tools_feeds;
 #[path = "tools/files.rs"]
 mod tools_files;
 #[path = "tools/github.rs"]
@@ -204,6 +212,8 @@ mod tools_log;
 mod tools_mailtidy;
 #[path = "tools/mcp.rs"]
 mod tools_mcp;
+#[path = "tools/meetfree.rs"]
+mod tools_meetfree;
 #[path = "tools/money.rs"]
 mod tools_money;
 #[path = "tools/office_edit.rs"]
@@ -834,6 +844,7 @@ impl Agent {
         }
         tools_extra::register(&shared);
         watches::register(&shared);
+        review::register(&shared);
 
         Self { shared }
     }
@@ -1759,11 +1770,13 @@ impl Agent {
     /// Check due page watches and deliver any real (noise-masked) changes or rule hits.
     pub async fn tick_watches(&self) -> usize {
         let now = self.shared.clock.now_unix();
-        let alerts = watches::tick_watches(
+        let browser = watches::browser_of(&self.shared);
+        let alerts = watches::tick_watches_browsing(
             self.shared.store.as_ref(),
             &self.shared.web_runtime.egress,
             &self.shared.web_runtime.allowed_hosts,
             now,
+            browser.as_ref().map(|b| b as &dyn watches::PageBrowser),
         )
         .await;
         let mut alerts = alerts;
@@ -1865,6 +1878,7 @@ impl Agent {
                             }
                             let _ = flush_held_inner(&sh).await;
                             let _ = tick_brief_inner(&sh).await;
+                            let _ = review::tick(&sh).await;
                             r.waiting("schedule", "waiting for next poll", Some(poll_s as f64));
                             tokio::select! {
                                 _ = sd.notified() => return Ok(()),
@@ -2081,11 +2095,13 @@ impl Agent {
                         let now = sh.clock.now_unix();
                         r.beat("watches", now);
                         if !sh.paused_auto.load(Ordering::SeqCst) {
-                            let alerts = watches::tick_watches(
+                            let browser = watches::browser_of(&sh);
+                            let alerts = watches::tick_watches_browsing(
                                 sh.store.as_ref(),
                                 &sh.web_runtime.egress,
                                 &sh.web_runtime.allowed_hosts,
                                 now,
+                                browser.as_ref().map(|b| b as &dyn watches::PageBrowser),
                             )
                             .await;
                             let mut alerts = alerts;
@@ -4567,6 +4583,7 @@ fn rebind_ops(shared: &Arc<AgentShared>) {
     front.register(Arc::new(web_tools::WorldFactsTool::new(Arc::clone(&shared.clock), shared.timezone.clone())));
     drop(front);
     tools_extra::register(shared);
+    review::register(shared);
 }
 
 fn unprompted_cap(store: &dyn Store) -> usize {

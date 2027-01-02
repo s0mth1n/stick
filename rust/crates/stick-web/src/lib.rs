@@ -11,6 +11,7 @@
 
 pub mod dates;
 pub mod egress;
+pub mod feeds;
 pub mod netpolicy;
 pub mod pageparse;
 pub mod pagewatch;

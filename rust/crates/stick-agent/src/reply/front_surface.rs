@@ -108,6 +108,10 @@ const LATER: &[&str] = &[
     "drive_read",
     "drive_search",
     "drive_upload",
+    // his bills and subscriptions, read from his mail (tracking only), and
+    // the weekly review
+    "bills",
+    "weekly_review",
     // more of his Google account: doc edits, Drive shares and downloads, his
     // Google Tasks; and coming birthdays from whichever contacts are connected
     "birthdays",
@@ -130,6 +134,9 @@ const LATER: &[&str] = &[
     "outlook_calendar",
     "outlook_calendar_manage",
     "outlook_connect",
+    // a time to meet, on Outlook (his and others' free/busy) or CalDAV (his own)
+    "outlook_free_time",
+    "caldav_free_time",
     "outlook_read",
     "outlook_search",
     "outlook_send",
@@ -157,6 +164,9 @@ const LATER: &[&str] = &[
     "github_watch",
     // his named lists: shopping, packing, read later
     "lists",
+    // the feeds he follows, and a long book or document written up
+    "book_notes",
+    "feeds",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -242,6 +252,15 @@ mod tests {
         }
     }
 
+    /// "find 30 minutes with Priya": free time on Outlook or CalDAV is found
+    /// by a search, so what every message carries stays under its cap.
+    #[test]
+    fn a_time_to_meet_waits_to_be_found() {
+        for name in ["outlook_free_time", "caldav_free_time"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
     /// "send me resume.pdf from my laptop", "what's using the CPU": found by a
     /// search, so the tools sent with every message stay under their cap.
     #[test]
@@ -274,11 +293,30 @@ mod tests {
         assert!(super::later("lists") && offered("lists") && !super::core("lists"));
     }
 
+    /// "follow the Rust blog", "write up this book": found by a search, so
+    /// the schemas sent with every message stay under their cap.
+    #[test]
+    fn feeds_and_book_notes_wait_to_be_found() {
+        for name in ["feeds", "book_notes"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
     /// "is my flight on time?", "where's my Amazon order?": found by a
     /// search, so the schemas sent with every message stay under their cap.
     #[test]
     fn trips_and_parcels_wait_to_be_found() {
         for name in ["trips", "parcels"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "what subscriptions am I paying for?", "give me a Sunday recap":
+    /// found by a search, so the schemas sent with every message stay under
+    /// their cap.
+    #[test]
+    fn bills_and_the_weekly_review_wait_to_be_found() {
+        for name in ["bills", "weekly_review"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
     }

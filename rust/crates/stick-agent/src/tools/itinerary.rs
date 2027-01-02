@@ -134,59 +134,13 @@ impl Kit {
     }
 
     async fn gmail_mails(&self, auth: &GoogleAuth) -> Result<Vec<Mail>, String> {
-        let base = self.gmail_base.trim_end_matches('/');
         let froms: Vec<&str> = itin::RULES.iter().flat_map(|r| r.domains.iter().copied()).collect();
         let query = format!(
             "newer_than:{}d (from:({}) OR subject:(booking OR ticket OR PNR OR itinerary OR reservation OR order OR shipped OR dispatched OR delivery))",
             LOOKBACK_DAYS as u32,
             froms.join(" OR ")
         );
-        let q: String = crate::tools_approval::percent_encode(&query);
-        let url = format!("{base}/messages?q={q}&maxResults={READ_MAX}");
-        let (status, body) = auth.call("GET", &url, None, Duration::from_secs(12)).await?;
-        if !(200..300).contains(&status) {
-            return Err(format!("Gmail search failed (HTTP {status})"));
-        }
-        let ids: Vec<String> = body
-            .get("messages")
-            .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string)).collect())
-            .unwrap_or_default();
-        let mut out = Vec::new();
-        for id in ids.iter().filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric())).take(READ_MAX) {
-            let (st, msg) =
-                auth.call("GET", &format!("{base}/messages/{id}?format=full"), None, Duration::from_secs(12)).await?;
-            if !(200..300).contains(&st) {
-                continue;
-            }
-            let header = |name: &str| {
-                msg.pointer("/payload/headers")
-                    .and_then(Value::as_array)
-                    .and_then(|hs| {
-                        hs.iter().find(|h| {
-                            h.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(name))
-                        })
-                    })
-                    .and_then(|h| h.get("value"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string()
-            };
-            let mut html = String::new();
-            let mut text = String::new();
-            gmail_parts(msg.get("payload").unwrap_or(&Value::Null), &mut html, &mut text, 0);
-            let internal = msg.get("internalDate").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
-            out.push(Mail {
-                id: format!("gmail:{id}"),
-                source: "Gmail".into(),
-                from: header("From"),
-                subject: header("Subject"),
-                date: internal.map(|ms| ms / 1000.0).unwrap_or_else(|| itin::parse_mail_date(&header("Date"))),
-                html,
-                text,
-            });
-        }
-        Ok(out)
+        gmail_messages(auth, &self.gmail_base, &query, READ_MAX).await
     }
 
     async fn mailbox_mails(&self, acct: &MailAccount) -> Result<Vec<Mail>, String> {
@@ -197,37 +151,12 @@ impl Kit {
     }
 
     async fn outlook_mails(&self, ms: &MsAccount) -> Result<Vec<Mail>, String> {
-        let q = "\"booking OR ticket OR PNR OR itinerary OR reservation OR order OR shipped OR delivery\"";
-        let path = format!(
-            "/me/messages?$search={}&$top={READ_MAX}&$select=id,subject,from,receivedDateTime,body",
-            crate::tools_approval::percent_encode(q)
-        );
-        let (status, body, _) =
-            ms.graph("GET", &path, None, &[("Prefer", "outlook.body-content-type=\"html\"")]).await?;
-        if !(200..300).contains(&status) {
-            return Err(stick_integrations::microsoft::refused(status, &body, "read"));
-        }
-        let items = body.get("value").and_then(Value::as_array).cloned().unwrap_or_default();
-        Ok(items
-            .iter()
-            .map(|m| {
-                let s = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-                let content = m.pointer("/body/content").and_then(Value::as_str).unwrap_or("").to_string();
-                let is_html = m
-                    .pointer("/body/contentType")
-                    .and_then(Value::as_str)
-                    .is_some_and(|t| t.eq_ignore_ascii_case("html"));
-                Mail {
-                    id: format!("outlook:{}", s("id")),
-                    source: "Outlook".into(),
-                    from: m.get("from").map(stick_integrations::microsoft::recipient_text).unwrap_or_default(),
-                    subject: s("subject"),
-                    date: stick_integrations::microsoft::graph_utc_to_unix(&s("receivedDateTime")).unwrap_or(0.0),
-                    text: if is_html { gmail::html_to_text(&content) } else { content.clone() },
-                    html: if is_html { content } else { String::new() },
-                }
-            })
-            .collect())
+        outlook_messages(
+            ms,
+            "booking OR ticket OR PNR OR itinerary OR reservation OR order OR shipped OR delivery",
+            READ_MAX,
+        )
+        .await
     }
 
     /// Every booking and order in his connected mail, merged, with what
@@ -575,6 +504,93 @@ fn status_lines(text: &str, number: &str) -> Vec<String> {
     out
 }
 
+/// The Gmail messages a search finds, read whole (at most `max`).
+pub(crate) async fn gmail_messages(
+    auth: &GoogleAuth,
+    base: &str,
+    query: &str,
+    max: usize,
+) -> Result<Vec<Mail>, String> {
+    let base = base.trim_end_matches('/');
+    let q: String = crate::tools_approval::percent_encode(query);
+    let url = format!("{base}/messages?q={q}&maxResults={max}");
+    let (status, body) = auth.call("GET", &url, None, Duration::from_secs(12)).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("Gmail search failed (HTTP {status})"));
+    }
+    let ids: Vec<String> = body
+        .get("messages")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string)).collect())
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for id in ids.iter().filter(|i| !i.is_empty() && i.chars().all(|c| c.is_ascii_alphanumeric())).take(max) {
+        let (st, msg) =
+            auth.call("GET", &format!("{base}/messages/{id}?format=full"), None, Duration::from_secs(12)).await?;
+        if !(200..300).contains(&st) {
+            continue;
+        }
+        let header = |name: &str| {
+            msg.pointer("/payload/headers")
+                .and_then(Value::as_array)
+                .and_then(|hs| {
+                    hs.iter()
+                        .find(|h| h.get("name").and_then(Value::as_str).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+                })
+                .and_then(|h| h.get("value"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
+        let mut html = String::new();
+        let mut text = String::new();
+        gmail_parts(msg.get("payload").unwrap_or(&Value::Null), &mut html, &mut text, 0);
+        let internal = msg.get("internalDate").and_then(Value::as_str).and_then(|s| s.parse::<f64>().ok());
+        out.push(Mail {
+            id: format!("gmail:{id}"),
+            source: "Gmail".into(),
+            from: header("From"),
+            subject: header("Subject"),
+            date: internal.map(|ms| ms / 1000.0).unwrap_or_else(|| itin::parse_mail_date(&header("Date"))),
+            html,
+            text,
+        });
+    }
+    Ok(out)
+}
+
+/// The Outlook messages a search finds, with their bodies (at most `top`).
+pub(crate) async fn outlook_messages(ms: &MsAccount, search: &str, top: usize) -> Result<Vec<Mail>, String> {
+    let q = format!("\"{search}\"");
+    let path = format!(
+        "/me/messages?$search={}&$top={top}&$select=id,subject,from,receivedDateTime,body",
+        crate::tools_approval::percent_encode(&q)
+    );
+    let (status, body, _) = ms.graph("GET", &path, None, &[("Prefer", "outlook.body-content-type=\"html\"")]).await?;
+    if !(200..300).contains(&status) {
+        return Err(stick_integrations::microsoft::refused(status, &body, "read"));
+    }
+    let items = body.get("value").and_then(Value::as_array).cloned().unwrap_or_default();
+    Ok(items
+        .iter()
+        .map(|m| {
+            let s = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+            let content = m.pointer("/body/content").and_then(Value::as_str).unwrap_or("").to_string();
+            let is_html =
+                m.pointer("/body/contentType").and_then(Value::as_str).is_some_and(|t| t.eq_ignore_ascii_case("html"));
+            Mail {
+                id: format!("outlook:{}", s("id")),
+                source: "Outlook".into(),
+                from: m.get("from").map(stick_integrations::microsoft::recipient_text).unwrap_or_default(),
+                subject: s("subject"),
+                date: stick_integrations::microsoft::graph_utc_to_unix(&s("receivedDateTime")).unwrap_or(0.0),
+                text: if is_html { gmail::html_to_text(&content) } else { content.clone() },
+                html: if is_html { content } else { String::new() },
+            }
+        })
+        .collect())
+}
+
 fn gmail_parts(p: &Value, html: &mut String, text: &mut String, depth: usize) {
     if depth > 6 {
         return;
@@ -856,7 +872,7 @@ pub(crate) async fn brief_line(shared: &crate::AgentShared, now: f64) -> Vec<Str
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::net::IpAddr;
     use std::path::PathBuf;
@@ -942,7 +958,7 @@ mod tests {
 
     // ------------------------------------------------ a made-up IMAP server
 
-    async fn imap_server(mails: Vec<String>) -> (u16, Arc<Mutex<Vec<String>>>) {
+    pub(crate) async fn imap_server(mails: Vec<String>) -> (u16, Arc<Mutex<Vec<String>>>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let log = Arc::new(Mutex::new(Vec::new()));
@@ -1010,9 +1026,9 @@ mod tests {
 
     // ------------------------------------------------ a made-up web server (Gmail and a carrier)
 
-    type Log = Arc<Mutex<Vec<String>>>;
+    pub(crate) type Log = Arc<Mutex<Vec<String>>>;
 
-    async fn http_server(routes: Vec<(String, &'static str, String)>) -> (u16, Log) {
+    pub(crate) async fn http_server(routes: Vec<(String, &'static str, String)>) -> (u16, Log) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let log: Log = Arc::new(Mutex::new(Vec::new()));
@@ -1054,7 +1070,7 @@ mod tests {
         (port, log)
     }
 
-    fn gmail_auth(base: &str) -> GoogleAuth {
+    pub(crate) fn gmail_auth(base: &str) -> GoogleAuth {
         let auth = GoogleAuth::new(GoogleConfig {
             client_id: "cid".into(),
             client_secret: "csec".into(),
@@ -1074,7 +1090,7 @@ mod tests {
         auth
     }
 
-    fn b64(s: &str) -> String {
+    pub(crate) fn b64(s: &str) -> String {
         stick_safety::crypto::base64url_encode_nopad(s.as_bytes())
     }
 
@@ -1096,7 +1112,7 @@ mod tests {
     }
 
     /// A stand-in Gmail holding `mails`, plus any other routes.
-    async fn gmail(mails: Vec<(&str, String)>, extra: Vec<(String, &'static str, String)>) -> (String, Log) {
+    pub(crate) async fn gmail(mails: Vec<(&str, String)>, extra: Vec<(String, &'static str, String)>) -> (String, Log) {
         let ids: Vec<Value> = mails.iter().map(|(id, _)| json!({"id": id})).chain([json!({"id": "../x"})]).collect();
         let mut routes =
             vec![("GET /gmail/messages?q=".to_string(), "application/json", json!({"messages": ids}).to_string())];
@@ -1399,7 +1415,7 @@ mod tests {
 
     // ------------------------------------------------ the reminder waits for his yes
 
-    struct Seq(Mutex<std::collections::VecDeque<stick_core::ChatResponse>>);
+    pub(crate) struct Seq(pub(crate) Mutex<std::collections::VecDeque<stick_core::ChatResponse>>);
 
     #[async_trait]
     impl stick_core::Provider for Seq {
@@ -1422,11 +1438,11 @@ mod tests {
         }
     }
 
-    fn said(text: &str) -> stick_core::ChatResponse {
+    pub(crate) fn said(text: &str) -> stick_core::ChatResponse {
         stick_core::ChatResponse { content: text.into(), ..Default::default() }
     }
 
-    fn calls(id: &str, name: &str, args: Value) -> stick_core::ChatResponse {
+    pub(crate) fn calls(id: &str, name: &str, args: Value) -> stick_core::ChatResponse {
         use stick_core::types::{ToolCall, ToolCallFunction};
         stick_core::ChatResponse {
             tool_calls: vec![ToolCall {
@@ -1439,7 +1455,7 @@ mod tests {
         }
     }
 
-    struct Quiet(Mutex<Vec<String>>);
+    pub(crate) struct Quiet(pub(crate) Mutex<Vec<String>>);
 
     #[async_trait]
     impl stick_core::Channel for Quiet {

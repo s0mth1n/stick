@@ -15,6 +15,7 @@ use crate::tools::ApprovalBroker;
 use crate::tools_approval::{clip_str, percent_encode, str_arg, wrap_untrusted, ApprovalNonces};
 use crate::tools_caldav::{day_text, human_span, parse_when, rfc3339_in, weekday_of, zone_of};
 use crate::tools_google::{attach_paths_arg, env_map_with_cfg, format_send_card, read_attach_files, record_send_audit};
+use crate::tools_meetfree as meetfree;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -81,6 +82,12 @@ impl OutlookKit {
                 tz: self.tz.clone(),
                 nonces: Arc::clone(&self.nonces),
                 broker: self.broker.clone(),
+            }),
+            Arc::new(OutlookFreeTimeTool {
+                ms: self.ms.clone(),
+                clock: Arc::clone(&self.clock),
+                tz: self.tz.clone(),
+                store: Some(Arc::clone(&self.store)),
             }),
         ]
     }
@@ -945,6 +952,11 @@ impl Tool for OutlookCalendarTool {
 
 // ---------------- outlook_calendar_manage ----------------
 
+/// One person on a Graph invite.
+fn graph_attendee(addr: &str) -> Value {
+    json!({"emailAddress": {"address": addr}, "type": "required"})
+}
+
 pub struct OutlookCalendarManageTool {
     ms: MsAccount,
     tz: String,
@@ -1000,7 +1012,7 @@ impl Tool for OutlookCalendarManageTool {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: "outlook_calendar_manage".to_string(),
-            description: "Add, move or cancel one event on his Outlook (Microsoft) calendar. Shown to him on an approval card first; nothing changes before his tap. Times are 2027-01-08 for an all-day event (end is its last day) or 2027-01-08T09:00 in his own zone. add needs summary and start (end defaults to an hour later); move and cancel need the event_id from outlook_calendar, and move needs the new start (the length is kept unless end is given). A repeating series is changed as a whole only with series: true. Cancelling a meeting he organised tells the people invited.".to_string(),
+            description: "Add, move or cancel one event on his Outlook (Microsoft) calendar. Shown to him on an approval card first; nothing changes before his tap. Times are 2027-01-08 for an all-day event (end is its last day) or 2027-01-08T09:00 in his own zone. add needs summary and start (end defaults to an hour later); move and cancel need the event_id from outlook_calendar, and move needs the new start (the length is kept unless end is given). A repeating series is changed as a whole only with series: true. Cancelling a meeting he organised tells the people invited. attendees (email addresses) on add or move sends them an invite from Outlook; the card names every one.".to_string(),
             parameters: json!({
                 "type": "object",
                 "properties": {
@@ -1011,7 +1023,8 @@ impl Tool for OutlookCalendarManageTool {
                     "end": {"type": "string"},
                     "location": {"type": "string"},
                     "description": {"type": "string"},
-                    "series": {"type": "boolean"}
+                    "series": {"type": "boolean"},
+                    "attendees": {"type": "array", "items": {"type": "string"}}
                 },
                 "required": ["action"]
             }),
@@ -1043,11 +1056,18 @@ impl Tool for OutlookCalendarManageTool {
                 let (s, e) = Self::span(&clean, &zone, None, None)?;
                 let place = str_arg(&clean, "location");
                 let place = if place.is_empty() { String::new() } else { format!(" at {}", clip_str(place, 80)) };
+                let invite = meetfree::attendees(&clean, "attendees")?;
                 if let Value::Object(o) = &mut clean {
                     o.insert("times".to_string(), Self::times_json(&s, &e, &self.tz));
+                    o.insert("attendees".to_string(), json!(invite));
                 }
+                let to = if invite.is_empty() {
+                    String::new()
+                } else {
+                    format!(", and send an invite to {}", invite.join(", "))
+                };
                 format!(
-                    "add \"{}\" to your Outlook calendar: {}{place}",
+                    "add \"{}\" to your Outlook calendar: {}{place}{to}",
                     clip_str(&title, 120),
                     human_span(&s, &e, &zone, &zname)
                 )
@@ -1108,11 +1128,37 @@ impl Tool for OutlookCalendarManageTool {
                         _ => None,
                     };
                     let (s, e) = Self::span(&clean, &zone, Some(keep), keep_days)?;
+                    let asked = meetfree::attendees(&clean, "attendees")?;
+                    let had: Vec<Value> = ev.get("attendees").and_then(Value::as_array).cloned().unwrap_or_default();
+                    let had_addr: Vec<String> = had
+                        .iter()
+                        .filter_map(|a| a.pointer("/emailAddress/address").and_then(Value::as_str))
+                        .map(str::to_string)
+                        .collect();
+                    let fresh: Vec<String> =
+                        asked.into_iter().filter(|a| !had_addr.iter().any(|h| h.eq_ignore_ascii_case(a))).collect();
+                    let mut times = Self::times_json(&s, &e, &self.tz);
+                    if !fresh.is_empty() {
+                        // Graph replaces the whole list, so those already
+                        // invited are sent back exactly as they were.
+                        let mut all = had.clone();
+                        all.extend(fresh.iter().map(|a| graph_attendee(a)));
+                        times["attendees"] = json!(all);
+                    }
                     if let Value::Object(o) = &mut clean {
-                        o.insert("times".to_string(), Self::times_json(&s, &e, &self.tz));
+                        o.insert("times".to_string(), times);
+                        o.insert("attendees".to_string(), json!(fresh));
+                    }
+                    let organizer = ev.get("isOrganizer").and_then(Value::as_bool).unwrap_or(true);
+                    let mut tail = String::new();
+                    if !fresh.is_empty() {
+                        tail.push_str(&format!(", and send an invite to {}", fresh.join(", ")));
+                    }
+                    if !had_addr.is_empty() && organizer {
+                        tail.push_str(&format!("; already invited and told the new time: {}", had_addr.join(", ")));
                     }
                     format!(
-                        "move \"{title}\"{whole} on your Outlook calendar from {was} to {}",
+                        "move \"{title}\"{whole} on your Outlook calendar from {was} to {}{tail}",
                         human_span(&s, &e, &zone, &zname)
                     )
                 } else {
@@ -1148,9 +1194,19 @@ impl Tool for OutlookCalendarManageTool {
             if !desc.is_empty() {
                 ev["body"] = json!({"contentType": "Text", "content": desc});
             }
+            let invite: Vec<String> = ok
+                .get("attendees")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            if !invite.is_empty() {
+                ev["attendees"] = json!(invite.iter().map(|a| graph_attendee(a)).collect::<Vec<_>>());
+            }
+            let sent =
+                if invite.is_empty() { String::new() } else { format!(" Invite sent to {}.", invite.join(", ")) };
             return match self.ms.graph("POST", "/me/events", Some(&ev), &[]).await {
                 Ok((200..=299, made, _)) => Ok(ToolOutput::ok(format!(
-                    "Added \"{}\" to your Outlook calendar (id {}).",
+                    "Added \"{}\" to your Outlook calendar (id {}).{sent}",
                     clip_str(&title, 120),
                     made.get("id").and_then(Value::as_str).unwrap_or("?")
                 ))),
@@ -1182,6 +1238,151 @@ impl Tool for OutlookCalendarManageTool {
             Ok((s, b, _)) => Ok(ToolOutput::err(format!("Calendar change failed: {}", refused(s, &b, "changed")))),
             Err(e) => Ok(ToolOutput::err(format!("Calendar change failed: {e}"))),
         }
+    }
+}
+
+// ---------------- outlook_free_time ----------------
+
+/// Times free for a meeting: his Outlook calendar, and the people named
+/// through Graph's getSchedule (work and school accounts share free/busy;
+/// a person Outlook will not show is said plainly, never counted as free).
+pub struct OutlookFreeTimeTool {
+    ms: MsAccount,
+    clock: Arc<dyn Clock>,
+    tz: String,
+    store: Option<Arc<dyn Store>>,
+}
+
+fn is_busy_status(s: &str) -> bool {
+    !matches!(s.to_ascii_lowercase().as_str(), "free" | "workingelsewhere")
+}
+
+#[async_trait]
+impl Tool for OutlookFreeTimeTool {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "outlook_free_time".to_string(),
+            description: "Find a time to meet on Outlook: the stretches free on his Outlook calendar and on the calendars of the people named (email addresses; Outlook shares free/busy inside a work or school organisation). Window time_min/time_max (2027-01-11 or 2027-01-11T09:00, his zone; default the next 7 days), duration in minutes (default 30), within his working hours (hours like 10:00-19:00 overrides, and keep_hours: true keeps them as his usual hours; default his kept hours, else 09:00-18:00), weekdays unless weekends: true. Then outlook_calendar_manage add with attendees sends the invite after his tap.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "people": {"type": "array", "items": {"type": "string"}},
+                    "time_min": {"type": "string"},
+                    "time_max": {"type": "string"},
+                    "duration": {"type": "integer"},
+                    "hours": {"type": "string"},
+                    "keep_hours": {"type": "boolean"},
+                    "weekends": {"type": "boolean"}
+                },
+                "required": []
+            }),
+        }
+    }
+
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::ReadOnly
+    }
+
+    async fn call(&self, args: Value, _ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
+        let zone = zone_of(&self.tz);
+        let zname = zone_name(&self.tz);
+        let (from, to) = meetfree::window(&args, &zone, self.clock.now_unix())?;
+        let need = meetfree::duration_mins(&args)?;
+        let hours = meetfree::work_hours(self.store.as_deref(), &args)?;
+        let weekends = args.get("weekends").and_then(Value::as_bool).unwrap_or(false);
+        let people = meetfree::attendees(&args, "people")?;
+        let prefer = [("Prefer", "outlook.timezone=\"UTC\"")];
+
+        // His own calendar.
+        let path = format!(
+            "/me/calendarView?startDateTime={}Z&endDateTime={}Z&$top=250&$select=start,end,isAllDay,showAs,isCancelled",
+            unix_to_graph_utc(from),
+            unix_to_graph_utc(to)
+        );
+        let (status, body, _) = match self.ms.graph("GET", &path, None, &prefer).await {
+            Ok(x) => x,
+            Err(e) => return Ok(ToolOutput::err(format!("Calendar read failed: {e}"))),
+        };
+        if !(200..300).contains(&status) {
+            return Ok(ToolOutput::err(format!("Calendar read failed: {}", refused(status, &body, "read"))));
+        }
+        let mut busy: Vec<(f64, f64)> = Vec::new();
+        for ev in body.get("value").and_then(Value::as_array).into_iter().flatten() {
+            if ev.get("isCancelled").and_then(Value::as_bool).unwrap_or(false)
+                || !is_busy_status(ev.get("showAs").and_then(Value::as_str).unwrap_or("busy"))
+            {
+                continue;
+            }
+            let all_day = ev.get("isAllDay").and_then(Value::as_bool).unwrap_or(false);
+            if let (Some(s), Some(e)) = (moment_of(ev.get("start"), all_day), moment_of(ev.get("end"), all_day)) {
+                busy.push((s.unix_in(&zone), e.unix_in(&zone)));
+            }
+        }
+
+        // The people named.
+        let mut read: Vec<String> = vec!["your calendar".to_string()];
+        let mut unseen: Vec<String> = Vec::new();
+        if !people.is_empty() {
+            let ask = json!({
+                "schedules": people,
+                "startTime": {"dateTime": unix_to_graph_utc(from), "timeZone": "UTC"},
+                "endTime": {"dateTime": unix_to_graph_utc(to), "timeZone": "UTC"},
+                "availabilityViewInterval": 15
+            });
+            match self.ms.graph("POST", "/me/calendar/getSchedule", Some(&ask), &prefer).await {
+                Ok((200..=299, got, _)) => {
+                    let rows = got.get("value").and_then(Value::as_array).cloned().unwrap_or_default();
+                    for p in &people {
+                        let row = rows.iter().find(|r| {
+                            r.get("scheduleId").and_then(Value::as_str).is_some_and(|id| id.eq_ignore_ascii_case(p))
+                        });
+                        match row {
+                            Some(r) if r.get("error").is_none() => {
+                                for it in r.get("scheduleItems").and_then(Value::as_array).into_iter().flatten() {
+                                    if !is_busy_status(it.get("status").and_then(Value::as_str).unwrap_or("busy")) {
+                                        continue;
+                                    }
+                                    let at = |k: &str| {
+                                        it.pointer(&format!("/{k}/dateTime"))
+                                            .and_then(Value::as_str)
+                                            .and_then(graph_utc_to_unix)
+                                    };
+                                    if let (Some(s), Some(e)) = (at("start"), at("end")) {
+                                        busy.push((s, e));
+                                    }
+                                }
+                                read.push(p.clone());
+                            }
+                            Some(r) => {
+                                let why = r.pointer("/error/message").and_then(Value::as_str).unwrap_or("not shared");
+                                unseen.push(format!("{p} ({})", clip_str(why, 100)));
+                            }
+                            None => unseen.push(format!("{p} (Outlook gave nothing for them)")),
+                        }
+                    }
+                }
+                Ok((s, b, _)) => {
+                    let why = refused(s, &b, "read");
+                    unseen.extend(people.iter().map(|p| format!("{p} ({why})")));
+                }
+                Err(e) => unseen.extend(people.iter().map(|p| format!("{p} ({e})"))),
+            }
+        }
+
+        let slots = meetfree::free_slots(&busy, from, to, &zone, hours, need as f64 * 60.0, weekends);
+        let mut lines = vec![meetfree::header(hours, weekends, &zname, need), format!("Checked: {}.", read.join(", "))];
+        if !unseen.is_empty() {
+            lines.push(format!(
+                "Could not see the free/busy of {}; these times are not checked against theirs (personal Outlook accounts and people outside his organisation usually do not share it).",
+                unseen.join(", ")
+            ));
+        }
+        if slots.is_empty() {
+            lines.push(format!("No free stretch of {need} minutes in that window."));
+        } else {
+            lines.extend(meetfree::slot_lines(&slots, &zone, &zname, 12));
+        }
+        Ok(ToolOutput::ok(wrap_untrusted("FREE TIME", &lines.join("\n"))))
     }
 }
 
