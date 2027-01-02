@@ -1,6 +1,12 @@
-# Where Stick stands (1 January 2027)
+# Where Stick stands (2 January 2027)
 
 Work on Stick was paused on 30 December and picked up again on 1 January. This page says where it stands and how to pick it up after a break.
+
+## What came in on 1 and 2 January
+
+On main, each with its tests: the start of each model request kept the same from message to message so a provider's prompt cache is hit, with cached tokens counted in the usage report; location pins, contact cards, videos, round video notes and YouTube links sent in Telegram; editing Word, Excel and PDF files he sends into a new copy; inbox clean-up (archive, delete, label, mark, move, unsubscribe) from one card, for Gmail and his own mailbox; home control for lights, scenes, blinds, fans, locks, the alarm and media; photo edits; Outlook mail, calendar and contacts over Microsoft Graph; his own files and the PC itself (volume, lock, clipboard, processes, the trash); long recordings in any format written up in the background; every connected calendar in "what's on today"; personal logs with totals, streaks and charts; trips and parcels read from booking and order mails; Google Docs editing, Drive sharing and downloads, Google Tasks, Google Contacts and birthdays; adding apps like GitHub and Notion from the chat, with a small GitHub tool; QR codes in photos; voice replies in their own language; and named lists with read-later. Before that, on 1 January: mail over TLS, cc, bcc, files and threaded replies for his mailbox, a CalDAV calendar, contacts by name, screen control on Wayland, jobs that wait out a model outage, and several screen steps at once.
+
+Many of these talk to services that were only tried against stand-in servers on the test machine: Outlook, Google's new calls, GitHub, Home Assistant, carriers' tracking pages, YouTube captions and CardDAV. docs/TESTED.md says which.
 
 ## What it is
 
@@ -29,12 +35,18 @@ The full test suite passes on main, apart from one test that only passes when it
 - **Row 87 in COMPARISON (native Gemini and Bedrock) is partial.** It has only been tried against a stand-in server.
 - **LongMemEval memory score:** not measured.
 - **Android app:** never run on a phone.
+- **Models on the new tools:** the hosted-model checks have not been rerun since the 2 January tools landed.
 
 ## What only the owner can do
 
 - Add a Gemini or Bedrock key as a GitHub repository secret, if row 87 should be tested for real. The NVIDIA key is already a secret.
 - Run the Android app on a phone.
 - Decide whether phone calls and texts, phone control or payments should ever come in. Today they are left out by choice.
+- Connect Google again once, so the token carries the new permissions (mail clean-up, Drive, Tasks, contacts). Until then those tools say so and the rest keep working.
+- To use Outlook: register an app in Microsoft Entra with public client flows on, add the delegated Mail.ReadWrite, Mail.Send, Calendars.ReadWrite, Contacts.Read and offline_access permissions, and put its client id in STICK_MS_CLIENT_ID.
+- To use GitHub: make a token and enter it through Stick's secure link as GITHUB_TOKEN (needs public_base_url set on the box).
+- Set `pc.folders` to the folders Stick may reach on his computer, and install zbar-tools (QR codes), ffmpeg (videos and long recordings) and espeak-ng (voices in more languages) if they aren't there.
+- Try screen control on a real Wayland desktop; it was only tested against stand-ins.
 
 ## How to pick it up again
 

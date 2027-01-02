@@ -315,3 +315,45 @@ async fn a_run_logged_in_chat_is_totalled_kept_out_of_memory_and_charted() {
     assert!(chat.told().contains("Deleted log entry 1: 5 km run"), "{}", chat.told());
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// "add milk and eggs to my shopping list", "tick off eggs", "what's on my
+/// shopping list", then "clear the shopping list": the clear waits for his
+/// tap on a card, and the list is empty after it.
+#[tokio::test]
+async fn a_shopping_list_is_kept_ticked_and_cleared_only_after_his_tap() {
+    let dir = std::env::temp_dir().join(format!("stick-lists-e2e-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let (agent, model, chat, store) = agent(&dir);
+    model.next(
+        "lists",
+        json!({"action": "add", "list": "shopping list", "items": ["milk", "eggs"]}),
+        "Added milk and eggs to your shopping list.",
+    );
+    agent.process_batch(vec![says(1, "add milk and eggs to my shopping list")]).await;
+    assert!(model.tool_results().contains("Added to your Shopping list: milk, eggs."), "{}", model.tool_results());
+    assert_eq!(chat.last_text(), "Added milk and eggs to your shopping list.");
+
+    model.next("lists", json!({"action": "tick", "list": "Shopping", "item": "eggs"}), "Ticked off eggs.");
+    agent.process_batch(vec![says(2, "tick off eggs")]).await;
+    model.next("lists", json!({"action": "show", "list": "shopping lists"}), "Just milk left.");
+    agent.process_batch(vec![says(3, "what's on my shopping list")]).await;
+    assert!(model.tool_results().contains("Shopping list:\n☐ milk"), "{}", model.tool_results());
+
+    model.next("lists", json!({"action": "clear", "list": "shopping"}), "It's on the card.");
+    agent.process_batch(vec![says(4, "clear the shopping list")]).await;
+    let card = chat.newest_card().expect("a card for clearing the list");
+    assert!(card.text.contains("clear your Shopping list: 1 item (milk)"), "{}", card.text);
+    assert_eq!(store.todos_open().unwrap().len(), 1, "nothing goes before his tap");
+    agent.process_batch(vec![tap(&card)]).await;
+    let mut cleared = false;
+    for _ in 0..50 {
+        if store.todos_open().unwrap().is_empty() {
+            cleared = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(cleared, "cleared after the tap: {}", chat.told());
+    assert!(chat.told().contains("Cleared your Shopping list: 1 item removed."), "{}", chat.told());
+    let _ = fs::remove_dir_all(&dir);
+}

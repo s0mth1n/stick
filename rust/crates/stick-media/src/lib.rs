@@ -18,6 +18,7 @@ pub mod photo_doc;
 pub mod photo_pdf;
 pub mod photocache;
 pub mod photoedit;
+pub mod qr;
 pub mod receipt;
 pub mod sheetwrite;
 pub mod slidewrite;

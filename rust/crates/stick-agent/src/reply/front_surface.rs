@@ -149,6 +149,14 @@ const LATER: &[&str] = &[
     // his own logs (runs, water, study hours, weight) and charts of anything
     "make_chart",
     "personal_log",
+    // adding and removing apps from the chat; his GitHub once his key is saved
+    "add_tool_server",
+    "remove_tool_server",
+    "github",
+    "github_comment",
+    "github_watch",
+    // his named lists: shopping, packing, read later
+    "lists",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -259,6 +267,13 @@ mod tests {
         }
     }
 
+    /// "add milk to my shopping list", "save this to read later": found by a
+    /// search, so the tools sent with every message stay under their cap.
+    #[test]
+    fn his_lists_wait_to_be_found() {
+        assert!(super::later("lists") && offered("lists") && !super::core("lists"));
+    }
+
     /// "is my flight on time?", "where's my Amazon order?": found by a
     /// search, so the schemas sent with every message stay under their cap.
     #[test]
@@ -273,6 +288,15 @@ mod tests {
     #[test]
     fn more_google_and_birthdays_wait_to_be_found() {
         for name in ["docs_edit", "drive_share", "drive_download", "google_tasks", "birthdays"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "connect Notion", "what PRs are waiting on me": found by a search, so
+    /// no message pays for their schemas.
+    #[test]
+    fn apps_and_github_wait_to_be_found() {
+        for name in ["add_tool_server", "remove_tool_server", "github", "github_comment", "github_watch"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
     }

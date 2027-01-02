@@ -134,8 +134,9 @@ pub async fn tick_watches(
         allowed: allowed_hosts.to_vec(),
     };
     for w in due {
-        if w.mode == MAIL_MODE {
-            // Looked at by tick_mail_watches, which can reach his mailbox.
+        if w.mode == MAIL_MODE || w.mode == crate::tools_github::GITHUB_MODE {
+            // Looked at by tick_mail_watches and tick_github_watches, which
+            // can reach his mailbox and his GitHub.
             continue;
         }
         if w.mode == COMPUTER_MODE {
