@@ -365,6 +365,130 @@ pub async fn download(
     Ok((meta, name, bytes))
 }
 
+// ---------------- backups into one folder ----------------
+
+const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
+
+/// The id of the folder `name` inside `parent` (his Drive's top when
+/// `None`), made when it is not there yet. Only a folder Stick can see counts.
+pub async fn folder_in(auth: &GoogleAuth, base_url: &str, name: &str, parent: Option<&str>) -> Result<String, String> {
+    if let Some(why) = auth.write_refusal("make a backup folder on Drive") {
+        return Err(why);
+    }
+    let base = base_url.trim_end_matches('/');
+    let within = parent.unwrap_or("root");
+    let q = format!(
+        "name = '{}' and mimeType = '{FOLDER_MIME}' and trashed = false and '{}' in parents",
+        escape_query_value(name),
+        escape_query_value(within)
+    );
+    let enc_q: String = url::form_urlencoded::byte_serialize(q.as_bytes()).collect();
+    let (ls, found) = auth
+        .call(
+            "GET",
+            &format!("{base}/files?q={enc_q}&supportsAllDrives=true&fields=files(id,name)"),
+            None,
+            Duration::from_secs(15),
+        )
+        .await?;
+    if !(200..300).contains(&ls) {
+        return Err(format!("Drive would not list folders (HTTP {ls})"));
+    }
+    if let Some(id) = found.pointer("/files/0/id").and_then(Value::as_str) {
+        return Ok(id.to_string());
+    }
+    let body = json!({"name": name, "mimeType": FOLDER_MIME, "parents": [within]});
+    let (cs, made) = auth
+        .call("POST", &format!("{base}/files?supportsAllDrives=true&fields=id"), Some(&body), Duration::from_secs(15))
+        .await?;
+    match made.get("id").and_then(Value::as_str) {
+        Some(id) if (200..300).contains(&cs) => Ok(id.to_string()),
+        _ => Err(format!("Drive would not make the folder {name} (HTTP {cs})")),
+    }
+}
+
+/// A new file inside `parent`; returns its id.
+pub async fn upload_into(
+    auth: &GoogleAuth,
+    upload_url: &str,
+    parent: &str,
+    name: &str,
+    data: Vec<u8>,
+) -> Result<String, String> {
+    if let Some(why) = auth.write_refusal("upload a file to Drive") {
+        return Err(why);
+    }
+    let boundary = "----StickBackupBoundary7Q";
+    let meta = json!({"name": name, "parents": [parent]}).to_string();
+    let mut body = Vec::with_capacity(meta.len() + data.len() + 256);
+    body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{meta}\r\n").as_bytes(),
+    );
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
+    body.extend_from_slice(&data);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let ct = format!("multipart/related; boundary={boundary}");
+    let url = format!("{}?uploadType=multipart&supportsAllDrives=true&fields=id", upload_url.trim_end_matches('/'));
+    let (status, resp) = auth.fetch_bytes("POST", &url, Some((&ct, body)), Duration::from_secs(120)).await?;
+    let made: Value = serde_json::from_slice(&resp).unwrap_or(Value::Null);
+    match made.get("id").and_then(Value::as_str) {
+        Some(id) if (200..300).contains(&status) => Ok(id.to_string()),
+        _ => Err(format!("Drive upload failed (HTTP {status})")),
+    }
+}
+
+/// New content for a file Stick made earlier. Drive keeps the content it
+/// had as an earlier version of the same file.
+pub async fn replace_content(auth: &GoogleAuth, upload_url: &str, id: &str, data: Vec<u8>) -> Result<(), String> {
+    if let Some(why) = auth.write_refusal("update a file on Drive") {
+        return Err(why);
+    }
+    let url = format!("{}/{}?uploadType=media&supportsAllDrives=true", upload_url.trim_end_matches('/'), file_id(id));
+    let (status, _) =
+        auth.fetch_bytes("PATCH", &url, Some(("application/octet-stream", data)), Duration::from_secs(120)).await?;
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err(format!("Drive update failed (HTTP {status})"))
+    }
+}
+
+/// The versions Drive keeps of a file, oldest first: (revision id, when, as
+/// Drive writes it).
+pub async fn revisions(auth: &GoogleAuth, base_url: &str, id: &str) -> Result<Vec<(String, String)>, String> {
+    let base = base_url.trim_end_matches('/');
+    let url = format!("{base}/files/{}/revisions?fields=revisions(id,modifiedTime)&pageSize=200", file_id(id));
+    let (status, v) = auth.call("GET", &url, None, Duration::from_secs(15)).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("Drive would not list the versions (HTTP {status})"));
+    }
+    Ok(v.get("revisions")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|r| {
+                    Some((r.get("id")?.as_str()?.to_string(), r.get("modifiedTime")?.as_str()?.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// A file's bytes, or those of one of its earlier versions.
+pub async fn content(auth: &GoogleAuth, base_url: &str, id: &str, revision: Option<&str>) -> Result<Vec<u8>, String> {
+    let base = base_url.trim_end_matches('/');
+    let url = match revision {
+        Some(r) => format!("{base}/files/{}/revisions/{}?alt=media", file_id(id), file_id(r)),
+        None => format!("{base}/files/{}?alt=media&supportsAllDrives=true", file_id(id)),
+    };
+    let (status, bytes) = auth.fetch_bytes("GET", &url, None, Duration::from_secs(120)).await?;
+    if (200..300).contains(&status) {
+        Ok(bytes)
+    } else {
+        Err(format!("Drive download failed (HTTP {status})"))
+    }
+}
+
 #[cfg(test)]
 mod share_tests {
     use super::*;

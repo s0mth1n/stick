@@ -43,6 +43,31 @@ pub fn encrypt(key: &[u8], plain: &[u8], now: u64) -> Option<String> {
     Some(URL_SAFE.encode(token))
 }
 
+/// A Fernet key made from a password he chose (PBKDF2-HMAC-SHA256, RFC
+/// 8018), so a backup can be opened again with the password alone. `salt`
+/// is random per backup and kept beside it; it is not a secret.
+pub fn key_from_password(password: &str, salt: &[u8], rounds: u32) -> String {
+    let mut out = [0u8; 32];
+    let mut block = salt.to_vec();
+    block.extend_from_slice(&1u32.to_be_bytes());
+    let mac = Hmac::<Sha256>::new_from_slice(password.as_bytes()).expect("hmac takes any key length");
+    let mut u = {
+        let mut m = mac.clone();
+        m.update(&block);
+        m.finalize().into_bytes()
+    };
+    out.copy_from_slice(&u);
+    for _ in 1..rounds.max(1) {
+        let mut m = mac.clone();
+        m.update(&u);
+        u = m.finalize().into_bytes();
+        for (o, b) in out.iter_mut().zip(u.iter()) {
+            *o ^= b;
+        }
+    }
+    URL_SAFE.encode(out)
+}
+
 /// None for a wrong key or an altered token.
 pub fn decrypt(key: &[u8], token: &str) -> Option<Vec<u8>> {
     let (sign, enc) = split_key(key)?;
@@ -76,5 +101,20 @@ mod tests {
         assert!(decrypt(new_key().unwrap().as_bytes(), TOKEN).is_none());
         let again = encrypt(KEY, b"round trip", 1).unwrap();
         assert_eq!(decrypt(KEY, &again).unwrap(), b"round trip");
+    }
+
+    /// RFC 7914 section 11's PBKDF2-HMAC-SHA256 vector ("passwd", "salt", 1
+    /// round), so a password opens the same backup anywhere.
+    #[test]
+    fn a_password_makes_the_known_key_and_opens_what_it_locked() {
+        let raw = URL_SAFE.decode(key_from_password("passwd", b"salt", 1)).unwrap();
+        assert_eq!(crate::crypto::hex_encode(&raw), "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc");
+        let key = key_from_password("made-up words", b"0123456789abcdef", 1000);
+        let token = encrypt(key.as_bytes(), b"notes", 1).unwrap();
+        assert_eq!(
+            decrypt(key_from_password("made-up words", b"0123456789abcdef", 1000).as_bytes(), &token).unwrap(),
+            b"notes"
+        );
+        assert!(decrypt(key_from_password("other words", b"0123456789abcdef", 1000).as_bytes(), &token).is_none());
     }
 }

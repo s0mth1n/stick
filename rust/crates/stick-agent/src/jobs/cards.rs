@@ -583,6 +583,8 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
         "google_tasks" => "a task to delete",
         "pc_files" => "a change to your files",
         "pc_system" => "a step on your computer",
+        "pc_backup" => "a backup of your files",
+        "spotify" => "a change to your Spotify playlists",
         "personal_log" => "a log entry to delete",
         "github_comment" => "a comment to post",
         "add_tool_server" => "an app to add",
@@ -625,6 +627,14 @@ pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
         "pc_system" => match item.args.get("action").and_then(serde_json::Value::as_str) {
             Some("kill") => "stopping the program".to_string(),
             _ => "opening it on your computer".to_string(),
+        },
+        "pc_backup" => match item.args.get("action").and_then(serde_json::Value::as_str) {
+            Some("restore") => "the restore".to_string(),
+            _ => "setting up the backup".to_string(),
+        },
+        "spotify" => match item.args.get("action").and_then(serde_json::Value::as_str) {
+            Some("remove_from_playlist") => "taking the song out of the playlist".to_string(),
+            _ => "making the playlist".to_string(),
         },
         "personal_log" => "deleting the log entry".to_string(),
         "github_comment" => {
@@ -746,6 +756,34 @@ pub(crate) fn card_outcome(item: &PendingOwnerApproval, granted: bool) -> String
                 "Opening it now.".to_string()
             } else {
                 "Nothing was opened.".to_string()
+            }
+        }
+        "setting up the backup" => {
+            if granted {
+                "Setting up the backup now.".to_string()
+            } else {
+                "No backup was set up.".to_string()
+            }
+        }
+        "the restore" => {
+            if granted {
+                "Restoring it now, under a new name next to the original.".to_string()
+            } else {
+                "Nothing was restored.".to_string()
+            }
+        }
+        "making the playlist" => {
+            if granted {
+                "Making the playlist now.".to_string()
+            } else {
+                "No playlist was made.".to_string()
+            }
+        }
+        "taking the song out of the playlist" => {
+            if granted {
+                "Taking it out now.".to_string()
+            } else {
+                "The playlist stays as it is.".to_string()
             }
         }
         "deleting the log entry" => {
@@ -1052,6 +1090,23 @@ mod pc_card_tests {
             gate_id: None,
             is_handback: false,
         }
+    }
+
+    /// A tap on a backup or Spotify card says what happens, in his words.
+    #[test]
+    fn a_tap_on_a_backup_or_spotify_card_says_what_happens() {
+        assert_eq!(tool_in_words("pc_backup"), "a backup of your files");
+        assert_eq!(tool_in_words("spotify"), "a change to your Spotify playlists");
+        let setup = card("pc_backup", serde_json::json!({"action": "setup"}));
+        assert_eq!(card_outcome(&setup, true), "Setting up the backup now.");
+        assert_eq!(card_outcome(&setup, false), "No backup was set up.");
+        let restore = card("pc_backup", serde_json::json!({"action": "restore"}));
+        assert!(card_outcome(&restore, true).contains("under a new name"));
+        assert_eq!(card_outcome(&restore, false), "Nothing was restored.");
+        let make = card("spotify", serde_json::json!({"action": "create_playlist"}));
+        assert_eq!(card_outcome(&make, false), "No playlist was made.");
+        let remove = card("spotify", serde_json::json!({"action": "remove_from_playlist"}));
+        assert_eq!(card_outcome(&remove, true), "Taking it out now.");
     }
 
     /// A tap on a card about his files or a program says what happens to them.

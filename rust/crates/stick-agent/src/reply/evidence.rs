@@ -101,6 +101,14 @@ pub struct TurnEvidence {
     pub app_waiting: bool,
     /// Where a file named in the reply may already be from an earlier turn.
     pub data_dir: Option<std::path::PathBuf>,
+    /// A backup of his files ran this turn ("Backed up ..."), or one waits
+    /// on his tap.
+    pub backed_up: bool,
+    pub backup_waiting: bool,
+    /// Spotify played, paused, skipped or said what's playing this turn.
+    pub spotify_done: bool,
+    /// Why Spotify refused, when it did this turn.
+    pub spotify_refused: Option<String>,
 }
 
 impl TurnEvidence {
@@ -143,6 +151,10 @@ impl TurnEvidence {
             }
         }
         if !ok {
+            // Spotify's refusal (Premium, no device) is what a play claim is answered with
+            if tool == "spotify" {
+                self.spotify_refused = Some(out.split(". ").next().unwrap_or(out).trim_end_matches('.').to_string());
+            }
             return;
         }
         if let Some(found) = empty_search(tool, args, out) {
@@ -232,6 +244,21 @@ impl TurnEvidence {
                 // a file of his copied out to be sent with the reply
                 if tool == "pc_files" && out.starts_with("Copied ") {
                     self.files_written = true;
+                }
+            }
+            "pc_backup" => {
+                if out.starts_with("Backed up ") {
+                    self.backed_up = true;
+                } else if out.contains("tap on the approval card") || out.contains("waiting on his tap") {
+                    self.backup_waiting = true;
+                }
+            }
+            "spotify" => {
+                let done = ["Playing ", "Paused", "Skipped ", "Went back ", "Now playing: ", "Volume set "]
+                    .iter()
+                    .any(|p| out.starts_with(p));
+                if done {
+                    self.spotify_done = true;
                 }
             }
             "bills" => self.bills_said.push(out.to_string()),
@@ -581,6 +608,54 @@ fn numbers_in(text: &str) -> Vec<f64> {
 /// turn: "Logged 5 km" needs an entry written, and "you ran 23 km this
 /// month" or "a 5-day streak" needs that figure in what the log gave back.
 /// `None` when the sentence makes no such claim or the log backs it.
+/// "I backed up College" or "Backed up!" must match a backup that ran this
+/// turn. A sentence about an earlier run ("the last backup was at 2") is left alone.
+fn backup_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let claim = CLAIM.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:(?:done|ok(?:ay)?|all set)[.,:!]?\s*)?backed up\b|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+)?backed\s+(?:(?:it|them|everything|that)\s+)?up\b)").unwrap()
+    });
+    if ev.backed_up || !claim.is_match(s) {
+        return None;
+    }
+    Some(if ev.backup_waiting {
+        "Nothing has been backed up yet: it waits for your tap on the card.".to_string()
+    } else {
+        "Nothing was backed up in this turn.".to_string()
+    })
+}
+
+/// "Playing some lofi", "I paused it", "Now playing ..." must match what
+/// Spotify did this turn; when Spotify refused, its reason is said instead.
+/// `None` when the sentence makes no such claim (or the home hub did
+/// something, whose check then judges it), `Some(None)` when Spotify backs it.
+fn spotify_claim(s: &str, ev: &TurnEvidence) -> Option<Option<String>> {
+    static CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static MUSIC: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let claim = CLAIM.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:(?:ok(?:ay)?|done|sure)[.,:!]?\s*)?(?:now\s+)?playing\b|\bnow playing\b|\bi(?:'ve| have|'m| am)?\s+(?:now\s+|just\s+)?(?:started playing|put on|queued up|paused|skipped)\b)").unwrap()
+    });
+    let music = MUSIC.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:songs?|tracks?|music|playlists?|albums?|spotify|lo-?fi|artists?|tunes?|beats|playback|volume)\b",
+        )
+        .unwrap()
+    });
+    if !claim.is_match(s) || !(music.is_match(s) || ev.spotify_done || ev.spotify_refused.is_some()) {
+        return None;
+    }
+    if ev.spotify_done {
+        return Some(None);
+    }
+    if ev.home_changed > 0 || ev.home_waiting {
+        return None;
+    }
+    Some(Some(match &ev.spotify_refused {
+        Some(why) => format!("Nothing changed on Spotify: {why}."),
+        None => "Nothing was played or changed on Spotify in this turn.".to_string(),
+    }))
+}
+
 fn log_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
     static LOGGED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static TOTAL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
@@ -1221,6 +1296,17 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             out.push((line, sep));
             continue;
         }
+        match spotify_claim(&s, ev) {
+            Some(Some(line)) => {
+                out.push((line, sep));
+                continue;
+            }
+            Some(None) => {
+                out.push((s, sep));
+                continue;
+            }
+            None => {}
+        }
         if let Some(line) = home_claim_line(&s, ev) {
             out.push((line, sep));
             continue;
@@ -1234,6 +1320,10 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             continue;
         }
         if let Some(line) = list_claim_line(&s, ev) {
+            out.push((line, sep));
+            continue;
+        }
+        if let Some(line) = backup_claim_line(&s, ev) {
             out.push((line, sep));
             continue;
         }
@@ -2508,6 +2598,61 @@ mod pc_claim_tests {
         for other in ["I moved the meeting to 3 PM.", "I removed the red-eye from the photo.", "I stopped the task."] {
             assert!(!verify_file_and_channel_claims(other, &none).contains("your computer"), "{other}");
         }
+    }
+}
+
+#[cfg(test)]
+mod backup_and_spotify_claim_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// "Backed up!" with no run, or "Playing lofi" when Spotify refused, is
+    /// put right from what the tools did this turn.
+    #[test]
+    fn backed_up_and_now_playing_need_a_run_behind_them() {
+        let none = TurnEvidence::default();
+        for said in ["Backed up!", "I've backed up your College folder.", "Done, backed up to Drive."] {
+            assert_eq!(verify_file_and_channel_claims(said, &none), "Nothing was backed up in this turn.", "{said}");
+        }
+        let mut waiting = TurnEvidence::default();
+        waiting.observe("pc_backup", &json!({}), true, "Waiting on your tap on the approval card.");
+        assert_eq!(
+            verify_file_and_channel_claims("I backed up College.", &waiting),
+            "Nothing has been backed up yet: it waits for your tap on the card."
+        );
+        let mut ran = TurnEvidence::default();
+        ran.observe(
+            "pc_backup",
+            &json!({}),
+            true,
+            "Backed up ~/College to Drive (College): 3 files copied (1.0 KB), 40 unchanged.",
+        );
+        assert_eq!(verify_file_and_channel_claims("I backed up College.", &ran), "I backed up College.");
+        // talk of an earlier run is left alone
+        for other in ["Your last backup ran at 02:00.", "It is backed up every night."] {
+            assert_eq!(verify_file_and_channel_claims(other, &none), other);
+        }
+
+        for said in ["Playing some lofi for you.", "Now playing: Rainy Study by Made Up Beats.", "I paused the music."]
+        {
+            assert_eq!(
+                verify_file_and_channel_claims(said, &none),
+                "Nothing was played or changed on Spotify in this turn.",
+                "{said}"
+            );
+        }
+        let mut free = TurnEvidence::default();
+        free.observe("spotify", &json!({}), false, "Playing, pausing and skipping from here need Spotify Premium, and Spotify says this account doesn't have it. I can still search.");
+        let fixed = verify_file_and_channel_claims("Playing Rainy Study now.", &free);
+        assert!(fixed.starts_with("Nothing changed on Spotify: ") && fixed.contains("Premium"), "{fixed}");
+        let mut played = TurnEvidence::default();
+        played.observe("spotify", &json!({}), true, "Playing Rainy Study by Made Up Beats.");
+        assert_eq!(verify_file_and_channel_claims("Playing some lofi for you.", &played), "Playing some lofi for you.");
+        let mut paused = TurnEvidence::default();
+        paused.observe("spotify", &json!({}), true, "Paused.");
+        assert_eq!(verify_file_and_channel_claims("I paused the music.", &paused), "I paused the music.");
+        // other plays are left alone
+        assert_eq!(verify_file_and_channel_claims("I paused the job.", &none), "I paused the job.");
     }
 }
 

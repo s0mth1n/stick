@@ -167,6 +167,11 @@ const LATER: &[&str] = &[
     // the feeds he follows, and a long book or document written up
     "book_notes",
     "feeds",
+    // backups of his folders (only with pc.folders set), and his Spotify:
+    // connecting is always there, playing once he is connected
+    "pc_backup",
+    "spotify",
+    "spotify_connect",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -266,6 +271,15 @@ mod tests {
     #[test]
     fn his_computer_tools_wait_to_be_found() {
         for name in ["pc_files", "pc_system"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "back up my College folder to Drive every night", "play some lofi",
+    /// "connect Spotify": found by a search, so no message pays for them.
+    #[test]
+    fn backups_and_spotify_wait_to_be_found() {
+        for name in ["pc_backup", "spotify", "spotify_connect"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
     }

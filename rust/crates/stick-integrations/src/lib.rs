@@ -27,4 +27,5 @@ pub mod mcpserve;
 pub mod microsoft;
 pub mod otlp;
 pub mod pc;
+pub mod spotify;
 pub mod wayland;

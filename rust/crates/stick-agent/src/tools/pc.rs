@@ -61,7 +61,7 @@ const PRIVATE_DIRS: &[&str] = &[
 ];
 
 /// Why a path is one no tool reaches, if it is.
-fn private_reason(real: &Path, data_dir: &Path, deny_cfg: Option<&deny::DenyConfig>) -> Option<String> {
+pub(crate) fn private_reason(real: &Path, data_dir: &Path, deny_cfg: Option<&deny::DenyConfig>) -> Option<String> {
     let shown = tilde(real);
     if let Ok(data) = fs::canonicalize(data_dir) {
         if real.starts_with(&data) {
@@ -88,7 +88,7 @@ fn private_reason(real: &Path, data_dir: &Path, deny_cfg: Option<&deny::DenyConf
 }
 
 /// A path with his home folder written as ~.
-fn tilde(p: &Path) -> String {
+pub(crate) fn tilde(p: &Path) -> String {
     let home = stick_safety::pathutil::expanduser("~");
     let s = p.to_string_lossy().into_owned();
     match s.strip_prefix(&home) {
@@ -122,7 +122,7 @@ fn real_path(p: &Path) -> PathBuf {
     base
 }
 
-fn size_words(bytes: u64) -> String {
+pub(crate) fn size_words(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = bytes as f64;
     let mut i = 0;
@@ -137,7 +137,7 @@ fn size_words(bytes: u64) -> String {
     }
 }
 
-fn plural(n: usize, one: &str) -> String {
+pub(crate) fn plural(n: usize, one: &str) -> String {
     if n == 1 {
         format!("1 {one}")
     } else {
@@ -167,11 +167,11 @@ impl Folders {
     }
 
     /// The folders as they really are (links resolved), the ones that exist.
-    fn real_roots(&self) -> Vec<PathBuf> {
+    pub(crate) fn real_roots(&self) -> Vec<PathBuf> {
         self.roots.iter().filter_map(|r| fs::canonicalize(r).ok()).collect()
     }
 
-    fn named(&self) -> String {
+    pub(crate) fn named(&self) -> String {
         self.roots.iter().map(|r| tilde(r)).collect::<Vec<_>>().join(", ")
     }
 
@@ -182,7 +182,7 @@ impl Folders {
     /// Where `raw` leads, when that is inside one of his folders and not a
     /// private place. A relative name is looked for in each folder, and may
     /// start with a folder's own name ("Downloads/x.pdf").
-    fn resolve(
+    pub(crate) fn resolve(
         &self,
         raw: &str,
         must_exist: bool,
@@ -238,16 +238,16 @@ impl Folders {
 }
 
 /// One file seen in a walk.
-struct Seen {
-    path: PathBuf,
-    size: u64,
-    modified: SystemTime,
-    is_dir: bool,
+pub(crate) struct Seen {
+    pub(crate) path: PathBuf,
+    pub(crate) size: u64,
+    pub(crate) modified: SystemTime,
+    pub(crate) is_dir: bool,
 }
 
 /// Every file and folder under `root`, never following a link or entering
 /// a hidden or private folder.
-fn walk(root: &Path, data_dir: &Path, deny_cfg: Option<&deny::DenyConfig>, out: &mut Vec<Seen>) {
+pub(crate) fn walk(root: &Path, data_dir: &Path, deny_cfg: Option<&deny::DenyConfig>, out: &mut Vec<Seen>) {
     let mut stack = vec![(root.to_path_buf(), 0usize)];
     let mut visited = 0usize;
     while let Some((dir, depth)) = stack.pop() {
