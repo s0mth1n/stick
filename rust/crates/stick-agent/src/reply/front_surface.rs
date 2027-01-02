@@ -132,6 +132,9 @@ const LATER: &[&str] = &[
     "pc_system",
     // a recording already in his folder, heard and written up
     "transcribe",
+    // his trips and parcels, read from his booking and order mails
+    "parcels",
+    "trips",
     // his home hub: home_control reads a device and sets a thermostat too
     "home_devices",
     "home_set_temperature",
@@ -245,6 +248,15 @@ mod tests {
     #[test]
     fn his_logs_and_charts_wait_to_be_found() {
         for name in ["personal_log", "make_chart"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "is my flight on time?", "where's my Amazon order?": found by a
+    /// search, so the schemas sent with every message stay under their cap.
+    #[test]
+    fn trips_and_parcels_wait_to_be_found() {
+        for name in ["trips", "parcels"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
     }

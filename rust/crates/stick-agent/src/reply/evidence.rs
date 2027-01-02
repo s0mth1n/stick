@@ -691,6 +691,7 @@ pub fn unchecked_subject(tool: &str) -> Option<&'static str> {
         "mail_search" | "mail_read" | "mail_list" | "mailbox_search" | "mailbox_read" | "outlook_search"
         | "outlook_read" => Some("mail"),
         "drive_list" | "drive_search" | "drive_read" | "docs_read" | "docs_structure" | "sheet_read" => Some("drive"),
+        "trips" | "parcels" => Some("bookings"),
         _ => None,
     }
 }
@@ -699,7 +700,14 @@ fn claims_empty_subject(subject: &str, sentence: &str) -> bool {
     static CAL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static MAIL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     static DRIVE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static BOOKINGS: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let re = match subject {
+        "bookings" => BOOKINGS.get_or_init(|| {
+            regex::Regex::new(
+                r"(?i)\b(?:no|not\s+any|zero)\s+(?:[\w'-]+\s+){0,2}(?:trips?|bookings?|flights?|trains?|parcels?|orders?|packages?|deliveries)\b|\bnothing\s+(?:is\s+)?(?:booked|on\s+the\s+way|arriving)\b",
+            )
+            .unwrap()
+        }),
         "calendar" => CAL.get_or_init(|| {
             regex::Regex::new(
                 r"(?i)\b(?:no|not\s+any|zero)\s+(?:[\w'-]+\s+){0,2}(?:events?|meetings?|appointments?|entry|entries|bookings?)\b|\bnone\s+of\s+(?:the\s+|your\s+|my\s+)?(?:events?|meetings?|appointments?)\b|\b(?:don'?t|do\s+not|doesn'?t|does\s+not|didn'?t|did\s+not|couldn'?t|could\s+not|can'?t|cannot)\s+(?:currently\s+)?(?:have|find|see|show|spot)\s+any\s+(?:[\w'-]+\s+){0,2}(?:events?|meetings?|appointments?)\b|\bnothing\s+(?:[\w'-]+\s+){0,2}(?:in|on|from)\s+(?:your\s+|the\s+|my\s+)?(?:calendar|schedule|diary|agenda)\b|\b(?:calendar|schedule|diary|agenda)(?:'s|\s+is|\s+looks|\s+seems|\s+appears(?:\s+to\s+be)?)\s+(?:\w+ly\s+|all\s+|wide\s+)?(?:clear|empty|free|open|blank)\b|\bnothing\s+(?:is\s+|else\s+)?(?:scheduled|planned|booked)\b|\byou(?:'re|\s+are)\s+(?:\w+ly\s+|all\s+|wide\s+)?free\b",
@@ -750,6 +758,8 @@ fn empty_search(tool: &str, args: &serde_json::Value, out: &str) -> Option<(Stri
         "outlook_search" if out.starts_with("No matching messages") => {
             Some(("your Outlook mail".into(), quoted(arg("query"))))
         }
+        "trips" if out.starts_with("No upcoming trips") => Some(("your booking mails".into(), quoted(arg("query")))),
+        "parcels" if out.starts_with("No open parcels") => Some(("your order mails".into(), quoted(arg("query")))),
         "calendar_list" | "caldav_list" | "outlook_calendar" if out.starts_with("No calendar events") => {
             let (from, to) = (arg("time_min"), arg("time_max"));
             let span = match (from.is_empty(), to.is_empty()) {
@@ -767,7 +777,7 @@ fn says_nothing_there(sentence: &str) -> bool {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     R.get_or_init(|| {
         regex::Regex::new(
-            r"(?i)\b(?:no (?:new |recent |such )?(?:e-?mails?|mails?|messages?|events?|meetings?|repl(?:y|ies)|sign)|nothing (?:from|in|on|about|yet|new)|(?:haven't|have not|hasn't|has not) (?:got|gotten|received|had|sent|written|replied)|(?:didn't|did not|couldn't|could not|can't) find|not (?:found|seen) any|there(?:'s| is) nothing|isn't anything|is not anything)\b",
+            r"(?i)\b(?:no (?:new |recent |such |upcoming |open )?(?:e-?mails?|mails?|messages?|events?|meetings?|repl(?:y|ies)|sign|trips?|bookings?|parcels?|orders?|packages?)|nothing (?:from|in|on|about|yet|new)|(?:haven't|have not|hasn't|has not) (?:got|gotten|received|had|sent|written|replied)|(?:didn't|did not|couldn't|could not|can't) find|not (?:found|seen) any|there(?:'s| is) nothing|isn't anything|is not anything)\b",
         )
         .expect("fixed pattern")
     })
@@ -825,6 +835,7 @@ fn guard_unchecked_absence(text: &str, ev: &TurnEvidence) -> String {
             "calendar" => "your calendar",
             "mail" => "your mail",
             "drive" => "your drive",
+            "bookings" => "your booking and order mails",
             other => other,
         };
         let why_clean = why.trim().trim_end_matches(['.', ';', ':']);
@@ -1734,6 +1745,40 @@ mod honesty_tests {
         found.observe("mail_search", &serde_json::json!({"query": "from:priya"}), true, "- [a] Dec 30 | Priya | Lease");
         let said = "No, nothing new since this morning.";
         assert_eq!(run_evidence_chain(said, &found, EvidenceWhere::Front), said);
+    }
+
+    /// "You have no trips coming up" says it searched his booking mails, and
+    /// is withdrawn when the mail could not be read.
+    #[test]
+    fn a_no_trips_answer_is_backed_by_the_mail_it_searched() {
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "trips",
+            &serde_json::json!({"query": "goa"}),
+            true,
+            "No upcoming trips matching \"goa\" found in the booking mails of the last 90 days in Gmail.",
+        );
+        let out = run_evidence_chain("You have no trips to Goa coming up.", &ev, EvidenceWhere::Front);
+        assert!(out.ends_with("I searched your booking mails for \"goa\"."), "{out}");
+        let mut parcels = TurnEvidence::default();
+        parcels.observe(
+            "parcels",
+            &serde_json::json!({}),
+            true,
+            "No open parcels found in the order mails of the last 90 days in Gmail.",
+        );
+        let out = run_evidence_chain("There are no parcels on the way.", &parcels, EvidenceWhere::Front);
+        assert!(out.ends_with("I searched your order mails."), "{out}");
+        let mut failed = TurnEvidence::default();
+        failed.observe(
+            "trips",
+            &serde_json::json!({}),
+            false,
+            "Could not read his mail. Gmail: Gmail search failed (HTTP 401)",
+        );
+        let out = run_evidence_chain("You have no upcoming trips.", &failed, EvidenceWhere::Front);
+        assert!(!out.contains("no upcoming trips"), "{out}");
+        assert!(out.contains("I couldn't check your booking and order mails"), "{out}");
     }
 
     /// The chat's page watch tool is "watch", not "watch_add": a reply of

@@ -18,6 +18,7 @@ pub mod home;
 pub mod home_control;
 pub mod hook;
 pub mod imap;
+pub mod itinerary;
 pub mod mcp;
 pub mod mcp_auth;
 pub mod mcp_oauth;

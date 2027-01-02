@@ -539,7 +539,9 @@ pub(crate) async fn tick_brief_inner(shared: &AgentShared) -> bool {
         .collect();
     let capped: Vec<_> =
         shared.store.held_all().unwrap_or_default().into_iter().filter(|h| h.kind == "capped").collect();
-    let calendar = todays_calendar(shared, now).await;
+    let mut calendar = todays_calendar(shared, now).await;
+    // a trip or a parcel due today, in one short line
+    calendar.extend(crate::tools_itinerary::brief_line(shared, now).await);
     let text = brief::build_with(shared.store.as_ref(), &shared.timezone, &approvals, &calendar, now);
     let today = stick_core::tz::day_in(&shared.timezone, now).unwrap_or_default();
     if text.is_empty() {

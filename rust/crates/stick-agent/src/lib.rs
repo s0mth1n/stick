@@ -190,6 +190,8 @@ mod tools_home;
 mod tools_import;
 #[path = "tools/log.rs"]
 mod tools_log;
+#[path = "tools/itinerary.rs"]
+mod tools_itinerary;
 #[path = "tools/mailtidy.rs"]
 mod tools_mailtidy;
 #[path = "tools/mcp.rs"]

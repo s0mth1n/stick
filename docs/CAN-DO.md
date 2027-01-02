@@ -72,6 +72,8 @@ comes up.
 | Finds free time and puts things on your calendar | Built | Google Calendar, an Outlook or Microsoft 365 calendar, or any calendar over CalDAV (Fastmail, Nextcloud, iCloud, a work server) over https: read in your zone with repeats, and events added, moved or deleted (cancelled, on Outlook) after your tap, refused if the event changed since you saw it; free-time search is Google only; "what's on today" reads every connected calendar, merged by time |
 | Finds a person's email or number by name ("mail Priya the agenda") | Built | From your address book over CardDAV (https, or this machine), your Outlook contacts and from the To and Cc lines of your last 50 sent mails (Gmail or your own mailbox); read-only, no mail text is read; up to 5 people, and when more than one fits you're asked which one |
 | Saves a contact card you forward to your address book | Built | Over CardDAV (https, or this machine), only after your tap on a card, and never over a card already there; without an address book it says it can't save one |
+| Your trips from your booking mails ("is my flight on time?", "when's my train?", "what trips do I have?") | Built | Flights, trains, buses, hotel stays and event tickets read from booking mails in Gmail, Outlook or your own mailbox: the booking markup airlines and hotels put in their mails, or the text of IRCTC, IndiGo, Air India, Akasa and Emirates mails. Times in your zone. A status comes from the airline's page through the browser when it's on, otherwise you get the link; the IRCTC PNR page has a CAPTCHA, so that one is always a link. A mail that only claims to be from an airline is flagged. It offers a check-in and a leave-now reminder, and sets one only after your yes. The morning brief gets a line on a travel day |
+| Your parcels ("where's my Amazon order?") | Built | Orders and shipments from Amazon.in, Flipkart, Myntra, Delhivery, Blue Dart, Ekart, India Post and any shop whose mails carry order markup. It reads the courier's tracking page when it is plain HTML; Amazon, Flipkart and Myntra show a parcel only after you sign in, and India Post has a CAPTCHA, so for those you get the link. Links inside the mails are never opened. The morning brief gets a line on the day one is due |
 | Works with your Drive, Docs and Sheets | Built | |
 | Slack, Notion and other apps | Built | Through a tool server you connect; none are built in |
 | Phone calls and texts for you | Held | Left out for now: you said to leave phone out |
@@ -86,7 +88,7 @@ comes up.
 | Signs in to sites with your saved logins, without ever seeing them | Built | The vault fills them; you enter a new one on a secure link, never in chat |
 | Hands you its browser live so you can sign in or finish a step yourself | Built | A link shows the page as it is and takes your taps and typing; Stick keeps off it until you tap Done, and the link closes after 15 minutes. Needs the public address set, so your phone can reach it |
 | Maps, places, directions and the weather | Built | Answers in words and links, and sends a map pin of a place you ask about that opens in your maps app |
-| Flight times and fares | Built | |
+| Flight times and fares | Built | Looked up on the web when you ask: search results and the rows of a fare or timetable page, read cell by cell. It does not book, and it has no fare feed of its own, so a price is what the page showed when it was read. For a flight you have booked, see the trips row |
 
 ## Making things
 
