@@ -580,6 +580,7 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
         "drive_upload" => "a file to upload",
         "pc_files" => "a change to your files",
         "pc_system" => "a step on your computer",
+        "personal_log" => "a log entry to delete",
         n if n.starts_with("browser") => "a step in the browser",
         _ => "one more step",
     }
@@ -599,6 +600,7 @@ pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
             Some("kill") => "stopping the program".to_string(),
             _ => "opening it on your computer".to_string(),
         },
+        "personal_log" => "deleting the log entry".to_string(),
         "send_person" => {
             if to.is_empty() {
                 "the message".to_string()
@@ -687,6 +689,13 @@ pub(crate) fn card_outcome(item: &PendingOwnerApproval, granted: bool) -> String
                 "Opening it now.".to_string()
             } else {
                 "Nothing was opened.".to_string()
+            }
+        }
+        "deleting the log entry" => {
+            if granted {
+                "Deleting that entry from your log now.".to_string()
+            } else {
+                "The entry stays in your log.".to_string()
             }
         }
         "" => plain_outcome(&item.tool_name, granted),
@@ -982,5 +991,16 @@ mod pc_card_tests {
         assert_eq!(card_outcome(&kill, false), "It keeps running.");
         let open = card("pc_system", serde_json::json!({"action": "open"}));
         assert_eq!(card_outcome(&open, false), "Nothing was opened.");
+    }
+
+    /// A tap on the card that deletes a log entry says what happens to it,
+    /// not that something is being sent.
+    #[test]
+    fn a_tap_on_a_log_delete_card_says_what_happens_to_the_entry() {
+        assert_eq!(tool_in_words("personal_log"), "a log entry to delete");
+        let del = card("personal_log", serde_json::json!({"action": "delete", "id": 12}));
+        assert_eq!(card_thing(&del), "deleting the log entry");
+        assert_eq!(card_outcome(&del, true), "Deleting that entry from your log now.");
+        assert_eq!(card_outcome(&del, false), "The entry stays in your log.");
     }
 }

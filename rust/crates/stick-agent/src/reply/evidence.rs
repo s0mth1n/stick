@@ -79,6 +79,11 @@ pub struct TurnEvidence {
     /// A change to his files or a program that waits on his tap on a card.
     pub pc_waiting: bool,
     pub files_written: bool,
+    /// What his personal log said this turn ("Logged: ...", totals,
+    /// streaks), so a claim about it is held to those words.
+    pub log_said: Vec<String>,
+    /// Entries written to his log this turn.
+    pub log_added: usize,
     /// Where a file named in the reply may already be from an earlier turn.
     pub data_dir: Option<std::path::PathBuf>,
 }
@@ -212,6 +217,16 @@ impl TurnEvidence {
                 if tool == "pc_files" && out.starts_with("Copied ") {
                     self.files_written = true;
                 }
+            }
+            "personal_log" => {
+                if out.starts_with("Logged: ") {
+                    self.log_added += 1;
+                }
+                self.log_said.push(out.to_string());
+            }
+            "make_chart" => {
+                self.files_written = true;
+                self.log_said.push(out.to_string());
             }
             "mail_tidy" | "mailbox_tidy" | "outlook_tidy" => {
                 if let Some(done) = tidied_of(out) {
@@ -387,6 +402,99 @@ fn tidy_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
         .map(|(v, n)| if v == "unsubscribed" { format!("unsubscribed from {n}") } else { format!("{v} {n}") })
         .collect();
     Some(format!("What changed in your mail: {}.", what.join(", ")))
+}
+
+/// Numbers written in `text`, commas dropped ("1,200" is 1200).
+fn numbers_in(text: &str) -> Vec<f64> {
+    static NUM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let re = NUM.get_or_init(|| regex::Regex::new(r"\d[\d,]*(?:\.\d+)?").unwrap());
+    re.find_iter(text).filter_map(|m| m.as_str().replace(',', "").parse().ok()).collect()
+}
+
+/// A sentence about his personal log must match what the log said this
+/// turn: "Logged 5 km" needs an entry written, and "you ran 23 km this
+/// month" or "a 5-day streak" needs that figure in what the log gave back.
+/// `None` when the sentence makes no such claim or the log backs it.
+fn log_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static LOGGED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static TOTAL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static AMOUNT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PERIOD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static STREAK: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let logged = LOGGED.get_or_init(|| {
+        regex::Regex::new(r"(?i)(?:^\s*(?:done[.,:!]?\s*|ok(?:ay)?[.,:!]?\s*|got it[.,:!]?\s*|nice[.,:!]?\s*|great[.,:!]?\s*)?|\bi(?:'ve| have)?\s+(?:just\s+|now\s+|also\s+)?)(?:logged|tracked)\b(?:\s+(?:in|out|into)\b)?").unwrap()
+    });
+    let total = TOTAL.get_or_init(|| {
+        regex::Regex::new(r"(?i)\byou(?:'ve| have)?\s+(?:now\s+|already\s+)?(?:ran|run|walked|cycled|biked|swum|swam|drank|drunk|studied|slept|meditated|lifted|logged|covered|done|did|read)\b").unwrap()
+    });
+    let amount = AMOUNT.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b\d[\d,]*(?:\.\d+)?\s*(?:km|kms|kilomet(?:er|re)s?|mi|miles?|m|meters?|metres?|hours?|hrs?|h|min(?:ute)?s?|glass(?:es)?|cups?|l|litres?|liters?|ml|kg|kgs|lbs?|steps?|pages?|reps?|sessions?|times?|entries)\b").unwrap()
+    });
+    let period = PERIOD.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(?:this|last)\s+(?:week|month|year)\b|\btoday\b|\bso far\b|\bin total\b|\btotal\b|\baltogether\b",
+        )
+        .unwrap()
+    });
+    let streak = STREAK.get_or_init(|| {
+        regex::Regex::new(
+            r"(?i)\b(\d+)[- ]days?[- ]streak\b|\bstreak\s+(?:is|of|at)\s+(\d+)\b|\b(\d+)\s+days\s+in\s+a\s+row\b",
+        )
+        .unwrap()
+    });
+    let said_back = |n: f64| ev.log_said.iter().flat_map(|o| numbers_in(o)).any(|m| (m - n).abs() < 0.005);
+    let log_words = || -> String {
+        let first: Vec<String> = ev
+            .log_said
+            .iter()
+            .filter_map(|o| o.lines().find(|l| l.starts_with("Logged: ") || l.contains(": ") && !l.ends_with(':')))
+            .map(|l| l.trim().to_string())
+            .take(2)
+            .collect();
+        first.join(" ")
+    };
+    // "Logged 5 km run." / "I've logged it."
+    if let Some(m) = logged.find(s) {
+        let word = m.as_str().to_ascii_lowercase();
+        let signed_in = word.ends_with(" in") || word.ends_with(" out") || word.ends_with(" into");
+        if !signed_in {
+            if ev.log_added == 0 {
+                return Some("Nothing was written to your log in this turn.".to_string());
+            }
+            let nums: Vec<f64> = amount.find_iter(s).flat_map(|a| numbers_in(a.as_str())).collect();
+            if nums.iter().all(|n| said_back(*n)) {
+                return None;
+            }
+            return Some(log_words());
+        }
+    }
+    // "You're on a 5-day streak."
+    if let Some(c) = streak.captures(s) {
+        let n: Option<f64> = c.iter().skip(1).flatten().next().and_then(|m| m.as_str().parse().ok());
+        let backed =
+            ev.log_said.iter().any(|o| o.contains("in a row") || o.contains("Streak")) && n.is_some_and(said_back);
+        if backed {
+            return None;
+        }
+        return Some(if ev.log_said.is_empty() {
+            "I haven't read your log in this turn, so I can't give the streak yet.".to_string()
+        } else {
+            log_words()
+        });
+    }
+    // "You ran 23 km this month."
+    if total.is_match(s) && period.is_match(s) {
+        let nums: Vec<f64> = amount.find_iter(s).flat_map(|a| numbers_in(a.as_str())).collect();
+        if nums.is_empty() || nums.iter().all(|n| said_back(*n)) {
+            return None;
+        }
+        return Some(if ev.log_said.is_empty() {
+            "I haven't read your log in this turn, so I can't give that total yet.".to_string()
+        } else {
+            format!("Your log says: {}", log_words())
+        });
+    }
+    None
 }
 
 /// A sentence saying something at home was changed ("I dimmed the bedroom",
@@ -858,6 +966,10 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             continue;
         }
         if let Some(line) = home_claim_line(&s, ev) {
+            out.push((line, sep));
+            continue;
+        }
+        if let Some(line) = log_claim_line(&s, ev) {
             out.push((line, sep));
             continue;
         }
@@ -1993,5 +2105,68 @@ mod pc_claim_tests {
         for other in ["I moved the meeting to 3 PM.", "I removed the red-eye from the photo.", "I stopped the task."] {
             assert!(!verify_file_and_channel_claims(other, &none).contains("your computer"), "{other}");
         }
+    }
+}
+
+#[cfg(test)]
+mod log_claim_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// "Logged!" with nothing written, or a month total the log never gave,
+    /// is put right from what the log said this turn.
+    #[test]
+    fn log_claims_are_held_to_what_the_log_said() {
+        let idle = TurnEvidence::default();
+        assert_eq!(
+            verify_file_and_channel_claims("Logged 5 km run.", &idle),
+            "Nothing was written to your log in this turn."
+        );
+        assert_eq!(
+            verify_file_and_channel_claims("You ran 23 km this month.", &idle),
+            "I haven't read your log in this turn, so I can't give that total yet."
+        );
+        assert!(verify_file_and_channel_claims("You're on a 6-day streak!", &idle).contains("can't give the streak"));
+        // signing in is not logging, and chat about running is left alone
+        for other in ["I logged in to the portal.", "You ran a great race.", "Nice run!"] {
+            assert_eq!(verify_file_and_channel_claims(other, &idle), other, "{other}");
+        }
+
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "personal_log",
+            &json!({"action": "add"}),
+            true,
+            "Logged: 5 km run, today (entry 3). this month: run: 23 km over 4 entries on 4 days. Streak: 4 days in a row.",
+        );
+        assert_eq!(ev.log_added, 1);
+        for kept in [
+            "Logged 5 km run.",
+            "Done, logged it.",
+            "You've run 23 km this month.",
+            "That's a 4-day streak.",
+            "You ran 23 km so far.",
+        ] {
+            assert_eq!(verify_file_and_channel_claims(kept, &ev), kept, "{kept}");
+        }
+        let wrong = verify_file_and_channel_claims("Logged 8 km run.", &ev);
+        assert!(wrong.starts_with("Logged: 5 km run"), "{wrong}");
+        let wrong = verify_file_and_channel_claims("You ran 30 km this month.", &ev);
+        assert!(wrong.starts_with("Your log says: Logged: 5 km run") && wrong.contains("23 km"), "{wrong}");
+        assert!(!verify_file_and_channel_claims("That's a 9-day streak.", &ev).contains("9-day"));
+
+        // a total read without adding anything backs the total, not a new entry
+        let mut read = TurnEvidence::default();
+        read.observe(
+            "personal_log",
+            &json!({"action": "total"}),
+            true,
+            "Totals this month (2027-01-01 to 2027-01-31):\nrun: 23 km over 4 entries on 4 days",
+        );
+        assert_eq!(verify_file_and_channel_claims("You ran 23 km this month.", &read), "You ran 23 km this month.");
+        assert_eq!(
+            verify_file_and_channel_claims("Logged it.", &read),
+            "Nothing was written to your log in this turn."
+        );
     }
 }

@@ -9,6 +9,7 @@ pub mod budget;
 pub mod decay;
 pub mod embed;
 pub mod ftsquery;
+pub mod logs;
 pub mod memory;
 pub mod memory_rules;
 pub mod migrations;
@@ -167,6 +168,7 @@ impl SqliteStore {
 
         // 8. Ensure app_outbox, app_history (+FTS5), and goals exist without bumping user_version.
         appstore::ensure_tables(&conn)?;
+        logs::ensure_table(&conn)?;
 
         Ok(Self {
             data_dir,
@@ -288,6 +290,7 @@ impl SqliteStore {
         migrations::ensure_post_adoption_indexes(&fresh)?;
         migrations::ensure_vault_triggers(&fresh)?;
         appstore::ensure_tables(&fresh)?;
+        logs::ensure_table(&fresh)?;
         *g = fresh;
         Ok((from, safety, report))
     }

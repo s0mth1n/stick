@@ -6,6 +6,7 @@
 #![deny(unsafe_code)]
 
 pub mod asr;
+pub mod chart;
 pub mod docanswer;
 pub mod docedit;
 pub mod docgen;

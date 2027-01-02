@@ -94,6 +94,12 @@ No changes were made to `bgjob.rs`, `doctools.rs`, `tools.rs`, outgoing message 
 | `recipe_run` | front | Recursive `{arg}` substitution in string values only. Dispatches through `front_tools` `ToolRegistry` (preserving deny/egress checks). Stops immediately at first failed step and logs per-step output in `recipes:runs` KV. |
 | `recipe_list` | front | Lists saved recipes with step count, required argument, uses, and last status. |
 
+### His logs and charts (`tools/log.rs`, `tools/chart.rs`, 2 tools)
+| Tool | Roles | Notes |
+| --- | --- | --- |
+| `personal_log` | front (found by search), worker | His own logs ("log 5 km run", "weight 71.2"), rows in `log_entries` (`stick_store::logs`), counted on his day. `add` (category, amount, unit, note, `when`: today, yesterday, a weekday, `YYYY-MM-DD`), `list`, `total` (today, week, month, year, last week, last month, all, or `from`/`to`), `streak` (days in a row; still standing until today ends), `undo` (the newest entry), `delete` (by id, on an `ApprovalNonces` card), `categories`. Categories fold for case and plural; each keeps its first unit and another unit is refused. Weight-like logs are read as latest/low/high, not summed. A message written to the log is kept out of the fact extractor, the turn review and the nightly tidy. A nudge to log is `set_reminder`. "Logged ..." and "you ran N km this month" claims are checked against what the tool said (`evidence::log_claim_line`). |
+| `make_chart` | front (found by search), worker | Bar, line or pie from `labels` + `series` (or one `values` list), or straight from a log (`log`: category, by day/week/month, period). `png` (default): drawn on an `image` buffer by `stick_media::chart` (no rasteriser or font crate in the build; a built-in 5x7 capital font draws the labels, and the exact figures come back as a caption). `xlsx`: a sheet with a native chart part over its own cells (`sheetwrite::build_xlsx_with_chart`). `pptx`: a slide with the chart picture (`slidewrite::pptx_with_pictures`). The file goes to `work_dir` and is sent with the reply. |
+
 ### Group 5 — Skills & Code Help (`tools_skills.rs`, 8 tools)
 | Tool | Roles | Notes |
 | --- | --- | --- |

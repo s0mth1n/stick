@@ -136,6 +136,9 @@ const LATER: &[&str] = &[
     "home_devices",
     "home_set_temperature",
     "home_state",
+    // his own logs (runs, water, study hours, weight) and charts of anything
+    "make_chart",
+    "personal_log",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -235,6 +238,15 @@ mod tests {
     #[test]
     fn a_recording_in_his_folder_can_be_transcribed_once_found() {
         assert!(super::later("transcribe") && offered("transcribe") && !super::core("transcribe"));
+    }
+
+    /// "log 5 km run", "chart my spending": found by a search, so the tools
+    /// sent with every message stay under their cap.
+    #[test]
+    fn his_logs_and_charts_wait_to_be_found() {
+        for name in ["personal_log", "make_chart"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
     }
 
     #[test]

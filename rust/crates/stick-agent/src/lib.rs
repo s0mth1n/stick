@@ -172,6 +172,8 @@ mod groupchat;
 mod together;
 #[path = "tools/caldav.rs"]
 mod tools_caldav;
+#[path = "tools/chart.rs"]
+mod tools_chart;
 #[path = "tools/choice.rs"]
 mod tools_choice;
 #[path = "tools/contacts.rs"]
@@ -186,6 +188,8 @@ mod tools_google;
 mod tools_home;
 #[path = "tools/import.rs"]
 mod tools_import;
+#[path = "tools/log.rs"]
+mod tools_log;
 #[path = "tools/mailtidy.rs"]
 mod tools_mailtidy;
 #[path = "tools/mcp.rs"]
@@ -3580,8 +3584,12 @@ impl Agent {
                 now,
             );
         }
-        // A forward is someone else's words, never a fact about him.
-        if self.shared.auto_remember_enabled && !ev.is_forwarded() {
+        // A forward is someone else's words, never a fact about him; a line
+        // written to his log is a log entry, kept in his log and nowhere else.
+        if self.shared.auto_remember_enabled
+            && !ev.is_forwarded()
+            && !tools_log::was_logged(self.shared.store.as_ref(), ev.message_id)
+        {
             memorize::memorize(&self.shared, plain_text, ev.message_id).await;
             turnreview::spawn(&self.shared, plain_text, &reply, ev.message_id);
         }

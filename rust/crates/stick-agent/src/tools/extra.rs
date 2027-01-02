@@ -74,6 +74,8 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     let tz = shared.timezone.clone();
     let data_dir = shared.store.data_dir().to_path_buf();
     tools_skills::seed_bundled(&data_dir);
+    // His personal logs and charts, on the front and for jobs.
+    crate::tools_log::register(shared, &nonces, &broker);
 
     let google = tools_google::detect_google(&data_dir, cfg_opt.as_ref());
     let mailbox = tools_google::detect_mailbox(&data_dir, cfg_opt.as_ref());

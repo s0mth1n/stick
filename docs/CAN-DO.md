@@ -96,6 +96,7 @@ comes up.
 | Changes a Word, Excel or PDF file you already have: fix words, add or remove a paragraph, change cells, add rows and a total, merge, split, rotate or delete PDF pages, fill a PDF form | Built | Your original is never changed; you get a new copy (e.g. resume-edited.docx). A form field that signs or certifies something is left for you. Never opened in Office itself |
 | A web page you can share | Built | |
 | Pictures from a description | Built | |
+| Charts: bar, line or pie, from your numbers or your logs, as a picture, in a spreadsheet or on a slide | Built | The picture's labels are small capitals, so the exact figures come in the message too. The spreadsheet's chart is a real one over its cells, opened in LibreOffice but never in Excel; on a slide the chart is a picture |
 | Writing, running, reviewing and fixing code | Built | |
 
 ## Your computer and home
@@ -114,6 +115,7 @@ comes up.
 | What an assistant does | Stick | Notes |
 | --- | --- | --- |
 | Tracks receipts and expenses | Built | |
+| Keeps your own logs: runs, water, study hours, weight, anything you count, with totals, streaks and undo | Built | Say it plainly ("log 5 km run", "weight 71.2"). Each log keeps its first unit and refuses another. Kept in your store, never in what it remembers about you. Deleting an entry waits for your tap |
 | Buys things for you with a card made for one purchase, after you approve it | Held | Left out by your choice (28 December). Stripe's agent wallet only serves people in the US and Canada, and India's UPI agent payments are still a pilot for named partners |
 
 ## What it won't do, on purpose

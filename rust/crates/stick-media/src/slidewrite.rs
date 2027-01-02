@@ -68,6 +68,33 @@ const THEME: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Stick"><a:themeElements><a:clrScheme name="Stick"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1><a:dk2><a:srgbClr val="1F2937"/></a:dk2><a:lt2><a:srgbClr val="F3F4F6"/></a:lt2><a:accent1><a:srgbClr val="2F7D32"/></a:accent1><a:accent2><a:srgbClr val="1565C0"/></a:accent2><a:accent3><a:srgbClr val="EF6C00"/></a:accent3><a:accent4><a:srgbClr val="6A1B9A"/></a:accent4><a:accent5><a:srgbClr val="00838F"/></a:accent5><a:accent6><a:srgbClr val="C62828"/></a:accent6><a:hlink><a:srgbClr val="1565C0"/></a:hlink><a:folHlink><a:srgbClr val="6A1B9A"/></a:folHlink></a:clrScheme><a:fontScheme name="Stick"><a:majorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Stick"><a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="25400"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="38100"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>"#;
 
 pub fn pptx_from_slides(slides: &[Slide]) -> Result<Vec<u8>, String> {
+    build_deck(slides, &[])
+}
+
+/// A picture placed on a slide: PNG bytes and its pixel size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlidePicture {
+    pub slide: usize,
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A deck whose slides may carry a PNG (a chart) under their title.
+pub fn pptx_with_pictures(slides: &[Slide], pictures: &[SlidePicture]) -> Result<Vec<u8>, String> {
+    build_deck(slides, pictures)
+}
+
+/// Where a picture goes: under the title, as large as fits, centred.
+fn picture_box(width: u32, height: u32) -> (u64, u64, u64, u64) {
+    let (max_w, max_h) = (8_229_600f64, 4_800_600f64);
+    let (w, h) = (width.max(1) as f64, height.max(1) as f64);
+    let k = (max_w / w).min(max_h / h);
+    let (cx, cy) = ((w * k) as u64, (h * k) as u64);
+    (457_200 + (max_w as u64 - cx) / 2, 1_600_200, cx, cy)
+}
+
+fn build_deck(slides: &[Slide], pictures: &[SlidePicture]) -> Result<Vec<u8>, String> {
     let norm = normalize_slides(slides.to_vec());
     if norm.is_empty() {
         return Err("no slides to write".to_string());
@@ -118,14 +145,29 @@ pub fn pptx_from_slides(slides: &[Slide]) -> Result<Vec<u8>, String> {
                 r#"<p:sp><p:nvSpPr><p:cNvPr id="3" name="Body"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="457200" y="1600200"/><a:ext cx="8229600" cy="4800600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr wrap="square"><a:normAutofit/></a:bodyPr><a:lstStyle/>{bullets}</p:txBody></p:sp>"#
             )
         };
+        let mut pic = String::new();
+        let mut rels = LAYOUT_REL.to_string();
+        if let Some(p) = pictures.iter().find(|p| p.slide == i) {
+            let (x, y, cx, cy) = picture_box(p.width, p.height);
+            pic = format!(
+                r#"<p:pic><p:nvPicPr><p:cNvPr id="4" name="Chart {num}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdPic"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#
+            );
+            rels = rels.replace(
+                "</Relationships>",
+                &format!(
+                    r#"<Relationship Id="rIdPic" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/chart{num}.png"/></Relationships>"#
+                ),
+            );
+            owned_files.push((format!("ppt/media/chart{num}.png"), p.png.clone()));
+        }
         let sxml = format!(
             r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
-  <p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{title}{body}</p:spTree></p:cSld>
+  <p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{title}{body}{pic}</p:spTree></p:cSld>
   <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
 </p:sld>"#
         );
-        owned_files.push((format!("ppt/slides/_rels/slide{num}.xml.rels"), LAYOUT_REL.as_bytes().to_vec()));
+        owned_files.push((format!("ppt/slides/_rels/slide{num}.xml.rels"), rels.into_bytes()));
         owned_files.push((format!("ppt/slides/slide{num}.xml"), sxml.into_bytes()));
     }
 
@@ -133,9 +175,10 @@ pub fn pptx_from_slides(slides: &[Slide]) -> Result<Vec<u8>, String> {
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>{}
   {}
 </Types>"#,
+        if pictures.is_empty() { "" } else { "\n  <Default Extension=\"png\" ContentType=\"image/png\"/>" },
         ct_overrides.join("\n  ")
     );
     let root_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -205,5 +248,33 @@ mod package_tests {
         ] {
             assert!(text.contains(part), "missing {part}");
         }
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    /// "put a chart in the slides": the PNG is in the deck, tied to its slide.
+    #[test]
+    fn a_slide_carries_a_chart_picture_under_its_title() {
+        let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3];
+        let slides = vec![
+            Slide { title: "Runs".into(), bullets: vec![] },
+            Slide { title: "Notes".into(), bullets: vec!["fine".into()] },
+        ];
+        let bytes =
+            pptx_with_pictures(&slides, &[SlidePicture { slide: 0, png: png.clone(), width: 800, height: 500 }])
+                .unwrap();
+        let parts = crate::zip_pure::read_zip_entries(&bytes, 100, 1 << 20).unwrap();
+        assert_eq!(parts["ppt/media/chart1.png"], png);
+        let rels = String::from_utf8(parts["ppt/slides/_rels/slide1.xml.rels"].clone()).unwrap();
+        assert!(rels.contains("../media/chart1.png") && rels.contains("slideLayout1.xml"), "{rels}");
+        let s1 = String::from_utf8(parts["ppt/slides/slide1.xml"].clone()).unwrap();
+        assert!(s1.contains(r#"<a:blip r:embed="rIdPic"/>"#), "{s1}");
+        assert!(!String::from_utf8(parts["ppt/slides/slide2.xml"].clone()).unwrap().contains("<p:pic>"));
+        let types = String::from_utf8(parts["[Content_Types].xml"].clone()).unwrap();
+        assert!(types.contains(r#"Extension="png""#));
+        assert!(!String::from_utf8_lossy(&pptx_from_slides(&slides).unwrap()).contains(r#"Extension="png""#));
     }
 }

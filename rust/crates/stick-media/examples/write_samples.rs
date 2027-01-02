@@ -3,7 +3,7 @@
 //! --example write_samples -- /tmp/out`.
 
 use std::path::PathBuf;
-use stick_media::{docgen, photo_doc, photo_pdf, sheetwrite, slidewrite};
+use stick_media::{chart, docgen, photo_doc, photo_pdf, sheetwrite, slidewrite};
 
 fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("give a folder"));
@@ -26,6 +26,29 @@ fn main() {
     sheetwrite::write_xlsx(&dir.join("budget.xlsx"), "Budget", &rows).unwrap();
     let deck = "# Goa trip\n- Leave on 3 Jan\n- Back on 7 Jan\n\n# Budget\n- Train 2,400\n- Hotel 9,600\n- Food 6,500\n\n# नमस्ते\n- Hindi on a slide";
     std::fs::write(dir.join("deck.pptx"), slidewrite::pptx_from_text(deck).unwrap()).unwrap();
+    // a spreadsheet with a native chart over its cells, and a slide with the chart picture
+    let mut spend = chart::ChartSpec {
+        title: "Spending by month".to_string(),
+        labels: vec!["Oct".to_string(), "Nov".to_string(), "Dec".to_string()],
+        series: vec![
+            chart::Series { name: "food".to_string(), values: vec![4200.0, 3900.5, 5100.0] },
+            chart::Series { name: "travel".to_string(), values: vec![1200.0, 0.5, 9600.0] },
+        ],
+        kind: chart::ChartKind::Bar,
+    };
+    sheetwrite::write_xlsx_with_chart(&dir.join("chart.xlsx"), "Spending", &spend).unwrap();
+    spend.kind = chart::ChartKind::Line;
+    sheetwrite::write_xlsx_with_chart(&dir.join("chart-line.xlsx"), "Spending", &spend).unwrap();
+    spend.kind = chart::ChartKind::Pie;
+    sheetwrite::write_xlsx_with_chart(&dir.join("chart-pie.xlsx"), "Spending", &spend).unwrap();
+    let chart_png = chart::render_png(&spend, chart::DEFAULT_W, chart::DEFAULT_H).unwrap();
+    std::fs::write(dir.join("chart.png"), &chart_png).unwrap();
+    let chart_deck = slidewrite::pptx_with_pictures(
+        &[slidewrite::Slide { title: "Spending".to_string(), bullets: Vec::new() }],
+        &[slidewrite::SlidePicture { slide: 0, png: chart_png, width: chart::DEFAULT_W, height: chart::DEFAULT_H }],
+    )
+    .unwrap();
+    std::fs::write(dir.join("chart-deck.pptx"), chart_deck).unwrap();
     let mut img = image::RgbImage::new(400, 300);
     for (x, y, p) in img.enumerate_pixels_mut() {
         *p = image::Rgb([(x % 255) as u8, (y % 255) as u8, 200]);
