@@ -196,6 +196,8 @@ mod tools_home;
 mod tools_import;
 #[path = "tools/itinerary.rs"]
 mod tools_itinerary;
+#[path = "tools/lists.rs"]
+mod tools_lists;
 #[path = "tools/log.rs"]
 mod tools_log;
 #[path = "tools/mailtidy.rs"]
@@ -464,6 +466,8 @@ impl AgentShared {
             if !cfg.tts_model.is_empty() {
                 out.model = cfg.tts_model.clone();
             }
+            // Where the voice programs are looked for, as for hearing (asr_config).
+            out.path = cfg.env_overrides.get("PATH").cloned().unwrap_or_default();
             out.api_key = cfg
                 .env_overrides
                 .get(&cfg.tts_key_env)
@@ -3539,7 +3543,14 @@ impl Agent {
         drop(typing);
         // A card is read, not heard: with one waiting, the answer stays written.
         let card_waits = self.shared.pending_approvals.lock().unwrap_or_else(|e| e.into_inner()).len() > cards_before;
-        let spoken = stage == "answered" && !card_waits && speak_reply(&self.shared, ev, &reply).await;
+        let (spoken, reply) = match stage == "answered" && !card_waits {
+            true => match speak_reply(&self.shared, ev, &reply).await {
+                Ok(spoken) => (spoken, reply),
+                // No voice speaks the reply's language: it goes as text, and he hears why.
+                Err(no_voice) => (false, format!("{reply}\n\n{no_voice}")),
+            },
+            false => (false, reply),
+        };
         let sent_ok = if spoken {
             let _ =
                 self.shared.store.add_message(CHAT_SESSION, "assistant", &reply, None, self.shared.clock.now_unix());
@@ -3675,20 +3686,22 @@ impl Drop for InHand<'_> {
 
 /// Answer the way he spoke. True when a voice note carried the whole reply;
 /// false means the text still has to be sent, because the reply holds something
-/// a listener would lose or nothing could be spoken.
-async fn speak_reply(shared: &AgentShared, ev: &InboundEvent, reply: &str) -> bool {
+/// a listener would lose or nothing could be spoken. An error is the line to
+/// add to the text when no voice here speaks the reply's language.
+async fn speak_reply(shared: &AgentShared, ev: &InboundEvent, reply: &str) -> Result<bool, String> {
     use stick_media::tts::{self, ReplyMode};
-    let Some(mid) = ev.message_id else { return false };
+    let Some(mid) = ev.message_id else { return Ok(false) };
     let voice_in = shared.voice_in.lock().unwrap_or_else(|e| e.into_inner()).remove(&(ev.chat_id, mid));
     let mode = shared.store.kv_get("voice_out").ok().flatten().unwrap_or_default();
     if mode == "off" || (!voice_in && mode != "always") {
-        return false;
+        return Ok(false);
     }
     let how = tts::policy(reply, "", true);
     let cfg = shared.speech_config();
     if how == ReplyMode::Text || !tts::can_speak(&cfg) {
-        return false;
+        return Ok(false);
     }
+    tts::voice_for(&cfg, tts::detect_language(reply))?;
     let made = tts::synthesize(&cfg, &tts::ReqwestTtsTransport::new(), reply, "alloy").await;
     let folder = shared.store.data_dir().join("out");
     // The `voice-` name is what makes the channel send it as a voice note.
@@ -3700,7 +3713,7 @@ async fn speak_reply(shared: &AgentShared, ev: &InboundEvent, reply: &str) -> bo
         _ => false,
     };
     let _ = std::fs::remove_file(&path);
-    sent && how == ReplyMode::Voice
+    Ok(sent && how == ReplyMode::Voice)
 }
 
 /// The line that tells the model which language to answer in, or "". The last

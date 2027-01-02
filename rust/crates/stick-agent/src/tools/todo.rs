@@ -39,6 +39,16 @@ impl TodoTool {
     }
 }
 
+/// A project named like one of his lists ("shopping lists", "read later")
+/// is kept under the list's own name, so the lists tool finds it.
+fn project_name(name: &str) -> String {
+    if crate::tools_lists::is_list_name(name) {
+        crate::tools_lists::list_name(name)
+    } else {
+        name.to_string()
+    }
+}
+
 fn failed(e: impl std::fmt::Display) -> ToolError {
     ToolError::Failed(e.to_string())
 }
@@ -79,7 +89,7 @@ impl Tool for TodoTool {
                 }
                 let project = match field("project") {
                     "" => None,
-                    name => Some(self.store.project_add(name, now).map_err(failed)?),
+                    name => Some(self.store.project_add(&project_name(name), now).map_err(failed)?),
                 };
                 let priority = match field("priority") {
                     "high" => "high",
@@ -117,7 +127,8 @@ impl Tool for TodoTool {
                 if name.is_empty() {
                     return Err(ToolError::InvalidArgs("name the project".to_string()));
                 }
-                self.store.project_add(name, now).map_err(failed)?;
+                let name = project_name(name);
+                self.store.project_add(&name, now).map_err(failed)?;
                 format!("Project {name} is there.")
             }
             other => {
@@ -125,5 +136,27 @@ impl Tool for TodoTool {
             }
         };
         Ok(ToolOutput::ok(text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "add bread to my shopping lists" through todo lands on the same list
+    /// the lists tool keeps; an ordinary project keeps its own name.
+    #[tokio::test]
+    async fn a_project_named_like_a_list_is_kept_under_the_lists_name() {
+        let dir = std::env::temp_dir().join(format!("stick-todo-lists-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let t = TodoTool::new(Arc::clone(&store), Arc::new(stick_core::clock::FakeClock::new(1_799_000_000.0)));
+        let ctx = ToolContext::front(std::env::temp_dir(), 1, None, None);
+        t.call(json!({"action": "add", "text": "bread", "project": "my Shopping Lists"}), &ctx).await.unwrap();
+        t.call(json!({"action": "add", "text": "fix CI", "project": "Stick"}), &ctx).await.unwrap();
+        let names: Vec<String> = store.projects_summary().unwrap().into_iter().map(|p| p.name).collect();
+        assert_eq!(names, vec!["Shopping list".to_string(), "Stick".to_string()]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

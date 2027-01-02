@@ -112,6 +112,11 @@ No changes were made to `bgjob.rs`, `doctools.rs`, `tools.rs`, outgoing message 
 | `github_comment` | front (found by search), only with the key | A comment on a pull request or issue in his words, after his tap on a card showing the exact words; posted once. Outbound (`egress::OUTBOUND`). "Commented" claims are checked (`evidence::app_claim_line`). |
 | `github_watch` | front (found by search), only with the key | "tell me when CI fails on X" (`ci_failure`) or "when someone reviews my PR" (`reviews`): a row in the watches table (mode `github`), checked by the same minute loop as page and mail watches (`tick_github_watches`). Only new failed runs and new reviews are told; runs still going are judged when they finish. |
 
+### His named lists (`tools/lists.rs`, 1 tool)
+| Tool | Roles | Notes |
+| --- | --- | --- |
+| `lists` | front (found by search), worker | His named lists ("add milk and eggs to my shopping list", "what's on my packing list", "tick off eggs", "save this to read later"). A list is one of his to-do projects and its items are to-dos in it, so `todo` and `day_view` see the same items; no second store. `add` (list, items; an item already on it is named, not doubled), `show` (a short ☐ checklist), `tick` and `remove` (item, matched by the same words, then by any item holding them; more than one match asks which), `clear` (on an `ApprovalNonces` card), `all`, `save_link` (url; the page title is read through `WebRuntime` when the guarded client reaches the page, else the bare link is kept; goes on "Read later" unless a list is named). List names fold case, "my"/"the", the word "list" and a plural ("my Shopping Lists" is "Shopping list"); `todo` keeps a project named like a list under the same name. Card wording in `jobs/cards.rs`; "added to your shopping list", "ticked off" and "cleared your list" claims need a list or todo change this turn (`evidence::list_claim_line`). |
+
 ### Group 5 — Skills & Code Help (`tools_skills.rs`, 8 tools)
 | Tool | Roles | Notes |
 | --- | --- | --- |

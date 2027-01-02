@@ -587,6 +587,7 @@ pub(crate) fn tool_in_words(name: &str) -> &'static str {
         "github_comment" => "a comment to post",
         "add_tool_server" => "an app to add",
         "remove_tool_server" => "an app to remove",
+        "lists" => "a list to clear",
         n if n.starts_with("browser") => "a step in the browser",
         _ => "one more step",
     }
@@ -622,6 +623,7 @@ pub(crate) fn card_thing(item: &PendingOwnerApproval) -> String {
         }
         "add_tool_server" => "adding the app".to_string(),
         "remove_tool_server" => "removing the app".to_string(),
+        "lists" => "clearing the list".to_string(),
         "send_person" => {
             if to.is_empty() {
                 "the message".to_string()
@@ -752,6 +754,14 @@ pub(crate) fn card_outcome(item: &PendingOwnerApproval, granted: bool) -> String
                 "Removing it now.".to_string()
             } else {
                 "It stays connected.".to_string()
+            }
+        }
+        "clearing the list" => {
+            let list = item.args.get("list").and_then(serde_json::Value::as_str).unwrap_or("list");
+            if granted {
+                format!("Clearing your {list} now.")
+            } else {
+                format!("Your {list} stays as it is.")
             }
         }
         "" => plain_outcome(&item.tool_name, granted),
@@ -1058,6 +1068,17 @@ mod pc_card_tests {
         assert_eq!(card_thing(&del), "deleting the log entry");
         assert_eq!(card_outcome(&del, true), "Deleting that entry from your log now.");
         assert_eq!(card_outcome(&del, false), "The entry stays in your log.");
+    }
+
+    /// A tap on the card that clears a list names the list and says what
+    /// happens to it, not that something is being sent.
+    #[test]
+    fn a_tap_on_a_list_clear_card_says_what_happens_to_the_list() {
+        assert_eq!(tool_in_words("lists"), "a list to clear");
+        let clear = card("lists", serde_json::json!({"action": "clear", "list": "Shopping list"}));
+        assert_eq!(card_thing(&clear), "clearing the list");
+        assert_eq!(card_outcome(&clear, true), "Clearing your Shopping list now.");
+        assert_eq!(card_outcome(&clear, false), "Your Shopping list stays as it is.");
     }
 
     /// A tap on a doc edit, a Drive share or a task delete says what happens,

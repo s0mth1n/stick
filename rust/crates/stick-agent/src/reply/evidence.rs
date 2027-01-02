@@ -84,6 +84,9 @@ pub struct TurnEvidence {
     pub log_said: Vec<String>,
     /// Entries written to his log this turn.
     pub log_added: usize,
+    /// Items added to, ticked off, removed from or cleared off his lists
+    /// (and his to-do list) this turn.
+    pub list_changed: usize,
     /// What his Google account changed this turn: "doc", "shared",
     /// "tasks_added", "tasks_done", "tasks_deleted".
     pub google_done: Vec<&'static str>,
@@ -233,6 +236,14 @@ impl TurnEvidence {
                     self.log_added += 1;
                 }
                 self.log_said.push(out.to_string());
+            }
+            "lists" | "todo"
+                if ["Added to your ", "Ticked off ", "Removed ", "Cleared your ", "Todo "]
+                    .iter()
+                    .any(|p| out.starts_with(p))
+                    && !out.starts_with("Todo list") =>
+            {
+                self.list_changed += 1;
             }
             "make_chart" => {
                 self.files_written = true;
@@ -646,6 +657,26 @@ fn log_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
         });
     }
     None
+}
+
+/// A sentence saying something went on, or came off, one of his lists ("Added
+/// milk and eggs to your shopping list", "Saved it to read later", "Ticked
+/// off eggs") must have a list change behind it this turn.
+fn list_claim_line(s: &str, ev: &TurnEvidence) -> Option<String> {
+    static CLAIM: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    if ev.list_changed > 0 {
+        return None;
+    }
+    let claim = CLAIM.get_or_init(|| {
+        regex::Regex::new(r"(?i)\b(?:added|put|saved|kept)\b[^.!?]{0,80}\b(?:to|on|onto|in)\s+(?:your|the|his)\s+(?:[\w'-]+\s+){0,3}(?:list|read[- ]later)\b|\b(?:ticked|crossed|checked)\s+(?:it\s+|them\s+|[\w'-]+\s+){0,4}off\b|\bcleared\s+(?:your|the)\s+(?:[\w'-]+\s+){0,3}list\b").unwrap()
+    });
+    // A watch list or a list of reminders is kept by other tools, with
+    // checks of their own.
+    let low = s.to_lowercase();
+    if ["watch", "remind", "calendar", "schedule", "contact", "playlist"].iter().any(|w| low.contains(w)) {
+        return None;
+    }
+    claim.is_match(s).then(|| "Nothing was changed on your lists in this turn.".to_string())
 }
 
 /// A sentence saying something at home was changed ("I dimmed the bedroom",
@@ -1140,6 +1171,10 @@ pub fn verify_file_and_channel_claims(text: &str, ev: &TurnEvidence) -> String {
             continue;
         }
         if let Some(line) = log_claim_line(&s, ev) {
+            out.push((line, sep));
+            continue;
+        }
+        if let Some(line) = list_claim_line(&s, ev) {
             out.push((line, sep));
             continue;
         }
@@ -2479,5 +2514,52 @@ mod log_claim_tests {
         for (claim, _) in said {
             assert_eq!(verify_file_and_channel_claims(claim, &ev), claim);
         }
+    }
+}
+
+#[cfg(test)]
+mod list_claim_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// "Added milk and eggs to your shopping list" with nothing added is put
+    /// right; after a real add it stands, and talk about lists is left alone.
+    #[test]
+    fn list_claims_need_a_list_change_behind_them() {
+        let idle = TurnEvidence::default();
+        for claim in [
+            "Added milk and eggs to your shopping list.",
+            "Done, I've put it on your packing list.",
+            "Saved the article to your read later.",
+            "Ticked off eggs.",
+            "I've cleared your shopping list.",
+        ] {
+            assert_eq!(
+                verify_file_and_channel_claims(claim, &idle),
+                "Nothing was changed on your lists in this turn.",
+                "{claim}"
+            );
+        }
+        for other in [
+            "Your shopping list has milk and eggs.",
+            "Want me to add bread to the list?",
+            "I've added that page to your watch list.",
+            "Added it to your reminders list.",
+        ] {
+            assert_eq!(verify_file_and_channel_claims(other, &idle), other, "{other}");
+        }
+        let mut ev = TurnEvidence::default();
+        ev.observe(
+            "lists",
+            &json!({"action": "add"}),
+            true,
+            "Added to your Shopping list: milk, eggs.\nShopping list:\n☐ milk\n☐ eggs",
+        );
+        assert_eq!(ev.list_changed, 1);
+        let kept = "Added milk and eggs to your shopping list.";
+        assert_eq!(verify_file_and_channel_claims(kept, &ev), kept);
+        let mut todo = TurnEvidence::default();
+        todo.observe("todo", &json!({"action": "add"}), true, "Todo 4 added.");
+        assert_eq!(verify_file_and_channel_claims("Put it on your to-do list.", &todo), "Put it on your to-do list.");
     }
 }

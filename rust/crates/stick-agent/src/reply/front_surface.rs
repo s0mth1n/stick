@@ -155,6 +155,8 @@ const LATER: &[&str] = &[
     "github",
     "github_comment",
     "github_watch",
+    // his named lists: shopping, packing, read later
+    "lists",
 ];
 
 /// Turns a found tool stays offered after the turn that found it.
@@ -263,6 +265,13 @@ mod tests {
         for name in ["personal_log", "make_chart"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
+    }
+
+    /// "add milk to my shopping list", "save this to read later": found by a
+    /// search, so the tools sent with every message stay under their cap.
+    #[test]
+    fn his_lists_wait_to_be_found() {
+        assert!(super::later("lists") && offered("lists") && !super::core("lists"));
     }
 
     /// "is my flight on time?", "where's my Amazon order?": found by a
