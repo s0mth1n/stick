@@ -108,6 +108,10 @@ const LATER: &[&str] = &[
     "drive_read",
     "drive_search",
     "drive_upload",
+    // his bills and subscriptions, read from his mail (tracking only), and
+    // the weekly review
+    "bills",
+    "weekly_review",
     // more of his Google account: doc edits, Drive shares and downloads, his
     // Google Tasks; and coming birthdays from whichever contacts are connected
     "birthdays",
@@ -279,6 +283,16 @@ mod tests {
     #[test]
     fn trips_and_parcels_wait_to_be_found() {
         for name in ["trips", "parcels"] {
+            assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
+        }
+    }
+
+    /// "what subscriptions am I paying for?", "give me a Sunday recap":
+    /// found by a search, so the schemas sent with every message stay under
+    /// their cap.
+    #[test]
+    fn bills_and_the_weekly_review_wait_to_be_found() {
+        for name in ["bills", "weekly_review"] {
             assert!(super::later(name) && offered(name) && !super::core(name), "{name}");
         }
     }

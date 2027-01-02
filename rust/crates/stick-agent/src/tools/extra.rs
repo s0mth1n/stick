@@ -173,6 +173,17 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
         for tool in crate::tools_itinerary::tools(kit) {
             front.register(tool);
         }
+        // His bills and subscriptions, from the same mail, for tracking only.
+        let bills = crate::tools_bills::Kit::new(
+            gmail_on.then(|| google.auth.clone()),
+            mailbox.clone(),
+            outlook.is_connected().then(|| outlook.clone()),
+            Arc::clone(&shared.clock),
+            &tz,
+        );
+        for tool in crate::tools_bills::tools(bills) {
+            front.register(tool);
+        }
     }
 
     // His home devices, only when a hub is configured.

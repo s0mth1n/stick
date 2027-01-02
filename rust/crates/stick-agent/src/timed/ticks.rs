@@ -556,6 +556,8 @@ pub(crate) async fn tick_brief_inner(shared: &AgentShared) -> bool {
     let mut calendar = todays_calendar(shared, now).await;
     // a trip or a parcel due today, in one short line
     calendar.extend(crate::tools_itinerary::brief_line(shared, now).await);
+    // a bill due today, in one short line
+    calendar.extend(crate::tools_bills::brief_line(shared, now).await);
     calendar.extend(todays_birthdays(shared).await);
     let text = brief::build_with(shared.store.as_ref(), &shared.timezone, &approvals, &calendar, now);
     let today = stick_core::tz::day_in(&shared.timezone, now).unwrap_or_default();

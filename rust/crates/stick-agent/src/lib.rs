@@ -110,6 +110,8 @@ mod recording;
 pub mod repo;
 #[path = "reply/research.rs"]
 pub mod research;
+#[path = "timed/review.rs"]
+mod review;
 #[path = "reply/rollsum.rs"]
 mod rollsum;
 #[path = "safety/sandbox.rs"]
@@ -172,6 +174,8 @@ mod groupchat;
 mod together;
 #[path = "tools/apps.rs"]
 mod tools_apps;
+#[path = "tools/bills.rs"]
+mod tools_bills;
 #[path = "tools/caldav.rs"]
 mod tools_caldav;
 #[path = "tools/chart.rs"]
@@ -834,6 +838,7 @@ impl Agent {
         }
         tools_extra::register(&shared);
         watches::register(&shared);
+        review::register(&shared);
 
         Self { shared }
     }
@@ -1865,6 +1870,7 @@ impl Agent {
                             }
                             let _ = flush_held_inner(&sh).await;
                             let _ = tick_brief_inner(&sh).await;
+                            let _ = review::tick(&sh).await;
                             r.waiting("schedule", "waiting for next poll", Some(poll_s as f64));
                             tokio::select! {
                                 _ = sd.notified() => return Ok(()),
@@ -4567,6 +4573,7 @@ fn rebind_ops(shared: &Arc<AgentShared>) {
     front.register(Arc::new(web_tools::WorldFactsTool::new(Arc::clone(&shared.clock), shared.timezone.clone())));
     drop(front);
     tools_extra::register(shared);
+    review::register(shared);
 }
 
 fn unprompted_cap(store: &dyn Store) -> usize {
