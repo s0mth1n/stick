@@ -758,6 +758,15 @@ pub fn saved_in(data_dir: &Path, name: &str) -> bool {
     read_store_as(&data_dir.join("secrets.json"), false).iter().any(|(n, e)| n == name && e.has_value)
 }
 
+/// A saved secret's value read straight from the store in `data_dir`, for
+/// Stick's own use (a backup password); never handed to the model.
+pub fn value_in(data_dir: &Path, name: &str) -> Option<String> {
+    read_store_as(&data_dir.join("secrets.json"), false)
+        .into_iter()
+        .find(|(n, e)| n == name && e.has_value)
+        .map(|(_, e)| e.value)
+}
+
 pub fn listing() -> Vec<Value> {
     let st = state().lock().unwrap_or_else(|e| e.into_inner());
     let mut rows: Vec<&(String, Entry)> = st.entries.iter().collect();

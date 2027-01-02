@@ -48,9 +48,12 @@ pub const OUTBOUND: &[&str] = &[
     // reached with what the card names
     "github_comment",
     "add_tool_server",
+    // Spotify gets what he searches for
+    "spotify",
 ];
 pub const OUTBOUND_PREFIXES: &[&str] = &["browser_", "phone_", "mcp__"];
-pub const FILE_OUT: &[&str] = &["drive_upload", "mail_send", "mail_draft", "mailbox_send", "outlook_send"];
+/// A backup can send his files to Drive: a file it names is checked like an upload's.
+pub const FILE_OUT: &[&str] = &["drive_upload", "mail_send", "mail_draft", "mailbox_send", "outlook_send", "pc_backup"];
 const FILE_ARG_KEYS: &[&str] =
     &["attach", "attaches", "attached", "attachment", "attachments", "file", "files", "path", "paths", "source", "src"];
 pub const OUTBOUND_DIRECTION: &str = "outbound";
@@ -904,6 +907,16 @@ mod tests {
         let ask = json!({"people": [format!("{leak_key}@example.com")], "time_min": "2027-01-11"});
         assert!(inspect("outlook_free_time", &ask, None).is_some());
         assert!(inspect("outlook_free_time", &json!({"people": ["priya@example.com"]}), None).is_none());
+        // a backup can send a file to Drive: a denied file it names is refused,
+        // a plain one passes
+        assert!(FILE_OUT.contains(&"pc_backup"));
+        assert!(inspect("pc_backup", &json!({"action": "restore", "file": "stick.env"}), Some(&cfg)).is_some());
+        assert!(inspect("pc_backup", &json!({"action": "restore", "file": "~/.ssh/id_rsa"}), Some(&cfg)).is_some());
+        assert!(inspect("pc_backup", &json!({"action": "restore", "file": "resume.docx"}), Some(&cfg)).is_none());
+        // a Spotify search goes out: a key put in it is caught
+        assert!(is_outbound("spotify"));
+        assert!(inspect("spotify", &json!({"action": "search", "query": format!("lofi {leak_key}")}), None).is_some());
+        assert!(inspect("spotify", &json!({"action": "search", "query": "lofi beats"}), None).is_none());
         // an unsubscribe goes out: its args are inspected like any send
         for name in ["mail_tidy", "mailbox_tidy"] {
             assert!(is_outbound(name), "{name}");

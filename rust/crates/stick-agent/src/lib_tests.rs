@@ -255,6 +255,37 @@ mod jobs_memory_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A backup that failed overnight is one line in the morning brief.
+    #[tokio::test]
+    async fn the_morning_brief_says_when_a_backup_failed() {
+        let dir = std::env::temp_dir().join(format!("stick-briefbackup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store: Arc<dyn Store> = Arc::new(stick_store::SqliteStore::open(&dir).unwrap());
+        let now = 1_798_880_400.0; // Saturday 2 January 2027, 09:00 UTC
+        let job = serde_json::json!({"id": 1, "source": "/made/up/College", "target": "disk", "dest": "/media/made-up",
+            "keep": 5, "encrypt": false, "cadence": "every day at 02:00"});
+        store.kv_set("backup:job:1", &job.to_string()).unwrap();
+        let failed = serde_json::json!({"at": now - 7.0 * 3600.0, "copied": 0, "unchanged": 0, "bytes": 0, "failed": [],
+            "error": "/media/made-up isn't there; is the disk plugged in and mounted?"});
+        store.kv_set("backup:last:1", &failed.to_string()).unwrap();
+        let channel = Arc::new(CaptureChannel { sent: Mutex::new(Vec::new()) });
+        let agent = Agent::new(
+            20,
+            Arc::clone(&store),
+            Arc::new(SeqProvider::new(Vec::new())),
+            channel.clone(),
+            Arc::new(FakeClock::new(now)),
+            InterruptSignal::new(),
+            new_soft_interrupt_queue(),
+        )
+        .with_timezone("UTC")
+        .with_brief_config(true, 8, 0);
+        assert!(agent.tick_brief().await, "the brief went out");
+        let said = channel.sent.lock().unwrap().join("\n");
+        assert!(said.contains("Backup of /made/up/College to /media/made-up: it did not run."), "{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[tokio::test]
     async fn the_brief_is_not_capped_and_keeps_what_it_could_not_show() {
         let dir = std::env::temp_dir().join(format!("stick-briefcap-{}", std::process::id()));

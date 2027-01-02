@@ -349,9 +349,14 @@ pub(crate) async fn tick_schedules_inner(shared: &AgentShared) -> usize {
         }
         let messages = vec![Message::system(sched_sys), Message::user(s.text.as_str())];
         let cap = Duration::from_secs(shared.worker_timeout_s);
-        let res = tokio::time::timeout(cap, scheduled_check(shared, messages, s.full_tools, s.deliver == "silent"))
-            .await
-            .unwrap_or_else(|_| Ok("The scheduled check ran out of time before it finished.".to_string()));
+        // A backup he set up runs as set, with no model: the counts are the report.
+        let res = if let Some(job) = crate::tools_backup::job_of(&s.text) {
+            Ok(crate::tools_backup::run_due(shared, job).await)
+        } else {
+            tokio::time::timeout(cap, scheduled_check(shared, messages, s.full_tools, s.deliver == "silent"))
+                .await
+                .unwrap_or_else(|_| Ok("The scheduled check ran out of time before it finished.".to_string()))
+        };
         shared.schedule_runs.lock().unwrap_or_else(|e| e.into_inner()).remove(&s.id);
 
         let ms = started_at.elapsed().as_millis() as i64;
@@ -559,6 +564,8 @@ pub(crate) async fn tick_brief_inner(shared: &AgentShared) -> bool {
     // a bill due today, in one short line
     calendar.extend(crate::tools_bills::brief_line(shared, now).await);
     calendar.extend(todays_birthdays(shared).await);
+    // a backup that failed since yesterday, one line each; nothing when they went through
+    calendar.extend(crate::tools_backup::brief_lines(shared.store.as_ref(), now));
     let text = brief::build_with(shared.store.as_ref(), &shared.timezone, &approvals, &calendar, now);
     let today = stick_core::tz::day_in(&shared.timezone, now).unwrap_or_default();
     if text.is_empty() {

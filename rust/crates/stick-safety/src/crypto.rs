@@ -260,10 +260,40 @@ pub fn random_bytes(_n: usize) -> io::Result<Vec<u8>> {
     Err(io::Error::new(io::ErrorKind::Unsupported, "random bytes require /dev/urandom on unix"))
 }
 
+/// The SHA-256 of a file, read in pieces so a big file is never held whole.
+pub fn sha256_file(path: &std::path::Path) -> io::Result<[u8; 32]> {
+    use sha2::Digest;
+    use std::io::Read;
+    let mut f = std::fs::File::open(path)?;
+    let mut h = sha2::Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(h.finalize().into())
+}
+
 pub fn random_urlsafe(n_bytes: usize) -> io::Result<String> {
     Ok(base64url_encode_nopad(&random_bytes(n_bytes)?))
 }
 
 pub fn random_hex(n_bytes: usize) -> io::Result<String> {
     Ok(hex_encode(&random_bytes(n_bytes)?))
+}
+
+#[cfg(test)]
+mod file_hash_tests {
+    /// A file is hashed in pieces and comes out the same as the whole of it.
+    #[test]
+    fn a_file_is_hashed_in_pieces_the_same_as_whole() {
+        let p = std::env::temp_dir().join(format!("stick-hash-{}", std::process::id()));
+        let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&p, &body).unwrap();
+        assert_eq!(super::sha256_file(&p).unwrap(), super::sha256(&body));
+        let _ = std::fs::remove_file(&p);
+    }
 }

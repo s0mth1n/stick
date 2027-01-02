@@ -176,6 +176,8 @@ mod groupchat;
 mod together;
 #[path = "tools/apps.rs"]
 mod tools_apps;
+#[path = "tools/backup.rs"]
+mod tools_backup;
 #[path = "tools/bills.rs"]
 mod tools_bills;
 #[path = "tools/caldav.rs"]
@@ -230,6 +232,8 @@ mod tools_search;
 mod tools_send;
 #[path = "tools/skills.rs"]
 mod tools_skills;
+#[path = "tools/spotify.rs"]
+mod tools_spotify;
 #[path = "tools/todo.rs"]
 mod tools_todo;
 #[path = "tools/update.rs"]

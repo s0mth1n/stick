@@ -225,3 +225,70 @@ async fn his_files_are_reached_only_when_named_and_the_trash_waits_for_his_tap()
     assert!(told.contains("Moved 1 file to the trash"), "{told}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// The names in the "more tools" line the model was shown, the last time.
+fn named_tools(seen: &[ChatRequest]) -> Vec<String> {
+    seen.iter()
+        .rev()
+        .flat_map(|r| r.messages.iter())
+        .find_map(|m| m.content.strip_prefix("More tools you can use, not described here to save space: "))
+        .map(|rest| rest.split(". ").next().unwrap_or("").split(", ").map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// "back up my College folder to my disk every night": the backup tool is
+/// there only with pc.folders, the setup waits for his tap, and when the
+/// schedule comes due the backup runs by itself (no model) and says its counts.
+#[tokio::test]
+async fn a_backup_is_set_up_on_his_tap_and_runs_when_due_without_the_model() {
+    let dir = std::env::temp_dir().join(format!("stick-backup-e2e-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let college = dir.join("home/Documents/College");
+    let disk = dir.join("media/ExtDisk");
+    fs::create_dir_all(&college).unwrap();
+    fs::create_dir_all(&disk).unwrap();
+    fs::write(college.join("timetable.pdf"), "monday maths").unwrap();
+
+    // without pc.folders there is no backup tool; Spotify's connect is always named
+    let (plain, model, _chat) = agent(&dir, "desktop:\n  display: \"off\"\n");
+    plain.process_batch(vec![says(1, "hello")]).await;
+    let named = named_tools(&model.seen.lock().unwrap());
+    assert!(named.contains(&"spotify_connect".to_string()), "{named:?}");
+    assert!(!named.contains(&"pc_backup".to_string()) && !named.contains(&"spotify".to_string()), "{named:?}");
+
+    let extra =
+        format!("pc:\n  folders: [\"{}\"]\ndesktop:\n  display: \"off\"\n", dir.join("home/Documents").display());
+    let (agent, model, chat) = agent(&dir, &extra);
+    model.next(
+        "pc_backup",
+        json!({"action": "setup", "folder": "College", "to": disk.to_string_lossy(), "at": "02:00"}),
+    );
+    agent.process_batch(vec![says(2, "back up my College folder to my external disk every night")]).await;
+    assert!(named_tools(&model.seen.lock().unwrap()).contains(&"pc_backup".to_string()));
+    let card = chat.newest_card().expect("a card for the backup");
+    assert!(card.text.contains("College") && card.text.contains("every day at 02:00"), "{}", card.text);
+    let data = dir.join(format!("data{}", extra.len()));
+    let store = SqliteStore::open(&data).unwrap();
+    assert!(store.schedules_active().unwrap().is_empty(), "nothing is scheduled before his tap");
+
+    agent.process_batch(vec![tap(&card)]).await;
+    let mut sched = Vec::new();
+    for _ in 0..50 {
+        sched = store.schedules_active().unwrap();
+        if !sched.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(sched.len(), 1, "scheduled after the tap");
+    // it comes due
+    let now = stick_core::clock::SystemClock.now_unix();
+    store.schedule_advance(sched[0].id, now - 5.0, now, "waiting", false).unwrap();
+    let asked_before = model.seen.lock().unwrap().len();
+    assert_eq!(agent.tick_schedules().await, 1);
+    assert_eq!(fs::read_to_string(disk.join("College/timetable.pdf")).unwrap(), "monday maths");
+    assert_eq!(model.seen.lock().unwrap().len(), asked_before, "the backup ran without the model");
+    let told: String = chat.sent.lock().unwrap().iter().map(|m| m.text.clone()).collect::<Vec<_>>().join("\n");
+    assert!(told.contains("Backed up ") && told.contains("1 file copied"), "{told}");
+    let _ = fs::remove_dir_all(&dir);
+}

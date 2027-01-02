@@ -68,6 +68,14 @@ net:
 #   STICK_MS_CLIENT_ID: 00000000-0000-0000-0000-000000000000
 #   STICK_MS_TENANT: common    # or consumers (personal only), or his work tenant
 
+# His Spotify (search, play, pause, skip, what's playing, his playlists).
+# Stick ships no Spotify app: he makes his own at developer.spotify.com
+# (Dashboard > Create app, tick Web API, add the redirect URI
+# http://127.0.0.1:8977/callback) and puts its client id here or in stick.env.
+# No client secret. Then he says "connect Spotify". Playing needs Premium.
+# env:
+#   STICK_SPOTIFY_CLIENT_ID: 0000000000000000000000000000000a
+
 services:
   app_api: true                 # local API on loopback; approval and file links use it
   # app_dashboard: false        # read-only page at /dashboard over the app's
@@ -295,7 +303,9 @@ paths:
 # "clean up Downloads"). Only these folders and what is inside them; links
 # leading out of them, ~/.ssh, keyrings, browser profiles, .env files and this
 # app's own secrets stay out of reach. Moving, renaming and the trash wait for
-# your tap on a card; nothing is ever deleted.
+# your tap on a card; nothing is ever deleted. Backups of these folders ("back
+# up my College folder to Drive every night") are set up on a card too; only
+# old versions past the kept count are ever deleted at the backup's target.
 pc:
   folders: []
   # folders: [~/Documents, ~/Downloads, ~/Pictures]

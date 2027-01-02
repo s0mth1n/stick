@@ -236,10 +236,24 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
     if display.is_some() {
         pc_tools.push(Arc::new(crate::tools_pc::PcSystemTool::new(
             stick_integrations::pc::Pc::new(),
-            folders,
+            folders.clone(),
             shared.deny_cfg.clone(),
             Arc::clone(&nonces),
             Arc::clone(&broker),
+        )));
+    }
+    // Backups of those folders, to a disk he names or his Drive.
+    if !folders.is_empty() {
+        let drive = google.is_connected.then(|| crate::tools_backup::DriveKit::new(google.auth.clone()));
+        pc_tools.push(Arc::new(crate::tools_backup::PcBackupTool::new(
+            folders.clone(),
+            shared.deny_cfg.clone(),
+            Arc::clone(&shared.store),
+            Arc::clone(&shared.clock),
+            tz.clone(),
+            Arc::clone(&nonces),
+            Arc::clone(&broker),
+            drive,
         )));
     }
     for tool in &pc_tools {
@@ -491,6 +505,31 @@ pub(crate) fn register(shared: &Arc<AgentShared>) {
                     front.register(t);
                 }
             }
+        }
+        // His Spotify: connecting is always offered; playing, searching and
+        // his playlists come on once he is connected, at start or the moment
+        // the sign-in finishes. The client id is his own app's.
+        {
+            let client_id = crate::tools_google::env_map_with_cfg(cfg_opt.as_ref())
+                .get(stick_integrations::spotify::CLIENT_ID_ENV)
+                .cloned()
+                .unwrap_or_default();
+            let sp =
+                stick_integrations::spotify::Spotify::new(&client_id, &data_dir, shared.web_runtime.egress.clone());
+            let on_connected = crate::tools_spotify::registering_hook(
+                Arc::downgrade(shared),
+                sp.clone(),
+                Arc::clone(&nonces),
+                Arc::clone(&broker),
+            );
+            if sp.has_client() && sp.is_connected() {
+                front.register(Arc::new(crate::tools_spotify::SpotifyTool::new(
+                    sp.clone(),
+                    Arc::clone(&nonces),
+                    Arc::clone(&broker),
+                )));
+            }
+            front.register(Arc::new(crate::tools_spotify::SpotifyConnectTool::new(sp, on_connected)));
         }
         // Looking a person up by name (ONLY when a source is there).
         if contacts.has_source() {
